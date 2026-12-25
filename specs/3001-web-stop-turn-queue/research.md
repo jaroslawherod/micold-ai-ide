@@ -59,6 +59,10 @@ All paths are in this repository as of `849cc14`.
 - **Rationale**: the daemon removes the entry before it answers. The take and the later open travel the same link in that order, and the
   daemon handles a take as it reads it, while an open first needs a handshake and the history. So the first input of the later open
   shows the outcome of the take. Decision D4 of the ledger excludes a new service rule.
+- **Across a daemon restart**: restored messages have new ids (R5), so the id alone would read "gone" and the next **Send** would
+  repeat the message. An entry with an id that was not listed at the press and with the same text and picture names counts as still
+  queued. An equal message that was already listed does not. If another window queued an equal one meanwhile, the composer is left
+  unchanged and that message is in the list.
 - **Residual**: the two are served by different tasks of the daemon, so the order is not a guarantee. An entry delivered in just that
   moment is put in the composer too; the notice says that it may have been sent.
 - **Rejected**: comparing with the state on screen at the failure: the removal may not have been pushed yet. **Rejected**: a two-phase take:

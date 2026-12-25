@@ -24,7 +24,13 @@ One column of `COLUMN_WIDTH` under the transcript: queue card, turn strip, compo
 
 **Height**: `QUEUE_MAX_HEIGHT` = 200 px in `theme/layout.ts`; the list scrolls inside the card. The card gives way before the composer
 does. When the view is `tight` (the desk on a phone) the card starts folded to its header; `FoldToggle` opens it, at most 96 px of list.
-`geometry.spec.ts` pins: transcript and composer whole in view with 20 waiting messages at 1280 and 390 px and on the desk.
+On the desk under a waiting item, the chat's `DESK_CHAT_HEIGHT` (304) has no room for the strip and the folded card. It rises to
+416 (304, plus 40 strip, 42 card header, 2 × `spacing.md`), and the item above gives way, down to `DESK_ITEM_MIN_HEIGHT`; the
+constant's comment says what it holds. With the overdue notice in the strip's place, or with the card opened, the transcript's line
+gives way (to 0). The composer never does.
+
+`geometry.spec.ts` pins: transcript and composer whole in view with 20 waiting messages at 1280 and 390 px; on the desk at 390 px,
+also at 667 px height, the composer whole in view with the strip and the folded card, and with the overdue notice.
 
 **Narrow** (below `BREAKPOINT`): rows keep one line of text and all three actions; header and notice buttons wrap.
 
@@ -50,8 +56,11 @@ does. When the view is `tight` (the desk on a phone) the card starts folded to i
 | `queue.gone` | That message was already sent or removed. | a refused action |
 | `queue.editGone` | This message was already sent or removed, so it can no longer be edited. Your text is still here. | edit, gone |
 | `queue.taken` | No answer came, so the message was put back here. It may have been sent already. {pictures} | take-back settled; names the lost pictures |
-| `permission.cut` / `permission.showAll` | The input is cut. / Show all of it | `input_truncated`, not a question |
+| `permission.cut` / `permission.showAll` | The input is cut. / Show all of it | `input_truncated`, not a question, `resolution === null` |
 | `permission.closed` / `permission.loadFailed` | the texts of `prompt_closed` / The whole input could not be loaded. The preview is cut. | dialog |
+
+A resolved card keeps its preview, ending "…", and the line that says how it ended: no caption and no **Show all of it**, as the
+service holds the input only while the request waits. A dialog open when it resolves keeps the text it has loaded.
 
 An interrupted entry that also has `cli_exited` shows the interrupted text only.
 

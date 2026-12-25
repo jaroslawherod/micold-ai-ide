@@ -18,7 +18,7 @@
 
 `ContentEntry.interrupted: bool` (absent when false): a turn outcome that a stop made. Only with `turn_end`.
 
-An absent input means `{ turn: not_running, hold: false, queue: [] }`.
+An `opened` without `input` means `{ turn: not_running, hold: false, queue: [] }`.
 
 ## In the daemon
 
@@ -34,6 +34,11 @@ and the hold are those of specs/941-structured-prompt-input/data-model.md.
 
 ## In the client
 
+**Input** (`stream.ts`): `input: SessionInputView | null`. `null` is *unknown*: before the first `opened` of a mount and after a
+`reset`. An `opened` without `input` stores the empty view above. A reconnect keeps the last one, with the controls disabled.
+Nothing is concluded from an input unless it is not `null` and the transcript is `live`: no `gone`, no settlement, no hold wording.
+While it is `null`, an open edit still shows its form, with **Save** disabled.
+
 **Shown hold** (`queue.ts`): the queue is on hold when `hold` or the phase is `not_running`. **Send queued** is offered only when it is
 on hold, not empty, and the phase is not `not_running`.
 
@@ -43,15 +48,18 @@ on hold, not empty, and the phase is not `not_running`.
 |---|---|---|---|
 | editing | **Edit**; text and pictures as listed then, all kept | sends `keep` = kept indexes and `pictures` = their number; disabled when nothing would be left or for a terminal-only command (with the reason) | saved, or **Cancel** |
 | saving | **Save** | disabled | answered: closed; refused or failed: below |
-| gone | `queue_gone`, or the entry left the listed queue | disabled; the notice says it was already sent or removed | **Discard**; the text stays selectable |
+| gone | `queue_gone`, or a known input of a live transcript does not list the entry | disabled; the notice says it was already sent or removed | **Discard**; the text stays selectable |
 | rebased | `queue_pictures_changed` | as editing, now against the entry's listed pictures, all kept; the notice says why, the text is kept | saved, or **Cancel** |
 | failed | any other refusal or failure | as editing; the reason is shown | saved, or **Cancel** |
 
 A change made in another window while editing changes the list, never the form.
 
-**Take back** (draft `queue-take:<session>`): `none` → `asking { entry, text, pictures: name[] }` → answered: into the composer, `none`;
-refused `queue_gone`: notice, `none`; no answer: `unsettled` → first input of the next open: entry listed: `none`; not listed: text
+**Take back** (draft `queue-take:<session>`): `none` → `asking { entry, text, pictures: name[], listed: id[] }` (`listed`: the queue's ids at the press) → answered: into the composer, `none`;
+refused `queue_gone`: notice, `none`; no answer: `unsettled` → first input of the next open: still queued: `none`; else: text
 into the composer, notice naming `pictures`, `none`.
+
+*Still queued*: an entry has the id `entry`, or an entry whose id is not in `listed` has the same text and the same picture names
+in order. The second form finds the message after a daemon restart, which gives restored messages new ids (R5).
 
 Into the composer: text appended to the draft (after a blank line when there is one), pictures appended. The limits are checked by
 **Send**, as today. Available only when both drafts are empty and no take-back is in progress.

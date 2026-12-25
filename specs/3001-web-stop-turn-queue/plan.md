@@ -46,7 +46,7 @@ every window within 1 s (SC-004; it is pushed, never polled)
 
 | Principle | Before research | After design |
 |---|---|---|
-| I. Test-First | PASS: each rule starts with a failing test | PASS: *Test strategy*; E1 to E7 run a real orchestrator and a real daemon over sockets |
+| I. Test-First | PASS: each rule starts with a failing test | PASS: *Test strategy*; E1 to E8 run a real orchestrator and a real daemon over sockets |
 | II. Multi-Session | PASS: turn, queue and drafts are per session | PASS: every request names its session; drafts are keyed by it; E7 runs two sessions |
 | III. Worktrees | PASS: none touched | PASS |
 | IV. Kubernetes, user-owned data | PASS: no new runtime, store or outbound traffic | PASS: message text and permission input are never logged (*Privacy*) |
@@ -84,9 +84,10 @@ crates/micold-core/src/
 crates/micold-daemon/src/platform/{state,server}.rs   # first ids, order of the edit's checks, detail of a refusal
 crates/micold-orchestrator/src/
 ├── fleet/directory.rs                        # the seven operations; input in transcript()
-├── sessions/{transcript,lifecycle}.rs        # relay of StructuredInput; stop_session in the audit
+├── coordination/holds.rs                     # wakes(): which of the seven a held task refuses
+├── sessions/{transcript,lifecycle}.rs        # relay of StructuredInput; `session.halt` in the audit
 └── platform/ws.rs                            # dispatch
-crates/micold-orchestrator/tests/orchestrator/ws_turn_queue.rs   # new: E1 to E7
+crates/micold-orchestrator/tests/orchestrator/ws_turn_queue.rs   # new: E1 to E8
 packages/protocol/src/{api,wire}.ts, real/RealOrchestratorApi.ts, mock/index.ts, generated/client-api.ts
 apps/client/src/
 ├── features/sessions/transcript/
@@ -94,6 +95,7 @@ apps/client/src/
 │   ├── queue.ts                              # new, pure: hold wording, edit and take-back state machines
 │   ├── composerDraft.ts                      # new: the composer's two draft keys, shared with the queue
 │   └── {stream.ts,TranscriptView.tsx,Composer.tsx,PermissionCard.tsx}
+├── theme/layout.ts                           # QUEUE_MAX_HEIGHT; DESK_CHAT_HEIGHT 304 → 416
 ├── ui/AppTextField.tsx                       # autoFocus, readOnly, maxHeight
 ├── platform/api/errors.ts                    # new refusal reasons
 └── i18n/{en,pl}.json
@@ -112,8 +114,8 @@ which from here on have a user again. The first implementation task merges `orig
 The daemon replays each session's `StructuredInput` before its `Welcome`, and sends one after every change (research R1).
 `LinkDirectory::transcript` already collects the messages of that window in `seen` for permission prompts. It keeps the last
 `StructuredInput` of the session too, both before the welcome and while it waits for the history, and puts it in
-`transcript_opened.input`. A session the daemon holds no input for has none: the client reads that as "agent not running,
-nothing waits". `transcript::Relay` turns later ones into `session_input` pushes.
+`transcript_opened.input`. A session the daemon holds no input for has none: the client reads an `opened` without it as "agent not running,
+nothing waits". Before an `opened`, the input is unknown, which is not the same (data-model.md). `transcript::Relay` turns later ones into `session_input` pushes.
 
 An earlier relay of the same socket may still have a push queued when a transcript is opened again. An input is a whole state,
 so a late old one would stay on screen. Each open therefore gets a number (`stream`, from a process-wide counter) that its
@@ -127,11 +129,17 @@ A reader opens transcripts already (`Access::Follow`), so the queue and the hold
 [contracts/client-api.md](contracts/client-api.md) has the shapes. All but `read_permission_input` are `Access::Write`: the role
 guard refuses a reader with `forbidden` before the daemon is asked. `read_permission_input` is `Access::Follow`.
 
+A worker whose task is on hold or waits for room (#2956) is not given input. `holds::wakes` has no wildcard, so each new request
+says which it is: `release_queue` and `edit_queued` are `Some(Named::Session)` (they put messages or new text into the session)
+and are refused `on_hold` / `waits_for_room`; `stop_turn`, `stop_session`, `remove_queued`, `take_queued` and
+`read_permission_input` are `None`, as they give the agent nothing to do.
+
 - `stop_turn` sends `TurnInterrupt`, which the daemon does not answer, then a `Ping`, and answers `ok` once the `Pong` shows the
   daemon read it. It names the turn the window showed. A turn that already ended is `ok` too, with the hold set as #941 says.
 - `stop_session` refuses a terminal session `not_structured` (FR-022), then calls the existing `LinkDirectory::stop`. The check is the
   request's own: the board's callers of `stop_session` stay as they are. It is
-  audited like `end_session` (`LifecycleCommand::StopSession`). A coordinator's session stopped this way is started again by its
+  audited under its own action, `session.halt` (a new `LifecycleCommand::HaltSession`): `session.stop` is what `end_session`
+  records today, and the log must tell a kept session from a removed one. A coordinator's session stopped this way is started again by its
   supervisor, as after any end; its queue stays on hold either way.
 - The queue requests use `operate_with` with a new `queue_refusal` that names the daemon's reason.
 - `take_queued` answers `queued_taken` with the text and the pictures as `PromptImage`s.
@@ -164,7 +172,8 @@ was not stopped, whatever was asked (R3). `UserSent` clears the mark. The note i
 [contracts/ui.md](contracts/ui.md) has layout, states, texts and the design-rule anchors; the picture is
 [mockups/turn-and-queue.html](mockups/turn-and-queue.html). The parts:
 
-- **`stream.ts`** holds `input: SessionInputView | null` and `stream`. `opened` replaces both.
+- **`stream.ts`** holds `input: SessionInputView | null` (`null`: unknown) and `stream`. `opened` replaces both; an absent
+  `input` becomes the empty view. `TranscriptView` mounts anew for each session, so every switch starts unknown.
 - **`TurnStrip`** shows while the phase is busy. The press sets a local "asked for turn N" that shows at once and ends with a failure,
   a new phase or an overdue stop. The overdue state is the daemon's (its 10 s timer), so every window agrees.
 - **`QueueCard`** renders from `input.queue`; an empty queue with no open edit and no notice renders nothing. The card is outside
@@ -173,7 +182,7 @@ was not stopped, whatever was asked (R3). `UserSent` clears the mark. The note i
   remount and a lost connection. [data-model.md](data-model.md) has its states.
 - **Take back**: on success the text and pictures go into the composer's drafts, after anything typed meanwhile. A failure with no
   answer (`timeout`, `unavailable`, `daemon_unreachable`, `internal`) keeps a record of the message and opens the transcript again; the first input of that
-  open settles it: still queued, nothing happens; gone, the text goes into the composer with a notice that names the pictures (R6).
+  open settles it: still queued (by id, or after a daemon restart by text and picture names, data-model.md), nothing happens; gone, the text goes into the composer with a notice that names the pictures (R6).
 - **Remove** asks with `ConfirmDialog` first (R-BTN-2: it cannot be undone). The queue may move on meanwhile; the refusal then says so.
 - **Permission input**: `FullInputDialog` shows the text in a read-only multi-line field. The browser's own text area scrolls and
   selects megabytes without drawing a node per line, and changes nothing in the text (R7).
@@ -202,6 +211,7 @@ lengths, as `PromptImage` does.
 | FR-022 | the parts live in `TranscriptView`; `not_structured` for a terminal session |
 | FR-023 | *Documentation* |
 | FR-024 | E1 to E6 |
+| #2956 FR-005 (held tasks) | *The requests*; E8 |
 
 ## Test strategy
 
@@ -209,9 +219,9 @@ lengths, as `PromptImage` does.
 |---|---|
 | core unit: `tests/structured_input.rs`, `client_api/{content,session_input,classify}.rs`, `protocol_roundtrip.rs`, `client_api_schema.rs` | `PicturesChanged` and its order after `Gone`; ids from `first`; the mark across batches, for success, error and exit; an old `QueueEdit` frame reads as `None`; access of the seven requests; schema and generated types are current |
 | daemon: `tests/structured_input.rs`, `structured_input_saved.rs` | `detail` of each refusal over the socket; a gone entry edited to `/model` says gone; ids of a restarted daemon do not repeat |
-| orchestrator, real daemon over sockets: `ws_turn_queue.rs` | E1 to E7 below |
+| orchestrator, real daemon over sockets: `ws_turn_queue.rs` | E1 to E8 below |
 | protocol, Jest: `tests/real/transcript.test.ts`, `RealOrchestratorApi.test.ts` | decoding; a push of another `stream` is dropped; each request and refusal |
-| client, Jest: `queue.test.ts`, `TurnStrip`, `QueueCard`, `PermissionCard`, `TranscriptView`, `readOnly` tests | every acceptance scenario's view; edit and take-back state machines; reader has no control; disconnected disables; texts in both languages |
+| client, Jest: `queue.test.ts` (take-back settled after new ids, with an equal entry listed before and not; no `gone` on remount, `reset` or reconnect with an open edit), `TurnStrip`, `QueueCard`, `PermissionCard`, `TranscriptView`, `readOnly` tests | every acceptance scenario's view; edit and take-back state machines; reader has no control; disconnected disables; texts in both languages |
 | browser, Playwright (3 engines): `turn-queue.spec.ts`, `geometry.spec.ts`, `visual/screens.ts` | the four stories with keyboard only and at 390 px; a long queue keeps composer and transcript in view, on the desk too; a 1 MB input read to its last character |
 
 End-to-end cases (FR-024). The stand-in CLI is the daemon suite's `fake_stream_cli`, which replays recorded Claude Code lines; that
@@ -226,10 +236,13 @@ the real CLI is present and starts is covered by the image tests, which stay as 
 | E5 | a cut permission request (input over the preview's 64 KiB) is read whole and equals the input, then is answered; after that it is `prompt_closed`; a reader may read it and is `forbidden` every change |
 | E6 | with an ignored stop: overdue on both sockets (the daemon's bound shortened as its own tests do), stop again, then `stop_session` keeps the queue on hold, and the next message resumes the session |
 | E7 | two sessions: a stop, an edit and a release in one leave the other's state and stdin untouched |
+| E8 | on a worker whose task is on hold, `release_queue` and `edit_queued` are `on_hold`, nothing reaches stdin and the queue is unchanged; `remove_queued` works |
 
 SC-001 and SC-004 are asserted in Playwright and in E2 with a 1 s bound.
 
 ## Documentation
+
+`docs/user-guide/orchestrator-mode.md`: `session.halt` beside the other audit actions.
 
 `docs/user-guide/web-client.md`, *Structured agent sessions*: a bullet each for stopping a turn (with the overdue notice), the queue
 (edit, take back, remove, on hold, **Send queued**, after a restart), and opening a cut permission request; *As a viewer* says that
@@ -241,7 +254,7 @@ One milestone **M1**, one pull request titled `#3001: <issue title>`, with the `
 before the merge (a pull request otherwise runs Chromium only). Work inside it goes in this order, each step green on its own:
 
 1. core and daemon: the three gaps, the wire change, the mark;
-2. client API types, orchestrator requests and relay, E1 to E7;
+2. client API types, orchestrator requests and relay, E1 to E8;
 3. protocol package and mock;
 4. client: turn strip and interrupted mark (US1), queue (US2, US3), permission input (US4);
 5. Playwright, guide.

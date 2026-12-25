@@ -26,6 +26,7 @@ Otherwise `refused` with `reason`:
 | `queue_edit_outdated` | an entry with pictures, on a daemon before protocol 133 | This daemon is too old to edit a message with pictures. Update it, or take the message back. |
 | `blank_prompt`, `app_handled`, `needs_terminal` | as for `send_prompt` | the existing texts |
 | `prompt_closed` | the request was answered or withdrawn | That request is no longer waiting for an answer. |
+| `on_hold`, `waits_for_room` | `release_queue` or `edit_queued` on a worker whose task is on hold or waits for room (#2956) | as for `send_prompt` |
 
 `stop_turn` for a turn that is not open is `ok` and interrupts nothing.
 
