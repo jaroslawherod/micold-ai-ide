@@ -1142,7 +1142,7 @@ pub struct StartDefinition<'a> {
 }
 
 /// Create worktree `names.dir_name` and its one session together (feature 776, FR-006): the
-/// CLI is checked at the worktree's future directory first, so a missing CLI leaves nothing; then
+/// CLI is checked in the project root first, so a missing CLI leaves nothing; then
 /// the worktree is created ([`create_worktree`]); then the session through the same locked
 /// create path as any other ([`create_session_with_prompt`]). A worktree created whose session
 /// could not be stays, as [`WorktreeStartFailure::Session`] says.
@@ -1158,9 +1158,13 @@ pub async fn create_worktree_with_session(
         return Err(WorktreeStartFailure::Create(CreateFailure::NotARepository));
     };
     let cwd = repo.join(".claude/worktrees").join(&names.dir_name);
-    let unavailable = cli_unavailable(state, &cwd, definition.cli).await;
-    // The directory does not exist yet, so whatever the environment include script resolved for
-    // it was resolved for nothing: forget it, so the session's own start looks again.
+    // Looked for in the project root, which the new worktree is a checkout of: the worktree does
+    // not exist yet, and no startup script can run in a directory that is not there (#2879). The
+    // root's cached environment is shared with the sessions running there, so it is left as it is
+    // unless the CLI is missing from it.
+    let unavailable = cli_unavailable(state, &repo, definition.cli).await;
+    // Whatever an earlier worktree of this name resolved is forgotten, so the session's own start
+    // looks again.
     state.invalidate_env_include(&cwd);
     if let Some(why) = unavailable {
         return Err(WorktreeStartFailure::CliUnavailable(why));

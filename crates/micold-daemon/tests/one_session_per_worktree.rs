@@ -1115,6 +1115,130 @@ async fn worktree_create_with_a_missing_cli_creates_nothing() {
     assert_eq!(worktree_dirs(project.path()), before, "no worktree");
 }
 
+/// Turns environment-include on with a script in `dir` that puts `dir`/`added` in front of `PATH`.
+#[cfg(unix)]
+fn startup_script_adds(state: &DaemonState, dir: &Path, added: &str) {
+    let script = dir.join("env-include.sh");
+    std::fs::write(
+        &script,
+        format!("export PATH=\"{}:$PATH\"\n", dir.join(added).display()),
+    )
+    .unwrap();
+    state
+        .set_env_include(Some(true), Some(script.display().to_string()), Some(20))
+        .unwrap();
+}
+
+/// What `create_worktree` with a session is answered, asked by a session in the project root.
+#[cfg(unix)]
+async fn agent_creates_with_a_session(
+    state: &Arc<DaemonState>,
+    store: &Path,
+    branch: &str,
+) -> serde_json::Value {
+    let addr = mcp::serve_tool_server(state, store.join("mcp")).await;
+    mcp::call_tool_terminal(
+        addr,
+        &mcp::credential(state, sid(1)),
+        "create_worktree",
+        serde_json::json!({"branch": branch, "ai_cli": "claude_code"}),
+    )
+    .await
+}
+
+#[cfg(unix)]
+fn root_session() -> Session {
+    mcp::session(sid(1), None, TerminalMode::AiCli, AiCli::ClaudeCode)
+}
+
+/// #2879: a CLI that only the startup script puts on `PATH` is found for a worktree that does not
+/// exist yet, both for the dialog (`WorktreeCreate`) and for an agent's `create_worktree`.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cli_only_the_startup_script_adds_lets_a_new_worktree_start_its_session() {
+    let _guard = PATH_LOCK.lock().await;
+    let daemon_bin = tempfile::tempdir().unwrap();
+    let _path = PathGuard::set(daemon_bin.path());
+    let script_dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(script_dir.path().join("bin")).unwrap();
+    stand_in_claude(&script_dir.path().join("bin"));
+    let project = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    let state = state_with(project.path(), store.path(), vec![root_session()], &[]);
+    startup_script_adds(&state, script_dir.path(), "bin");
+    let mut client = connect(&state).await;
+
+    let definition = SessionDefinition::new(AiCli::ClaudeCode, None);
+    client
+        .send(Frame::Control(worktree_create(
+            1,
+            project.path(),
+            "from-dialog",
+            Some(definition),
+        )))
+        .await
+        .unwrap();
+    match answer(&mut client, 1).await {
+        DaemonMsg::OperationOk {
+            result: OperationResult::WorktreeCreated { session, .. },
+            ..
+        } => assert!(session.is_some(), "the reply names the session"),
+        other => panic!("the dialog's create: {other:?}"),
+    }
+
+    let result = agent_creates_with_a_session(&state, store.path(), "from-agent").await;
+    assert_eq!(result["isError"], serde_json::json!(false), "{result}");
+    assert_eq!(count(&state, project.path()), 3, "both creates made one");
+    kill_all(&state, project.path());
+}
+
+/// #2879: with no CLI anywhere the create is still refused, leaves nothing behind, and does not
+/// blame a timeout for a script that ran.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_no_cli_anywhere_a_new_worktree_is_refused_for_the_real_reason() {
+    let _guard = PATH_LOCK.lock().await;
+    let daemon_bin = tempfile::tempdir().unwrap();
+    let _path = PathGuard::set(daemon_bin.path());
+    let script_dir = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    let state = state_with(project.path(), store.path(), vec![root_session()], &[]);
+    startup_script_adds(&state, script_dir.path(), "empty");
+    let mut client = connect(&state).await;
+    let before = worktree_dirs(project.path());
+
+    let definition = SessionDefinition::new(AiCli::ClaudeCode, None);
+    client
+        .send(Frame::Control(worktree_create(
+            1,
+            project.path(),
+            "from-dialog",
+            Some(definition),
+        )))
+        .await
+        .unwrap();
+    let dialog = match answer(&mut client, 1).await {
+        DaemonMsg::OperationError {
+            kind: ErrorKind::Refused,
+            message,
+            ..
+        } => message,
+        other => panic!("refused: {other:?}"),
+    };
+    let result = agent_creates_with_a_session(&state, store.path(), "from-agent").await;
+    assert_eq!(result["isError"], serde_json::json!(true), "{result}");
+
+    for said in [dialog, result.to_string()] {
+        assert!(said.contains("was not found on the PATH"), "{said}");
+        assert!(!said.contains("timed out"), "{said}");
+    }
+    assert_eq!(count(&state, project.path()), 1, "no session");
+    assert_eq!(worktree_dirs(project.path()), before, "no worktree");
+}
+
 /// A session work order for `branch` of the project `acme/app` carrying a token `name`.
 #[cfg(unix)]
 fn session_order_with_token(

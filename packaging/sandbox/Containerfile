@@ -101,7 +101,7 @@ RUN mkdir -p /var/lib/micold-ai-ide && chmod 0777 /var/lib/micold-ai-ide
 # `--omit=dev` and the cache purge keep the layer to what actually runs. `npm` needs a writable home
 # for its cache, and the container runs as an arbitrary host uid (see the note on USER below), so
 # the install happens here at build time as root and nothing is written to a home directory later.
-ARG CLAUDE_CODE_VERSION=2.1.247
+ARG CLAUDE_CODE_VERSION=2.1.358
 ARG COPILOT_CLI_VERSION=1.0.80
 # Pi's activity component is TypeScript, and the loader that runs it (`jiti`) ships inside this
 # package, so Pi needs no second layer and no runtime beyond the Node already here (feature 029).
