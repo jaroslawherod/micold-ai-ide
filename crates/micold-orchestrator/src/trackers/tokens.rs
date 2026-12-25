@@ -12,6 +12,7 @@ use std::sync::Arc;
 use micold_core::access::audit::{AuditStore, NewAuditEntry, MAX_DETAIL_BYTES};
 use micold_core::access::scoped_credential::SecretToken;
 use micold_core::coordination::coordinator::{validate_set, CoordinatorError, NewCoordinator};
+use micold_core::coordination::coordinator_pod::PodState;
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{CoordinatorStore, StoreError};
@@ -690,8 +691,8 @@ impl TokenService {
         })
     }
 
-    /// Every coordinator but `implicit`, by name, with its runtime and no daemon (#2778, FR-001,
-    /// FR-007).
+    /// Every coordinator but `implicit` and the removed ones, by name, with its runtime and no daemon
+    /// (#2778, FR-001, FR-007).
     pub fn coordinator_views(
         &self,
     ) -> Result<Vec<micold_core::platform::client_api::messages::CoordinatorView>, TokenFailure>
@@ -706,6 +707,10 @@ impl TokenService {
                 .coordinator_runtime
                 .get(record.id.as_str())
                 .map_err(|e| TokenFailure::Store(e.to_string()))?;
+            // Its record stays for the units' foreign key; to a client it is gone.
+            if row.as_ref().is_some_and(|r| r.state == PodState::Removed) {
+                continue;
+            }
             out.push(
                 micold_core::platform::client_api::messages::CoordinatorView {
                     id: record.id.to_string(),
