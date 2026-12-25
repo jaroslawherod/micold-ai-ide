@@ -31,3 +31,33 @@ test.describe("regions at 1280", () => {
     expect(drawer.width).toBeLessThan(480);
   });
 });
+
+// #2381 M5.3 (US4 scenario 3): the conversation and the composer share one centred column at a readable width.
+for (const width of [1280, 1920]) {
+  test(`the conversation is a centred column at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openScreen(page, screens.find((s) => s.name === "session-transcript")!, false);
+    const pane = (await page.getByTestId("transcript-view").boundingBox())!;
+    const column = await page.getByTestId("transcript-scroll").evaluate((el) => {
+      const box = el.firstElementChild!.getBoundingClientRect();
+      return { x: box.x, width: box.width };
+    });
+    const composer = (await page.getByTestId("composer-scroll").boundingBox())!;
+    expect(column.width).toBe(720);
+    expect(composer.width).toBe(720);
+    const centre = pane.x + pane.width / 2;
+    // A classic scrollbar takes its width from the scroll view only.
+    expect(Math.abs(column.x + column.width / 2 - centre)).toBeLessThanOrEqual(10);
+    expect(Math.abs(composer.x + composer.width / 2 - centre)).toBeLessThanOrEqual(1);
+  });
+}
+
+test("on a phone the conversation takes the pane's width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openScreen(page, screens.find((s) => s.name === "session-transcript")!, true);
+  const pane = (await page.getByTestId("transcript-view").boundingBox())!;
+  const composer = (await page.getByTestId("composer-scroll").boundingBox())!;
+  expect(composer.width).toBe(pane.width);
+  const column = await page.getByTestId("transcript-scroll").evaluate((el) => ({ width: el.firstElementChild!.getBoundingClientRect().width, scroller: el.clientWidth }));
+  expect(column.width).toBe(column.scroller);
+});

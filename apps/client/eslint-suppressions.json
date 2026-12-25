@@ -429,11 +429,6 @@
       "count": 1
     }
   },
-  "src/features/sessions/transcript/AskCard.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/features/sessions/transcript/CommandPalette.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -449,60 +444,7 @@
       "count": 4
     }
   },
-  "src/features/sessions/transcript/PermissionCard.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/sessions/transcript/QuestionList.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/features/sessions/transcript/SessionChoiceChips.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/sessions/transcript/StatusPill.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/sessions/transcript/ToolCard.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/sessions/transcript/TranscriptHeader.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/sessions/transcript/TranscriptView.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/sessions/transcript/markdown/CodeBlock.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/sessions/transcript/markdown/Markdown.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/sessions/transcript/markdown/blocks.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/sessions/transcript/markdown/inline.tsx": {
-    "design-tokens/no-raw-type": {
-      "count": 1
-    },
     "no-restricted-imports": {
       "count": 1
     }

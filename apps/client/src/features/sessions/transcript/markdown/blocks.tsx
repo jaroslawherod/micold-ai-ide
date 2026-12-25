@@ -1,11 +1,11 @@
-// Block markdown tokens as RN `View`s and Paper `Text` (#2377 FR-001 to FR-004, FR-007, FR-011).
+// Block markdown tokens as RN `View`s and the kit's `AppText` (#2377 FR-001 to FR-004, FR-007, FR-011).
 // Containers nest at most MAX_DEPTH deep; deeper content shows as its source text, so a hostile
 // message cannot blow the stack. Wide tables and code scroll sideways instead of widening the page.
 import React from "react";
 import type { Token, Tokens } from "marked";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { Text } from "react-native-paper";
 import { spacing } from "../../../../theme/tokens.generated";
+import { AppSpan, AppText } from "../../../../ui";
 import { CodeBlock } from "./CodeBlock";
 import { inlineNodes, plainText, type InlineContext } from "./inline";
 import { isFenceClosed } from "./lex";
@@ -26,33 +26,32 @@ export function renderBlocks(tokens: Token[], ctx: InlineContext, depth: number,
   return tokens.filter((t) => t.type !== "space").map((t, i) => renderBlock(t, ctx, depth, `${prefix}${i}`));
 }
 
-function Plain({ text, ctx }: { text: string; ctx: InlineContext }) {
+function Plain({ text }: { text: string }) {
   return (
-    <Text variant="bodyMedium" selectable style={{ color: ctx.theme.colors.onSurface }}>
+    <AppText role="bodyLarge" selectable>
       {text}
-    </Text>
+    </AppText>
   );
 }
 
 export function renderBlock(token: Token, ctx: InlineContext, depth: number, key: string): React.ReactNode {
   const { theme } = ctx;
-  const body = { color: theme.colors.onSurface };
   switch (token.type) {
     case "heading": {
       const heading = token as Tokens.Heading;
       return (
-        <Text key={key} variant={heading.depth <= 2 ? "titleMedium" : "titleSmall"} accessibilityRole="header" selectable style={body}>
+        <AppText key={key} role="heading" selectable>
           {inlineNodes(heading.tokens, ctx)}
-        </Text>
+        </AppText>
       );
     }
     case "paragraph":
     case "text": {
       const para = token as Tokens.Paragraph | Tokens.Text;
       return (
-        <Text key={key} variant="bodyMedium" selectable style={body}>
+        <AppText key={key} role="bodyLarge" selectable>
           {para.tokens?.length ? inlineNodes(para.tokens, ctx) : para.text}
-        </Text>
+        </AppText>
       );
     }
     case "space":
@@ -67,20 +66,20 @@ export function renderBlock(token: Token, ctx: InlineContext, depth: number, key
     case "hr":
       return <View key={key} testID="md-hr" style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.outlineVariant, marginVertical: spacing.xs }} />;
     case "blockquote":
-      if (depth >= MAX_DEPTH) return <Plain key={key} text={trimEnd(token.raw)} ctx={ctx} />;
+      if (depth >= MAX_DEPTH) return <Plain key={key} text={trimEnd(token.raw)} />;
       return (
         <View key={key} testID="md-blockquote" style={{ borderStartWidth: 3, borderStartColor: theme.colors.outlineVariant, paddingStart: spacing.sm, gap: spacing.xs }}>
           {renderBlocks((token as Tokens.Blockquote).tokens, ctx, depth + 1)}
         </View>
       );
     case "list":
-      if (depth >= MAX_DEPTH) return <Plain key={key} text={trimEnd(token.raw)} ctx={ctx} />;
+      if (depth >= MAX_DEPTH) return <Plain key={key} text={trimEnd(token.raw)} />;
       return <List key={key} list={token as Tokens.List} ctx={ctx} depth={depth + 1} />;
     case "table":
       return <Table key={key} table={token as Tokens.Table} ctx={ctx} />;
     default:
       // `html` blocks and anything unknown: the source as written.
-      return <Plain key={key} text={trimEnd(token.raw)} ctx={ctx} />;
+      return <Plain key={key} text={trimEnd(token.raw)} />;
   }
 }
 
@@ -93,7 +92,6 @@ function marker(list: Tokens.List, index: number): string {
 }
 
 function List({ list, ctx, depth }: { list: Tokens.List; ctx: InlineContext; depth: number }) {
-  const { theme } = ctx;
   return (
     <View style={{ gap: spacing.xs }}>
       {list.items.map((item, i) => {
@@ -106,13 +104,15 @@ function List({ list, ctx, depth }: { list: Tokens.List; ctx: InlineContext; dep
           <View key={i} style={{ gap: spacing.xs }}>
             <View testID="md-list-item" style={{ flexDirection: "row", gap: spacing.xs }}>
               {item.task ? (
-                <Text variant="bodyMedium" accessibilityRole="checkbox" accessibilityState={{ checked: !!item.checked }} {...{ focusable: false }} selectable style={{ color: theme.colors.onSurface }}>
-                  {item.checked ? "☑" : "☐"}
-                </Text>
+                <View accessible focusable={false} accessibilityRole="checkbox" accessibilityState={{ checked: !!item.checked }}>
+                  <AppText role="bodyLarge" selectable>
+                    {item.checked ? "☑" : "☐"}
+                  </AppText>
+                </View>
               ) : (
-                <Text variant="bodyMedium" selectable style={{ color: theme.colors.onSurface }}>
+                <AppText role="bodyLarge" selectable>
                   {`${marker(list, i)} `}
-                </Text>
+                </AppText>
               )}
               <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>{renderBlocks(own, ctx, depth)}</View>
             </View>
@@ -143,9 +143,9 @@ function Table({ table, ctx }: { table: Tokens.Table; ctx: InlineContext }) {
           <View key={r} testID="md-table-row" style={{ flexDirection: "row", backgroundColor: r === 0 ? theme.colors.surfaceVariant : undefined }}>
             {row.map((cell, c) => (
               <View key={c} style={[border, { width: widths[c], padding: spacing.xs }]}>
-                <Text variant="bodyMedium" selectable style={{ color: theme.colors.onSurface, fontWeight: r === 0 ? "bold" : undefined, textAlign: cell.align ?? undefined }}>
-                  {inlineNodes(cell.tokens, ctx)}
-                </Text>
+                <AppText selectable {...(cell.align ? { align: cell.align } : {})}>
+                  {r === 0 ? <AppSpan bold>{inlineNodes(cell.tokens, ctx)}</AppSpan> : inlineNodes(cell.tokens, ctx)}
+                </AppText>
               </View>
             ))}
           </View>
