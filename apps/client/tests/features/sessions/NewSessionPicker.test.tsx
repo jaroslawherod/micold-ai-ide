@@ -7,7 +7,7 @@ import { PaperProvider } from "react-native-paper";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId, locationId, type Location, type Snapshot } from "@micold/protocol";
 import { createTranslator } from "../../../src/i18n/translator";
-import { reveal } from "../../../src/features/sessions/PickerRow";
+import { reveal } from "../../../src/platform/reveal";
 import { NewSessionPicker, type NewSessionPickerProps } from "../../../src/features/sessions/NewSessionPicker";
 import { worktreeChoices } from "../../../src/features/sessions/worktreeChoices";
 import { buildTheme } from "../../../src/theme/buildTheme";

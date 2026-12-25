@@ -100,6 +100,8 @@ export function SessionContent({
     setRestartFailure(null);
     orchestrator.restartSession({ daemon, session: sessionId }).catch((err: unknown) => setRestartFailure(errorKeyOf(err)));
   };
+  // A coordinator's own session, also when it is opened from All sessions (#3030 FR-006).
+  const coordinator = snapshot?.coordinators?.find((c) => c.runtime.session === sessionId)?.name;
   const place = snapshot && session ? breadcrumb(snapshot, sessionId, (l) => locationTitle(l, t)) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
   const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];
@@ -190,7 +192,7 @@ export function SessionContent({
       />
       {!terminal && daemon && projectId && session ? (
         online ? (
-          <TranscriptView key={sessionId} tight={tight} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} />
+          <TranscriptView key={sessionId} tight={tight} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} {...(coordinator !== undefined ? { coordinator } : {})} />
         ) : (
           <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )

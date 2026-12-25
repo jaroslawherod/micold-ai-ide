@@ -8,10 +8,10 @@ import { useModelChoice, type ModelChoiceInput } from "../../../../src/features/
 import { renderWithApi } from "../../../support/renderWithApi";
 
 function ModelChip(props: ModelChoiceInput) {
-  const { refusal: _refusal, dialog, ...choice } = useModelChoice(props);
+  const { label, value, options, onChange, dialog } = useModelChoice(props);
   return (
     <>
-      <ChoiceChip testID="model-chip" {...choice} />
+      <ChoiceChip testID="model-chip" label={label} value={value} options={options} onChange={onChange} />
       {dialog}
     </>
   );

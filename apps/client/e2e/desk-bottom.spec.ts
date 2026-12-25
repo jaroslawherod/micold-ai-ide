@@ -2,7 +2,7 @@
 // below it, the status under the coordinator list, and what waits elsewhere. The rows E1 to E14 are those of
 // specs/3030-desk-bottom/plan.md. The mock holds two daemons and thirteen waiting sessions.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openAllSessions, openDeskPart, pushChange, signInToDesk, startInLocale } from "./helpers";
+import { openAllSessions, openDeskPart, pushChange, startInLocale } from "./helpers";
 
 const TWO = "/?mock-coordinators=alpha,beta";
 const WIDE = { width: 1440, height: 900 };
@@ -441,7 +441,7 @@ for (const size of [{ width: 375, height: 667 }, PHONE])
     const rows = page.getByTestId("command-palette").getByRole("menuitem");
     await expect(rows.first()).toBeVisible();
     await field(page).press("ArrowUp");
-    await expect(rows.last()).toHaveAttribute("aria-selected", "true");
+    await expect(rows.last()).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await whole(rows.last());
     await settled();
     await field(page).press("ArrowDown");

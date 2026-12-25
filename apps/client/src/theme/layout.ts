@@ -33,6 +33,18 @@ export const DESK_SIDE_WIDTH = 340;
 export const DESK_CHAT_HEIGHT = 304;
 export const DESK_ITEM_MIN_HEIGHT = 128;
 
+/** The message box (#3030). From this box width its whole row of controls shows; below it the rest is in "+": the
+ * row's usual English values fit in one line of it, longer ones wrap to a second. */
+export const COMPOSER_ROW_MIN = 600;
+/** The least height of what the message box says above itself (or its content's, if less, or what the box leaves):
+ * one notice of three lines, or two commands. The most is this share of the transcript's view. */
+export const COMPOSER_NOTES_MIN = 96;
+export const COMPOSER_NOTES_MAX_SHARE = 0.5;
+/** Below this height the transcript's view has no header and its text no least height, so that the message box
+ * stays whole: the measured header (56) and "Connection lost" banner (62 on a phone), COMPOSER_NOTES_MIN, the box (117)
+ * and the gaps (50). */
+export const TRANSCRIPT_LOW_HEIGHT = 380;
+
 /** Cards per row in `width`: `clamp(floor((width + gap) / (min + gap)), 1, 5)`, one when narrow. */
 export function gridColumns(width: number, wide: boolean): number {
   if (!wide) return 1;

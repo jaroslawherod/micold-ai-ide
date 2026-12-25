@@ -1,24 +1,42 @@
-// The composer's session choices (#2344, contracts/client-ui.md): the Model, Effort and Mode chips of a
-// structured session. Each names the session row's choice and sends a pick; a refused change says so and
-// why, and the chip keeps showing the row's value. Moved out of Composer.tsx unchanged, plus the Model chip.
+// The composer's session choices (#2344, contracts/client-ui.md): the model, effort and mode of a structured
+// session, as hooks (#3030): the composer calls each once and draws it as a chip or as an entry of its "+" menu,
+// so a request, a refusal or a dialog outlives a change of form. Each names the session row's choice and sends a
+// pick; a refused change says so and why, and the choice keeps showing the row's value.
 import { formatModelId } from "./modelName";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, effortLabel, modelLabel } from "./sessionChoices";
-import React, { useEffect, useState } from "react";
-import { View } from "react-native";
-import { Text } from "react-native-paper";
+import React, { useEffect, useState, type ReactNode } from "react";
 import { modelValues, type DaemonId, type PermissionMode, type ReportedModel, type SessionId } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
-import { ChoiceChip } from "./ChoiceChip";
+import type { ChoiceChipOption } from "./ChoiceChip";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { BypassConfirmDialog } from "../BypassConfirmDialog";
 import { ModelNameDialog } from "../ModelNameDialog";
 import { modeChoice, PERMISSION_MODES, ROW_DEFAULT_MODE } from "../permissionModes";
 
-/** One chip's request to the orchestrator: busy while it runs, and the reason a refusal gave (cleared by the
+/** A session choice as the composer draws it. */
+export interface SessionChoice {
+  /** Names the choice and its value: "Model: Default". */
+  label: string;
+  /** The value alone: "Default". */
+  text: string;
+  value: string;
+  options: readonly ChoiceChipOption[];
+  onChange(value: string): void;
+  repick: boolean;
+  disabled: boolean;
+  /** Why the last pick was not made. */
+  refusal: { title: MessageId; failure: MessageId } | null;
+  /** What a pick asks first: the Bypass confirmation, a model's name. */
+  dialog: ReactNode;
+}
+
+const refused = (title: MessageId, failure: MessageId | null) => (failure ? { title, failure } : null);
+
+/** One choice's request to the orchestrator: busy while it runs, and the reason a refusal gave (cleared by the
  * next request or by `clear`). */
-export function useChipRequest() {
+function useChipRequest() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<MessageId | null>(null);
   const run = (request: () => Promise<void>) => {
@@ -35,21 +53,8 @@ export function useChipRequest() {
   return { busy, failure, run, clear: () => setFailure(null) };
 }
 
-/** A refused chip change: what was not changed, then why. */
-export function ChipFailure({ title, failure }: { title: MessageId; failure: MessageId | null }) {
-  const t = useT();
-  if (!failure) return null;
-  return (
-    <View accessible accessibilityRole="alert">
-      <Text variant="bodySmall">{t(title)}</Text>
-      <Text variant="bodySmall">{t(failure)}</Text>
-    </View>
-  );
-}
-
-/** A structured session's reasoning effort (#2061 T057, FR-030) as a chip: the agent's default or one
- * of Claude Code's levels. The chip names the session row's choice; a refused change says so. */
-export function EffortChip({ daemon, sessionId, effort, enabled }: { daemon: DaemonId; sessionId: SessionId; effort: string | undefined; enabled: boolean }) {
+/** A structured session's reasoning effort (#2061 T057, FR-030): the agent's default or one of Claude Code's levels. */
+export function useEffortChoice({ daemon, sessionId, effort, enabled }: { daemon: DaemonId; sessionId: SessionId; effort: string | undefined; enabled: boolean }): SessionChoice {
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run, clear } = useChipRequest();
@@ -64,19 +69,23 @@ export function EffortChip({ daemon, sessionId, effort, enabled }: { daemon: Dae
   const known: readonly string[] = [DEFAULT_EFFORT, ...EFFORT_LEVELS];
   const values = known.includes(current) ? known : [...known, current];
   const label = (v: string) => effortLabel(t, v);
-  return (
-    <>
-      <ChoiceChip testID="effort-chip" label={t("effort.current", { level: label(current) })} value={current} options={values.map((v) => ({ value: v, label: label(v) }))} onChange={choose} disabled={!enabled || busy} />
-      <ChipFailure title="effort.failed" failure={failure} />
-    </>
-  );
+  return {
+    label: t("effort.current", { level: label(current) }),
+    text: label(current),
+    value: current,
+    options: values.map((v) => ({ value: v, label: label(v) })),
+    onChange: choose,
+    repick: false,
+    disabled: !enabled || busy,
+    refusal: refused("effort.failed", failure),
+    dialog: null,
+  };
 }
 
-/** A structured session's permission mode (#2206 FR-013) as a chip beside the effort chip: the mode it
- * is in, changed at any time; Bypass only after its confirmation. A refused change says so and the
- * chip keeps showing the session row's mode. While the Auto-unavailable notice shows, picking the mode
+/** A structured session's permission mode (#2206 FR-013): the mode it is in, changed at any
+ * time; Bypass only after its confirmation. While the Auto-unavailable notice shows, picking the mode
  * it already has is sent again: the daemon clears the notice on a mode request, not on a changed value. */
-export function ModeChip({ daemon, sessionId, mode, autoUnavailable, enabled }: { daemon: DaemonId; sessionId: SessionId; mode: PermissionMode | undefined; autoUnavailable: boolean; enabled: boolean }) {
+export function useModeChoice({ daemon, sessionId, mode, autoUnavailable, enabled }: { daemon: DaemonId; sessionId: SessionId; mode: PermissionMode | undefined; autoUnavailable: boolean; enabled: boolean }): SessionChoice {
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run, clear } = useChipRequest();
@@ -92,39 +101,45 @@ export function ModeChip({ daemon, sessionId, mode, autoUnavailable, enabled }: 
     if (picked.bypass) setConfirming(true);
     else send(picked.value);
   };
-  return (
-    <>
-      <ChoiceChip
-        testID="mode-chip"
-        label={t("mode.current", { mode: t(modeChoice(current).label) })}
-        value={current}
-        options={PERMISSION_MODES.map((m) => ({ value: m.value, label: t(m.label) }))}
-        onChange={choose}
-        repick={autoUnavailable}
-        disabled={!enabled || busy}
+  const text = t(modeChoice(current).label);
+  return {
+    label: t("mode.current", { mode: text }),
+    text,
+    value: current,
+    options: PERMISSION_MODES.map((m) => ({ value: m.value, label: t(m.label) })),
+    onChange: choose,
+    repick: autoUnavailable,
+    disabled: !enabled || busy,
+    refusal: refused("mode.failed", failure),
+    dialog: confirming ? (
+      <BypassConfirmDialog
+        onConfirm={() => {
+          setConfirming(false);
+          send("bypass");
+        }}
+        onCancel={() => setConfirming(false)}
       />
-      {confirming ? (
-        <BypassConfirmDialog
-          onConfirm={() => {
-            setConfirming(false);
-            send("bypass");
-          }}
-          onCancel={() => setConfirming(false)}
-        />
-      ) : null}
-      <ChipFailure title="mode.failed" failure={failure} />
-    </>
-  );
+    ) : null,
+  };
 }
 
 /** The menu value of "Other model…"; no model name can equal it (it starts with `-`). */
 const OTHER_MODEL = "-other";
 
-/** A structured session's model (#2344 FR-003, #1737) as a chip: Default, the agent's reported models (else the
+/** A structured session's model (#2344 FR-003, #1737): Default, the agent's reported models (else the
  * provider's shortcuts), the session's own name when it is none of them, and "Other model…" for a typed name.
- * The chip names the session row's choice, with the resolved model's version; a refused change says so, and a
- * change from elsewhere drops the failure. */
-export function ModelChip({ daemon, sessionId, model, models, resolved, provider, enabled }: { daemon: DaemonId; sessionId: SessionId; model: string | undefined; models?: readonly ReportedModel[] | undefined; resolved?: string | undefined; provider?: string | undefined; enabled: boolean }) {
+ * It is named with the resolved model's version; a change from elsewhere drops the failure. */
+export interface ModelChoiceInput {
+  daemon: DaemonId;
+  sessionId: SessionId;
+  model: string | undefined;
+  models?: readonly ReportedModel[] | undefined;
+  resolved?: string | undefined;
+  provider?: string | undefined;
+  enabled: boolean;
+}
+
+export function useModelChoice({ daemon, sessionId, model, models, resolved, provider, enabled }: ModelChoiceInput): SessionChoice {
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run, clear } = useChipRequest();
@@ -141,19 +156,24 @@ export function ModelChip({ daemon, sessionId, model, models, resolved, provider
   const reported = new Map((models ?? []).map((m) => [m.value, m]));
   const label = (v: string) => reported.get(v)?.displayName ?? modelLabel(t, v);
   const options = [...modelValues(models, provider, current).map((v) => ({ value: v, label: label(v) })), { value: OTHER_MODEL, label: t("model.other") }];
-  return (
-    <>
-      <ChoiceChip testID="model-chip" label={t("model.current", { model: resolved ? formatModelId(resolved) : label(current) })} value={current} options={options} onChange={choose} disabled={!enabled || busy} />
-      {typing ? (
-        <ModelNameDialog
-          onConfirm={(name) => {
-            setTyping(false);
-            send(name);
-          }}
-          onDismiss={() => setTyping(false)}
-        />
-      ) : null}
-      <ChipFailure title="model.failed" failure={failure} />
-    </>
-  );
+  const text = resolved ? formatModelId(resolved) : label(current);
+  return {
+    label: t("model.current", { model: text }),
+    text,
+    value: current,
+    options,
+    onChange: choose,
+    repick: false,
+    disabled: !enabled || busy,
+    refusal: refused("model.failed", failure),
+    dialog: typing ? (
+      <ModelNameDialog
+        onConfirm={(name) => {
+          setTyping(false);
+          send(name);
+        }}
+        onDismiss={() => setTyping(false)}
+      />
+    ) : null,
+  };
 }

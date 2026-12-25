@@ -71,9 +71,9 @@ describe("mode chip", () => {
     await show({ permissionMode: "default" }, new ApiError("refused", "daemon_needs_upgrade"));
     await boxWidth(360);
     await pickFromComposerMenu("composer-menu-mode", "auto");
-    expect(within(screen.getByTestId("composer-notes")).getByText("The mode was not changed.")).toBeTruthy();
+    expect(within(screen.getByTestId("composer-notes")).getByText(/The mode was not changed\./)).toBeTruthy();
     await boxWidth(900);
-    expect(within(screen.getByTestId("composer-notes")).getByText("The mode was not changed.")).toBeTruthy();
+    expect(within(screen.getByTestId("composer-notes")).getByText(/The mode was not changed\./)).toBeTruthy();
   });
 
   it("sends the chosen mode", async () => {
@@ -106,8 +106,8 @@ describe("mode chip", () => {
     await show({ permissionMode: "default" }, new ApiError("refused", "daemon_needs_upgrade"));
     await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
     await act(async () => fireEvent.press(screen.getByText("Auto")));
-    expect(screen.getByText("The mode was not changed.")).toBeTruthy();
-    expect(screen.getByText("This daemon is too old to run sessions in Auto. Update it, or choose another mode.")).toBeTruthy();
+    expect(screen.getByText(/The mode was not changed\./)).toBeTruthy();
+    expect(screen.getByText(/This daemon is too old to run sessions in Auto\. Update it, or choose another mode\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mode: Default" })).toBeTruthy();
   });
 
@@ -142,9 +142,9 @@ describe("mode chip", () => {
     await act(async () => {});
     await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
     await act(async () => fireEvent.press(screen.getByText("Auto")));
-    expect(screen.getByText("The mode was not changed.")).toBeTruthy();
+    expect(screen.getByText(/The mode was not changed\./)).toBeTruthy();
     await act(async () => rerender(el({ permissionMode: "plan", autoUnavailable: false })));
-    expect(screen.queryByText("The mode was not changed.")).toBeNull();
+    expect(screen.queryByText(/The mode was not changed\./)).toBeNull();
     expect(screen.queryByTestId("mode-auto-unavailable")).toBeNull();
   });
 

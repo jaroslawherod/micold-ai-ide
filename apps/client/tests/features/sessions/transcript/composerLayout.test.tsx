@@ -146,10 +146,15 @@ describe("composer layout", () => {
       await notesHeight(16);
       expect(styleOf("composer-notes").minHeight).toBe(16);
       await notesHeight(300);
-      expect(styleOf("composer-notes")).toMatchObject({ minHeight: 96, maxHeight: 400 });
+      expect(styleOf("composer-notes")).toMatchObject({ minHeight: 96 });
       expect(styleOf("composer-notes").flexShrink).toBeGreaterThan(styleOf("composer-scroll").flexShrink!);
-      await viewHeight(150);
-      expect(styleOf("composer-notes")).toMatchObject({ minHeight: 96, maxHeight: 96 });
+      expect(styleOf("composer-notes").maxHeight).toBe((800 - 15) / 2);
+      // The box is 104 px high: what a low view has less gets the notes cut, not the box.
+      await boxWidth(700);
+      await viewHeight(170);
+      expect(styleOf("composer-notes").minHeight).toBe(170 - 5 - 104 - 5);
+      await viewHeight(80);
+      expect(styleOf("composer-notes").minHeight).toBe(0);
     });
 
     it("the transcript keeps its least height at rest, and gives it up for notes at any height", async () => {
@@ -172,6 +177,16 @@ describe("composer layout", () => {
       expect(screen.queryByTestId("transcript-header")).toBeNull();
       await viewHeight(TRANSCRIPT_LOW_HEIGHT);
       expect(screen.getByTestId("transcript-header")).toBeTruthy();
+    });
+
+    it("draws the jump button only where the transcript has room for it", async () => {
+      await show();
+      const area = (height: number) => act(async () => fireEvent(screen.getByTestId("transcript-area"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 700, height } } }));
+      await area(300);
+      await act(async () => fireEvent.scroll(screen.getByTestId("transcript-scroll"), { nativeEvent: { contentOffset: { x: 0, y: 0 }, contentSize: { width: 700, height: 2000 }, layoutMeasurement: { width: 700, height: 300 } } }));
+      expect(screen.getByTestId("transcript-jump")).toBeTruthy();
+      await area(40);
+      expect(screen.queryByTestId("transcript-jump")).toBeNull();
     });
 
     it("a low view leaves the lost connection to the app's own banner, and keeps any other trouble", async () => {
