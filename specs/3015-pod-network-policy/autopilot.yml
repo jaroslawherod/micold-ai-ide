@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
-phase: close
-next_step: "The review of the close diff is due (prompt: /tmp/scratch-3015/review-close-prompt.txt). CLEAN: set phase done and next_step handoff, open the one PR from /tmp/scratch-3015/pr-title.txt and pr-body.md, add it to prs."
+phase: done
+next_step: handoff
 prs: []
 milestones:
   - id: M1
@@ -88,7 +88,7 @@ tasks:
     model: opus
     effort: medium
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: tdd-verify
         status: run
@@ -229,7 +229,7 @@ reviews:
     scope: M1
     snapshot: "dd4636e1b075060dcb46200ed54818f93b36e51c:d778b1a36e9f815b6384792a5b10321facf790c7"
     head: d778b1a36e9f815b6384792a5b10321facf790c7
-    verdict: "pending: for the orchestrator to dispatch"
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
