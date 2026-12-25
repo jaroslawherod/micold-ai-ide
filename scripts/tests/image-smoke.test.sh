@@ -23,14 +23,11 @@ cat >"$work/bin/docker" <<'STUB'
 case "$1" in
   --version) echo "Docker version 27" ;;
   run)
-    # The model probe (#2981): `claude -p … stream-json`, answering the `initialize` control request.
-    case " $* " in *" -p "*)
+    # The model probe (#2981): `sh -c '<claude … | jq …>'`, run here for real against a stand-in claude.
+    case " $* " in *" --entrypoint sh "*)
       case " $* " in *" --network none "*) ;; *) echo "probe was not offline" >&2; exit 1 ;; esac
-      grep -q '"subtype":"initialize"' || { echo "no initialize request" >&2; exit 1; }
-      [ -z "${STUB_SILENT:-}" ] || exit 0
-      printf '{"type":"control_response","response":{"subtype":"success","request_id":"a","response":{"models":[{"value":"sonnet","resolvedModel":"%s","supportedEffortLevels":[%s]}]}}}\n' \
-        "${STUB_SONNET:-claude-sonnet-5-6}" "${STUB_EFFORTS-\"low\",\"medium\",\"high\",\"xhigh\",\"max\"}"
-      exit 0 ;;
+      while [ "$1" != -c ]; do shift; done
+      PATH="$(dirname "$0")/image:$PATH" exec sh "$@" ;;
     esac
     while [ "$#" -gt 0 ]; do
       [ "$1" = --entrypoint ] && { bin="$2"; break; }
@@ -40,6 +37,15 @@ case "$1" in
 esac
 STUB
 chmod +x "$work/bin/docker"
+mkdir "$work/bin/image"
+cat >"$work/bin/image/claude" <<'STUB'
+#!/usr/bin/env bash
+grep -q '"subtype":"initialize"' || { echo "no initialize request" >&2; exit 1; }
+[ -z "${STUB_SILENT:-}" ] || exit 0
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"a","response":{"models":[{"value":"sonnet","resolvedModel":"%s","supportedEffortLevels":[%s]}]}}}\n' \
+  "${STUB_SONNET:-claude-sonnet-5-6}" "${STUB_EFFORTS-\"low\",\"medium\",\"high\",\"xhigh\",\"max\"}"
+STUB
+chmod +x "$work/bin/image/claude"
 
 run() {
   out="$(env PATH="$work/bin:/usr/bin:/bin" MICOLD_CONTAINER_RUNTIME=docker "$@" "$SCRIPT" 2>&1)"

@@ -61,15 +61,21 @@ fi
 say "all $checked executables answer --version"
 
 [ -n "$claude_ref" ] || exit 0
-# The `initialize` control request of the stream-json protocol lists the models the picker shows.
-reply="$(printf '%s\n' '{"type":"control_request","request_id":"a","request":{"subtype":"initialize"}}' |
-  "$CONTAINER_RT" run --rm -i --network none -e ANTHROPIC_API_KEY=sk-ant-fake -e HOME=/tmp --entrypoint claude \
-    "$claude_ref" -p --model sonnet --input-format stream-json --output-format stream-json --verbose)" || true
-sonnet="$(jq -c 'select(.type == "control_response") | .response.response.models[]? | select(.value == "sonnet")' <<<"$reply" 2>/dev/null)" || true
-if ! jq -es --arg model "$SONNET" --argjson efforts "$EFFORTS" \
-  'length == 1 and .[0].resolvedModel == $model and ($efforts - (.[0].supportedEffortLevels // [])) == []' \
-  <<<"$sonnet" >/dev/null 2>&1; then
-  say "FAILED: claude in $claude_ref must resolve sonnet to $SONNET with effort levels $EFFORTS; got: ${sonnet:-no answer}" >&2
+# The `initialize` control request of the stream-json protocol lists the models the picker shows. The
+# answer is judged by the image's own jq, so the host (local-stack runs this too) needs none.
+probe="$(cat <<'PROBE'
+claude -p --model sonnet --input-format stream-json --output-format stream-json --verbose |
+  jq -ces --arg model "$1" --argjson efforts "$2" '
+    [.[] | select(.type == "control_response") | .response.response.models[]? | select(.value == "sonnet")]
+    | (.[0] // empty),
+      (if length == 1 and .[0].resolvedModel == $model and ($efforts - (.[0].supportedEffortLevels // [])) == []
+       then empty else "" | halt_error(1) end)'
+PROBE
+)"
+if ! got="$(printf '%s\n' '{"type":"control_request","request_id":"a","request":{"subtype":"initialize"}}' |
+  "$CONTAINER_RT" run --rm -i --network none -e ANTHROPIC_API_KEY=sk-ant-fake -e HOME=/tmp --entrypoint sh \
+    "$claude_ref" -c "$probe" sh "$SONNET" "$EFFORTS")"; then
+  say "FAILED: claude in $claude_ref must resolve sonnet to $SONNET with effort levels $EFFORTS; got: ${got:-no answer}" >&2
   exit 1
 fi
 say "ok: sonnet is $SONNET in $claude_ref"
