@@ -40,6 +40,10 @@ settings.
   The first listener of that version rolls every instance once, since earlier Deployments carry no
   template hash. Re-apply the CRDs (step 1) first: the template gains `rolloutConcurrency`, the
   status `templateHash` and the phase `Updating`.
+- From #2996 the chart needs Kubernetes 1.30 and a new CRD, `workersettings.micold.dev`, and a `DaemonInstance` of a
+  worker names its project's `WorkerSettings`. Re-apply the CRDs (step 1) before the upgrade: with the old ones the
+  cluster drops the new fields, and the orchestrator logs `apply the CRDs of this release` until they are there. No pod
+  is restarted by this.
 
 ## Values
 
@@ -54,8 +58,8 @@ settings.
 | `listener.replicas` | `2` | a Lease picks the one replica that reconciles |
 | `listener.caSecret` | `""` | Secret with `ca.crt`; empty uses `orchestrator.ca.secret` |
 | `daemonTemplates.<name>` | `default` | one `DaemonTemplate` per entry |
-| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project's own value may give its workers; in every template. A changed limit restarts nothing |
-| `workerLimits.cpu.min` / `max` | `500m` / `8` | the same for the processor |
+| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project's own value may give its workers, at least `64Mi`; in every template. A `min` above its `max` is refused. A changed limit restarts nothing |
+| `workerLimits.cpu.min` / `max` | `500m` / `8` | the same for the processor, between `50m` and `64` |
 
 A template sets the image, the CPU and memory of each role (`coordinator`, `worker`), the
 volume (`storage.size`, `storage.className`, `storage.retention`), the sign-in Secrets a pod may

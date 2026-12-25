@@ -348,3 +348,44 @@ fails the render on the first unmet one; false is off (SC-004). An unknown backe
 {{- fail "orchestrator.api.nodePort and web.service.nodePort do not go with networkPolicy.enabled: the policies do not admit the node's traffic" -}}
 {{- end -}}
 {{- end -}}
+
+{{/* #2996: a memory limit in bytes, as `Quantity::parse_k8s` reads it. */}}
+{{- define "micold.memoryBytes" -}}
+{{- $unit := dict "" 1 "k" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
+{{- mulf (regexFind "^[0-9]+" . | float64) (get $unit (regexFind "[A-Za-z]*$" .) | float64) | printf "%.0f" -}}
+{{- end }}
+
+{{/* #2996: the worker limits of every DaemonTemplate. The listener makes no pod of a template whose limits it refuses
+     (`limits_refusal`), so they are refused here, in its words. A number from a values file is a float to Helm. */}}
+{{- define "micold.workerLimits" -}}
+{{- $memory := dict -}}
+{{- $bytes := dict -}}
+{{- $cpu := dict -}}
+{{- $milli := dict -}}
+{{- range $end := list "min" "max" -}}
+{{- $m := index $.memory $end -}}
+{{- $m = kindIs "string" $m | ternary $m (int64 $m | toString) -}}
+{{- $_ := set $memory $end $m -}}
+{{- $_ := set $bytes $end (include "micold.memoryBytes" $m | float64) -}}
+{{- $c := index $.cpu $end | toString -}}
+{{- $_ := set $cpu $end $c -}}
+{{- $_ := set $milli $end (hasSuffix "m" $c | ternary (trimSuffix "m" $c | float64) (round (mulf (float64 $c) 1000) 0)) -}}
+{{- end -}}
+{{- if or (ge $bytes.min 18446744073709551616.0) (ge $bytes.max 18446744073709551616.0) -}}
+{{- fail "workerLimits.memory must be quantities like 8Gi" -}}
+{{- else if gt $bytes.min $bytes.max -}}
+{{- fail "workerLimits.memory.min must not be above max" -}}
+{{- else if gt $milli.min $milli.max -}}
+{{- fail "workerLimits.cpu.min must not be above max" -}}
+{{- else if lt $bytes.min 67108864.0 -}}
+{{- fail "workerLimits.memory.min must be at least 64Mi" -}}
+{{- else if or (lt $milli.min 50.0) (gt $milli.max 64000.0) -}}
+{{- fail "workerLimits.cpu must be 50m to 64" -}}
+{{- end -}}
+memory:
+  min: {{ $memory.min | quote }}
+  max: {{ $memory.max | quote }}
+cpu:
+  min: {{ $cpu.min | quote }}
+  max: {{ $cpu.max | quote }}
+{{- end }}

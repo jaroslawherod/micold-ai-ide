@@ -46,11 +46,6 @@ spec:
   rolloutConcurrency: {{ int64 $t.rolloutConcurrency }}
   {{- end }}
   workerLimits:
-    {{- range $size := list "memory" "cpu" }}
-    {{- $l := index $.Values.workerLimits $size }}
-    {{ $size }}:
-      min: {{ $l.min | toString | quote }}
-      max: {{ $l.max | toString | quote }}
-    {{- end }}
+    {{- include "micold.workerLimits" $.Values.workerLimits | nindent 4 }}
 {{- end }}
 {{- end }}

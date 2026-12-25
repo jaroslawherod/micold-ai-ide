@@ -84,6 +84,31 @@ if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
   fi
   rejects "a worker limit that is no quantity is refused" badlimit 'workerLimits' \
     "${ON[@]}" "${DIMG[@]}" --set workerLimits.memory.max=lots
+  # A values file has no quotes around a number, which Helm then reads as a float: 1.7179869184e+10 is no quantity.
+  printf 'workerLimits:\n  memory: {min: 1073741824, max: 17179869184}\n  cpu: {min: 0.5, max: 4}\n' >"$work/numbers-values.yaml"
+  if render numbers "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd -f "$work/numbers-values.yaml"; then
+    same "worker limits that are numbers" "$(limits "$work/numbers.yaml")" 'memory: min:1073741824 max:17179869184 cpu: min:0.5 max:4 '
+  else
+    fail "worker limits that are numbers render ($(cat "$work/numbers.err"))"
+  fi
+  # What the listener refuses (`limits_refusal`), and with it every daemon of the template, the chart does not install.
+  refused() {
+    rejects "refused worker limits: $1" "limit-$1" "$2" "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd "${@:3}"
+  }
+  refused memory-min-above-max 'workerLimits\.memory\.min must not be above max' --set workerLimits.memory.min=13Gi
+  refused memory-units 'workerLimits\.memory\.min must not be above max' --set workerLimits.memory.min=2G --set workerLimits.memory.max=1900Mi
+  refused memory-too-small 'workerLimits\.memory\.min must be at least 64Mi' --set workerLimits.memory.min=63Mi
+  refused memory-fraction 'workerLimits' --set-json workerLimits.memory.min=1073741824.5
+  refused memory-too-large 'workerLimits\.memory must be quantities like 8Gi' --set workerLimits.memory.max=99999999999Ti
+  refused cpu-min-above-max 'workerLimits\.cpu\.min must not be above max' --set-string workerLimits.cpu.min=1500m --set-string workerLimits.cpu.max=1
+  refused cpu-too-small 'workerLimits\.cpu must be 50m to 64' --set workerLimits.cpu.min=49m
+  refused cpu-too-large 'workerLimits\.cpu must be 50m to 64' --set workerLimits.cpu.max=65
+  if render bounds "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set workerLimits.memory.min=64Mi --set workerLimits.memory.max=65536Ki \
+    --set-string workerLimits.cpu.min=0.05 --set workerLimits.cpu.max=64; then
+    same "the outermost worker limits" "$(limits "$work/bounds.yaml")" 'memory: min:64Mi max:65536Ki cpu: min:0.05 max:64 '
+  else
+    fail "the outermost worker limits render ($(cat "$work/bounds.err"))"
+  fi
   rejects "a cluster without scheduling gates is refused" oldkube '1\.30\.0' "${ON[@]}" "${DIMG[@]}" --kube-version 1.29.4
   check "the credential Secret" "$c" '^  name: micold-listener-credential$'
   [ "$(grep -c 'secretName: micold-listener-credential$' "$c")" = 2 ] && ok "credential mounted in both Deployments" || fail "credential mounted in both Deployments"
