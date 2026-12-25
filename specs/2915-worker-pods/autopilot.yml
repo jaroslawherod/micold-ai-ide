@@ -27,6 +27,9 @@ prs:
     purpose: Milestone M2
     state: merged
     sha: 168355d7abd55527d36c4e57c8764d514cea09a3
+  - pr: 2988
+    purpose: Close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T047
