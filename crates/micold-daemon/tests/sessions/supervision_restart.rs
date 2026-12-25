@@ -165,6 +165,23 @@ fn a_restart_that_survives_the_stability_window_resets_to_running() {
     }
 }
 
+/// BUG-2995: a CLI that crashes in a turn is started again by the daemon and stands idle, as after
+/// a restart of the daemon.
+#[test]
+fn a_respawn_after_a_crash_in_a_turn_marks_the_session() {
+    use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = state_with_regular_session(project.path());
+    let handle = state.register_session(PtySession::spawn(id, sh("exit 1"), 100, None).unwrap());
+    state.note_activity(id, ActivityEvent::Hook(HookKind::UserPromptSubmit));
+    wait_dead(&handle);
+    state.supervise_exited_sessions();
+
+    let session = state.sessions_for(project.path()).remove(0);
+    assert!(session.interrupted_at.is_some(), "its turn was cut off");
+    state.live_session(id).unwrap().kill().expect("kill");
+}
+
 fn later(reading: Uptime, by: Duration) -> Uptime {
     let nanos = reading.saturating_sub(Uptime::from_nanos(0)) + by;
     Uptime::from_nanos(nanos.as_nanos() as u64)

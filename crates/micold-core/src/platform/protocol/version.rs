@@ -401,7 +401,10 @@
 /// And 129 → 130 for #2915's check of a worker's pod: `ClientMsg::CheckUnsavedWork` (sent only to a
 /// daemon announcing `unsaved-work/1`) and `OperationResult::UnsavedWork`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 130;
+/// And 130 → 131 for #2995's cut-off turn: `SessionSummary::{interrupted_at, state_since}`
+/// (defaulted fields; an older peer reads them as absent, so `MIN_COMPATIBLE_PROTOCOL_VERSION`
+/// stays at 97).
+pub const PROTOCOL_VERSION: u32 = 131;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;
