@@ -41,3 +41,41 @@ None.
 | Plan | 2 | design | f90cc6690e4f25b7268a4465ac4f457ebef4170a | 6dc4656dd2984e8fa6bd4625cea9ed6dd45bdca5:b759d34caf1265ea886c1256156e367b0ef9e5ce | CHANGES: 1 MAJOR, 2 MINOR (fixed; test-plan wording only, no new behavior claim) |
 | Plan | 3 | design | b1ea88d3c324aa0360f1be416e79b89ab2f7ec48 | c9f76ecc54a75589c722445eaf13e7e2887e4678:996e35a721c64d341e5c221ae32f6b72cd2d1233 | CHANGES: 1 MAJOR, 2 MINOR (all fixed, prose only: Layer column and test cases added to plan text, no behavior claim changed) |
 | Plan | 4 | design | - | - | SKIPPED: the user chose to merge after the prose fixes (2026-12-12); decisions Q1 to Q5 recorded verbatim, no review run |
+
+## Follow-ups (M9/M10, 2026-12-21)
+
+- Real daemon shutdown/rollout signal instead of treating every SIGTERM exit as a rollout (`supervision.rs`).
+- Daemon kill message so a stuck unit's second window kills the session (KillAndResume has no channel).
+- `context_tokens` / `context_full`: the daemon gets no structured usage today; stuck detection is idle-time only.
+- Units e2e has never run on kind; template-patch step not covered.
+- PR2: retire `scripts/autopilot/supervisor*.sh` and the coordinator skill "Wake and recover".
+
+## Units kind e2e: where it stands (2026-12-23, PR #2844)
+
+Script: `scripts/e2e-kind-units.sh`, step A runs inside the `coordinator` shard (`"units": "1"` in `scripts/ci-kube-shards.json`). B (stuck) and C (cleanup refusals) are not wired.
+
+- The kind CLI has no conversation to resume, so one kill makes the daemon's ladder run for real: resume after 10 s, after 30 s, give-up (daemon log, checked by timestamp in the script).
+- **Fixed in #2844:** the orchestrator read a daemon's sessions through the feed's watches (`watch.rs`), which ran only while a client was subscribed, so the ladder and `escalated` did nothing on an unattended orchestrator. `keep_units_watched` (directory.rs) now keeps a watch on every live unit's daemon; the e2e subscribes nobody.
+- **Fixed in #2844:** a unit row made by `create_session` had no `session_id`, and `UnitSupervisor` matches on it; `record_unit` now stores the session's id.
+- The daemon applies the give-up when the third crash's deferred respawn is due (~30 s later), not at the crash.
+- Follow-ups already in this ledger: real shutdown signal for rollouts, daemon kill message for the stuck second window, `context_tokens`/`context_full`.
+
+## Retiring the script supervisor: what the runtime covers (2026-12-23)
+
+Checked against `scripts/autopilot/supervisor*.sh` and the coordinator skill's *Recover*, *Route questions*, *Watcher* and "Wake and recover". Nothing was deleted: the table says why.
+
+| Script supervisor does | Built replacement | Covered |
+|---|---|---|
+| Restart a dead run, cap, escalate (`recover` restart rung, dead-cap) | Daemon ladder, backoff 10/30/90/270/600 s, 3-failure breaker, one `escalated` event (kind e2e step A) | yes |
+| Watch run status and wake on a change (`supervisor-watch.sh`) | Watches on every live unit's daemon, `stuck`/`escalated` events to the inbox | yes |
+| Nudge a stalled run (`nudge`) | `stuck` event after `stuck_after`; no nudge sent | event only |
+| Interrupt and resume a stuck run (`interrupt-resume`) | Second silent window: the orchestrator stops the session and starts it again at the ladder's backoff (PR #2875; in-process e2e) | yes |
+| Context cap: `/clear` then resume (`clear-resume`) | `context_full` event from the daemon's structured usage (PR #2875); no `/clear` and resume is sent | event only |
+| Route a run's questions up, answers down (`supervisor-route.sh`) | Coordinator question inbox (`messages`); the skill's script-mode rows (`R<n>.Q<k>`, banners, `AskUserQuestion`) are not replaced | partly |
+| Queue, touches, overlap, retry, owner (`supervisor.sh`, ledger) | Runtime task queue and `start_task` (M5, #2778) when the tool list has them; script mode has no other source | partly |
+| Close-out report, follow-ups, `safe-to-remove.sh`, `runs-of-parent.sh` | M10 cleanup/reset covers one unit's removal; the report, follow-up ledger and auto-remove rows have none | **no** |
+
+Update 2026-12-23 (PR #2875 merged): `context_full` and the stuck stop and restart are built. Retiring the scripts is **decided as a follow-up for the M20 and M5 work (coordinator, 2026-12-23), not part of M9 and M10**. Still without a replacement: question routing for script-mode rows (`supervisor-route.sh`, `R<n>.Q<k>` rows), queue/touches/overlap/retry/owner/ledger (M5 runtime queue tools), the close-out report, follow-up, `safe-to-remove.sh` and `runs-of-parent.sh`, `/clear` and resume on `context_full`, and the skill's script-mode text (M20). Delete `supervisor-recover.sh` and `supervisor-watch.sh` only together with that rewrite: the skill and `supervisor.sh` still call them.
+
+Before that update: a deletion would strand script mode ("supervise these issues") and the close-out report. To retire the scripts: build `context_full` (structured usage), the stuck second-window kill, and the skill rewrite that makes runtime mode the only one (M20), then delete.
+

@@ -1,0 +1,644 @@
+{
+  "app/sign-in.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/access/CopyField.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/access/EnrollmentTokens.tsx": {
+    "design-tokens/no-raw-spacing": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/access/OrchestratorUpstreams.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/access/Users.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    },
+    "design-tokens/no-raw-spacing": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/coordination/BoardColumn.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/coordination/BoardItem.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/coordination/BoardPane.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/coordination/ChildrenPane.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/coordination/CoordinatorPage.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/coordination/CoordinatorsSection.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/coordination/DecisionDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 4
+    }
+  },
+  "src/features/coordination/InboxPane.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/coordination/Mark.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/coordination/NewCoordinatorDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 4
+    }
+  },
+  "src/features/coordination/PrChip.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/coordination/ProjectKanbanGroup.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/coordination/QuestionCard.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/coordination/RunFirstDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/coordination/StartRefusal.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/coordination/WorkerPod.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/coordination/runs/RunCountBadge.tsx": {
+    "design-tokens/no-raw-spacing": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/coordination/runs/RunRow.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/coordination/runs/RunsView.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/fleet/AddDaemonDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 4
+    }
+  },
+  "src/features/fleet/DaemonConnections.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/fleet/DaemonSettingsSection.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/fleet/InterruptedTasks.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/fleet/NoticeBanner.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/fleet/ProvisionedDaemons.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/fleet/StartupScript.tsx": {
+    "design-tokens/no-raw-spacing": {
+      "count": 1
+    },
+    "design-tokens/no-raw-type": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/fleet/StartupScriptForm.tsx": {
+    "design-tokens/no-raw-type": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/fleet/StepProgress.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/platform/navigation/PlanUsageStatus.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/platform/navigation/QuickSwitcher.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/platform/navigation/StatusBar.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/platform/overview/Overview.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/platform/overview/OverviewCard.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 3
+    },
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/platform/settings/SectionIndex.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/platform/settings/SettingsPage.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/platform/shell/AppShell.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/platform/shell/ConnectionBanner.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/platform/shell/NavigationRail.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/platform/shell/ShortcutSheet.tsx": {
+    "design-tokens/no-raw-type": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/platform/shell/TopAppBar.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/platform/sidebar/LocationRow.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/platform/sidebar/Sidebar.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/platform/sidebar/TreeView.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    }
+  },
+  "src/features/review/ChangedFileList.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/review/ChangesView.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/review/DiffView.tsx": {
+    "design-tokens/no-raw-type": {
+      "count": 2
+    },
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/review/LineComments.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 2
+    },
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/review/ReviewBadges.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/review/ReviewBar.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/review/ReviewDrawer.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    },
+    "design-tokens/no-raw-spacing": {
+      "count": 1
+    },
+    "design-tokens/no-raw-type": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/BypassConfirmDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/ClaudeStateLine.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/sessions/ConfirmationHost.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/EndSessionDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/NewSessionDetails.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/NewSessionDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/sessions/NewSessionPicker.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/PickerRow.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/ProjectPromptGroup.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/PromptTemplateField.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/RenameDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 4
+    }
+  },
+  "src/features/sessions/SegmentedChoice.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/SessionContent.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/TerminalPanes.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/TextEntryDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 4
+    }
+  },
+  "src/features/sessions/attention/AttentionList.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/sessions/terminal/TerminalView.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/terminal/TerminalView.web.tsx": {
+    "design-tokens/no-raw-type": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/terminal/paste.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/AskCard.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/CommandPalette.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/Composer.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/sessions/transcript/LargeEditor.tsx": {
+    "no-restricted-imports": {
+      "count": 4
+    }
+  },
+  "src/features/sessions/transcript/PermissionCard.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/sessions/transcript/QuestionList.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/SessionChoiceChips.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/StatusPill.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/ToolCard.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/TranscriptHeader.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/TranscriptView.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/sessions/transcript/markdown/CodeBlock.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/markdown/Markdown.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/markdown/blocks.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/sessions/transcript/markdown/inline.tsx": {
+    "design-tokens/no-raw-type": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/trackers/GithubTokens.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/trackers/HeldTokens.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/trackers/JiraTokens.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/trackers/LabelMappingEditor.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/trackers/MigrationNotice.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/trackers/OrchestratorGithubTokens.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/AddProjectDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 4
+    }
+  },
+  "src/features/workspaces/DaemonEnvAllowlist.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/features/workspaces/EnvAllowlistEditor.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/EnvIncludeSettings.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/ForgetProjectDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/GitAuthorEditor.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/ListingPicker.tsx": {
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/features/workspaces/NewWorktreeDialog.tsx": {
+    "no-restricted-imports": {
+      "count": 4
+    }
+  },
+  "src/features/workspaces/OrchestratorProjects.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/ProjectCard.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/ProjectMcpGroup.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/ProjectRepositories.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/ProjectSettingsEditor.tsx": {
+    "no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/features/workspaces/setup/ProjectSetupDialog.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 4
+    }
+  },
+  "src/features/workspaces/setup/SetupTag.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/platform/api/ApiProvider.tsx": {
+    "no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/platform/spike/SpikeScreen.tsx": {
+    "design-tokens/no-raw-spacing": {
+      "count": 1
+    },
+    "design-tokens/no-raw-type": {
+      "count": 1
+    },
+    "no-restricted-imports": {
+      "count": 2
+    }
+  },
+  "src/ui/ConfirmDialog.tsx": {
+    "design-tokens/no-raw-spacing": {
+      "count": 1
+    }
+  },
+  "src/ui/SelectField.tsx": {
+    "design-tokens/no-raw-radius": {
+      "count": 1
+    }
+  }
+}

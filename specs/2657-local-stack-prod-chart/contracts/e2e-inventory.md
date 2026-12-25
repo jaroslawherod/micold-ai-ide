@@ -5,13 +5,15 @@ Spec: FR-014 to FR-017, SC-002, SC-003, SC-008. The rows are the spec's Inventor
 ## The job
 
 `kube-prod-e2e` stays one job name (`ci-complete` needs it; `local-stack-kind` is deleted from the workflow, `needs`, the verdict script and its test, the classify test and `.gitattributes`).
-A matrix `shard: [prod, local-a, local-b, upgrade-a, upgrade-b, upgrade-c]` (before T037: `[prod, local, upgrade]`) (M1 adds `prod` and `local`, M2 adds `upgrade`; M1 also has the temporary `proof` shard):
+A matrix `shard: [prod, local-a, local-b, local-c, local-d, upgrade-a, upgrade-b, upgrade-c]` (before T037: `[prod, local, upgrade]`) (M1 adds `prod` and `local`, M2 adds `upgrade`; M1 also has the temporary `proof` shard):
 
 | Shard | Script | Cluster | Rows |
 |---|---|---|---|
 | `prod` | `scripts/e2e-kind-prod.sh` | `micold-prod` (`deploy/kind/prod.yaml`: Envoy Gateway, Gateway API, CloudNativePG) | P1..P8 |
 | `local-a` (T037) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=a`) | `micold-local` (the script's own cluster and data mount) | S1..S4 (prelude steps), L01..L09, L11..L14, L16, L17, B3 |
 | `local-b` (T037) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=b`) | `micold-local` (its own new cluster) | L10, L15, B1, B2 |
+| `local-c` (BUG-2829) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=c`) | `micold-local` (its own new cluster, no static daemon, a coordinator) | L20, L21 |
+| `local-d` (BUG-2829) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=d`) | `micold-local` (its own new cluster, no static daemon, a coordinator; apart from `local-c` for the 25 minutes) | L22..L24 |
 | `upgrade-a` (M2, T037) | `scripts/e2e-kind-upgrade.sh` (`MICOLD_E2E_PART=a`) | `micold-local` (old stack, then the new one) | S5, M1..M7, M9 |
 | `upgrade-b` (T037) | `scripts/e2e-kind-upgrade.sh` (`MICOLD_E2E_PART=b`) | `micold-local` (old stack with state as its start, then the new one on copies) | M3b (the cases (b) and (c) of M3) |
 | `upgrade-c` (T037) | `scripts/e2e-kind-upgrade.sh` (`MICOLD_E2E_PART=c`) | `micold-local` (old stack with state as its start, then three seeded faults on copies) | M8 |
@@ -43,7 +45,7 @@ the workflow's matrix has a shard without a registry row or a registry shard wit
 | L04 | local | one sign-in command per daemon, each targeting `pod/micold-daemon-<i> -c daemon` (sidecar-specific: the target moved) |
 | L05 | local | every daemon container 4 CPU / 8Gi limits and 500m / 512Mi requests; the orchestrator none (the container list differs) |
 | L06 | local | the session probe against the daemon pod: every bullet of the spec's L06 with `kubectl exec pod/micold-daemon-0 -c daemon`; the "daemon restarts" step kills the daemon process of the pod's container (restart count rises, back online, stateless) |
-| L07 | local | marker row, orchestrator pod deleted, stack stopped (cluster kept), database pod deleted and rolled; marker and daemons still there; probe through fresh forwards on 18730/18731; **FR-015**: a daemon pod deleted returns under its name, online, with its volume content and without a new token |
+| L07 | local | marker row, orchestrator pod deleted, ~~stack stopped (cluster kept)~~ (no process to stop, BUG-2925), database pod deleted and rolled; marker and daemons still there; ~~probe through fresh forwards on 18730/18731~~ probe on the published ports, no forward, loopback only (BUG-2925); **FR-015**: a daemon pod deleted returns under its name, online, with its volume content and without a new token |
 | L08 | local | **SC-006**: `reusing cluster micold-local`; `up` at most 70 percent of L01 (the reuse ratio is asserted here, failing above 0.70); a dump under `<data>/dumps`, the daemons' under `<data>/daemon-pvc-<i>`, the orchestrator's under `<data>/orchestrator-pvc` |
 | L09 | local | a stopped node: `is stopped; starting it`; probe, daemons, marker |
 | L10 | local | cluster deleted, data kept: new cluster, no `reusing cluster`; probe, daemons, marker, daemon rows; **no new enrollment token used** (SC-005); the marker row and the projects come back from the dump written at `down` (restore at `up`), and a dump written by the CronJob is newer than the last 10 minutes |

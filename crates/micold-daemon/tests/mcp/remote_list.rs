@@ -14,15 +14,15 @@ use std::path::Path;
 use std::process::Command;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::git::GitRemote;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::workspaces::git::GitRemote;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")

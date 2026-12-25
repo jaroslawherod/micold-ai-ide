@@ -13,15 +13,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use micold_core::project::{Availability, Project};
-use micold_core::provider::{AiCliProvider, ClaudeProvider, CopilotProvider, PiProvider};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider, CopilotProvider, PiProvider};
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
 use uuid::Uuid;
 
 fn catalog_with_session(
@@ -281,7 +281,7 @@ fn archiving_a_session_always_writes_the_durable_provider_marker() {
         JsonFileStore::at(fresh.path().join("projects.json"))
             .save(&workspace)
             .unwrap();
-        let state = micold_daemon::state::DaemonState::new(Catalog::load(
+        let state = micold_daemon::platform::state::DaemonState::new(Catalog::load(
             Box::new(JsonFileStore::at(fresh.path().join("projects.json"))),
             Box::new(JsonFileSettingsStore::at(
                 fresh.path().join("settings.json"),

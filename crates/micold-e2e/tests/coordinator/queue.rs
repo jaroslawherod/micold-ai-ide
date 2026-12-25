@@ -1,20 +1,23 @@
 //! #2778 M5 (T057, US10, FR-060 to FR-069): a coordinator's task queue through its MCP tools on
 //! kind. It enqueues in order with an edge; `start_task` starts a worker at most once, also for two
 //! calls at once, and refuses by the queue's rules; the order is only a hint (a reorder starts
-//! nothing); a task whose unit ends settles and the coordinator gets one `capacity_free` (not
-//! doubled while unacknowledged) naming the startable tasks and no daemon; a cancelled task blocks
-//! its dependent with a `task_blocked` event. The gate-N and restart cases run on the SQL store in
-//! `crates/micold-daemon/tests/orchestrator/queue.rs`. The cases below the first
+//! nothing); a task whose worker is stopped is BLOCKED where it is, and ends when its unit is closed:
+//! the coordinator, refused for capacity before, gets one `capacity_free` (not doubled while
+//! unacknowledged) naming the startable tasks and no daemon; a cancelled task blocks its dependent with an `item_blocked` event. The
+//! gate-N and restart cases run on the SQL store in
+//! `crates/micold-orchestrator/tests/orchestrator/queue.rs` and in the stack spec
+//! `apps/client/e2e/stack/coordinator-queue.spec.ts` (gate of one worker). The cases below the first
 //! test are the gate of N and the orchestrator restart (`harness.rs`).
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
+use crate::board::{board, full, occupancy, set_limits, DefaultLimits};
 use crate::harness::{restart_orchestrator, GateOfOne};
+use crate::rig::{assert_no_daemon_names, end_workers, ready_on_both, refusal, Running};
 use crate::support::{claude_sessions_lock, Api, IDENTITY};
-use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 
 fn enqueue(coordinator: &Running<'_>, title: &str, after: Option<&str>) -> String {
     let mut args = json!({"project":"repo","title":title,"brief":"say hello"});
@@ -63,7 +66,7 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -137,11 +140,31 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
         }
     }
 
-    // FR-063, FR-066: the unit of `a` ends; `a` settles and one capacity_free arrives, naming the
-    // startable tasks and no daemon; nothing more while it is unacknowledged. `a` ends failed, so
-    // `b` (after it) is blocked and `c` runs: `zeta` is the task left to start, since an event goes
-    // out only to a coordinator with a startable task (FR-062).
+    // #2814 FR-036: the worktree of `a` is deleted, so its worker is stopped: `a` keeps its phase and
+    // is BLOCKED, and `b` (after it) still waits.
     let zeta = enqueue(&coordinator, "zeta", None);
+    coordinator
+        .tools
+        .call("delete_worktree", json!({"ref":unit}));
+    let stopped = row(&coordinator, &a);
+    assert_eq!(stopped["phase"], "plan", "{stopped}");
+    assert_eq!(stopped["blocks"], json!(["worker_stopped"]), "{stopped}");
+    assert_eq!(row(&coordinator, &b)["blocks"], json!([]));
+
+    // #2883: only a coordinator refused for capacity is told. PLAN's limit is what it holds now (`a`
+    // keeps its place), so the start of `zeta` is refused until `a` ends.
+    let (held, _) = occupancy(&board(&coordinator, &a).1, "plan");
+    let held = held.expect("a count of PLAN");
+    let _defaults = DefaultLimits(&api);
+    set_limits(&api, u32::try_from(held).expect("a small count"), 2);
+    let refused = coordinator.tools.result("start_task", json!({"task":zeta}));
+    assert_eq!(full(&refused), ("plan".to_owned(), held, held), "{refused}");
+
+    // FR-063, FR-066: the unit of `a` is closed; `a` ends and one capacity_free arrives, naming the
+    // startable tasks and no daemon; nothing more while it is unacknowledged. `a` ends failed, so `b`
+    // is blocked and `c` runs: `zeta` is the task left to start, since an event goes out only to a
+    // coordinator refused for capacity with a startable task (FR-062). What was told before the close
+    // is acknowledged.
     let inbox = coordinator.tools.call("read_inbox", json!({}));
     let seen: Vec<Value> = events(&inbox, "capacity_free");
     if !seen.is_empty() {
@@ -150,9 +173,9 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     }
     coordinator
         .tools
-        .call("delete_worktree", json!({"ref":unit}));
+        .call("close_unit", json!({"session": stopped["unit"]}));
     let free = api.until(
-        "a capacity_free event after the unit ended",
+        "a capacity_free event after the unit was closed",
         Duration::from_secs(30),
         || {
             let inbox = coordinator.tools.call("read_inbox", json!({}));
@@ -172,18 +195,18 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
         "not doubled: {inbox}"
     );
 
-    // FR-061: a cancelled task blocks the task that waits for it, with a task_blocked event.
+    // FR-061: a cancelled task blocks the task that waits for it, with an item_blocked event.
     let d = enqueue(&coordinator, "delta", None);
     let e = enqueue(&coordinator, "epsilon", Some(&d));
     coordinator.tools.call("cancel_task", json!({"task":d}));
     assert_eq!(row(&coordinator, &e)["blocks"], json!(["dependency"]));
     // The inbox also lists `beta`'s event, unacknowledged since `a` failed: wait for epsilon's.
     let blocked = api.until(
-        "a task_blocked event naming epsilon",
+        "an item_blocked event naming epsilon",
         Duration::from_secs(30),
         || {
             let inbox = coordinator.tools.call("read_inbox", json!({}));
-            let blocked = events(&inbox, "task_blocked");
+            let blocked = events(&inbox, "item_blocked");
             blocked
                 .iter()
                 .any(|ev| ev.to_string().contains(&e))
@@ -252,7 +275,7 @@ fn start_task_stops_at_the_gate_and_leaves_the_rest_queued() {
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
     let gate = GateOfOne::set(&api);
-    clone_on_both(&api);
+    ready_on_both(&api);
     let coordinator = Running::start(&cluster, &api, &format!("gate-{}", stamp()), &[IDENTITY]);
 
     let tasks: Vec<String> = (0..3)
@@ -297,7 +320,7 @@ fn an_orchestrator_restart_keeps_the_queue_and_starts_nothing() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let coordinator = Running::start(&cluster, &api, &format!("boot-{}", stamp()), &[IDENTITY]);
     let a = enqueue(&coordinator, "first", None);
     let b = enqueue(&coordinator, "second", Some(&a));

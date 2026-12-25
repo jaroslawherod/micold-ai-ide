@@ -1,0 +1,38 @@
+//! Coordination: coordinators, the board and its queue, units of work, messages and the merge gate.
+
+mod announce;
+pub mod area_backups;
+pub mod beside_store;
+pub mod board;
+pub mod board_sessions;
+pub mod board_sessions_store;
+pub mod board_store;
+pub mod coordinator_calls;
+pub mod coordinator_hooks;
+pub mod coordinator_pods;
+pub mod coordinator_runtime;
+pub mod coordinator_runtime_store;
+pub mod coordinators_store;
+pub mod decisions_store;
+pub mod holds;
+pub mod host_room;
+pub mod merge_gate;
+pub mod messages;
+pub mod messages_store;
+pub mod outbox;
+pub mod plan_comment;
+mod pod_ports;
+pub mod pr_monitors_store;
+pub mod pr_watch;
+pub mod queue;
+pub mod queue_store;
+pub mod reservations_store;
+pub mod start_flow;
+pub mod task_book;
+pub mod task_book_store;
+pub mod unit_supervision;
+pub mod units_store;
+pub(crate) mod worker_calls;
+pub mod worker_loss;
+pub mod worker_pods;
+pub mod worker_pods_store;

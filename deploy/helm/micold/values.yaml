@@ -4,7 +4,7 @@
 
 image:
   # The orchestrator image: the `micold-daemon` binary on distroless cc, UID 65532
-  # (Dockerfile.orchestrator).
+  # (packaging/orchestrator/Dockerfile).
   repository: ghcr.io/jaroslawherod/micold-orchestrator
   # Empty means the chart's appVersion.
   tag: ""
@@ -63,6 +63,10 @@ provisioner:
     # Seconds a coordinator's daemon may stay unlinked before its pod is lost; past it the pod is
     # replaced and the coordinator's session briefed from the orchestrator's records (#2460).
     relinkSeconds: 180
+    # What a coordinator's daemon unlinked for longer than that is (BUG-2829): `replace`, its pod is
+    # lost as above; `keep`, it is waited for as long as its DaemonInstance exists and its volume holds
+    # its certificate, and its workers stay running, however long. A pod that never links again then waits for its owner.
+    onUnlinked: replace
 
 # The daemon listener (#2689): rendered with provisioner.enabled and backend crd; `false` with that
 # combination fails the render.
@@ -79,6 +83,9 @@ listener:
   # A Secret with key `ca.crt`: the orchestrator CA the listener trusts on the enroll Service;
   # empty trusts the system roots only.
   caSecret: ""
+  # true: a claim made again finds its old directory (the local stack's `micold-instances` class,
+  # BUG-2829), so the listener does not take it for an emptied volume; the pod's identity check does.
+  volumesPersist: false
 
 # DaemonTemplate objects, one per entry (backend crd). Empty image: the release's daemon image.
 daemonTemplates:
@@ -93,7 +100,7 @@ daemonTemplates:
     allowedSecrets: []
     # Extra environment of the daemon container, a list of {name, value}; empty uses daemons.env (#2722).
     env: []
-    maxInstances: 4
+    maxInstances: 10
     # Instances of this template that roll out a template change at once (#2794); the rest wait.
     rolloutConcurrency: 1
 
@@ -113,6 +120,12 @@ orchestrator:
     # true: bind every pod address instead of loopback (#1733 M2). The orchestrator then refuses
     # to start unless orchestrator.auth.config configures a sign-in provider (FR-016).
     bindAll: false
+    # Not 0: a relay container in the orchestrator pod listens on relayPort and carries it to the API on
+    # loopback, and a NodePort Service publishes it on this port of the node. For a local cluster that
+    # publishes the node port on the host's loopback (the local stack): every pod in the cluster reaches
+    # it too, with the API's token check. Not with bindAll, without enabled, or with networkPolicy.enabled.
+    nodePort: 0
+    relayPort: 8732
   auth:
     # The [auth] table of the orchestrator's daemon.toml, without its header; subtables in full,
     # `[auth.providers.github]` (#1733 M2): sign-in
@@ -126,7 +139,7 @@ orchestrator:
   # Origins allowed to open /api/ws: one `--allow-origin` each.
   allowOrigins: []
   # Extra environment of the orchestrator container, a list of {name, value} (tests only, #2126:
-  # ci/local-fakes.yaml sets MICOLD_GITHUB_API_URL to the fake GitHub).
+  # deploy/environments/local/fakes.yaml sets MICOLD_GITHUB_API_URL to the fake GitHub).
   env: []
   # The signing key set (#1740): a Secret with `signing-key.pem`, mounted read-only at
   # /etc/micold/signing and named by `signing_key_file`. "" lets the orchestrator generate one.
@@ -188,6 +201,11 @@ orchestrator:
       fastPathLabel: fast-path
       # Whether a pull request without any check counts as green.
       noChecksGreen: false
+      # Whether the daemon starts the next queued task by itself when its project's board has room
+      # (#2910).
+      autoStart: false
+      # The most tasks of one project waiting in PLAN for IMPLEMENT before auto-start stops. 1 to 100.
+      maxWaitingInPlan: 1
 
 link:
   # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
@@ -329,12 +347,12 @@ cloudnativepg:
     storageClass: ""
 
 hostData:
-  # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,
-  # orchestrator/, daemon-<i>/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
+  # A directory on the (single) node holding the state as hostPath subdirectories: postgres/ and
+  # orchestrator/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
   path: ""
-  # #2657: true binds the chart's own claims (the orchestrator's `<release>-data` and each daemon's
-  # `daemon-<release>-daemon-<i>`) to `orchestrator-pvc/` and `daemon-pvc-<i>/` of `path` with static
-  # PersistentVolumes of class `micold-hostdata` (set the claims' storageClass to it). Needs `path`.
+  # #2657: true binds the chart's own claim (the orchestrator's `<release>-data`) to
+  # `orchestrator-pvc/` of `path` with a static PersistentVolume of class `micold-hostdata` (set the
+  # claim's storageClass to it). Needs `path`.
   bindClaims: false
   # #2657: with `path` and cloudnativepg.enabled, a CronJob dumps the database every 10 minutes
   # into `<path>/dumps/app-<UTC time>.dump` (newest 6 kept), which the local stack restores into a
@@ -342,58 +360,14 @@ hostData:
   dump:
     enabled: false
 daemons:
-  # How the daemons run (#2492: `pod` is the default; `sidecar` goes in a later release). `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
-  # M5, FR-021). `pod` (#2456): a StatefulSet `<release>-daemon` of `count` pods, each with its own
-  # PVC, dialling the link Service over mTLS with a certificate from the enrollment listener. It
-  # needs `link.enabled`, `orchestrator.enroll.enabled`, `enroll.*` and `image` below.
-  mode: pod
-  # Sidecar containers or StatefulSet replicas.
-  count: 0
-  # `pod` mode: the PVC each pod gets from volumeClaimTemplates for its daemon directory.
-  storage:
-    size: 10Gi
-    # Empty uses the cluster's default StorageClass.
-    storageClass: ""
-  # `pod` mode: how a pod gets its client certificate. It runs `micold-daemon enroll` once, while it
-  # has none.
-  enroll:
-    # A Secret with one one-time token per daemon, key `token-<ordinal>` (`token-0`, `token-1`, ...),
-    # made in Settings > Daemons.
-    tokenSecret: ""
-    # The SHA-256 of the orchestrator CA certificate (64 hex characters) the daemons pin.
-    caSha256: ""
-  # true seeds a demo project with a worktree and two sessions (tests only, BUG-2093); false: an empty catalog.
-  demo: false
-  # `[session.start_gate] mode` seeded into each daemon.toml: `warn` or `block`; empty keeps the
-  # daemon's default (`warn` until M5 of #2286 switches it to `block`, #2449). Tests only: ci/e2e.yaml
-  # keeps pinning `warn`, since the e2e suites run sessions side by side on one daemon and are not testing the cap.
-  startGateMode: ""
-  # `[session.start_gate] max_load` seeded into each daemon.toml, as a string ("1000000.0"); empty
-  # keeps the daemon's default, its core count (#2778). Tests only: a daemon reads the whole host's
-  # load average, so on a shared CI runner the load of everything else there refuses its starts.
-  startGateMaxLoad: ""
-  # Extra environment of each daemon container, a list of {name, value} (tests only, #2115:
-  # ci/local-fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
+  # Daemons are provisioned pods, added through the client (provisioner); these are their defaults.
+  # Extra environment of each provisioned daemon's container, a list of {name, value} (tests only,
+  # #2115: deploy/environments/local/fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
   env: []
-  # Extra environment of one daemon container, by its index as a string: {"2": [{name, value}]}
-  # (tests only, #2126 M7: ci/tokens.yaml makes daemon 2 announce an older capability set).
-  envByIndex: {}
-  # Requests and limits of every daemon container, sidecar or pod (#2317), and of no other container (the
-  # orchestrator's are the top-level `resources`). A key set to null removes it (a request removed
-  # while its limit stays becomes equal to the limit).
-  resources:
-    requests:
-      cpu: 500m
-      memory: 512Mi
-    limits:
-      cpu: "4"
-      memory: 8Gi
-  # The daemon sidecars' image. It needs `git` and ca-certificates (adding a project by GitHub URL
-  # clones it): Dockerfile.orchestrator `--target daemon`. Empty: the orchestrator image, which has
-  # no git, so such clones fail.
+  # The daemon image. It needs a shell, `git` and ca-certificates (the enroll step, and adding a
+  # project by GitHub URL, which clones it): packaging/orchestrator/Dockerfile `--target daemon`. Empty: the
+  # orchestrator image, which has none of them.
   image: ""
-  # sh and git for files/seed-catalog.sh.
-  seedImage: docker.io/alpine/git:v2.54.1@sha256:f662909590ca05cad0928f1ff3957043b3cfd9e880af05a6318206e5a0a00f14
 
 ops:
   # The orchestrator's ops listener: `--ops-addr=0.0.0.0:<port>`, a Service on that port and the
@@ -412,21 +386,23 @@ web:
   containerPort: 8080
   service:
     port: 80
+    # Not 0: the Service is of type NodePort, on this port of the node. Not with networkPolicy.enabled.
+    nodePort: 0
 
 # Requests and limits for the orchestrator container.
 resources: {}
 
-# Test support (#1981/#1985); set only by ci/*.yaml and the e2e harness, never in production.
+# Test support (#1981/#1985); set only by deploy/environments/e2e/ and the e2e harness, never in production.
 testDaemon:
   # true: a second container in the orchestrator pod, the same image running
   # `micold-daemon e2e-link idle`, sharing /run/micold so the suites can `kubectl exec` link
-  # verbs against the orchestrator's socket (ci/e2e.yaml).
+  # verbs against the orchestrator's socket (deploy/environments/e2e/micold.yaml).
   enabled: false
 
 testing:
   corruptRegistry:
     # true: a digest-pinned busybox init container writes an invalid orchestrator/registry.json
-    # into the data volume, so the pod must refuse to start (ci/corrupt-registry.yaml).
+    # into the data volume, so the pod must refuse to start (deploy/environments/e2e/corrupt-registry.yaml).
     enabled: false
   # One deliberately wrong manifest for the harness's seeded-breakage matrix (SC-003), set with
   # `--set testing.breakage=<v>`: none | command | user | volume | dataDir | opsPort.

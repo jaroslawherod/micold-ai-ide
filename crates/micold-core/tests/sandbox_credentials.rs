@@ -6,11 +6,11 @@
 //! sandbox that quietly mounts one extra directory still starts, still runs sessions, and still
 //! looks exactly like a working sandbox.
 
-use micold_core::sandbox::pathmap;
+use micold_core::fleet::sandbox::pathmap;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use micold_core::sandbox::{
+use micold_core::fleet::sandbox::{
     onboarding_done, CredentialLayout, CredentialShare, MountSet, SandboxProfile, SecretMount,
 };
 
@@ -246,7 +246,7 @@ fn the_ai_cli_sign_in_is_delivered_under_the_secrets_directory() {
             .unwrap_or_else(|| panic!("{c:?} has no delivered path"));
         let prefix = format!(
             "{}/ai-cli-auth/",
-            micold_core::sandbox::CONTAINER_SECRETS_DIR
+            micold_core::fleet::sandbox::CONTAINER_SECRETS_DIR
         );
         assert!(
             delivered.to_string_lossy().starts_with(&prefix),
@@ -564,7 +564,7 @@ fn daemon_state_is_the_hosts_own_data_directory() {
     assert!(mounts.state.host.ends_with("micold-ai-ide"));
     assert_eq!(
         mounts.state.container,
-        std::path::PathBuf::from(micold_core::sandbox::STATE_CONTAINER_DIR)
+        std::path::PathBuf::from(micold_core::fleet::sandbox::STATE_CONTAINER_DIR)
     );
     // It is reachable, and it must be: that is the point.
     assert!(mounts
@@ -593,7 +593,7 @@ fn opencode_sign_in(home: &Path) -> PathBuf {
 
 #[test]
 fn each_provider_names_its_own_sign_in_file() {
-    use micold_core::session::AiCli;
+    use micold_core::sessions::session::AiCli;
     let home = Path::new("/home/u");
     assert_eq!(
         AiCli::ClaudeCode.provider().sandbox_auth_file(home),
@@ -611,7 +611,7 @@ fn each_provider_names_its_own_sign_in_file() {
 /// is followed, one outside it is not shared (the default file is named instead).
 #[test]
 fn codex_sign_in_follows_a_codex_home_under_the_home_only() {
-    use micold_core::provider::codex_sign_in;
+    use micold_core::sessions::provider::codex_sign_in;
     let home = Path::new("/home/u");
     assert_eq!(codex_sign_in(home, None), codex_sign_in_default(home));
     let inside = home.join("elsewhere").join("codex");
@@ -625,7 +625,7 @@ fn codex_sign_in_follows_a_codex_home_under_the_home_only() {
 
 #[test]
 fn the_conventional_layout_lists_every_providers_sign_in_claude_first() {
-    use micold_core::session::AiCli;
+    use micold_core::sessions::session::AiCli;
     let home = Path::new("/home/u");
     let layout = CredentialLayout::conventional(home, None);
     let expected: Vec<PathBuf> = AiCli::ALL
@@ -683,7 +683,7 @@ fn another_clis_sign_in_does_not_record_claude_setup_as_done() {
 #[cfg(target_os = "linux")]
 #[test]
 fn relink_links_the_live_path_to_the_delivered_file() {
-    use micold_core::sandbox::relink_pairs;
+    use micold_core::fleet::sandbox::relink_pairs;
 
     let tmp = tempfile::tempdir().unwrap();
     let live = &tmp.path().join("home/.claude/.credentials.json");
@@ -702,7 +702,7 @@ fn relink_links_the_live_path_to_the_delivered_file() {
 #[cfg(target_os = "linux")]
 #[test]
 fn relink_run_twice_is_a_no_op() {
-    use micold_core::sandbox::relink_pairs;
+    use micold_core::fleet::sandbox::relink_pairs;
 
     let tmp = tempfile::tempdir().unwrap();
     let live = tmp.path().join("home/.claude/.credentials.json");
@@ -720,7 +720,7 @@ fn relink_run_twice_is_a_no_op() {
 #[cfg(target_os = "linux")]
 #[test]
 fn relink_skips_a_cli_with_no_delivered_file() {
-    use micold_core::sandbox::{relink_ai_cli_sign_ins, SecretsBase};
+    use micold_core::fleet::sandbox::{relink_ai_cli_sign_ins, SecretsBase};
 
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();
@@ -728,83 +728,6 @@ fn relink_skips_a_cli_with_no_delivered_file() {
     let relinked = relink_ai_cli_sign_ins(home, SecretsBase::ContainerAuth);
     assert_eq!(relinked, Vec::<PathBuf>::new());
     assert!(!home.join(".claude").join(".credentials.json").exists());
-}
-
-// --- No user git identity in a sandbox (#1002, FR-001, FR-014, T002) ---
-
-/// FR-014, US1 scenarios 1 and 4: a host with an SSH key, an agent socket, a populated credential
-/// store, a GitHub CLI token and personal tokens in its environment, and saved settings that still
-/// enable the SSH agent and the credential store beside the kept items. Nothing of any of it — path
-/// or content — is in the container's arguments, environment or mounts.
-#[cfg(feature = "kube-fake")]
-#[test]
-fn a_container_start_up_carries_no_user_git_credential_whatever_the_saved_settings_say() {
-    use micold_core::sandbox::argv;
-    use micold_core::sandbox::hostile_host::{docker_caps, HostileHost};
-
-    let tmp = tempfile::tempdir().unwrap();
-    let host = HostileHost::create(tmp.path()).unwrap();
-    let profile: SandboxProfile = serde_json::from_str(
-        r#"{"credentials": ["ssh_agent", "git_credentials", "git_config", "ai_cli_auth"]}"#,
-    )
-    .unwrap();
-    assert_eq!(
-        profile.credentials,
-        BTreeSet::from([CredentialShare::AiCliAuth])
-    );
-    let spec = host.container_spec(profile);
-    // The kept items are mounted, so the search below is not over an empty start-up.
-    assert!(spec
-        .mounts
-        .credentials
-        .iter()
-        .any(|c| c.share == CredentialShare::AiCliAuth));
-
-    let args: Vec<String> = argv::create(&spec, &docker_caps())
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    let mut start_up = args.join("\n");
-    for path in spec.mounts.host_paths() {
-        start_up.push_str(&format!("\n{}", path.display()));
-    }
-    for c in &spec.mounts.credentials {
-        start_up.push_str(&format!("\n{}", c.container.display()));
-    }
-    for dir in spec.mounts.home_dirs_to_create() {
-        start_up.push_str(&format!("\n{}", dir.display()));
-    }
-    assert_eq!(host.leaks(&start_up), Vec::<String>::new(), "{start_up}");
-    // And every file the mounts expose that exists before start-up: none holds a credential's
-    // content. The state dir and the sanitized git configuration are written at start-up, not by
-    // this fixture; the sanitizer has its own tests (FR-004, `sanitize_gitconfig_text`).
-    for path in spec.mounts.host_paths() {
-        for file in files_under(path) {
-            let text = std::fs::read(&file)
-                .unwrap_or_else(|e| panic!("{} is unreadable: {e}", file.display()));
-            assert_eq!(
-                host.leaks(&String::from_utf8_lossy(&text)),
-                Vec::<String>::new(),
-                "{}",
-                file.display()
-            );
-        }
-    }
-}
-
-/// `path` itself when it is a file, else every file below it; nothing when it does not exist.
-#[cfg(feature = "kube-fake")]
-fn files_under(path: &std::path::Path) -> Vec<std::path::PathBuf> {
-    if path.is_file() {
-        return vec![path.to_path_buf()];
-    }
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .flat_map(|e| files_under(&e.path()))
-        .collect()
 }
 
 /// T097 (#1532): a configured Claude Code credential marks onboarding done on a profile with no

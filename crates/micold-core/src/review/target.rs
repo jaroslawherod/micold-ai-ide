@@ -1,7 +1,7 @@
 //! Which running session receives a review prompt (feature 482, research R5).
 
-use crate::clock::Uptime;
-use crate::session::SessionId;
+use crate::platform::clock::Uptime;
+use crate::sessions::session::SessionId;
 
 /// The candidate most recently active: the largest `Uptime`, ties broken by the larger
 /// `SessionId`; `None` when no session of the entry runs (data-model `pick_target`).

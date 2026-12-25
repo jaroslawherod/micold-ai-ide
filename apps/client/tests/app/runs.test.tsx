@@ -3,7 +3,7 @@ import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import Index from "../../app/(app)/index";
 import { localeStore } from "../../src/i18n/localeStore";
-import { resetSidebarState } from "../../src/features/sidebar/sidebarState";
+import { resetSidebarState } from "../../src/features/platform/sidebar/sidebarState";
 import { loadPage } from "../support/mockRouter";
 import { renderWithApi } from "../support/renderWithApi";
 

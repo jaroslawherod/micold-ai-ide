@@ -4,12 +4,12 @@
 
 use crate::support;
 
-use micold_core::session::SessionId;
-use micold_daemon::framer::Framer;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::sessions::framer::Framer;
 use support::DrivenTerm;
 
 /// The visible text of a full frame (rows in order), for content assertions.
-fn frame_text(frame: &micold_core::protocol::grid::GridFrame) -> String {
+fn frame_text(frame: &micold_core::platform::protocol::grid::GridFrame) -> String {
     let mut lines: Vec<_> = frame.lines.iter().collect();
     lines.sort_by_key(|l| l.id.0);
     lines

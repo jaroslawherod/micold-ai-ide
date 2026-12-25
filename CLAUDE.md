@@ -16,6 +16,13 @@ a paragraph over a bulleted essay, when either communicates the same information
 Do not reply in a finished cloud thread to ask a follow-up: after more than an hour idle, one reply
 re-writes the whole cache. Ask in the project chat, or start a fresh thread.
 
+## UI changes: follow the design rules
+
+Any change under `apps/client/src` that alters how something looks follows
+[docs/development/ui-design-rules.md](docs/development/ui-design-rules.md) (layout L1 Focus, theme A): tokens
+only, no raw colours, sizes, radii or off-scale spacing. Plan it with the `ui-design` skill and review it
+with `ui-review`; speckit-autopilot runs both when `scripts/autopilot/visual-change.sh` exits 0.
+
 ## Reporting an issue: load `autopilot-issue` first
 
 Mandatory for every issue you file, edit or report, whatever the reason (a bug found mid-task, a
@@ -64,7 +71,7 @@ for the new model, which costs more than it saves.
 - **Re-review rounds** (round 2+ of a spec, plan, tasks or diff review) and **conformance checks**:
   `model: "sonnet"`. First-round artifact reviews pass `model: "opus"` explicitly.
 - **Forked skills** already set `context: fork` + `model: sonnet` in their frontmatter:
-  `speckit-analyze`, `speckit-bugfix-verify`, `speckit-tdd-verify`. They see only
+  `speckit-analyze`, `speckit-bugfix-verify`, `speckit-tdd-verify`, `ui-design`, `ui-review`. They see only
   their arguments, so pass paths and what to check. A spec-kit upgrade regenerates the `speckit-*`
   files; re-add those three lines afterwards.
 - **Stay on the session model** for writing specs and plans, debugging, architecture, and
@@ -84,13 +91,13 @@ whose use is not obvious from that:
   targeted test, the touched crate's tests, the changed scripts' suites).
 - `mise run check` — `cargo check --workspace`: no linking, so it is the fast loop while editing.
   `mise run test`/`mise run gate` link the test executables of every crate; a
-  whole-workspace test run is heavy on disk and I/O. Iterate with `mise run check` or a single targeted test (`scripts/build-lock.sh cargo test
+  whole-workspace test run is heavy on disk and I/O. Iterate with `mise run check` or a single targeted test (`scripts/dev/build-lock.sh cargo test
   -p <crate> <test_name>`, or `mise run test-core` for the core crate); leave the `--workspace`
   test run to CI. See `docs/development/shared-build.md`.
 - `mise run test-core` — test only the render-free core (`cargo test -p micold-core
   --all-targets`); no GUI, so it is much faster for logic-only changes.
 - `mise run image` — build the `:dev` sandbox image from the working tree; `mise run test-sandbox`
-  then runs the real-runtime sandbox suite against it (both crates, release, one at a time). Those
+  then runs the real-runtime basic-image tests against it (release, one at a time). Those
   tests are off by default, so `mise run test` does not need a container runtime installed.
 - `mise run duplication` — fail when code duplication passes its budget (jscpd, similarity-rs); not
   in the gate. See `docs/development/duplication.md`.
@@ -137,7 +144,7 @@ distinctive literal) and reuse or extend a match. Copying a block and editing it
 
 ## One target directory, one build at a time
 
-`mise run` builds share `target-shared/` beside the main checkout (`scripts/build-lock.sh
+`mise run` builds share `target-shared/` beside the main checkout (`scripts/dev/build-lock.sh
 --print-target-dir`); a bare `cargo` in a worktree builds into a private `target-shared/` beside the
 worktree instead. Expect to wait behind another worktree's build (`Blocking waiting for file lock`)
 and leave it that way — never point `CARGO_TARGET_DIR` somewhere private. `MICOLD_NO_BUILD_LOCK=1`
@@ -146,7 +153,7 @@ skips the git-dir lock for a one-off run. When disk is short, use the `reclaim-d
 
 ## Merging and shared shells
 
-- Run `scripts/premerge-check.sh <ledger> <pr>` before arming `wait-merge.sh`; act on its `reason=`.
+- Run `scripts/autopilot/premerge-check.sh <ledger> <pr>` before arming `wait-merge.sh`; act on its `reason=`.
 - `gh` unauthenticated: `gh auth status`, retry once. Confirm a merge in `git log origin/main`.
 - Red CI: triage it as code, flaky or infra first; infra goes to the parent as `blocked`.
 - A new `docs/` page needs its `docs/SUMMARY.md` entry; i18n keys are dotted (`signin.title`).

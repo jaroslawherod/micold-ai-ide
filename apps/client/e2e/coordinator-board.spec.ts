@@ -6,11 +6,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { boardColumn, boardTask, BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, seedBoard, signIn } from "./helpers";
 
-async function open(page: Page): Promise<void> {
+/** Signs in and creates the coordinator; `kanban` opens its Kanban tab (the page opens on Chat, #2890). */
+async function open(page: Page, kanban = true): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page);
   await createCoordinator(page, "board-c");
+  if (kanban) await page.getByTestId("coordinator-tab-kanban").click();
 }
 
 const count = (page: Page, phase: string) => page.getByTestId(`${boardColumn(phase)}-count`);
@@ -22,13 +24,19 @@ test("every phase is a column with its count, limit and marks; every item names 
   await seedBoard(page);
   await expect(count(page, "todo")).toHaveText("3");
   await expect(count(page, "plan")).toHaveText("2/3");
-  await expect(count(page, "implement")).toHaveText("1/1");
-  await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Full");
-  await expect(count(page, "ci")).toHaveText("4/6");
+  await expect(count(page, "implement")).toHaveText("5/1");
+  await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Over the limit");
+  await expect(count(page, "ci")).toHaveText("6/6");
+  await expect(page.getByTestId(`${boardColumn("ci")}-mark`)).toContainText("Full");
   await expect(page.getByTestId(`${boardColumn("ci")}-paused`)).toHaveText("1 paused");
-  await expect(count(page, "review_ship")).toHaveText("1/10");
+  await expect(count(page, "review_ship")).toHaveText("8/10");
   await expect(page.getByTestId("task-wait-p1")).toContainText("Paused: waits for a free place in Implement");
-  await expect(page.getByTestId("task-wait-p8")).toContainText("Paused: waits for task p4");
+  await expect(page.getByTestId("task-wait-p8")).toContainText("Waits for: task p4, which is on hold");
+  await expect(page.getByTestId("task-wait-q0")).toContainText("Waits for the owner's approval");
+  await expect(page.getByTestId("task-wait-q1")).toContainText("Waits for a review on GitHub");
+  await expect(page.getByTestId("task-wait-q2")).toContainText("A rule on GitHub holds the merge");
+  await expect(page.getByTestId("task-wait-q3")).toContainText("GitHub refused the merge");
+  await expect(page.getByTestId("task-wait-q4")).toContainText("The pull request is still a draft");
   await expect(page.getByTestId("task-block-p2-question")).toContainText("Blocked: its worker waits for an answer");
   await expect(page.getByTestId("task-fast-path-p3")).toBeVisible();
   await expect(page.getByTestId("task-issue-p3")).toHaveText("Issue a #7");
@@ -68,14 +76,40 @@ test("the user reorders and cancels in TODO with the keyboard alone; nothing sta
   await expect(count(page, "plan")).toHaveText("0/3");
 });
 
+test("a start refused for the project's access says what is missing and where to set it (#2816)", async ({ page, context }) => {
+  await open(page);
+  const missing = [{ item: "token", repository: "app", reason: "cannot_push", names: ["org"] }, { item: "author" }];
+  await pushChange(page, boardTask("a", "todo", 0, { start_refusal: { project: "app", missing } }));
+  const refusal = page.getByTestId("task-refusal-a");
+  await expect(refusal).toContainText("Not started");
+  await expect(refusal).toContainText("app: the GitHub token org cannot push to it.");
+  await expect(refusal).toContainText("No Git author");
+  const result = await new AxeBuilder({ page }).include('[data-testid="task-refusal-a"]').withRules(["color-contrast", "link-name"]).analyze();
+  expect(result.violations.map((v) => v.id)).toEqual([]);
+  // The guide opens beside the board; its page is not needed here.
+  await context.route("https://jaroslawherod.github.io/**", (route) => route.fulfill({ body: "guide" }));
+  const guide = context.waitForEvent("page");
+  await refusal.getByRole("link", { name: "Set the Git author of a daemon" }).focus();
+  await page.keyboard.press("Enter");
+  expect((await guide).url()).toContain("#git-author-of-a-session");
+  await refusal.getByRole("link", { name: "Open the project's settings" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("settings-body-projects")).toBeVisible();
+  await page.goBack();
+  // The next start goes through: the item moves on and the reason is gone.
+  await pushChange(page, boardTask("a", "plan", 0));
+  await expect(page.getByTestId("task-a")).toBeVisible();
+  await expect(page.getByTestId("task-refusal-a")).toHaveCount(0);
+});
+
 test("on a phone one column shows at a time, behind a selector with the counts", async ({ page }) => {
   await open(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId("coordinator-tab-board").click();
+  await page.getByTestId("coordinator-tab-kanban").click();
   await seedBoard(page);
   await expect(page.getByTestId(boardColumn("todo"))).toBeVisible();
   await expect(page.getByTestId(boardColumn("ci"))).toHaveCount(0);
-  await page.getByRole("radio", { name: "CI 4/6" }).click();
+  await page.getByRole("radio", { name: "CI 6/6" }).click();
   await expect(page.getByTestId("task-p4")).toBeVisible();
   await expect(page.getByTestId(boardColumn("todo"))).toHaveCount(0);
   // Nothing sticks out of a phone.
@@ -115,4 +149,16 @@ test("a limit set in Settings holds on the board, and the default comes back", a
   await page.getByTestId("coordinator-row-board-c").click();
   await expect(count(page, "implement")).toHaveText("2/1");
   await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Over the limit");
+});
+
+test("Chat and Kanban are tabs at every width, and the page keeps the one chosen (#2890)", async ({ page }) => {
+  await open(page, false);
+  await expect(page.getByTestId("coordinator-chat")).toBeVisible();
+  await expect(page.getByTestId("coordinator-board")).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
+  await expect(page.getByTestId("coordinator-chat")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByTestId("coordinator-row-board-c").click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
 });

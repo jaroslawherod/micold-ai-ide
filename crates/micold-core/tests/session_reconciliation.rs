@@ -17,10 +17,10 @@
 //! the requirement, and the rules below are worth stating precisely because the real
 //! implementation has to satisfy them too.
 
-use micold_core::session::{
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::workspace::Workspace;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;
@@ -247,7 +247,8 @@ fn a_marked_archived_transcript_is_never_reconstructed_even_with_an_empty_store(
 /// Materialise a Copilot conversation: the per-cwd index Copilot keeps for its own picker, plus
 /// the session directory whose `events.jsonl` is what "a conversation was recorded" means.
 fn write_copilot_conversation(config_dir: &Path, cwd: &Path, ids: &[Uuid]) {
-    let hashed = micold_core::protocol::hashing::sha256_hex(cwd.to_string_lossy().as_bytes());
+    let hashed =
+        micold_core::platform::protocol::hashing::sha256_hex(cwd.to_string_lossy().as_bytes());
     let index_dir = config_dir.join("sidebar-sessions-state");
     std::fs::create_dir_all(&index_dir).unwrap();
     let listed = ids
@@ -522,7 +523,7 @@ fn a_discovered_pi_session_reads_unknown_and_touches_nothing() {
     assert_eq!(sessions[0].provider, AiCli::Pi);
     assert_eq!(
         sessions[0].activity,
-        micold_core::protocol::messages::ActivitySignal::Unknown,
+        micold_core::platform::protocol::messages::ActivitySignal::Unknown,
         "an unsupervised session has no activity signal, and says so"
     );
     assert_eq!(

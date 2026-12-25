@@ -1,0 +1,135 @@
+flow: bugfix
+issue: 2600
+slug: adopt-orphaned-worktree
+input: "Bugfix 2600: re-adopt path only (reproduce and hardening shipped in PR #2868)"
+labels:
+  - "in-progress"
+  - "flow:bug"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-xnw6jy
+started: 2026-12-23
+phase: bugfix
+next_step: "review A round 2 on the fix diff (prompt: /tmp/scratch-2600/review-A-round2-prompt.txt; round 1 snapshot in reviews), record it, fill @@RA@@ in pr-body, then the PR"
+prs: []
+milestones:
+  - id: M4
+    tasks: T042-T051
+    tier: full
+    deliverable: adopt_worktree records a parent for an orphaned worktree once the user confirms it in the web client
+    state: running
+tasks:
+  - id: BF
+    unit: Bugfix 2600
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: speckit-bugfix-verify
+        status: run
+        result: "consistent after 2 fixes (target_gone against conflict; tests for session depths and a failed write)"
+  - id: T042-T051
+    unit: Milestone M4
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "fmt, clippy (core, daemon, all targets)"
+        status: run
+        result: green
+      - gate: "tests: core lib and main, daemon lib, mcp, mcp_audit_log, orchestrator ws_confirmations"
+        status: run
+        result: "green; 2 settings tests of core fail only because the container runs as root"
+      - gate: "client and protocol typecheck, ConfirmationHost, confirmations and i18n jest suites"
+        status: run
+        result: green
+      - gate: "api-types --check, supervisor-ownership.test.sh, check-doc-set-complete"
+        status: run
+        result: green
+      - gate: scoped-gate.sh
+        status: excluded
+        reason: "core changed, so it runs the whole workspace; CI does"
+      - gate: "Playwright screenshots, real-runtime sandbox"
+        status: excluded
+        reason: "on demand only (#2475); one more line in an existing dialog"
+decisions:
+  - id: D1
+    phase: bugfix
+    question: may a parent be recorded for a worktree that has none
+    answer: yes, only on the user's explicit order; orphans are never adopted otherwise
+    by: user
+    evidence: "relayed by the orchestrator from the decision card, 2026-12-23; specs/1857-worktree-parent/bugs/BUG-2600.md#Decision"
+  - id: D2
+    phase: bugfix
+    question: what happens to stored depths, and does the agent_parent role rule apply
+    answer: depths of the worktree, its live descendants and their sessions move, the limit binds the deepest; the rule does not apply because the user chooses
+    by: agent-resolved
+    evidence: "specs/1857-worktree-parent/bugs/BUG-2600.md#Decision"
+  - id: D3
+    phase: bugfix
+    question: bugfix or feature flow
+    answer: bugfix; the spec deferred this case by name, 9 tasks
+    by: agent-resolved
+    evidence: "specs/1857-worktree-parent/bugs/BUG-2600.md#Decision"
+  - id: D4
+    phase: bugfix
+    question: amend the constitution (4.3.0) so a Default session may call adopt_worktree
+    answer: "Amend it in this PR"
+    by: user
+    evidence: "relayed by the orchestrator from the decision card, 2026-12-23T14:41Z; .specify/memory/constitution-history.md"
+  - id: D5
+    phase: bugfix
+    question: what happens to a worktree whose parent an adoption moves past the limit while git creates it
+    answer: it stays with its link and true depth, gets no session, and the call fails depth_limit; no git work is undone
+    by: agent-resolved
+    evidence: "specs/1857-worktree-parent/contracts/mcp-parent.md"
+reviews:
+  - review: bug patch
+    round: 1
+    scope: design
+    snapshot: "6cf33a4c7ceeeeba49b7411074a98430544c3268:af8678c2857ac716e85d564a19c8caaf236a20e7"
+    head: af8678c2857ac716e85d564a19c8caaf236a20e7
+    verdict: "CHANGES: 2 MAJOR (constitution III, spec 2414 FR-001), 3 MINOR; all fixed in 2f28a1f, round 2 due"
+  - review: A
+    round: 1
+    scope: code
+    snapshot: "ab62f294e079ccf09db28cd59c75b2abf7a19bbe:629ac57a55ea693b23a3cef533d4e250c6335181"
+    head: 629ac57a55ea693b23a3cef533d4e250c6335181
+    verdict: "CHANGES: 1 BLOCKER, 2 MAJOR, 2 MINOR; all fixed in 1432683, round 2 due"
+  - review: bug patch
+    round: 2
+    scope: design
+    snapshot: "1e22f4dc942999b93bd179ae889f7b0a8fe24700:2f28a1f6e0da5d154fc05eb2889af4eee978820c"
+    head: 2f28a1f6e0da5d154fc05eb2889af4eee978820c
+    verdict: "MINOR-ONLY: 1 MINOR (spec 2286 data-model depth), fixed in 1432683"
+  - review: A
+    round: 2
+    scope: code
+    snapshot: "65d8e4a0723a2c68cda4aab58e8973ebf8ed05da:706cf266a93a50962c027ce607c997d828a778c3"
+    head: 706cf266a93a50962c027ce607c997d828a778c3
+    verdict: "CHANGES: 1 BLOCKER (coordinator area depth), fixed in ee4e751"
+  - review: A
+    round: 3
+    scope: code
+    snapshot: "65d8e4a0723a2c68cda4aab58e8973ebf8ed05da:706cf266a93a50962c027ce607c997d828a778c3"
+    head: 706cf266a93a50962c027ce607c997d828a778c3
+    verdict: CLEAN
+  - review: A
+    round: 4
+    scope: code
+    snapshot: "e0b651590fded2c4416fbe9eaf593245d15d682c:dd9777dc0501ade8f7bde9883146e8e216009e00"
+    head: dd9777dc0501ade8f7bde9883146e8e216009e00
+    verdict: CLEAN
+  - review: A
+    round: 5
+    scope: code
+    snapshot: "7aa0ab78cae193174592111af289e836c74f4460:5162e87f6ab4a880617326fa166de3c37a361553"
+    head: 5162e87f6ab4a880617326fa166de3c37a361553
+    verdict: CLEAN
+declined: []
+handover: None.
+escalation: None.
+followups: []

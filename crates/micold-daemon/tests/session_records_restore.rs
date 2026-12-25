@@ -2,20 +2,20 @@
 //! discovers conversations (#2309, FR-007, FR-008, FR-009, US3). Its own binary: the providers read
 //! their store from the environment.
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use micold_core::occupancy::Additional;
-use micold_core::protocol::messages::SessionSummary;
-use micold_core::session::{
+use micold_core::platform::protocol::messages::SessionSummary;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{
     AiCli, PermissionMode, Session, SessionId, SessionKind, SessionLabel, SessionLifecycle,
     SessionLocation, TerminalMode,
 };
-use micold_core::structured::effort::{EffortChoice, EffortLevel};
-use micold_core::structured::model::{ModelChoice, ModelName};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
+use micold_core::sessions::structured::model::{ModelChoice, ModelName};
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 /// One scratch home for the providers of this binary; each test seeds under its own project path.
 fn home() -> &'static Path {
@@ -54,12 +54,12 @@ fn seed_claude_at(cwd: &Path, id: uuid::Uuid) {
 
 /// A record file for `session`, as a daemon that ran before wrote it.
 fn write_record(data: &Path, project: &Path, session: &Session) {
-    let dir = data.join(micold_daemon::session_records::DIR);
+    let dir = data.join(micold_daemon::sessions::session_records::DIR);
     std::fs::create_dir_all(&dir).unwrap();
     let record = serde_json::json!({
         "schema_version": 1,
         "project": project,
-        "session": micold_core::store::StoredSession::from_session(session),
+        "session": micold_core::workspaces::store::StoredSession::from_session(session),
     });
     std::fs::write(
         dir.join(format!("{}.json", session.id.0)),
@@ -159,7 +159,7 @@ fn a_closed_session_is_not_restored() {
     let id = create(&before, repo.path(), "", PermissionMode::Default);
     settle(&before);
     before
-        .delete_session(micold_core::session::SessionId::from_uuid(id))
+        .delete_session(micold_core::sessions::session::SessionId::from_uuid(id))
         .unwrap();
     settle(&before);
     drop(before);
@@ -185,7 +185,7 @@ fn a_record_of_a_project_whose_folder_is_gone_is_not_listed_and_its_file_is_kept
         let id = create(&before, repo.path(), "", PermissionMode::Default);
         settle(&before);
         data.path()
-            .join(micold_daemon::session_records::DIR)
+            .join(micold_daemon::sessions::session_records::DIR)
             .join(format!("{id}.json"))
     };
     let gone = repo.path().to_path_buf();
@@ -207,7 +207,7 @@ fn a_session_is_removed_with_its_project() {
     settle(&state);
     let file = data
         .path()
-        .join(micold_daemon::session_records::DIR)
+        .join(micold_daemon::sessions::session_records::DIR)
         .join(format!("{id}.json"));
     assert!(file.exists());
     state.forget_project(repo.path()).unwrap();
@@ -306,7 +306,7 @@ fn a_session_of_a_daemon_killed_mid_turn_is_listed_idle_and_continues_its_conver
     assert_eq!(listed.len(), 1);
     assert_eq!(
         listed[0].lifecycle,
-        micold_core::protocol::messages::WireLifecycle::Idle
+        micold_core::platform::protocol::messages::WireLifecycle::Idle
     );
     // Its next prompt resumes the conversation: that is what the history is read from.
     assert!(history_of(&state, repo.path(), id).contains("hello"));
@@ -346,7 +346,7 @@ fn a_restored_session_closed_before_any_other_change_is_not_restored_again() {
     );
     let file = data
         .path()
-        .join(micold_daemon::session_records::DIR)
+        .join(micold_daemon::sessions::session_records::DIR)
         .join(format!("{id}.json"));
     let state = start(data.path(), repo.path());
     state.discover_external_sessions(repo.path());
@@ -376,8 +376,8 @@ fn two_records_of_one_location_leave_one_main() {
 /// The replacement reads and writes only after it holds `daemon.lock`.
 #[test]
 fn a_late_write_of_the_terminating_daemon_does_not_overwrite_the_replacements_record() {
-    use micold_daemon::data_lock::DataLock;
-    use micold_daemon::session_records::{RecordSync, SessionRecords};
+    use micold_daemon::platform::data_lock::DataLock;
+    use micold_daemon::sessions::session_records::{RecordSync, SessionRecords};
     use std::sync::Arc;
 
     let (repo, data) = (project(), tempfile::tempdir().unwrap());
@@ -510,13 +510,13 @@ fn write_running_record(data: &Path, project: &Path, id: uuid::Uuid) {
 /// A launcher that records what it was asked to start and reports it started.
 fn recorder() -> (
     std::sync::Arc<std::sync::Mutex<Vec<SessionId>>>,
-    impl Fn(SessionId) -> micold_daemon::resume::LaunchFuture + Sync,
+    impl Fn(SessionId) -> micold_daemon::sessions::resume::LaunchFuture + Sync,
 ) {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = std::sync::Arc::clone(&seen);
     let launch = move |i: SessionId| {
         log.lock().unwrap().push(i);
-        Box::pin(async { true }) as micold_daemon::resume::LaunchFuture
+        Box::pin(async { true }) as micold_daemon::sessions::resume::LaunchFuture
     };
     (seen, launch)
 }
@@ -533,11 +533,11 @@ async fn a_session_running_when_a_stateless_daemon_stopped_resumes_once_its_proj
     let state = std::sync::Arc::new(start(data.path(), repo.path()));
     let (seen, launch) = recorder();
     // The startup sweep: the project is not served yet.
-    let config = micold_daemon::resume::ResumeConfig::default();
-    micold_daemon::resume::startup(
+    let config = micold_daemon::sessions::resume::ResumeConfig::default();
+    micold_daemon::sessions::resume::startup(
         &state,
         config,
-        &micold_core::memory::NoSource,
+        &micold_core::platform::memory::NoSource,
         None,
         &launch,
     )
@@ -545,8 +545,13 @@ async fn a_session_running_when_a_stateless_daemon_stopped_resumes_once_its_proj
     assert!(seen.lock().unwrap().is_empty());
 
     state.discover_external_sessions(repo.path());
-    micold_daemon::resume::after_restore(&state, config, &micold_core::memory::NoSource, &launch)
-        .await;
+    micold_daemon::sessions::resume::after_restore(
+        &state,
+        config,
+        &micold_core::platform::memory::NoSource,
+        &launch,
+    )
+    .await;
     assert_eq!(*seen.lock().unwrap(), vec![SessionId(id)]);
 }
 
@@ -559,14 +564,19 @@ async fn a_restored_running_session_with_no_conversation_is_left_down_and_says_w
     let state = std::sync::Arc::new(start(data.path(), repo.path()));
     let (seen, launch) = recorder();
     state.discover_external_sessions(repo.path());
-    let config = micold_daemon::resume::ResumeConfig::default();
-    micold_daemon::resume::after_restore(&state, config, &micold_core::memory::NoSource, &launch)
-        .await;
+    let config = micold_daemon::sessions::resume::ResumeConfig::default();
+    micold_daemon::sessions::resume::after_restore(
+        &state,
+        config,
+        &micold_core::platform::memory::NoSource,
+        &launch,
+    )
+    .await;
     assert!(seen.lock().unwrap().is_empty());
     let why = state.resume_skips(repo.path()).get(&SessionId(id)).cloned();
     assert_eq!(
         why.as_deref(),
-        Some(micold_daemon::resume::REASON_NO_CONVERSATION)
+        Some(micold_daemon::sessions::resume::REASON_NO_CONVERSATION)
     );
 }
 
@@ -584,9 +594,60 @@ async fn a_restored_session_that_was_not_running_is_not_resumed() {
     let state = std::sync::Arc::new(start(data.path(), repo.path()));
     let (seen, launch) = recorder();
     state.discover_external_sessions(repo.path());
-    let config = micold_daemon::resume::ResumeConfig::default();
-    micold_daemon::resume::after_restore(&state, config, &micold_core::memory::NoSource, &launch)
-        .await;
+    let config = micold_daemon::sessions::resume::ResumeConfig::default();
+    micold_daemon::sessions::resume::after_restore(
+        &state,
+        config,
+        &micold_core::platform::memory::NoSource,
+        &launch,
+    )
+    .await;
     assert!(seen.lock().unwrap().is_empty());
     assert!(state.resume_skips(repo.path()).is_empty());
+}
+
+/// #2816 (US3 s3): the orchestrator lists a coordinator's state area to nobody, so a daemon that
+/// starts again lists the areas of its own disk, and the session that ran in one is resumed.
+#[test]
+fn a_coordinators_session_is_restored_with_its_area_when_the_daemon_starts_again() {
+    let data = tempfile::tempdir().unwrap();
+    home();
+    let first = DaemonState::new(Catalog::ephemeral());
+    first.go_stateless(data.path());
+    first.set_pasted_data_dir(data.path().to_path_buf());
+    let started = first
+        .start_coordinator_session("c-1", "Planner", AiCli::ClaudeCode, false)
+        .unwrap()
+        .session;
+    settle(&first);
+    let area = micold_daemon::coordination::state_area::StateArea::at(data.path(), "c-1").unwrap();
+    seed_claude_at(&area.worktree(), started.0);
+    let file = data
+        .path()
+        .join(micold_daemon::sessions::session_records::DIR)
+        .join(format!("{}.json", started.0));
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    record["session"]["was_running"] = true.into();
+    std::fs::write(&file, record.to_string()).unwrap();
+
+    let again = DaemonState::new(Catalog::ephemeral());
+    again.go_stateless(data.path());
+    again.set_pasted_data_dir(data.path().to_path_buf());
+    assert_eq!(again.restore_existing_areas(), 1);
+    let tag = again.area_of(area.repo()).expect("the area is listed");
+    assert_eq!(
+        (tag.coordinator.as_str(), tag.name.as_str()),
+        ("c-1", "Planner")
+    );
+    let restored = again.sessions_for_resume();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].id, started);
+    assert_eq!(restored[0].standing, Some(Standing::coordinator_area()));
+    assert_eq!(
+        restored[0].lifecycle,
+        SessionLifecycle::InterruptedResumable,
+        "the resume sweep takes it"
+    );
+    assert_eq!(again.restore_existing_areas(), 0, "once");
 }

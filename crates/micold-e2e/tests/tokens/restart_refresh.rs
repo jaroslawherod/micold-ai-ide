@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::json;
 
 use crate::relay::{
@@ -54,7 +54,7 @@ fn an_upstream_mapped_while_a_session_runs_reaches_it_after_restart_and_refresh(
         "the daemon to record the session",
         Duration::from_secs(60),
         || {
-            let found = in_daemon(&cluster, &format!("ls {DATA}/sessions/*.json"));
+            let found = in_daemon(&cluster, &format!("ls {}/sessions/*.json", *DATA));
             (!found.trim().is_empty()).then_some(())
         },
     );

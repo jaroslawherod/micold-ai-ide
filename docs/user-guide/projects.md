@@ -61,6 +61,36 @@ next worker only, and a running worker keeps the one it began with.
 
 A viewer sees the list and no control that changes it.
 
+## GitHub access and Git author
+
+A coordinator starts a worker only on a project that has a usable GitHub token and a Git author
+([What a worker needs](coordinators.md#what-a-worker-needs)). Both are groups of the project's card:
+
+- **GitHub token** maps one of the orchestrator's tokens to the project. With **None**, the
+  project uses the only token declared for its repository's owner; two of them are ambiguous, so map
+  one. You add tokens under Settings › **Tokens**
+  ([GitHub tokens of the orchestrator](orchestrator-mode.md#github-tokens-of-the-orchestrator)).
+- **Git author** is the name and email its workers commit as; both must be filled in. Without it a
+  worker commits as its daemon's author, if a daemon has one
+  ([Git author of a session](daemon-configuration.md#git-author-of-a-session)).
+
+The token must be able to push. Before each start the orchestrator asks GitHub what may be done in
+the repository with it. For a **fine-grained token** GitHub can answer with your own role in the
+repository instead of what the token allows, so a token with read-only *Contents* can pass this
+check and fail at the first push. Give the token *Contents: Read and write*, and *Pull requests:
+Read and write* for a worker that opens one.
+
+What each setting is needed for:
+
+| To | GitHub token | Git author |
+|---|---|---|
+| start a worker (`start_task`, a coordinator's `create_worktree`) | yes, one that can push | yes |
+| let a coordinator list and read issues | yes: *Issues: Read-only* | no |
+| let a coordinator file and comment on issues | yes: *Issues: Read and write* | no |
+
+A coordinator never holds the token
+([Reading and writing GitHub issues](coordinators.md#reading-and-writing-github-issues)).
+
 ## The limits of a project's board
 
 **Board limits** in a project's settings card sets how many tasks each phase of its
@@ -77,8 +107,11 @@ it. Save with the group's own button: the new values hold at once, in every open
 | Failed checks before you are asked | 3 | 1 to 20 |
 | Hours in review before a reminder | 24 | 1 to 720 |
 
-The last three are stored and not used yet: today a task whose checks fail stays in **CI**, and its
-worker gets the message about the failed checks there.
+A task whose checks fail goes back to **Implement**, and may stand over that limit by the number of
+returning items. A task that waits longer in **Review and ship** than the hours in review is told to
+its coordinator once and stands under [Needs you](coordinators.md#needs-you). Whether a merge needs the
+owner's approval is set in the same place, by an owner only:
+[Approval and merge](coordinators.md#approval-and-merge).
 
 A limit below what a phase holds stops nothing: the phase shows **Over the limit** and takes no new
 task until there is room. A value outside its range is refused and nothing is saved. A viewer cannot

@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The daemon binary Cargo built for this test run.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// Not a socket address, so the sandbox listener cannot bind and startup fails.
 const UNBINDABLE_ADDR: &str = "not-an-addr";
@@ -30,17 +30,21 @@ fn fatal_startup_error_reaches_the_log_file() {
     // Resolve the log path the way the daemon will, from the same environment.
     std::env::set_var("HOME", home.path());
     std::env::set_var("XDG_DATA_HOME", &data);
-    let log_path = micold_daemon::logging::default_log_path().expect("a data dir for the log");
+    let log_path =
+        micold_daemon::platform::logging::default_log_path().expect("a data dir for the log");
 
     let mut child = Command::new(DAEMON_BIN)
         .env("MICOLD_LOG", "info")
         .env("HOME", home.path())
         .env("XDG_DATA_HOME", &data)
         .env("XDG_RUNTIME_DIR", home.path().join("run"))
-        .env(micold_daemon::server::LISTEN_ADDR_ENV, UNBINDABLE_ADDR)
+        .env(
+            micold_daemon::platform::server::LISTEN_ADDR_ENV,
+            UNBINDABLE_ADDR,
+        )
         // Neither journald nor a sandbox token: the detached file-sink placement.
         .env_remove("JOURNAL_STREAM")
-        .env_remove(micold_core::protocol::auth::TOKEN_PATH_ENV)
+        .env_remove(micold_core::platform::protocol::auth::TOKEN_PATH_ENV)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

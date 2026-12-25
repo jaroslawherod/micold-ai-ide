@@ -136,7 +136,7 @@ jobs:
             exit 1
           fi
           repo="ghcr.io/${{ github.repository_owner }}/micold-daemon"
-          src=crates/micold-core/src/sandbox/image.rs
+          src=crates/micold-core/src/fleet/sandbox/image.rs
           if ! grep -q "\"$repo\"" "$src"; then
             echo "::error::$src does not name $repo, so the client will not pull what this job pushes" >&2
             grep -n 'ghcr.io' "$src" >&2 || true
@@ -151,7 +151,7 @@ jobs:
       # safe side of that inequality -- the smoke test below is what proves it rather than assumes
       # it. Only the daemon is built here.
       - name: Build the daemon for this architecture
-        run: cargo build --release -p micold-daemon
+        run: cargo build --release -p micold-orchestrator --bin micold-daemon
 
       - name: Stage the daemon beside the Containerfile
         run: cp target/release/micold-daemon packaging/sandbox/micold-daemon
@@ -205,13 +205,13 @@ jobs:
           docker run --rm --entrypoint /bin/bash "$REF" -lc \
             'command -v claude >/dev/null && command -v copilot >/dev/null'
 
-      # Every executable scripts/image-binaries.list names for the `daemon` image answers
+      # Every executable scripts/checks/image-binaries.list names for the `daemon` image answers
       # `--version` in the image about to be pushed (#2126, FR-020, SC-009): a release without `gh`
       # would leave the released daemon unable to list issues.
       - name: The listed tools must be present in the image
         env:
           REF: ${{ steps.ref.outputs.ref }}
-        run: MICOLD_CONTAINER_RUNTIME=docker scripts/image-smoke.sh "daemon=$REF"
+        run: MICOLD_CONTAINER_RUNTIME=docker scripts/checks/image-smoke.sh "daemon=$REF"
 
       - name: Push
         env:
@@ -288,13 +288,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-      # Builds the last stage of Dockerfile.orchestrator under the reference and runs the checks the
+      # Builds the last stage of packaging/orchestrator/Dockerfile under the reference and runs the checks the
       # chart's `kube-chart` job runs: UID 65532, the entrypoint, and a read-only root with only the
       # data and socket paths writable. A published image that fails them could not start in the chart.
       - name: Build and smoke-run the image
         env:
           MICOLD_ORCHESTRATOR_IMAGE: ${{ steps.ref.outputs.ref }}
-        run: scripts/chart-check.sh --image
+        run: scripts/checks/chart-check.sh --image
       - name: Push
         env:
           REF: ${{ steps.ref.outputs.ref }}
@@ -338,7 +338,7 @@ jobs:
       - name: Build the image
         env:
           REF: ${{ steps.ref.outputs.ref }}
-        run: docker build -f Dockerfile.web -t "$REF" .
+        run: docker build -f packaging/web/Dockerfile -t "$REF" .
       # As the chart runs it: UID 65532 on a read-only root. The static server must still be up.
       - name: Smoke-run the image
         env:
@@ -422,7 +422,7 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           REF: ${{ needs.release-please.outputs.tag_name }}
-        run: scripts/release-e2e-gate.sh
+        run: scripts/ci/release-e2e-gate.sh
       - name: Publish the release now that every platform's assets are attached
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

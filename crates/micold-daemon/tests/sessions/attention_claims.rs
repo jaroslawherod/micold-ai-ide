@@ -8,12 +8,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::SinkExt;
-use micold_core::attention::NotificationKind;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::SessionId;
-use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::supervisor::PtySession;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::sessions::attention::NotificationKind;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 use crate::attention;
@@ -288,7 +288,7 @@ async fn a_refused_permission_ending_the_turn_adds_nothing() {
 /// long task.
 #[tokio::test]
 async fn a_helper_agent_finishing_changes_nothing() {
-    use micold_daemon::hooks::HookReceiver;
+    use micold_daemon::sessions::hooks::HookReceiver;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let b = session_id(0xB);
@@ -300,7 +300,7 @@ async fn a_helper_agent_finishing_changes_nothing() {
         .expect("the receiver binds");
     let token = receiver.token_for(b);
     let addr = listener.local_addr().expect("an address").to_string();
-    tokio::spawn(micold_daemon::hooks::serve(
+    tokio::spawn(micold_daemon::sessions::hooks::serve(
         listener,
         receiver.tokens(),
         Arc::clone(&service.state),
@@ -571,7 +571,7 @@ async fn a_turn_seen_only_by_its_spinner_is_timed_from_the_spinner() {
         .flat_map(|p| &p.sessions)
         .find(|s| s.id == b)
         .map(|s| s.activity.clone())
-        != Some(micold_core::protocol::messages::ActivitySignal::Working)
+        != Some(micold_core::platform::protocol::messages::ActivitySignal::Working)
     {
         assert!(
             std::time::Instant::now() < deadline,

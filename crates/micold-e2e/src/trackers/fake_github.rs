@@ -1,0 +1,1630 @@
+//! A fake GitHub for the local stack and the kind e2e (#2126 M3, FR-021; tests only, never in a
+//! release image): REST (issues, pulls, check runs, a pull request's diff), `POST /graphql` (the
+//! documents the orchestrator sends in place of `gh api`) and git smart-HTTP over bare repositories
+//! it creates at start, through `git http-backend`. It logs the `Authorization` header of every
+//! request, and `GET /__requests` returns that log, so a test can say which token each request used.
+//!
+//!   micold-fake-github [--listen 0.0.0.0:8080] [--repos /srv/git] [--private-git]
+//!                      [--seed owner/repo]... [--seed-private owner/repo]...
+//!
+//! `GET /repos/{owner}/{name}` answers a seeded repository with the token's `permissions` (#2816):
+//! `push` is true, except for a token starting with `fake-good-ro`; one starting with
+//! `fake-good-silent` gets no answer at all (the connection stays open until the caller closes it).
+//! `GET /`, `GET /user` and GraphQL's `viewer` answer what `gh auth status` asks. `gh` sends `Authorization: token <value>`,
+//! which is read as a bearer token is.
+//!
+//! A bearer token starting with `fake-good` is accepted; any other gets 401, and one named
+//! `fake-<status>` (for example `fake-403`) gets that status. A request with no `Authorization`
+//! header is accepted only for git, which GitHub serves anonymously for a public repository.
+//! The repository `octo/repo` exists, with a `main` branch and one commit.
+//! Git pushes (`git-receive-pack`) always need a `fake-good*` token, public repository or not, as
+//! GitHub's do (#2199): an authorised one is served by `git http-backend` with `REMOTE_USER` set
+//! (which is what lets it accept a push), an unauthenticated one gets 401. A push that went through
+//! is recorded with the token that made it, and `GET /__pushes` returns those records:
+//! `[{"repo":"octo/repo","ref":"refs/heads/x","commit":"<sha>","token":"fake-good..."}]`.
+//! `--private-git` (and [`start`] with `private_git`): git needs a `fake-good*` token, as a private
+//! repository does; a client without a credential helper gets 401 (#2126 M5b, add by URL).
+//! `--seed owner/repo` adds a public repository, `--seed-private owner/repo` one that needs a
+//! `fake-good*` token whatever `--private-git` says ([`seed_private`], #2126 M7: a project of each
+//! owner on one fake, only the private ones proving which token cloned them).
+//!
+//! `POST /__bind` with `{"token":"fake-good-a","repos":["octo/repo"]}` binds a token to these
+//! repositories (#2816): on any other its git requests get 401 and its REST requests 404. A token
+//! never bound works everywhere.
+//!
+//! Scripted pull requests (#2778 M6, T072): `POST /__pr` with
+//! `{"repo":"octo/repo","number":12,"state":"OPEN|MERGED|CLOSED","checks":[{"name":"build",
+//! "conclusion":"FAILURE"}],"review":"CHANGES_REQUESTED","head":"abc"}` sets what the PR monitor's
+//! batched read (`pr<i>: repository(...) { pullRequest(number: N) ... }`) answers for that PR; a PR
+//! never scripted reads open, with no check, head `h0`. `GET /__pr_reads` answers
+//! `{"requests": <batched reads>, "prs": <PRs read>}`, so a test asserts that reads depend on the
+//! number of PRs only (SC-011).
+//!
+//! A scripted pull request can be merged and closed over REST, and a draft (`"draft": true`) made ready
+//! over GraphQL (#2814 M3): `PUT /repos/{repo}/pulls/{number}/merge` merges it at exactly its head
+//! once, and refuses while it is a draft or `"review"` is `REVIEW_REQUIRED`.
+//!
+//! Scripted issues (#2814): `POST /__issue` with `{"repo":"octo/repo","number":7,"labels":["bug"]}`
+//! sets the labels `GET /repos/{repo}/issues/{number}` answers; an issue never scripted has none. The
+//! comments of every issue are kept as they are added and edited over REST, and `GET /__comments`
+//! returns them: `[{"repo":"octo/repo","number":7,"id":1,"body":"..."}]`, each with GitHub's own fields
+//! beside these.
+//!
+//! With `"title"`, and optionally `"body"` and `"state":"closed"`, a scripted issue also has these
+//! (#2816), and `POST /repos/{repo}/issues` files one. Such an issue, while open, is in the
+//! repository's issue list and is found by a search for a text in its title or body. `GET /__issues`
+//! returns them all: `[{"repo":"octo/repo","number":100,"title":"...","body":"...","state":"open"}]`.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+
+const DIFF: &str = "diff --git a/src/z.rs b/src/z.rs\n\
+index 1111111..2222222 100644\n\
+--- a/src/z.rs\n\
++++ b/src/z.rs\n\
+@@ -1 +1,2 @@\n\
+-old\n\
++new\n\
++more\n";
+
+/// One request as the log keeps it.
+#[derive(Clone)]
+pub struct Seen {
+    /// The HTTP method.
+    pub method: String,
+    /// The path, without the query.
+    pub path: String,
+    /// The `Authorization` header, empty when there was none.
+    pub authorization: String,
+    /// The fake upstream's credential header (`X-Api-Key`), empty when there was none; the fake
+    /// upstream's calls only (`crate::trackers::fake_upstream`, #2175 M17).
+    pub credential: String,
+    /// The status the fake upstream answered; 0 for any other request.
+    pub upstream_status: u16,
+    /// The JSON-RPC `id` of the fake upstream call's body, null when there was none or it was no
+    /// JSON-RPC request, so a test can tell its own calls from a client's.
+    pub rpc_id: Value,
+    /// The refs a served `git-receive-pack` updated, as `(ref, new commit)`; empty for any other
+    /// request (#2199).
+    pub pushed: Vec<(String, String)>,
+}
+
+pub(crate) struct Request {
+    pub(crate) method: String,
+    pub(crate) target: String,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) body: Vec<u8>,
+}
+
+impl Request {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+        crate::fleet::cluster::find_header(&self.headers, name)
+    }
+
+    pub(crate) fn path(&self) -> &str {
+        self.target.split('?').next().unwrap_or_default()
+    }
+
+    pub(crate) fn query(&self) -> &str {
+        self.target.split_once('?').map_or("", |(_, q)| q)
+    }
+}
+
+struct Reply {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Reply {
+    fn json(status: u16, body: &Value) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body: body.to_string().into_bytes(),
+        }
+    }
+
+    fn text(status: u16, body: &str) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type".into(), "text/plain".into())],
+            body: body.as_bytes().to_vec(),
+        }
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=fake",
+            "-c",
+            "user.email=fake@example.invalid",
+        ])
+        .args(args)
+        .status()
+        .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+    assert!(status.success(), "git {args:?} failed");
+}
+
+/// The bare repository `octo/repo` with a `main` branch and one commit.
+pub fn seed(repos: &Path) {
+    seed_repo(repos, "octo/repo");
+}
+
+/// The bare repository `<owner>/<repo>` with a `main` branch and one commit, unless it exists.
+pub fn seed_repo(repos: &Path, name: &str) {
+    let (owner, repo) = name.split_once('/').expect("owner/repo");
+    let bare = repos.join(format!("{owner}/{repo}.git"));
+    if bare.exists() {
+        return;
+    }
+    let work = repos.join(format!("{owner}/.seed-{repo}"));
+    std::fs::create_dir_all(&work).expect("a seed directory");
+    git(&work, &["init", "-q", "-b", "main"]);
+    std::fs::write(work.join("README.md"), "# hello from the fake GitHub\n").expect("README");
+    git(&work, &["add", "README.md"]);
+    git(&work, &["commit", "-q", "-m", "first commit"]);
+    let bare_arg = bare.to_str().expect("a UTF-8 path");
+    git(&work, &["clone", "-q", "--bare", ".", bare_arg]);
+    std::fs::remove_dir_all(&work).expect("the seed removed");
+}
+
+/// The file inside a bare repository that makes the fake treat it as private.
+const PRIVATE_MARKER: &str = "micold-private";
+
+/// [`seed_repo`], and git needs a `fake-good*` token for it (a private repository).
+pub fn seed_private(repos: &Path, name: &str) {
+    seed_repo(repos, name);
+    let (owner, repo) = name.split_once('/').expect("owner/repo");
+    std::fs::write(
+        repos.join(format!("{owner}/{repo}.git/{PRIVATE_MARKER}")),
+        "",
+    )
+    .expect("marker");
+}
+
+/// The value of a `Bearer` header, or of the `token` one `gh` sends.
+fn bearer(authorization: &str) -> Option<&str> {
+    authorization
+        .strip_prefix("Bearer ")
+        .or_else(|| authorization.strip_prefix("token "))
+}
+
+/// The token a git request's `Authorization` carries: a bearer token, or the password of a Basic
+/// header (what git sends from a credential helper). `None` when it carries neither.
+pub fn git_token(authorization: &str) -> Option<String> {
+    if let Some(token) = bearer(authorization) {
+        return Some(token.to_owned());
+    }
+    let decoded = base64_decode(authorization.strip_prefix("Basic ")?.trim());
+    let decoded = String::from_utf8_lossy(&decoded).into_owned();
+    decoded
+        .split_once(':')
+        .map(|(_, password)| password.to_owned())
+}
+
+fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_git: bool) {
+    let Some(request) = read_request(&mut stream) else {
+        return;
+    };
+    let authorization = request
+        .header("authorization")
+        .unwrap_or_default()
+        .to_owned();
+    let reply = if request.path() == "/__pr" && request.method == "POST" {
+        script_pr(&request.body)
+    } else if request.path() == "/__issue" && request.method == "POST" {
+        script_issue(&request.body)
+    } else if request.path() == "/__issues" {
+        Reply::json(200, &Value::Array(lock(&ISSUES).clone()))
+    } else if request.path() == "/__bind" && request.method == "POST" {
+        bind_token(&request.body)
+    } else if request.path() == "/__comments" {
+        Reply::json(200, &Value::Array(lock(&COMMENTS).clone()))
+    } else if request.path() == "/__pr_reads" {
+        let reads = PR_READS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Reply::json(200, &json!({"requests": reads.0, "prs": reads.1}))
+    } else if request.path() == "/__requests" {
+        let seen = log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let rows: Vec<Value> = seen
+            .iter()
+            .map(|s| {
+                json!({"method": s.method, "path": s.path, "authorization": s.authorization,
+                    "credential": s.credential, "status": s.upstream_status,
+                    "rpc_id": s.rpc_id})
+            })
+            .collect();
+        Reply::json(200, &Value::Array(rows))
+    } else if request.path().starts_with("/mcp/") {
+        // #2175 M17: the fake upstream MCP server. Its credential is never printed.
+        let answered = crate::trackers::fake_upstream::respond(
+            &request.method,
+            |name| request.header(name).map(str::to_owned),
+            &request.body,
+        );
+        let credential = request
+            .header(crate::trackers::fake_upstream::CREDENTIAL_HEADER)
+            .unwrap_or_default();
+        log.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Seen {
+                method: request.method.clone(),
+                path: request.path().to_owned(),
+                authorization: authorization.clone(),
+                credential: credential.to_owned(),
+                upstream_status: answered.status,
+                rpc_id: serde_json::from_slice::<Value>(&request.body)
+                    .map_or(Value::Null, |call| call["id"].clone()),
+                pushed: Vec::new(),
+            });
+        eprintln!(
+            "fake-upstream: {} {} credential={} status={}",
+            request.method,
+            request.path(),
+            if credential.is_empty() {
+                "none"
+            } else {
+                "present"
+            },
+            answered.status
+        );
+        Reply {
+            status: answered.status,
+            headers: answered.headers,
+            body: if answered.body.is_null() {
+                Vec::new()
+            } else {
+                answered.body.to_string().into_bytes()
+            },
+        }
+    } else if crate::trackers::fake_jira::is_jira_path(request.path()) {
+        // #2341 M2: the fake Jira Cloud. The token is never printed.
+        let (status, body) = crate::trackers::fake_jira::respond(
+            &request.method,
+            request.path(),
+            &authorization,
+            &request.body,
+        );
+        eprintln!(
+            "fake-jira: {} {} status={status}",
+            request.method,
+            request.path()
+        );
+        log.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Seen {
+                method: request.method.clone(),
+                path: request.path().to_owned(),
+                authorization: authorization.clone(),
+                credential: String::new(),
+                upstream_status: status,
+                rpc_id: Value::Null,
+                pushed: Vec::new(),
+            });
+        Reply::json(status, &body)
+    } else if request.path() == "/__pushes" {
+        let seen = log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Reply::json(200, &Value::Array(pushes(&seen)))
+    } else {
+        // The value is never printed: the pod's log is scanned for secrets.
+        eprintln!(
+            "fake-github: {} {} authorization={}",
+            request.method,
+            request.path(),
+            if authorization.is_empty() {
+                "none"
+            } else {
+                "present"
+            }
+        );
+        let silent = stays_silent(&request, &authorization);
+        let reply = route(&request, &authorization, repos, private_git);
+        let pushed = if is_receive_pack(&request) && reply.status == 200 {
+            pushed_refs(&request.body)
+        } else {
+            Vec::new()
+        };
+        log.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Seen {
+                method: request.method.clone(),
+                path: request.path().to_owned(),
+                authorization: authorization.clone(),
+                credential: String::new(),
+                upstream_status: 0,
+                rpc_id: Value::Null,
+                pushed,
+            });
+        if silent {
+            // Held open until the caller gives up, as a GitHub that hangs: the whole limit counts.
+            let _ = stream.set_read_timeout(None);
+            while stream.read(&mut [0; 64]).is_ok_and(|n| n > 0) {}
+            return;
+        }
+        reply
+    };
+    let mut head = format!("HTTP/1.1 {} X\r\n", reply.status);
+    for (k, v) in &reply.headers {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    head.push_str(&format!(
+        "Content-Length: {}\r\nx-ratelimit-remaining: 4000\r\nConnection: close\r\n\r\n",
+        reply.body.len()
+    ));
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(&reply.body);
+}
+
+/// The largest request body the fake reads; a bigger `Content-Length` is dropped.
+const MAX_BODY: usize = 64 * 1024 * 1024;
+const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(crate) fn read_request(stream: &mut TcpStream) -> Option<Request> {
+    stream.set_read_timeout(Some(READ_TIMEOUT)).ok()?;
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let mut parts = line.split_whitespace();
+    let (method, target) = (parts.next()?.to_owned(), parts.next()?.to_owned());
+    let mut headers = Vec::new();
+    loop {
+        let mut header = String::new();
+        reader.read_line(&mut header).ok()?;
+        let header = header.trim_end();
+        if header.is_empty() {
+            break;
+        }
+        let (k, v) = header.split_once(':')?;
+        headers.push((k.trim().to_owned(), v.trim().to_owned()));
+    }
+    let find = |name: &str| {
+        headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
+    };
+    let body = if find("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked")) {
+        read_chunked(&mut reader)?
+    } else {
+        let length: usize = find("content-length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if length > MAX_BODY {
+            return None;
+        }
+        let mut body = vec![0u8; length];
+        reader.read_exact(&mut body).ok()?;
+        body
+    };
+    Some(Request {
+        method,
+        target,
+        headers,
+        body,
+    })
+}
+
+fn read_chunked(reader: &mut impl BufRead) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
+    loop {
+        let mut size = String::new();
+        reader.read_line(&mut size).ok()?;
+        let size = usize::from_str_radix(size.trim().split(';').next()?, 16).ok()?;
+        if size > MAX_BODY || body.len() + size > MAX_BODY {
+            return None;
+        }
+        if size == 0 {
+            let mut end = String::new();
+            let _ = reader.read_line(&mut end);
+            return Some(body);
+        }
+        let mut chunk = vec![0u8; size];
+        reader.read_exact(&mut chunk).ok()?;
+        body.extend_from_slice(&chunk);
+        let mut crlf = [0u8; 2];
+        reader.read_exact(&mut crlf).ok()?;
+    }
+}
+
+fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool) -> Reply {
+    if let Some(reply) = git_http(request, repos, private_git, authorization) {
+        return reply;
+    }
+    let token = bearer(authorization).unwrap_or_default();
+    if !token.starts_with("fake-good") {
+        let status = token
+            .strip_prefix("fake-")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(401);
+        return Reply::json(status, &json!({"message": "Bad credentials"}));
+    }
+    let path = request.path();
+    let mut named = path
+        .strip_prefix("/repos/")
+        .into_iter()
+        .flat_map(|p| p.split('/'));
+    if let (Some(owner), Some(name)) = (named.next(), named.next()) {
+        if !may_use(token, &format!("{owner}/{name}")) {
+            return Reply::json(404, &json!({"message": "Not Found"}));
+        }
+    }
+    if request.method == "POST" && path == "/graphql" {
+        return graphql(&request.body);
+    }
+    if let Some(reply) = file_issue(request).or_else(|| issue_request(request)) {
+        return reply;
+    }
+    if let Some(reply) = pull_write(request) {
+        return reply;
+    }
+    if request.method != "GET" {
+        return Reply::json(404, &json!({"message": "Not Found"}));
+    }
+    if let Some(reply) = repository(path, token, repos) {
+        return reply;
+    }
+    match path {
+        // What `gh auth status` reads: the token's scopes and whose it is.
+        "/" => {
+            let mut reply = Reply::json(200, &json!({}));
+            reply
+                .headers
+                .push(("X-Oauth-Scopes".into(), "repo, read:org, gist".into()));
+            reply
+        }
+        "/user" => Reply::json(200, &json!({"login": VIEWER})),
+        "/repos/octo/repo/pulls/30" => Reply::text(200, DIFF),
+        "/repos/octo/repo/issues" => Reply::json(
+            200,
+            &json!([issue_rest(12, "Login fails"), issue_rest(7, "Slow start")]),
+        ),
+        "/repos/octo/repo/pulls" => Reply::json(200, &json!([pull_request()])),
+        p if p.starts_with("/repos/octo/repo/commits/") && p.ends_with("/check-runs") => {
+            Reply::json(
+                200,
+                &json!({"total_count": 1, "check_runs": [{"name": "build", "status": "completed", "conclusion": "success"}]}),
+            )
+        }
+        _ => Reply::json(404, &json!({"message": "Not Found"})),
+    }
+}
+
+/// Whose token every accepted one is.
+const VIEWER: &str = "fake-user";
+/// A token that may read and not push.
+const READ_ONLY: &str = "fake-good-ro";
+/// A token whose repository read gets no answer while the caller waits.
+const SILENT: &str = "fake-good-silent";
+
+/// `GET /repos/{owner}/{name}` (#2816): a seeded repository and what `token` may do there; `None`
+/// for any other path or a repository that does not exist.
+fn repository(path: &str, token: &str, repos: &Path) -> Option<Reply> {
+    let (owner, name) = path.strip_prefix("/repos/")?.split_once('/')?;
+    if name.contains('/') || owner.contains("..") || name.contains("..") {
+        return None;
+    }
+    let bare = repos.join(owner).join(format!("{name}.git"));
+    if !bare.is_dir() {
+        return None;
+    }
+    let push = !token.starts_with(READ_ONLY);
+    Some(Reply::json(
+        200,
+        &json!({"name": name, "full_name": format!("{owner}/{name}"),
+            "private": bare.join(PRIVATE_MARKER).exists(), "default_branch": "main",
+            "allow_squash_merge": true, "allow_merge_commit": true, "allow_rebase_merge": false,
+            "permissions": {"admin": false, "push": push, "pull": true}}),
+    ))
+}
+
+/// Whether the fake leaves `request` without an answer ([`SILENT`]).
+fn stays_silent(request: &Request, authorization: &str) -> bool {
+    request.method == "GET"
+        && request.path().starts_with("/repos/")
+        && bearer(authorization).is_some_and(|token| token.starts_with(SILENT))
+}
+
+/// `git http-backend` as a CGI for `/<owner>/<repo>[.git]/...` when that bare repository exists.
+fn git_http(
+    request: &Request,
+    repos: &Path,
+    private_git: bool,
+    authorization: &str,
+) -> Option<Reply> {
+    let path = request.path().trim_start_matches('/');
+    let mut segments = path.splitn(3, '/');
+    let (owner, repo, rest) = (segments.next()?, segments.next()?, segments.next()?);
+    if owner.starts_with('_') || owner == "repos" || owner.contains("..") || repo.contains("..") {
+        return None;
+    }
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    if !repos.join(owner).join(format!("{repo}.git")).is_dir() {
+        return None;
+    }
+    let is_git = rest == "info/refs"
+        || rest.starts_with("git-")
+        || rest.starts_with("objects/")
+        || rest == "HEAD";
+    if !is_git {
+        return None;
+    }
+    let private = private_git
+        || repos
+            .join(owner)
+            .join(format!("{repo}.git/{PRIVATE_MARKER}"))
+            .exists();
+    let receive = is_receive_pack(request) || request.query().contains("service=git-receive-pack");
+    let elsewhere =
+        git_token(authorization).is_some_and(|token| !may_use(&token, &format!("{owner}/{repo}")));
+    if elsewhere || ((private || receive) && !git_authorised(authorization)) {
+        return Some(Reply {
+            status: 401,
+            headers: vec![(
+                "WWW-Authenticate".into(),
+                "Basic realm=\"fake-github\"".into(),
+            )],
+            body: b"authentication required".to_vec(),
+        });
+    }
+    let mut command = Command::new("git");
+    command
+        .arg("http-backend")
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("GIT_PROJECT_ROOT", repos)
+        .env("GIT_HTTP_EXPORT_ALL", "1")
+        .env("REQUEST_METHOD", &request.method)
+        .env("PATH_INFO", format!("/{owner}/{repo}.git/{rest}"))
+        .env("QUERY_STRING", request.query())
+        .env("REMOTE_ADDR", "127.0.0.1")
+        .env("CONTENT_LENGTH", request.body.len().to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    if receive {
+        // Authorised above: this is what lets `git http-backend` accept a push.
+        command.env("REMOTE_USER", "fake");
+    }
+    if let Some(v) = request.header("content-type") {
+        command.env("CONTENT_TYPE", v);
+    }
+    if let Some(v) = request.header("content-encoding") {
+        command.env("HTTP_CONTENT_ENCODING", v);
+    }
+    if let Some(v) = request.header("git-protocol") {
+        command.env("GIT_PROTOCOL", v);
+    }
+    let mut child = command.spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let body = request.body.clone();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&body);
+    });
+    let output = child.wait_with_output().ok()?;
+    let _ = writer.join();
+    Some(cgi_reply(&output.stdout))
+}
+
+/// Whether `request` is the POST of a push.
+fn is_receive_pack(request: &Request) -> bool {
+    request.method == "POST" && request.path().ends_with("/git-receive-pack")
+}
+
+/// The refs a `git-receive-pack` request updates, as `(ref, new commit)`: its first pkt-lines are
+/// `<old> <new> <ref>` (the first followed by `\0` and the capabilities) until the flush `0000`.
+/// A body git compressed (only past a megabyte) is not read.
+fn pushed_refs(body: &[u8]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = body;
+    while rest.len() >= 4 {
+        let Some(len) = std::str::from_utf8(&rest[..4])
+            .ok()
+            .and_then(|h| usize::from_str_radix(h, 16).ok())
+        else {
+            break;
+        };
+        if len < 4 || len > rest.len() {
+            break;
+        }
+        let line = String::from_utf8_lossy(&rest[4..len]).into_owned();
+        rest = &rest[len..];
+        let line = line.split('\0').next().unwrap_or_default().trim();
+        let mut words = line.split(' ');
+        if let (Some(_old), Some(new), Some(name)) = (words.next(), words.next(), words.next()) {
+            if name.starts_with("refs/") {
+                out.push((name.to_owned(), new.to_owned()));
+            }
+        }
+    }
+    out
+}
+
+/// The token of an `Authorization` header: the bearer token, or the password of a Basic one.
+fn token_of(authorization: &str) -> String {
+    if let Some(token) = bearer(authorization) {
+        return token.to_owned();
+    }
+    let decoded = base64_decode(
+        authorization
+            .strip_prefix("Basic ")
+            .unwrap_or_default()
+            .trim(),
+    );
+    String::from_utf8_lossy(&decoded)
+        .split_once(':')
+        .map(|(_, password)| password.to_owned())
+        .unwrap_or_default()
+}
+
+/// The pushes in `seen` as `/__pushes` answers them.
+fn pushes(seen: &[Seen]) -> Vec<Value> {
+    seen.iter()
+        .flat_map(|s| {
+            let repo = s
+                .path
+                .trim_start_matches('/')
+                .trim_end_matches("/git-receive-pack")
+                .trim_end_matches(".git")
+                .to_owned();
+            let token = token_of(&s.authorization);
+            s.pushed.iter().map(move |(name, commit)| {
+                json!({"repo": repo, "ref": name, "commit": commit, "token": token})
+            })
+        })
+        .collect()
+}
+
+/// A CGI answer: header lines, a blank line, the body; `Status:` carries the status.
+fn cgi_reply(out: &[u8]) -> Reply {
+    let split = out
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|i| (i, 4))
+        .or_else(|| out.windows(2).position(|w| w == b"\n\n").map(|i| (i, 2)));
+    let Some((at, gap)) = split else {
+        return Reply::text(500, "git http-backend answered nothing");
+    };
+    let mut status = 200;
+    let mut headers = Vec::new();
+    for line in String::from_utf8_lossy(&out[..at]).lines() {
+        let Some((k, v)) = line.split_once(':') else {
+            continue;
+        };
+        if k.eq_ignore_ascii_case("status") {
+            status = v
+                .trim()
+                .split(' ')
+                .next()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(200);
+        } else {
+            headers.push((k.trim().to_owned(), v.trim().to_owned()));
+        }
+    }
+    Reply {
+        status,
+        headers,
+        body: out[at + gap..].to_vec(),
+    }
+}
+
+/// The scripted pull requests by `(owner/name, number)` (T072).
+static SCRIPTED: Mutex<BTreeMap<(String, u64), Value>> = Mutex::new(BTreeMap::new());
+/// The batched PR reads served and the PRs they read (T072, SC-011).
+static PR_READS: Mutex<(u64, u64)> = Mutex::new((0, 0));
+
+/// The labels of the scripted issues by `(owner/name, number)` (#2814).
+static LABELS: Mutex<BTreeMap<(String, u64), Vec<String>>> = Mutex::new(BTreeMap::new());
+/// The comments of every issue, oldest first, as `/__comments` answers them (#2814). Never removed,
+/// so a comment's id is its place plus one.
+static COMMENTS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+/// The issues scripted with a title and those filed, as `/__issues` answers them (#2816).
+static ISSUES: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+/// The number of the first filed issue: above those the fake answers by itself.
+const FIRST_FILED: u64 = 100;
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The repositories each bound token works on; see `POST /__bind`.
+static BOUND: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
+
+fn bind_token(body: &[u8]) -> Reply {
+    let asked: Value = serde_json::from_slice(body).unwrap_or_default();
+    let (Some(token), Some(repos)) = (asked["token"].as_str(), asked["repos"].as_array()) else {
+        return Reply::json(400, &json!({"message": "token and repos are required"}));
+    };
+    let repos = repos.iter().filter_map(|r| r.as_str().map(str::to_owned));
+    lock(&BOUND).insert(token.to_owned(), repos.collect());
+    Reply::json(200, &json!({"ok": true}))
+}
+
+fn may_use(token: &str, repo: &str) -> bool {
+    lock(&BOUND)
+        .get(token)
+        .is_none_or(|repos| repos.iter().any(|r| r.eq_ignore_ascii_case(repo)))
+}
+
+fn script_issue(body: &[u8]) -> Reply {
+    let script: Value = serde_json::from_slice(body).unwrap_or_default();
+    let (Some(repo), Some(number)) = (script["repo"].as_str(), script["number"].as_u64()) else {
+        return Reply::json(400, &json!({"message": "repo and number are required"}));
+    };
+    let labels = script["labels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.as_str().map(str::to_owned))
+        .collect();
+    lock(&LABELS).insert((repo.to_owned(), number), labels);
+    if let Some(title) = script["title"].as_str() {
+        let mut issues = lock(&ISSUES);
+        issues.retain(|i| !(i["repo"] == json!(repo) && i["number"] == json!(number)));
+        issues.push(json!({"repo": repo, "number": number, "title": title,
+            "body": script["body"].as_str().unwrap_or_default(),
+            "state": script["state"].as_str().unwrap_or("open")}));
+    }
+    Reply::json(200, &json!({"ok": true}))
+}
+
+/// `POST /repos/{repo}/issues` (#2816); `None` for any other request.
+fn file_issue(request: &Request) -> Option<Reply> {
+    let repo = request
+        .path()
+        .strip_prefix("/repos/")?
+        .strip_suffix("/issues")
+        .filter(|_| request.method == "POST")?;
+    let asked: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+    let Some(title) = asked["title"].as_str().filter(|t| !t.is_empty()) else {
+        return Some(Reply::json(422, &json!({"message": "Validation Failed"})));
+    };
+    let number = {
+        let mut issues = lock(&ISSUES);
+        let last = issues.iter().filter_map(|i| i["number"].as_u64()).max();
+        let number = last.map_or(FIRST_FILED, |n| (n + 1).max(FIRST_FILED));
+        issues.push(json!({"repo": repo, "number": number, "title": title,
+            "body": asked["body"].as_str().unwrap_or_default(), "state": "open"}));
+        number
+    };
+    Some(Reply::json(201, &issue_read(repo, number)))
+}
+
+/// What GitHub's REST answers for one issue; one never scripted is open and has a title of its own.
+fn issue_read(repo: &str, number: u64) -> Value {
+    let labels: Vec<Value> = lock(&LABELS)
+        .get(&(repo.to_owned(), number))
+        .into_iter()
+        .flatten()
+        .map(|name| json!({ "name": name }))
+        .collect();
+    let known = lock(&ISSUES)
+        .iter()
+        .find(|i| i["repo"] == json!(repo) && i["number"] == json!(number))
+        .cloned()
+        .unwrap_or_else(
+            || json!({"title": format!("Issue {number}"), "body": "", "state": "open"}),
+        );
+    let comments = lock(&COMMENTS)
+        .iter()
+        .filter(|c| c["repo"] == json!(repo) && c["number"] == json!(number))
+        .count();
+    json!({"number": number, "title": known["title"], "body": known["body"],
+        "state": known["state"], "labels": labels, "comments": comments,
+        "user": {"login": VIEWER}, "html_url": format!("https://github.com/{repo}/issues/{number}")})
+}
+
+/// The open issues of `repo` that a scripted title or a filing made, as GraphQL's nodes; only
+/// those that hold `text` in their title or body, when there is one.
+fn open_issues(repo: &str, text: Option<&str>) -> Vec<Value> {
+    let holds = |i: &Value, key: &str, text: &str| {
+        i[key]
+            .as_str()
+            .is_some_and(|v| v.to_lowercase().contains(&text.to_lowercase()))
+    };
+    lock(&ISSUES)
+        .iter()
+        .filter(|i| i["repo"] == json!(repo) && i["state"] == json!("open"))
+        .filter(|i| text.is_none_or(|t| holds(i, "title", t) || holds(i, "body", t)))
+        .map(|i| {
+            let mut node = issue(
+                i["number"].as_u64().unwrap_or_default(),
+                i["title"].as_str().unwrap_or_default(),
+            );
+            node["state"] = json!("OPEN");
+            node["bodyText"] = i["body"].clone();
+            node
+        })
+        .collect()
+}
+
+/// The REST requests about one issue: its labels, and its comments listed, added and edited (#2814).
+/// `None` for any other request.
+fn issue_request(request: &Request) -> Option<Reply> {
+    let rest = request.path().strip_prefix("/repos/")?;
+    let (repo, rest) = rest.split_once("/issues/")?;
+    let text = || {
+        serde_json::from_slice::<Value>(&request.body)
+            .ok()
+            .and_then(|b| b["body"].as_str().map(str::to_owned))
+    };
+    let missing = || Reply::json(404, &json!({"message": "Not Found"}));
+    if let Some(id) = rest.strip_prefix("comments/") {
+        let id: u64 = id.parse().ok()?;
+        let mut comments = lock(&COMMENTS);
+        let found = comments
+            .iter_mut()
+            .find(|c| c["id"] == json!(id) && c["repo"] == json!(repo));
+        return Some(match (request.method.as_str(), found, text()) {
+            ("PATCH", Some(comment), Some(body)) => {
+                comment["body"] = json!(body);
+                Reply::json(200, comment)
+            }
+            _ => missing(),
+        });
+    }
+    let (number, comments) = match rest.strip_suffix("/comments") {
+        Some(number) => (number, true),
+        None => (rest, false),
+    };
+    let number: u64 = number.parse().ok()?;
+    Some(match (request.method.as_str(), comments) {
+        ("GET", false) => Reply::json(200, &issue_read(repo, number)),
+        ("GET", true) => {
+            let asked = |key: &str, default: usize| {
+                request
+                    .query()
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix(key)?.strip_prefix('=')?.parse().ok())
+                    .unwrap_or(default)
+            };
+            let (size, page) = (asked("per_page", 30), asked("page", 1).max(1));
+            let rows: Vec<Value> = lock(&COMMENTS)
+                .iter()
+                .filter(|c| c["repo"] == json!(repo) && c["number"] == json!(number))
+                .skip((page - 1) * size)
+                .take(size)
+                .cloned()
+                .collect();
+            Reply::json(200, &Value::Array(rows))
+        }
+        ("POST", true) => match text() {
+            Some(body) => {
+                let mut comments = lock(&COMMENTS);
+                let id = comments.len() + 1;
+                let url = format!("https://github.com/{repo}/issues/{number}#issuecomment-{id}");
+                let comment = json!({"repo": repo, "number": number, "id": id, "body": body,
+                    "user": {"login": VIEWER}, "created_at": "2026-12-01T10:00:00Z",
+                    "html_url": url});
+                comments.push(comment.clone());
+                Reply::json(201, &comment)
+            }
+            None => Reply::json(422, &json!({"message": "Validation Failed"})),
+        },
+        _ => missing(),
+    })
+}
+
+fn script_pr(body: &[u8]) -> Reply {
+    let script: Value = serde_json::from_slice(body).unwrap_or_default();
+    let (Some(repo), Some(number)) = (script["repo"].as_str(), script["number"].as_u64()) else {
+        return Reply::json(400, &json!({"message": "repo and number are required"}));
+    };
+    SCRIPTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert((repo.to_owned(), number), script.clone());
+    Reply::json(200, &json!({"ok": true}))
+}
+
+/// Merges or closes a scripted pull request (#2814 M3). `None` for any other request.
+fn pull_write(request: &Request) -> Option<Reply> {
+    let rest = request.path().strip_prefix("/repos/")?;
+    let (repo, rest) = rest.split_once("/pulls/")?;
+    let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+    let (number, merge) = match (request.method.as_str(), rest.strip_suffix("/merge")) {
+        ("PUT", Some(number)) => (number, true),
+        ("PATCH", None) if body["state"] == "closed" => (rest, false),
+        _ => return None,
+    };
+    let number: u64 = number.parse().ok()?;
+    let mut scripted = lock(&SCRIPTED);
+    let Some(script) = scripted.get_mut(&(repo.to_owned(), number)) else {
+        return Some(Reply::json(404, &json!({"message": "Not Found"})));
+    };
+    let state = script["state"].as_str().unwrap_or("OPEN").to_owned();
+    if !merge {
+        if state == "OPEN" {
+            script["state"] = json!("CLOSED");
+        }
+        return Some(Reply::json(200, &json!({"number": number})));
+    }
+    let held = script["draft"] == true || script["review"] == "REVIEW_REQUIRED";
+    if state != "OPEN" || held {
+        let message = "Pull Request is not mergeable";
+        return Some(Reply::json(405, &json!({ "message": message })));
+    }
+    if body["sha"] != script["head"] {
+        let message = "Head branch was modified. Review and try the merge again.";
+        return Some(Reply::json(409, &json!({ "message": message })));
+    }
+    script["state"] = json!("MERGED");
+    Some(Reply::json(200, &json!({"merged": true})))
+}
+
+/// The id and draft state of a scripted pull request, or its change to ready for review. `None` for
+/// any other GraphQL request.
+fn ready_for_review(query: &Value) -> Option<Reply> {
+    let text = query["query"].as_str()?;
+    let variables = &query["variables"];
+    let mut scripted = lock(&SCRIPTED);
+    if text.contains("markPullRequestReadyForReview") {
+        let (repo, number) = variables["id"].as_str()?.split_once('#')?;
+        let script = scripted.get_mut(&(repo.to_owned(), number.parse().ok()?))?;
+        script["draft"] = json!(false);
+        let done =
+            json!({"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": false}}}});
+        return Some(Reply::json(200, &done));
+    }
+    if !text.contains("{ id isDraft }") {
+        return None;
+    }
+    let repo = format!(
+        "{}/{}",
+        variables["owner"].as_str()?,
+        variables["name"].as_str()?
+    );
+    let number = variables["number"].as_u64()?;
+    let draft = scripted.get(&(repo.clone(), number))?["draft"] == true;
+    let pr = json!({"id": format!("{repo}#{number}"), "isDraft": draft});
+    Some(Reply::json(
+        200,
+        &json!({"data": {"repository": {"pullRequest": pr}}}),
+    ))
+}
+
+/// The `(owner/name, number)` of each `pr<i>` alias of a PR monitor read, in alias order.
+pub fn pr_targets(text: &str) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    for i in 0.. {
+        let Some(at) = text.find(&format!(" pr{i}: repository(owner: ")) else {
+            break;
+        };
+        let rest = &text[at..];
+        let quoted = |key: &str| -> Option<String> {
+            let from = rest.find(key)? + key.len();
+            let v: String = serde_json::Deserializer::from_str(&rest[from..])
+                .into_iter::<String>()
+                .next()?
+                .ok()?;
+            Some(v)
+        };
+        let number = rest
+            .find("pullRequest(number: ")
+            .map(|n| &rest[n + "pullRequest(number: ".len()..])
+            .and_then(|n| n.split(')').next())
+            .and_then(|n| n.trim().parse().ok());
+        match (quoted("owner: "), quoted("name: "), number) {
+            (Some(owner), Some(name), Some(number)) => {
+                out.push((format!("{owner}/{name}"), number))
+            }
+            _ => break,
+        }
+    }
+    out
+}
+
+/// A scripted (or default) PR as the monitor's read asks for it.
+fn scripted_pr(repo: &str, number: u64) -> Value {
+    let script = SCRIPTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&(repo.to_owned(), number))
+        .cloned()
+        .unwrap_or_default();
+    let state = script["state"].as_str().unwrap_or("OPEN");
+    let checks: Vec<Value> = script["checks"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| {
+            json!({"__typename": "CheckRun", "name": c["name"],
+                "status": c["status"].as_str().unwrap_or("COMPLETED"),
+                "conclusion": c["conclusion"], "detailsUrl": c["url"], "startedAt": c["started"]})
+        })
+        .collect();
+    json!({"pullRequest": {
+        "state": state, "merged": state == "MERGED",
+        "url": format!("https://github.com/{repo}/pull/{number}"),
+        "headRefOid": script["head"].as_str().unwrap_or("h0"),
+        "reviewDecision": script["review"],
+        "latestOpinionatedReviews": {"nodes": script["reviews"].as_array().cloned().unwrap_or_default()},
+        "mergeable": script["mergeable"].as_str().unwrap_or("MERGEABLE"),
+        "mergeStateStatus": script["merge_state"].as_str().unwrap_or("CLEAN"),
+        "isDraft": script["draft"].as_bool().unwrap_or(false),
+        "commits": {"nodes": [{"commit": {"statusCheckRollup":
+            if checks.is_empty() { Value::Null } else { json!({"contexts": {"nodes": checks}}) }}}]}
+    }})
+}
+
+fn graphql(body: &[u8]) -> Reply {
+    let query: Value = serde_json::from_slice(body).unwrap_or_default();
+    if let Some(reply) = ready_for_review(&query) {
+        return reply;
+    }
+    let text = query["query"].as_str().unwrap_or_default();
+    let targets = pr_targets(text);
+    if !targets.is_empty() {
+        {
+            let mut reads = PR_READS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            reads.0 += 1;
+            reads.1 += targets.len() as u64;
+        }
+        let mut data = serde_json::Map::new();
+        for (i, (repo, number)) in targets.iter().enumerate() {
+            data.insert(format!("pr{i}"), scripted_pr(repo, *number));
+        }
+        data.insert(
+            "rateLimit".into(),
+            json!({"remaining":4000,"resetAt":"2026-12-04T10:00:00Z"}),
+        );
+        return Reply::json(200, &json!({ "data": data }));
+    }
+    let variable = |key: &str| query["variables"][key].as_str().unwrap_or_default();
+    let data = if text.contains("search(type: ISSUE") {
+        // `repo:<owner/name> is:issue is:open <text>`, as `micold_core::trackers::github::search_args` asks.
+        let asked = variable("q");
+        let repo = asked
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix("repo:"))
+            .unwrap_or_default();
+        let words = asked.split_whitespace().filter(|w| !w.contains(':'));
+        let text = words.collect::<Vec<_>>().join(" ");
+        json!({"search":{"nodes": open_issues(repo, Some(&text))}})
+    } else if text.contains("issues(") {
+        let mut nodes = vec![issue(12, "Login fails"), issue(7, "Slow start")];
+        nodes.extend(open_issues(
+            &format!("{}/{}", variable("owner"), variable("name")),
+            None,
+        ));
+        json!({"repository":{"issues":{"totalCount":nodes.len(),
+            "pageInfo":{"hasNextPage":false,"endCursor":null},
+            "nodes":nodes}}})
+    } else if text.contains("issue(number") && query["variables"]["n"] == 7 {
+        // Open, so a worktree can be created from it (BUG-2222); any other number is #12, closed.
+        json!({"repository":{"issue":{"number":7,"title":"Slow start","state":"OPEN",
+            "labels":{"nodes":[{"name":"bug"}]},"bodyText":""}}})
+    } else if text.contains("issue(number") {
+        json!({"repository":{"issue":{"number":12,"title":"Login fails","state":"CLOSED",
+            "labels":{"nodes":[]},"bodyText":""}}})
+    } else if text.contains("o0: pullRequests") {
+        let pr = pull_request();
+        json!({"repository":{"o0":{"nodes":[pr]},"r0":{"nodes":[pr]},"m0":{"nodes":[]}},
+            "rateLimit":{"remaining":4000,"resetAt":"2026-12-04T10:00:00Z"}})
+    } else if text.contains("p0: pullRequests") {
+        let mut pr = pull_request();
+        pr["baseRefName"] = json!("main");
+        pr["headRefName"] = json!("fix/12_login");
+        json!({"repository":{"defaultBranchRef":{"name":"main"},"p0":{"nodes":[pr]}},
+            "rateLimit":{"remaining":4000,"resetAt":"2026-12-04T10:00:00Z"}})
+    } else if text.contains("viewer") {
+        json!({"viewer":{"login": VIEWER}})
+    } else {
+        return Reply::json(200, &json!({"errors":[{"message":"unknown query"}]}));
+    };
+    Reply::json(200, &json!({ "data": data }))
+}
+
+fn issue(number: u64, title: &str) -> Value {
+    json!({"number":number,"title":title,"updatedAt":"2026-12-01T10:00:00Z",
+        "labels":{"nodes":[{"name":"bug"}]},"author":{"login":"octo"}})
+}
+
+fn issue_rest(number: u64, title: &str) -> Value {
+    json!({"number":number,"title":title,"state":"open","labels":[{"name":"bug"}],"user":{"login":"octo"}})
+}
+
+fn pull_request() -> Value {
+    json!({"number":30,"title":"Fix login","url":"https://github.com/octo/repo/pull/30",
+        "state":"OPEN","isDraft":true,"createdAt":"2026-12-01T10:00:00Z",
+        "isCrossRepository":false,"headRefOid":"abc","reviewDecision":"REVIEW_REQUIRED",
+        "mergeable":"MERGEABLE","commits":{"nodes":[]}})
+}
+
+/// Whether a git request's `Authorization` carries a token the fake accepts: `fake-good*` as a
+/// bearer token or as the password of a Basic header (what git sends from a credential helper).
+fn git_authorised(authorization: &str) -> bool {
+    if let Some(token) = bearer(authorization) {
+        return token.starts_with("fake-good");
+    }
+    let Some(encoded) = authorization.strip_prefix("Basic ") else {
+        return false;
+    };
+    let decoded = base64_decode(encoded.trim());
+    String::from_utf8_lossy(&decoded)
+        .split_once(':')
+        .is_some_and(|(_, password)| password.starts_with("fake-good"))
+}
+
+fn base64_decode(text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let (mut bits, mut have) = (0u32, 0u32);
+    for c in text.bytes().filter(|c| *c != b'=') {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue,
+        };
+        bits = (bits << 6) | u32::from(value);
+        have += 6;
+        if have >= 8 {
+            have -= 8;
+            out.push(u8::try_from((bits >> have) & 0xff).unwrap_or(0));
+        }
+    }
+    out
+}
+
+/// A running fake GitHub (tests): where it listens and what it saw.
+pub struct Running {
+    /// `http://127.0.0.1:<port>`, the base a daemon clones from.
+    pub base: String,
+    log: Arc<Mutex<Vec<Seen>>>,
+}
+
+impl Running {
+    /// The pushes served so far, as `(repo, ref, commit, token)`, oldest first (#2199).
+    pub fn pushes(&self) -> Vec<(String, String, String, String)> {
+        let seen = self.requests_seen();
+        pushes(&seen)
+            .iter()
+            .map(|p| {
+                let field = |k: &str| p[k].as_str().unwrap_or_default().to_owned();
+                (field("repo"), field("ref"), field("commit"), field("token"))
+            })
+            .collect()
+    }
+
+    fn requests_seen(&self) -> Vec<Seen> {
+        self.log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Every request so far, oldest first.
+    pub fn requests(&self) -> Vec<Seen> {
+        self.log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// Serve `repos` on a free loopback port in background threads until the process ends. With
+/// `private_git`, git requests without a `fake-good*` token get 401: a private repository.
+pub fn start(repos: &Path, private_git: bool) -> Running {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+    let base = format!("http://{}", listener.local_addr().expect("a local address"));
+    let log = Arc::new(Mutex::new(Vec::<Seen>::new()));
+    let (served, repos) = (Arc::clone(&log), repos.to_path_buf());
+    std::thread::spawn(move || accept_loop(&listener, &repos, &served, private_git));
+    Running { base, log }
+}
+
+/// Accept connections on `listener` forever, one thread each.
+pub fn accept_loop(
+    listener: &TcpListener,
+    repos: &Path,
+    log: &Arc<Mutex<Vec<Seen>>>,
+    private_git: bool,
+) {
+    for stream in listener.incoming().flatten() {
+        let (log, repos) = (Arc::clone(log), repos.to_path_buf());
+        std::thread::spawn(move || serve(stream, &repos, &log, private_git));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #2814: an issue's scripted labels are read, and its comment is added once and edited in place.
+    #[test]
+    fn a_scripted_pull_request_is_made_ready_and_merged_once_at_its_head() {
+        let ask = |method: &str, path: &str, body: Value| {
+            let request = Request {
+                method: method.to_owned(),
+                target: path.to_owned(),
+                headers: Vec::new(),
+                body: body.to_string().into_bytes(),
+            };
+            let reply = route(&request, "Bearer fake-good", Path::new("/nowhere"), false);
+            let answer: Value = serde_json::from_slice(&reply.body).unwrap_or_default();
+            (reply.status, answer)
+        };
+        let script = json!({"repo": "octo/merge", "number": 5, "head": "h1", "draft": true});
+        script_pr(script.to_string().as_bytes());
+        let merge = "/repos/octo/merge/pulls/5/merge";
+        let at = |sha: &str| json!({"sha": sha, "merge_method": "squash"});
+        assert_eq!(ask("PUT", merge, at("h1")).0, 405, "a draft");
+        let read = json!({"query": "query { repository { pullRequest { id isDraft } } }",
+            "variables": {"owner": "octo", "name": "merge", "number": 5}});
+        let (_, seen) = ask("POST", "/graphql", read);
+        let pr = &seen["data"]["repository"]["pullRequest"];
+        assert_eq!(pr["isDraft"], true, "{seen}");
+        let ready = json!({"query": "mutation { markPullRequestReadyForReview }",
+            "variables": {"id": pr["id"]}});
+        assert_eq!(ask("POST", "/graphql", ready).0, 200);
+        assert_eq!(ask("PUT", merge, at("h0")).0, 409, "another head");
+        assert_eq!(ask("PUT", merge, at("h1")).0, 200);
+        assert_eq!(ask("PUT", merge, at("h1")).0, 405, "once");
+    }
+
+    #[test]
+    fn an_issue_keeps_its_labels_and_comments() {
+        let ask = |method: &str, target: &str, body: Value| {
+            let reply = issue_request(&Request {
+                method: method.into(),
+                target: target.into(),
+                headers: Vec::new(),
+                body: body.to_string().into_bytes(),
+            })
+            .expect("an issue request");
+            let body: Value = serde_json::from_slice(&reply.body).unwrap();
+            (reply.status, body)
+        };
+        let issue = "/repos/octo/labels/issues/7";
+        assert_eq!(ask("GET", issue, Value::Null).1["labels"], json!([]));
+        script_issue(br#"{"repo":"octo/labels","number":7,"labels":["fast-path"]}"#);
+        assert_eq!(
+            ask("GET", issue, Value::Null).1["labels"],
+            json!([{"name": "fast-path"}])
+        );
+        let (status, made) = ask("POST", &format!("{issue}/comments"), json!({"body": "one"}));
+        assert_eq!(status, 201);
+        let comment = format!("/repos/octo/labels/issues/comments/{}", made["id"]);
+        assert_eq!(ask("PATCH", &comment, json!({"body": "two"})).0, 200);
+        let page = |n: u8| format!("{issue}/comments?per_page=100&page={n}");
+        let (_, listed) = ask("GET", &page(1), Value::Null);
+        assert_eq!(listed.as_array().map(Vec::len), Some(1), "{listed}");
+        assert_eq!(listed[0]["body"], "two");
+        assert_eq!(ask("GET", &page(2), Value::Null).1, json!([]));
+        assert_eq!(
+            ask(
+                "PATCH",
+                "/repos/octo/labels/issues/comments/99999",
+                json!({"body": "x"})
+            )
+            .0,
+            404
+        );
+    }
+
+    fn run_git(dir: &Path, args: &[&str]) -> std::process::Output {
+        Command::new("git")
+            .current_dir(dir)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "credential.helper=",
+            ])
+            .args(args)
+            .output()
+            .expect("git runs")
+    }
+
+    /// A clone of `octo/repo` with one new commit, and the fake serving it.
+    fn stand() -> (tempfile::TempDir, Running, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let repos = dir.path().join("repos");
+        seed(&repos);
+        let forge = start(&repos, false);
+        let work = dir.path().join("work");
+        let cloned = run_git(
+            dir.path(),
+            &[
+                "clone",
+                "-q",
+                &format!("{}/octo/repo.git", forge.base),
+                "work",
+            ],
+        );
+        assert!(cloned.status.success(), "{cloned:?}");
+        std::fs::write(work.join("new.txt"), "pushed\n").unwrap();
+        run_git(&work, &["add", "new.txt"]);
+        assert!(run_git(&work, &["commit", "-q", "-m", "add"])
+            .status
+            .success());
+        (dir, forge, work)
+    }
+
+    /// #2816: a repository answers what the token may do there, `gh` is told whose the token is, and
+    /// a silent token gets no answer.
+    #[test]
+    fn a_repository_answers_the_permissions_of_the_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let repos = dir.path().join("repos");
+        seed(&repos);
+        let forge = start(&repos, false);
+        let addr = forge.base.trim_start_matches("http://").parse().unwrap();
+        let get = |path: &str, authorization: &str| {
+            crate::fleet::cluster::http_get_with(addr, path, &[("Authorization", authorization)])
+        };
+        let push = |authorization: &str| {
+            let reply = get("/repos/octo/repo", authorization).expect("an answer");
+            assert_eq!(reply.status, 200, "{}", reply.body);
+            serde_json::from_str::<Value>(&reply.body).unwrap()["permissions"]["push"].clone()
+        };
+        assert_eq!(push("Bearer fake-good-a"), true);
+        assert_eq!(push("token fake-good-a"), true);
+        assert_eq!(push("Bearer fake-good-ro-a"), false);
+        let status = |path: &str, authorization: &str| get(path, authorization).unwrap().status;
+        assert_eq!(status("/repos/octo/none", "Bearer fake-good-a"), 404);
+        assert_eq!(status("/repos/octo/repo", "Bearer revoked"), 401);
+        assert_eq!(status("/", "token fake-good-a"), 200);
+
+        let mut held = TcpStream::connect(addr).unwrap();
+        held.write_all(
+            b"GET /repos/octo/repo HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer fake-good-silent\r\n\r\n",
+        )
+        .unwrap();
+        let patience = std::time::Duration::from_secs(1);
+        held.set_read_timeout(Some(patience)).unwrap();
+        let waited = held
+            .read(&mut [0; 1])
+            .expect_err("neither an answer nor a hang-up");
+        assert!(
+            matches!(
+                waited.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ),
+            "{waited}"
+        );
+    }
+
+    #[test]
+    fn a_bound_token_works_on_its_repositories_only() {
+        let (_dir, fake, clone) = stand();
+        let addr = fake.base.trim_start_matches("http://").parse().unwrap();
+        let bound = crate::fleet::cluster::http_post(
+            addr,
+            "/__bind",
+            &[],
+            r#"{"token":"fake-good-bound","repos":["octo/other"]}"#,
+        )
+        .unwrap();
+        assert_eq!(bound.status, 200);
+        let push = |token: &str, branch: &str| {
+            let url = run_git(&clone, &["remote", "get-url", "origin"]);
+            let url = String::from_utf8_lossy(&url.stdout)
+                .trim()
+                .replace("http://", &format!("http://x-access-token:{token}@"));
+            run_git(&clone, &["push", "-q", &url, &format!("HEAD:{branch}")])
+                .status
+                .success()
+        };
+        let rest = |token: &str| {
+            let auth = format!("Bearer {token}");
+            crate::fleet::cluster::http_get_with(
+                addr,
+                "/repos/octo/repo",
+                &[("Authorization", &auth)],
+            )
+            .unwrap()
+            .status
+        };
+        assert_eq!(rest("fake-good-bound"), 404);
+        assert!(!push("fake-good-bound", "refs/heads/bound"));
+        assert_eq!(rest("fake-good-free"), 200);
+        assert!(push("fake-good-free", "refs/heads/free"));
+    }
+
+    #[test]
+    fn a_push_with_a_good_token_is_accepted_and_recorded_with_the_token() {
+        let (_dir, forge, work) = stand();
+        let url = format!(
+            "{}/octo/repo.git",
+            forge
+                .base
+                .replace("http://", "http://x-access-token:fake-good-push@")
+        );
+        let pushed = run_git(&work, &["push", &url, "HEAD:refs/heads/feature"]);
+        assert!(pushed.status.success(), "{pushed:?}");
+        let head = String::from_utf8(run_git(&work, &["rev-parse", "HEAD"]).stdout).unwrap();
+        assert_eq!(
+            forge.pushes(),
+            [(
+                "octo/repo".to_owned(),
+                "refs/heads/feature".to_owned(),
+                head.trim().to_owned(),
+                "fake-good-push".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_push_without_a_token_or_with_a_bad_one_is_refused_and_not_recorded() {
+        let (_dir, forge, work) = stand();
+        let anonymous = format!("{}/octo/repo.git", forge.base);
+        let bad = format!(
+            "{}/octo/repo.git",
+            forge.base.replace("http://", "http://x:fake-403@")
+        );
+        for url in [anonymous, bad] {
+            let pushed = run_git(&work, &["push", &url, "HEAD:refs/heads/feature"]);
+            assert!(!pushed.status.success(), "{url}: {pushed:?}");
+        }
+        assert!(forge.pushes().is_empty());
+    }
+
+    #[test]
+    fn a_filed_issue_is_read_listed_and_found_until_it_is_closed() {
+        use micold_core::trackers::github::{
+            list_args, parse_list_page, parse_search, search_args, GithubRepo,
+        };
+        let request = |method: &str, target: &str, body: &str| Request {
+            method: method.into(),
+            target: target.into(),
+            headers: Vec::new(),
+            body: body.as_bytes().to_vec(),
+        };
+        let parsed = |reply: Reply| -> Value { serde_json::from_slice(&reply.body).unwrap() };
+        let filed = parsed(
+            file_issue(&request(
+                "POST",
+                "/repos/octo/filing/issues",
+                r#"{"title":"Crash on save","body":"It crashes with a zebra"}"#,
+            ))
+            .expect("a filing"),
+        );
+        let number = filed["number"].as_u64().expect("a number");
+        let read = |number| {
+            parsed(
+                issue_request(&request(
+                    "GET",
+                    &format!("/repos/octo/filing/issues/{number}"),
+                    "",
+                ))
+                .expect("a read"),
+            )
+        };
+        assert_eq!(read(number)["title"], json!("Crash on save"));
+        assert_eq!(read(number)["body"], json!("It crashes with a zebra"));
+        assert_eq!(read(number)["html_url"], filed["html_url"]);
+
+        // The documents and variables the product sends, answered in the shape it parses.
+        let repo = GithubRepo::parse_entry("octo/filing").unwrap();
+        let ask = |args: Vec<String>| {
+            let fields: Vec<(&str, &str)> = args.iter().filter_map(|a| a.split_once('=')).collect();
+            let of = |key: &str| fields.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
+            let variables: serde_json::Map<String, Value> = fields
+                .iter()
+                .filter(|(k, _)| *k != "query")
+                .map(|(k, v)| ((*k).to_owned(), json!(v)))
+                .collect();
+            graphql(
+                json!({"query": of("query"), "variables": variables})
+                    .to_string()
+                    .as_bytes(),
+            )
+            .body
+        };
+        let listed = || -> Vec<u64> {
+            let page = parse_list_page(&ask(list_args(&repo, None))).unwrap();
+            page.issues.iter().map(|i| i.number()).collect()
+        };
+        let found = |text: &str| -> Vec<u64> {
+            let hits = parse_search(&ask(search_args(&repo, text))).unwrap();
+            hits.iter().map(|i| i.number()).collect()
+        };
+        assert!(listed().contains(&number), "{:?}", listed());
+        assert_eq!(found("zebra"), [number]);
+        assert!(found("giraffe").is_empty());
+
+        let close = json!({"repo":"octo/filing","number":number,"title":"Crash on save",
+            "body":"It crashes with a zebra","state":"closed"});
+        let _ = script_issue(close.to_string().as_bytes());
+        assert_eq!(read(number)["state"], json!("closed"));
+        assert!(!listed().contains(&number));
+        assert!(found("zebra").is_empty());
+
+        let untitled = file_issue(&request("POST", "/repos/octo/filing/issues", "{}"));
+        assert_eq!(untitled.expect("a filing").status, 422);
+    }
+
+    #[test]
+    fn a_monitor_read_answers_each_alias_from_its_script() {
+        use micold_core::coordination::pr_monitor::{
+            parse_read, read_query, Ci, PrRead, PrState, PrTarget,
+        };
+        let target = |name: &str, number| PrTarget {
+            owner: "octo".into(),
+            name: name.into(),
+            number,
+        };
+        let doc = read_query(&[target("scripted", 12), target("scripted", 13)]);
+        assert_eq!(
+            pr_targets(&doc),
+            vec![
+                ("octo/scripted".to_owned(), 12),
+                ("octo/scripted".to_owned(), 13)
+            ]
+        );
+        let _ = script_pr(
+            br#"{"repo":"octo/scripted","number":12,"state":"OPEN","head":"b",
+                "checks":[{"name":"build","conclusion":"FAILURE"}]}"#,
+        );
+        let body = json!({ "query": doc }).to_string();
+        let reply: Value = serde_json::from_slice(&graphql(body.as_bytes()).body).unwrap();
+        match parse_read(&reply["data"], 0) {
+            PrRead::Read {
+                state,
+                ci,
+                failing_checks,
+                head,
+                ..
+            } => {
+                assert_eq!((state, ci), (PrState::Open, Ci::Failing));
+                assert_eq!(failing_checks, vec!["build".to_owned()]);
+                assert_eq!(head.as_deref(), Some("b"));
+            }
+            other => panic!("{other:?}"),
+        }
+        match parse_read(&reply["data"], 1) {
+            PrRead::Read { ci, head, .. } => {
+                assert_eq!((ci, head.as_deref()), (Ci::None, Some("h0")))
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_refs_of_a_receive_pack_request_are_read_from_its_pkt_lines() {
+        let first = format!(
+            "{} {} refs/heads/a\0report-status",
+            "0".repeat(40),
+            "1".repeat(40)
+        );
+        let second = format!("{} {} refs/heads/b", "1".repeat(40), "2".repeat(40));
+        let pkt = |s: &str| format!("{:04x}{s}", s.len() + 4);
+        let body = format!("{}{}0000PACK", pkt(&first), pkt(&second));
+        assert_eq!(
+            pushed_refs(body.as_bytes()),
+            [
+                ("refs/heads/a".to_owned(), "1".repeat(40)),
+                ("refs/heads/b".to_owned(), "2".repeat(40))
+            ]
+        );
+        assert!(pushed_refs(b"").is_empty());
+    }
+}

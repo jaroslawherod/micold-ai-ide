@@ -28,7 +28,7 @@ These tools only read. None of them changes anything.
 | `list_resumable_sessions` | Sessions the AI CLIs recorded for this project that the application does not list yet, newest first, with the worktree each ran in and whether it can be resumed (`resumable` or `unresumable`, with the reason). It takes `limit` (1 to 200, 50 unless given), `offset` and an optional `worktree`. It only reads (so a Default session may call it), and it touches none of the CLIs' files. `total` counts at most the 200 newest sessions, and `provider` names the AI CLI by its tool name, such as `claude_code`. Resuming one is done in the app |
 | `read_session_output` | The most recent lines of another session's terminal, as plain text: 200 lines unless the assistant asks for a different number, and never more than 2,000. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
 | `neighbourhood` | Where the calling session stands, in one call: its own worktree and sessions, its parent worktree (with `state`, `known` or `removed`, and `recorded`, which is `false` when no parent was recorded and `default` is taken as the parent) and the parent's sessions, its siblings and its direct children, each with its sessions as `list_sessions` gives them. A `note` says when the parent is implicit, was removed, or when the session runs in `default`, which has no parent; in `default` the children that have no recorded parent are marked `implicit`. Every answer carries `max_depth`, the maximum depth in force, and `session`, the caller's own `depth` and `role`; the session's own worktree, its parent (a removed one too), each sibling, each child and each listed session carry their `depth` and `role` (`coordinator` or `worker`, as stored when it was created; see [How deep a tree of worktrees can grow](#how-deep-a-tree-of-worktrees-can-grow)). It lists only what the session [can see](#which-worktrees-a-session-can-see) |
-| `start_capacity` | Whether this daemon can start one more session now, without starting anything: its cap, the live sessions, the free worker slots, and `admit` with the `reason` a refusal would give (see [Asking whether a start would be admitted](#asking-whether-a-start-would-be-admitted)). Any session may call it |
+| `start_capacity` | Whether this daemon can start one more session now, without starting anything: its cap, the live sessions, the free worker slots, and `admit` with the `reason` a refusal would give (see [Asking whether a start would be admitted](#asking-whether-a-start-would-be-admitted)). Any session may call it. A coordinator can name a `project` (see [Asking about a project](#asking-about-a-project)) |
 
 Every worktree is listed, as it is in the sidebar; no name hides one.
 
@@ -38,6 +38,7 @@ These tools make changes, exactly as the sidebar does:
 |---|---|
 | `create_worktree` | Creates a worktree for a branch, as the new-worktree dialog does: under `.claude/worktrees/`, named after the branch unless a name is given. By default it makes a new branch; `existing_local` checks out a branch that exists and is free, and `track_remote` tracks a remote branch. Instead of a branch, it can take a `type`, a `ticket` and a `name`, as the new-worktree form does (see below); a worktree for an issue should be created this way, or with `github_issue`, so that it carries the issue reference; a `github_issue` call also reports what blocks the issue and its other relationships (see below). With `ai_cli`, `prompt` or `structured` it also creates the worktree's one session in the same call (see below) |
 | `rename_worktree` | Gives a worktree a new name in the sidebar, as the sidebar's rename does. Its folder and branch stay as they are. The name cannot be empty, and `default` (the project folder) cannot be renamed |
+| `adopt_worktree` | Gives a worktree that has no parent, or whose parent was removed, a parent, after you allow it. Only a session in the project folder can ask. See [Giving a worktree a parent](#giving-a-worktree-a-parent-adopt_worktree) |
 | `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or your default AI CLI from Settings. It can also be given a first prompt to type into the new session. A worktree is bound to one session: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back; nothing is created. An assistant cannot ask for a second session: `allow_additional_session: true` (optional, default false) is refused by policy (`refused_by_policy`), whether or not the worktree already has a session |
 | `start_session` | Starts a session that is idle, failed, or waiting to be resumed, as **Start** in the sidebar does: a session that was running when the service last stopped resumes its conversation. Every window shows it starting, then running. A session that is already starting, running or restarting is left as it is, and the result says which it is. Starting a session while another session of its worktree is starting or running fails with a conflict that names the running one (its name and id) and says to stop it first; nothing is started. `allow_additional_session: true` (optional, default false) is refused by policy for an assistant. Policy and every other check still apply |
 | `send_session_input` | Types text into another session and submits it once, as if you had typed it there and pressed Enter. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
@@ -52,6 +53,11 @@ refs) and go through the orchestrator, which places the worker; see
 gives one workspace folder with a worktree per repository
 ([projects](projects.md#a-workspace-of-several-repositories)). A worker's own call to either tool
 is refused, and a project outside the selection is refused `project_not_assigned`.
+
+Where each worker gets a pod of its own ([A pod for each worker](coordinators.md#a-pod-for-each-worker)), the call does not wait
+for the worker: it answers within 10 seconds with the `ref` and the `state` `starting`. A `worker_started` message says when the
+session runs. Until then a tool that needs the session, such as `send_session_input`, is refused `starting`. `delete_worktree` on a unit that is starting cancels the start; on
+one that runs it ends the session, and the answer says `released`, `kept` (with the unsaved work) or `checking`.
 
 #### Starting the worktree's session with it
 
@@ -167,8 +173,9 @@ session in worktree `W` makes `W` the parent, and a session in the project folde
 the parent. `create_worktree` takes an optional `parent` to name another: `default` or the folder
 name of a worktree of this project. A parent that is neither is refused with `invalid_input`, and
 nothing is created. If the calling session's own worktree cannot be found, the new worktree has no
-parent. A worktree you create in the app, or one that existed before this feature, has none, and
-nothing in the app or the tools changes a parent after the worktree is created.
+parent. A worktree you create in the app, or one that existed before this feature, has none. A
+recorded parent that still exists never changes; the only way to give a worktree a parent later is
+[`adopt_worktree`](#giving-a-worktree-a-parent-adopt_worktree), which asks you.
 
 `list_worktrees` shows `parent` and `parent_state` on every worktree that has one (both are left
 out otherwise). `parent_state` is `known`, or `removed` once the parent worktree was deleted; then
@@ -189,9 +196,46 @@ same name; that is a new worktree with no children. One residual case: a worktre
 re-added under the same name outside the app (with `git`) between two refreshes of the list looks
 like the same worktree, so its children keep it as their parent.
 
+#### Giving a worktree a parent (`adopt_worktree`)
+
+An assistant that runs other worktrees acts only on those that name its own worktree as `parent`. A
+worktree with no parent, or whose parent was removed, is therefore not messaged, resumed or cleaned
+up by the assistant that started it. If you want one to
+belong to a parent again, tell an assistant running in the project folder, for example "make
+`supervisor` the parent of `feat-x`". It calls `adopt_worktree` with the `worktree` and the `parent`
+(`default` or another worktree's folder name).
+
+You are asked every time, whatever the settings say. The dialog names the session that asks, the
+worktree and the parent. An assistant can rename a worktree, so when a name differs from the
+worktree's folder, the dialog shows the folder on its own line; the project folder is always called
+"the project folder", never by a name. Allow it only if you want both of these:
+
+- the parent's sessions can read the worktree's sessions and act on the worktree;
+- the worktree's sessions can read and act on the parent, and on the other worktrees that have the
+  same parent (see [Which worktrees a session can see](#which-worktrees-a-session-can-see)).
+
+Nothing in the app takes a parent away again, except deleting the parent.
+
+The worktrees below the adopted one move with it. These calls are refused without asking you:
+
+- from a session that does not run in the project folder (`refused_by_policy`);
+- for a worktree whose parent still exists (`conflict`), or for `default` (`invalid_input`);
+- with a parent that does not exist, that is the worktree itself, or that is below it
+  (`invalid_input`);
+- when the worktree, or one below it, would be
+  [too deep](#how-deep-a-tree-of-worktrees-can-grow) (`depth_limit`).
+
+If the parent is deleted while the dialog is open, nothing is recorded, even if another worktree has
+its name by then (`conflict`).
+
+A worktree that is being created below the adopted one at that moment gets the depth of the new
+place. If that is too deep, the worktree exists but the `create_worktree` call fails with
+`depth_limit`, no session starts in it, and the assistant is told to delete it.
+
 ### Requests that wait for you
 
-These tools stop or remove something, so each request waits until you allow it:
+These tools stop or remove something, or give one worktree a say over another, so each request waits
+until you allow it:
 
 | Tool | What it does once you allow it |
 |---|---|
@@ -199,13 +243,15 @@ These tools stop or remove something, so each request waits until you allow it:
 | `interrupt_session` | Types **Ctrl-C** into another running session, as if you pressed it in its terminal, or, for a structured session, stops its turn in progress. The session keeps running. A session that is not running is refused, and nobody is asked |
 | `delete_session` | Removes a session (another one, or the assistant's own), as removing it from the sidebar does |
 | `delete_worktree` | Deletes a worktree and, unless the assistant asks to keep it, its branch. A worktree with running sessions is refused, naming them, unless the assistant asks to stop them (`stop_sessions`); nobody is asked then |
+| `adopt_worktree` | Gives a worktree without a parent one, so the sessions of each can act on the other. See [Giving a worktree a parent](#giving-a-worktree-a-parent-adopt_worktree) |
 
 When the assistant asks, **every open window** shows a dialog naming the session that asks, what it
-wants to do, and to what. **Allow** does it; **Deny** refuses it, and the assistant is told you
-declined. Escape, a click outside the dialog, or opening another dialog over it counts as Deny. The
+wants to do, and to what, on whichever page the window has open: the overview, a coordinator's page
+or Settings. It stays there while you move between them. **Confirm** does it; **Deny** refuses it,
+and the assistant is told you declined. Escape or a click outside the dialog counts as Deny. The
 first answer from any window counts, and the dialog closes in every other window. If you are in
-another dialog at that moment (say, halfway through a new-worktree form), the request waits until
-you close it, so nothing you typed is lost.
+another dialog at that moment (say, halfway through a new-worktree form), the request shows over it,
+and what you typed there is still there after you answer.
 
 Nothing changes until you allow it. The request fails with *needs confirmation* if no window is open
 to ask. It fails with *not found* if the session or worktree, or the session that asked, goes away
@@ -250,7 +296,7 @@ after the 60 seconds closes too.
 
 If the target changed between the dialog and the repeated call (the terminal session you were asked
 to interrupt or type into was restarted, the turn you were asked to interrupt ended, the parent resolves to another session, or the worktree now has other uncommitted files or
-unpushed commits than the dialog listed), nothing is done and the assistant has to ask again, so you
+unpushed commits than the dialog listed, or the parent to give a worktree is gone or is another worktree of that name), nothing is done and the assistant has to ask again, so you
 see the dialog for what it would really do.
 
 Requests that would be refused anyway never show a dialog. A session cannot interrupt itself, or
@@ -492,31 +538,55 @@ session and of the orchestrator, and each one is read once.
 | `read_inbox` | both | Returns what has not been acknowledged yet, oldest first: answers and events for a worker; questions, dones, events and notices for the coordinator. Pass the ids you handled in `ack`. |
 | `answer_question` | the coordinator | Answers a question with `text` or one of its `option`s. |
 | `escalate_question` | the coordinator | Flags a question for you; the coordinator may still answer it. |
-| `close_unit` | the coordinator | Ends a worker's unit (`session`): its state becomes `done`. |
+| `close_unit` | the coordinator | Ends a worker's unit: its state becomes `done`. One that is still starting is cancelled. The place of the worker is free once nothing in it is unsaved. `lost` in the answer says that its workspace was gone, with what was not pushed. The runtime closes the unit of a queued task that is done by itself. `session` is the worker's session, or the `unit` that `list_queue` shows, also when the worker stopped or its worktree was deleted. When the unit belongs to a queued task that is over by then, a worker session that still runs is stopped once its turn ends. |
 
 A worker that calls a coordinator's tool, or a coordinator that calls `ask_coordinator` or
 `report_done`, is refused (`worker_answer`, `coordinator_ask`).
 
 ### The coordinator's task queue
 
-A coordinator keeps a queue of tasks, each for one of its projects. The runtime never starts a task
-by itself: the coordinator calls `start_task` when it wants one running. A started task moves through
+A coordinator keeps a queue of tasks, each for one of its projects. The runtime starts a task
+by itself only when it [runs first](coordinators.md#put-a-task-on-hold-or-run-one-first) or its project has auto-start; else the coordinator calls `start_task` when it wants one running. A started task moves through
 the phases of its project's [board](coordinators.md#board) by what happens to it; no tool moves it.
 
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `enqueue_task` | the coordinator | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it comes after; `issue` (`number`, optional `repository`) the GitHub issue it works on. |
-| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, `blocks`, what it is `waiting` for, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
-| `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`. |
+| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
+| `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`, with the `state` `starting` when the worker gets a pod of its own. |
 | `reorder_task` | the coordinator | Moves a `task` in TODO to `position`; starts nothing. |
-| `set_task_after` | the coordinator | Sets or clears the task a `task` in TODO comes after. |
-| `cancel_task` | the coordinator | Cancels a `task` in TODO. |
+| `set_task_after` | the coordinator | Sets or clears the task a `task` comes after, also when it already started; a task that was blocked by it goes on. |
+| `cancel_task` | the coordinator | Cancels a `task` in TODO, or one whose worker is still starting. |
+| `hold_task` | the coordinator, when you asked for it | Puts a `task` [on hold](coordinators.md#put-a-task-on-hold-or-run-one-first): its worker stops and its room is free. |
+| `resume_task` | the coordinator, when you asked for it | Takes the hold of a `task` away; its worker goes on once there is room and is told by the runtime. |
+| `run_task_first` | the coordinator, when you asked for it | Runs a `task` before all others, and puts the tasks in `hold` on hold for it. Without `hold` and without room nothing changes: the answer has `needs_choice`, and `room` with what is full and which tasks have it, so that the coordinator asks you which to hold. `hold: []` marks the task without holding one. |
+| `clear_task_first` | the coordinator, when you asked for it | Takes that mark away. Tasks that were put on hold for it stay on hold. |
 | `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when that phase is full or a question is open. |
+| `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
 when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
-green checks move it to REVIEW/SHIP. It is done when its pull requests merged, or when its worker
+green checks move it to REVIEW/SHIP. While a task is in CI or REVIEW/SHIP its worker's session is
+stopped, so end the turn after `report_pr`. Ask your questions before it: an answer reaches a stopped
+worker only when its task comes back. When checks fail, changes are requested or the pull
+request conflicts, the task goes back to IMPLEMENT, the session resumes, and one `returned` event
+gives the cause, each pull request with its failing checks and their links or the review, and the
+count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull
+request anew for that report: with the same failed checks and nothing new it is refused
+`checks_still_failed`, naming them. After the third failure the user is asked and the task is blocked
+`bounce_limit` until the user answers, or until a new report's checks have passed: then the question
+closes, a `bounce_question_closed` event tells the coordinator, and the task goes to CI. A pull
+request without any check does not count here, also in a project that counts it as green. Only the
+user answers, on the coordinator's page under **Chat** or **Needs you**: the
+question is marked `user_only` in `read_inbox`, and a coordinator's `answer_question` for it is refused
+`user_only`. Do not ask it in the chat, that answer does not reach the runtime. Do not merge the pull request of a
+task yourself: the runtime merges it after the owner's approval, or at once in a project that needs
+none ([Approval and merge](coordinators.md#approval-and-merge)). `list_queue` says which with
+`require_approval`, and shows what a task waits for. The coordinator gets `item_decided` with the
+decision, the note and the outcome, `review_waiting` once when a task waits long, and
+`merged_without_approval` when somebody else merged it. A `returned` event for requested changes
+carries the user's `note`. A task is done when its pull requests merged, or when its worker
 reports `succeeded` without a pull request.
 
 `start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,
@@ -525,9 +595,50 @@ task becomes blocked until the project is selected again) or `no_capacity` (the 
 A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and `limit`, or
 `global_cap` for the limit over all projects; without `full`, no machine has room. After a
 `no_capacity`, wait: when a place frees, a `capacity_free` event arrives in `read_inbox` naming the
-tasks that could start and the phase each would enter. A task that comes after one that fails or is
-cancelled becomes blocked and a `task_blocked` event says so. When a pull request still has no check
-after 10 minutes, one `no_checks` event says so. A worker has none of the coordinator's tools
+tasks that could start and the phase each would enter. Only a coordinator refused for capacity
+is told; one whose start failed for another cause is not. A task that comes after one that fails or is
+cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
+`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost` or `pr_closed`. When a pull request still has no check
+after 10 minutes, one `no_checks` event says so.
+
+A task on hold is refused `on_hold` by `start_task`, and by `start_session` for its worker. What a coordinator sends to such
+a worker, or answers it, is kept: the call says `on_hold: true`, or `waits_for_room: true` after the resume, and the
+worker reads it when the task goes on. A worker's own calls about its task are refused `on_hold` too: it stops and
+waits. `kept_for_first`, from `start_task`, `create_worktree` or `start_capacity`, means that the free room is kept for a
+task that runs first; wait, as after `no_capacity`.
+
+| Event | Who reads it | Means |
+|---|---|---|
+| `resumed` | the worker | its task was on hold and goes on: since when, who held it, whether a turn was cut off, what changed meanwhile and what to do `next` |
+| `task_on_hold`, `task_resumed` | the coordinator | a user gave that order. A held task is not dead: it is not restarted, replaced or closed |
+| `task_first`, `task_first_removed` | the coordinator | a user marked a task to run first, with the tasks `held` for it, or took the mark away |
+| `still_on_hold` | the coordinator | the first task is over or lost its mark, and these tasks are still on hold for it: ask the user whether they go on |
+
+A worker with a pod of its own starts in the background: `start_task` answers `starting` at once, and exactly one of these
+messages follows in `read_inbox`. Do not start the task again before it.
+
+| Event | Means |
+|---|---|
+| `worker_started` | the worker runs and has its brief |
+| `worker_start_failed` | no worker could be made; the task is in TODO again with the `cause`. No `capacity_free` names it until you start it again: do that when the cause is cured |
+| `worker_no_room` | the cluster had no room; the task is in TODO again. Wait for the `capacity_free` that names it |
+
+A `worker_kept` event says that a worker that is over still has unsaved work, and lists it: its place is not free until the work is
+pushed or a user discards it. `no_capacity` also comes when no place for a worker is free, or while a coordinator waits for one.
+`removed` says that the coordinator itself is being removed.
+
+What becomes of the pod of a running worker is told with one message each. A restart of the pod that ends in time is not told: the
+worker goes on with its files and its conversation.
+
+| Event | Means |
+|---|---|
+| `worker_unreachable` | the pod does not answer; the work is kept there and the worker goes on when it is back. Do not start its task again and do not close its unit |
+| `worker_back` | the pod answers again and the worker goes on |
+| `worker_lost` | the pod's volume is gone, or a user discarded it: what was not pushed is lost, the unit is stopped and the task is blocked with `workspace_lost`. Look at what is on the `branch`, close the unit, and enqueue the rest again |
+
+After the loss of the coordinator's own pod, the first prompt of its new session lists the workers in pods of their own as running.
+
+A worker has none of the coordinator's tools
 (`worker_queue`), and a coordinator records no plan (`coordinator_record_plan`).
 
 ### Pull requests the runtime watches
@@ -537,16 +648,18 @@ changes; no agent reads GitHub for it.
 
 | Tool | Who calls it | What it does |
 |---|---|---|
-| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. |
+| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. Answers the task's `phase` (or how it ended), its `blocks`, what it is `waiting` for and what to do `next`. |
 | `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported; `task` links it to a started task, as its worker's report would. |
-| `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref, the one `close_unit` takes) with `ready_to_close`. |
+| `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref) with `ready_to_close`. |
 | `get_pr` | the coordinator | The same for one `project`, `number` and optional `repository`. |
 
 When CI fails, a reviewer asks for changes, or the pull request merges or closes, each linked worker
 gets one message and the coordinator one notice, read through `read_inbox` (`ci_failed`,
-`review_changes`, `pr_merged`, `pr_closed`). Reading the same state again sends nothing. When GitHub
+`review_changes`, `pr_merged`, `pr_closed`). The worker of a queued task gets `returned` in place of
+`ci_failed` and `review_changes`. Reading the same state again sends nothing. When GitHub
 cannot be read (no token for the repository, no access, a refused token, the request limit) CI shows
-`unknown` with that reason and the coordinator gets one `pr_unreadable` notice. A unit whose latest
+`unknown` with that reason and the coordinator gets one `pr_unreadable` notice. The runtime closes
+the unit of a queued task that is done, whoever merged its pull request. Another unit whose latest
 pull request in each repository merged is *ready to close*; it is done only when the coordinator
 calls `close_unit`. `report_done` may list pull requests in `prs`; each is linked the same way.
 
@@ -556,6 +669,30 @@ repository), `not_in_unit` (a repository of the project that the worker's unit d
 `pr_watched_elsewhere` (another coordinator watches it), `unknown_pr` (`get_pr` of one not
 watched), `wrong_phase` (the task is in PLAN: `record_plan` comes first), `coordinator_report_pr`
 and `worker_pr` (the other role's tool).
+
+### GitHub issues
+
+A coordinator reads and writes the issues of its selected projects without a token of its own: the
+orchestrator asks GitHub with the project's.
+[Reading and writing GitHub issues](coordinators.md#reading-and-writing-github-issues) says when you
+are asked and what the limits are.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `list_issues` | `project`, `repository`, `search` | the open issues, newest update first, `total_open` and `complete` |
+| `get_issue` | `project`, `number`, `repository` | title, text, state, labels, page, `comments` and `comments_total` |
+| `create_issue` | `project`, `title`, `body`, `repository`, `confirmation_id` | `repository`, `number` and `url` |
+| `comment_on_issue` | `project`, `number`, `body`, `repository`, `confirmation_id` | `repository`, `number` (the issue's) and `url` (the comment's) |
+
+`repository` is needed when the project has several. `confirmation_id` is for repeating a call whose
+request is still open, as for the other tools that ask you.
+
+Refusals: `project_not_assigned`, `invalid_argument` (no repository named and the project has several,
+a repository that is not on github.com, or a title over 256 or a text over 65,536 characters),
+`unknown_repository`, `access_missing` (the project has no usable token for the repository),
+`not_found` (no such issue, or a pull request), `github_refused` (GitHub's reason follows),
+`github_unavailable` (no answer to a read, or the request limit), `issue_unknown` (no answer to a
+write: it may have been made) and `worker_issues` (a worker called; it has `gh`).
 
 ### Being told a message is waiting
 
@@ -574,6 +711,35 @@ a *notice* rather than to the worker.
 When a worker's session ends, or its coordinator is removed, its open questions close as *asker
 gone*: an answer is refused `question_closed`, and you can dismiss the question from the inbox.
 
+A worker whose session or machine is gone is shown *stopped*. One whose session is no longer on its
+machine stops within a minute, as does one whose machine was removed from the list of machines. One
+whose machine is offline stops only when it stays away for over 15 minutes, so a restarted pod has
+time to come back. Until then its session tools are refused `unit_unreachable`, afterwards
+`unit_ended`. When the machine is back and the worker's session was interrupted, the coordinator's
+`start_session` resumes it.
+
+#### Asking about a project
+
+A coordinator can name one of its projects: `start_capacity {"project": "app"}` answers whether
+`start_task` would start work on it now, by the same checks in the same order, on whichever host
+would take it. It starts nothing:
+
+```json
+{"admit": false, "reason": "access_missing",
+ "message": "project app cannot start work: ...",
+ "access": {"repositories": [{"repository": "app", "token": "missing", "reason": "none"}],
+            "author": "present"}}
+```
+
+| Field | Means |
+|---|---|
+| `admit` | `true` when a start would go through |
+| `reason`, `message` | `null` and absent, or the code and the text a start would be refused with |
+| `access` | what the project gives a worker: for each repository its `token`, and the `author`, each `present`, `missing` or `not_verified` (GitHub gave no answer, or no host can take the work). A missing token has its `reason` and, when it is about certain tokens, their `names`; see [What a worker needs](coordinators.md#what-a-worker-needs) |
+
+A project outside the selection is refused `project_not_assigned`; a worker that names a project is
+refused `worker_queue`.
+
 ### Refusal codes
 
 | Code | Meaning |
@@ -584,9 +750,16 @@ gone*: an answer is refused `question_closed`, and you can dismiss the question 
 | `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
 | `request_mismatch` | the `request_id` was used before with other content |
 | `not_found` | no such question, unit or coordinator |
+| `unit_ended` | the worker's session is gone; start a new worker, or `close_unit` one that reported done |
+| `unit_unreachable` | the worker's machine does not answer now; try again later |
 | `unknown_task` | no such task in the coordinator's queue |
 | `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
 | `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |
+| `on_hold`, `waits_for_room` | the user put the task on hold; it was resumed and waits for a free place |
+| `kept_for_first` | the free room is kept for a task that runs first |
+| `held_dependency` | a task in `hold` is one that the first task comes after |
+| `checks_still_failed` | the reported pull request still has the failed checks it came back for; push a fix first |
+| `user_only` | only the user answers whether a worker goes on after its checks failed too often, on the coordinator's page under **Chat** or **Needs you** |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
@@ -684,8 +857,11 @@ The daemon setting `session.max_depth` caps the depth (default 3, from 1 to 4; s
   do in the app is never refused for depth.
 
 Each session and each worktree also has a role, `coordinator` or `worker`. The daemon stores the
-role and the depth when it creates the session or the worktree, and never works them out again, so
-lowering `session.max_depth` moves no stored role. An agent cannot choose it: `create_worktree`,
+role and the depth when it creates the session or the worktree, and does not work them out again, so
+lowering `session.max_depth` moves no stored role or depth. One thing moves a stored depth: when you
+allow an [`adopt_worktree`](#giving-a-worktree-a-parent-adopt_worktree), the worktree, those below it
+and their sessions get the depth of their new place, and keep their roles. It is refused with
+`depth_limit` when any of them would be deeper than the maximum. An agent cannot choose it: `create_worktree`,
 `create_session` and `start_session` take no role or depth, and one passed anyway is ignored. Every
 create stores `worker` for now, and so does the app; `default` is depth 0 and a `worker`. Sessions
 and worktrees made before the role was stored read as `worker` at the depth they had. The role does
@@ -709,14 +885,14 @@ it too), and nothing is created or changed.
 | `worker_stop` | a worker's `stop_session` of another session (its own stays allowed) |
 | `worker_interrupt` | a worker's `interrupt_session` |
 | `coordinator_write_repo` | a coordinator's tool that writes repository files or pushes; no tool does today |
-| `agent_parent` | an explicit `parent` on `create_worktree`, from any agent |
+| `agent_parent` | an explicit `parent` on `create_worktree`, from any agent (not on `adopt_worktree`: there you choose the parent) |
 
 Every session is a `worker` for now, so blocking a worker rule binds the session in `default` too.
 
 ### Asking whether a start would be admitted
 
 Before it starts a session, a coordinator can ask the daemon whether there is room. `start_capacity`
-takes no arguments, is open to every session, changes nothing and is not itself held back by the
+without arguments is open to every session, changes nothing and is not itself held back by the
 start gate. It answers from the same figures and the same decision that `create_session` and a
 session-starting `create_worktree` refuse by, so for the same readings the two agree. The answer is
 advisory: memory, load and the live sessions can change before the start:
@@ -734,6 +910,9 @@ advisory: memory, load and the live sessions can change before the start:
 | `free_workers` | how many more workers fit under the cap (memory and load are judged by `admit` only); `null` with no `cap` |
 | `admit` | `true` when a worker start passes the cap, memory and load checks |
 | `reason` | `null`, or why `admit` is `false`: the text a refusal carries after `no_capacity: ` |
+
+Where each worker gets a pod of its own, a coordinator's `start_capacity` also has `places`, with the `limit` of places and how many
+are `taken` ([Places](daemon-templates.md#places)), and `hold` with its cause while a coordinator waits for room.
 
 In `warn` mode `admit` is still the decision's verdict: a start that is not admitted goes through
 and the daemon logs it. Without a memory limit only the load check runs.
@@ -754,6 +933,12 @@ category and the only code for it). The more specific codes are the role rules a
 | `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
 | `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
 | `project_not_assigned` | `refused_by_policy` | a coordinator's `create_worktree` names a project that is not in its selection; nothing was created. Ask the user to add the project to the coordinator |
+| `access_missing` | `refused_by_policy` | the project has no usable GitHub token or no Git author for a worker; nothing was created. `access` lists every missing item ([What a worker needs](coordinators.md#what-a-worker-needs)) |
+| `several_repositories` | `refused_by_policy` | workers run in pods of their own, and the project has several repositories, or only one that is another project's, which such a worker cannot work on yet; nothing was created |
+| `no_repository_url` | `refused_by_policy` | a repository of the project has no github.com URL that a new pod can clone; nothing was created. Ask the user to set it in the project's settings |
+| `no_template`, `retention_keep` | `refused_by_policy` | the [daemon template](daemon-templates.md) cannot make a pod for a worker; nothing was created. The administrator of the installation has to change it |
+| `starting` | `conflict` | the worker is starting and its session does not run yet; wait for its `worker_started` message |
+| `removed` | `refused_by_policy` | the coordinator is being removed; nothing was created |
 | `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
 | `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
 

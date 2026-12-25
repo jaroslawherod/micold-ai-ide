@@ -20,14 +20,14 @@ use std::time::{Duration, Instant};
 
 use env_support::Env;
 use mcp_support::*;
-use micold_core::project::{Availability, Project};
-use micold_core::session::{AiCli, SessionLabel, TerminalMode};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{AiCli, SessionLabel, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 /// The tests change process-wide variables (`PATH`, `HOME`, …); one at a time.
 static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -182,11 +182,11 @@ impl Fixture {
     async fn start(&self, state: &Arc<DaemonState>, n: u128, mode: LaunchMode) {
         // Several of these tests run two sessions in one directory on purpose (feature 776, legacy
         // worktrees): the explicit request skips the occupancy refusal.
-        assert!(micold_daemon::ops::start_session(
+        assert!(micold_daemon::workspaces::ops::start_session(
             state,
             sid(n),
             mode,
-            micold_core::occupancy::Additional::Yes
+            micold_core::sessions::occupancy::Additional::Yes
         )
         .await
         .unwrap());
@@ -357,9 +357,9 @@ async fn never_cross_resume(cli: AiCli) {
     // Two conversations, two running sessions: nothing says which is whose, so nothing is bound.
     // Wait for the binder to have looked at both (a poll that began after they exist), not for a
     // fixed time: a binder that has not polled yet has not refused anything.
-    let seen = micold_daemon::state::bind_polls_started();
+    let seen = micold_daemon::platform::state::bind_polls_started();
     f.until("a bind poll after both conversations", |_| {
-        micold_daemon::state::bind_polls_started() >= seen + 2
+        micold_daemon::platform::state::bind_polls_started() >= seen + 2
     })
     .await;
     assert!(!f.binding(1).exists() && !f.binding(2).exists());

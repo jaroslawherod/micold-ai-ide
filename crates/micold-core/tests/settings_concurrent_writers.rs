@@ -15,7 +15,7 @@
 //! `specs/010-daemon-session-persistence/bugs/BUG-025-evidence/settings.json.bak.2026-08-26`; the
 //! shape asserted against here is the one it holds.
 
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use std::sync::{Arc, Barrier};
 
 /// Two documents whose serialised lengths differ a lot, so a torn write leaves a visible tail.
@@ -96,7 +96,7 @@ fn a_concurrent_save_loses_no_writers_own_field() {
     let outcome = JsonFileSettingsStore::at(path).load();
     assert_eq!(
         outcome.status,
-        micold_core::store::LoadStatus::Loaded,
+        micold_core::workspaces::store::LoadStatus::Loaded,
         "a save reported {r1:?}/{r2:?} yet the file did not load cleanly afterwards"
     );
     // One of the two writers won; the value on disk must be one of theirs, not a blend.
@@ -134,7 +134,7 @@ fn interleaved_updates_keep_both_writers_changes() {
         let t1 = std::thread::spawn(move || {
             g1.wait();
             a.update(&mut |settings: &mut Settings| {
-                settings.theme = micold_core::theme::ThemePreference::Dark;
+                settings.theme = micold_core::platform::theme::ThemePreference::Dark;
             })
         });
         let t2 = std::thread::spawn(move || {
@@ -149,7 +149,7 @@ fn interleaved_updates_keep_both_writers_changes() {
         let settings = JsonFileSettingsStore::at(path.clone()).load().settings;
         assert_eq!(
             settings.theme,
-            micold_core::theme::ThemePreference::Dark,
+            micold_core::platform::theme::ThemePreference::Dark,
             "round {round}: the theme writer's change was written away by the other writer"
         );
         assert_eq!(

@@ -19,23 +19,23 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use mcp_support::{add_worktree, init_repo};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, ErrorKind, OperationResult, ReviewEditOp,
 };
+use micold_core::platform::settings::JsonFileSettingsStore;
 use micold_core::review::comment::{
     CommentId, CommentState, Outcome, PrAnchor, Reporter, ReviewComment, Scope,
 };
 use micold_core::review::marks::{ChangeId, ReviewMark};
 use micold_core::review::store::ReviewFile;
 use micold_core::review::{RelPath, Side};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::review::Reviews;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::review::comments::Reviews;
 
 /// How long a test waits for a frame it expects.
 const BOUND: Duration = Duration::from_secs(30);

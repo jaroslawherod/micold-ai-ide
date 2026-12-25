@@ -1,6 +1,6 @@
 //! `GitCli::worktree_loss` against a real repository (#1602, FR-006).
 
-use micold_core::git::{Git, GitCli};
+use micold_core::workspaces::git::{Git, GitCli};
 
 use crate::attach_fixture;
 use attach_fixture::git;

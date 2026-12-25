@@ -2,8 +2,8 @@
 //! unavailable branches are marked, and how each row reads (feature 016, FR-010–FR-013;
 //! contract `branch-picker.md` §2).
 
-use micold_core::git::FakeGit;
-use micold_core::worktree::{branch_candidates, BlockReason, BranchOrigin};
+use micold_core::workspaces::git::FakeGit;
+use micold_core::workspaces::worktree::{branch_candidates, BlockReason, BranchOrigin};
 use std::path::PathBuf;
 
 fn repo() -> PathBuf {

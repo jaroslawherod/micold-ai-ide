@@ -1,6 +1,6 @@
 //! A Jira issue's row, ticket and type (feature 533, contracts/issue-naming.md §1-2).
 
-use micold_core::github::Issue;
+use micold_core::trackers::github::Issue;
 
 fn jira() -> Issue {
     Issue::jira(

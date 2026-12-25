@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-plan-miss.sh (#2382 M5): the nightly check that a full run on main failed a job
+# Drives scripts/ci/ci-plan-miss.sh (#2382 M5): the nightly check that a full run on main failed a job
 # the build plan for the same range would have skipped on a pull request. A stand-in `gh` serves the
 # previous nightly's commit, the run's jobs and the open issues, and records what the script files;
 # the plan comes in $PLAN, so what is checked is the decision, not GitHub or cargo.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-S="$ROOT/scripts/ci-plan-miss.sh"
+S="$ROOT/scripts/ci/ci-plan-miss.sh"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
 fail() { printf 'FAIL  %s\n' "$1"; [ $# -gt 1 ] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }
@@ -26,9 +26,9 @@ esac
 STANDIN
 chmod +x "$work/bin/gh"
 
-plan_core='{"rust":{"crates":["micold-core"],"shards":1},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
-plan_none='{"rust":{"crates":[],"shards":0},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
-plan_full='{"rust":{"crates":["*"],"shards":4},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"docs_only":false,"reason":"workflow changed","full":true,"e2e":{"full":true,"images":true,"kube":["base"],"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}}'
+plan_core='{"rust":{"crates":["micold-core"]},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
+plan_none='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
+plan_full='{"rust":{"crates":["*"]},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"docs_only":false,"reason":"workflow changed","full":true,"e2e":{"full":true,"images":true,"kube":["base"],"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}}'
 
 # jobs <name>=<conclusion>...: the run's jobs file.
 jobs() {
@@ -114,20 +114,22 @@ run "$plan_core"
 filed "a web client e2e browser leg the plan skipped is a miss, not unknown" create "web client e2e (webkit)"
 
 reset
-jobs "build + test (ubuntu-latest, shard 3/4)=failure" "build the real-runtime test archive=failure"
+jobs "build + test (ubuntu-latest)=failure" "build the real-runtime test archive=failure"
 run "$plan_none"
-filed "a shard and the real-runtime archive, both skipped by the plan" create "build + test (ubuntu-latest, shard 3/4)"
+filed "the test job and the real-runtime archive, both skipped by the plan" create "build + test (ubuntu-latest)"
 
 reset
 jobs "shell suites=failure"
 run "$plan_none"
 filed "#2463: shell suites the plan skips are a miss" create "shell suites"
 
-# Every job of ci.yml is known to the mapping: a renamed job would otherwise go unchecked.
+# Every job of ci.yml is known to the mapping: a renamed job would otherwise go unchecked. The gate's name is an
+# expression (#2849), so both names it can take are checked.
 unknown=""
 while IFS= read -r name; do
   [ "$("$S" need "$name")" = unknown ] && unknown="$unknown [$name]"
-done < <(sed -n 's/^    name: //p' "$ROOT/.github/workflows/ci.yml")
+done < <(sed -n 's/^    name: //p' "$ROOT/.github/workflows/ci.yml" \
+  | sed "s/^\${{ github.event.pull_request.draft && '\(.*\)' || '\(.*\)' }}\$/\1\n\2/")
 [ -z "$unknown" ] && pass "every ci.yml job name maps to a plan need" || fail "every ci.yml job name maps to a plan need" "$unknown"
 
 echo

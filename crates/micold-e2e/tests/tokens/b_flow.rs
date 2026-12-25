@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use base64::Engine as _;
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::support::{cloned_project, ready, Api, DAEMONS};
@@ -202,10 +202,10 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
         .map(|r| ("a client reply".to_owned(), r.clone()))
         .collect();
     haystacks.push(("daemon argv and environment".into(), api.scan_processes(0)));
-    for i in 0..DAEMONS.len() {
+    for daemon in *DAEMONS {
         haystacks.push((
-            format!("daemon-{i} log"),
-            cluster.logs(&format!("daemon-{i}"), false).expect("log"),
+            format!("{daemon} log"),
+            micold_e2e::fleet::daemons::logs(&cluster, daemon, false).expect("log"),
         ));
     }
     haystacks.push((

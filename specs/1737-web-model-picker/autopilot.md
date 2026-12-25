@@ -23,11 +23,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | `/api/ws` `set_model`, row `model`/`provider`, model list, markers; mock | — | pending |
-| M2 | T013–T020 | full | `create_session.model` stored before first launch (wire N) | — | pending |
-| M3 | T021–T033 | full | composer model chip with listed models, refusals, markers, two clients | — | pending |
-| M4 | T034–T041 | full | **Other model…** typed name with client validation | — | pending |
-| M5 | T042–T045 | light | New session dialog model choice | — | pending |
+| M1 | revised, see *M1 as built* | full | `transcript_opened.models`/`resolved_model`, `transcript_models` push, chip lists the agent's models and shows family + version | #2889 | merged (bfb98e50f) |
+| M2 | T013–T020 | full | `create_session.model` stored before first launch (wire N) | this PR (one PR for M2–M5, asked by the coordinator) | built; Playwright not run locally (no browser libs), CI runs it |
+| M3 | T021–T033 | full | composer model chip with listed models, refusals, markers, two clients | this PR (one PR for M2–M5, asked by the coordinator) | built; Playwright not run locally (no browser libs), CI runs it |
+| M4 | T034–T041 | full | **Other model…** typed name with client validation | this PR (one PR for M2–M5, asked by the coordinator) | built; Playwright not run locally (no browser libs), CI runs it |
+| M5 | T042–T045 | light | New session dialog model choice | this PR (one PR for M2–M5, asked by the coordinator) | built; Playwright not run locally (no browser libs), CI runs it |
+
+## M2–M5 as built (one PR)
+
+Done together: `provider` on the session row; client-API entries `model_changed`/`model_refused` (+ `model` on the refused one); `create_session.model` with `SessionCreate.model` and protocol 124 → 125 (`MODEL_AT_CREATE_PROTOCOL_VERSION`; refused `invalid_model`, `not_structured`, `daemon_outdated`); `modelValues`/`validateModelName`/`shortcutModels` in `@micold/protocol`; the composer chip's list (agent's list, else the provider's shortcuts) with **Other model…** (`TextEntryDialog`, `ModelNameDialog`); markers in the transcript; the New session dialog's Model field; mock `refuse-me`. ACP is out (#2740). Not done: the stack fake CLI's `--model` report and the `e2e/stack` cases (T032, the stack parts of T040/T044), and the option `description` second line of `ChoiceChip` (T023, Paper's `Menu.Item` has none). Verified: core/daemon Rust tests, protocol and client Jest; the Playwright cases in `composer.spec.ts` and `new-session-picker.spec.ts` are unrun here (the browser lacks `libglib`).
 
 ## Decisions
 
@@ -72,3 +76,47 @@ None.
 ## Follow-ups not done
 
 - #2333: web composer `/model` and `/effort` as app commands (FR-013, D4).
+
+
+## M1 as built (PR #2889) and the handoff to M2
+
+The tasks.md M1 was rebased on #2344, which already delivered `set_model`, row `model`, the chip,
+refusal display and docs. M1 built instead (user asks of 2026-12-23): the agent's model list and the
+resolved model id on the transcript, and the version display.
+
+- Core `client_api/models.rs` (`ReportedModelRow`, `ModelTracker`); `TranscriptOpened.models` +
+  `resolved_model`; push `transcript_models` (named like `transcript_commands`, not `models_reported`).
+- Resolved id: `system/init` `model` and an accepted `set_model` (`ModelChanged`). No ACP (specs/2740
+  only); rows are provider-neutral so an ACP backend can fill them.
+- Client: `formatModelId` (`apps/client/src/features/transcript/modelName.ts`) parses
+  `claude-<family>-<major>-<minor>[-date]` into "Sonnet 5.5" with no model table; an unparsable id is
+  shown raw. `ModelChip` takes `models` and `resolved`; `stream.ts` holds both.
+
+### M2 tasks (not started; the user chose "all remaining pieces")
+
+Branch from main after #2889 merges. Each starts as a failing test (Constitution I); use
+`contracts/model-ws.md` and the original T-numbers in `tasks.md` as the detail.
+
+1. `provider` on the session row (`Session.provider`, the id `list_providers` uses; T001, T004, T005,
+   T007, T010): core + orchestrator row fill, TS type/wire/mock; a chip shows only for Claude Code.
+2. `model_changed` / `model_refused` transcript entries (T001, T002, T006, T010, T011): `EntryKind`
+   variants, `ContentEntry.model`, `content::entries` mapping of `StructuredEvent::ModelChanged` /
+   `ModelRefused` (text = resolved model / the reason, `model` = the refused name), transcript view
+   markers, i18n keys (`en.json`, `pl.json`).
+3. `create_session.model` with the protocol bump (T013–T020): `SessionCreate.model` on the daemon wire
+   (postcard, not self-describing: take the next free `PROTOCOL_VERSION` when starting, 110 was
+   claimed by #2349; add `MODEL_AT_CREATE_PROTOCOL_VERSION` and the `daemon_outdated` check for a
+   non-Default model), `invalid_model` / `not_structured` refusals, stored before the first launch.
+4. "Other model…" typed name (T034–T041): shared `components/TextEntryDialog.tsx`, client validation
+   mirroring `ModelName::parse` (non-empty, no spaces, no leading `-`, at most 128 bytes via
+   `TextEncoder`), then `setModel`.
+5. Model choice in the New session dialog (T042–T045): shared `SelectField`, sends `create_session.model`.
+6. Playwright e2e for the picker (mock backend: pick from the list, refused `refuse-me`, typed name,
+   two clients; chromium, firefox, webkit) plus one stack e2e; add the mock's `refuse-me` model and
+   a `provider: "claude_code"` row (T011).
+7. Docs: `docs/user-guide/web-client.md` (typed name, dialog choice, `create_session.model`); close
+   #2250 as a duplicate when M2 merges (SC-005).
+
+Verify with `mise run check`, `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator
+ws_structured`, `pnpm --filter @micold/client test`, `mise run api-types`. Do not run the workspace
+test run; CI is the gate.

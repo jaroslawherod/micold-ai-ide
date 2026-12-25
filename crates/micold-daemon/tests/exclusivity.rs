@@ -10,10 +10,10 @@
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -23,8 +23,8 @@ use conn::{connect_with_welcome, Client};
 /// test is a *distinct* process, which is what these tests are simulating — `ClientInstance::current()`
 /// would make every window here the same one, and `010` BUG-022 is precisely about what changes
 /// when two connections do share an instance.
-fn instance_of(build: &str) -> micold_core::protocol::messages::ClientInstance {
-    micold_core::protocol::messages::ClientInstance {
+fn instance_of(build: &str) -> micold_core::platform::protocol::messages::ClientInstance {
+    micold_core::platform::protocol::messages::ClientInstance {
         pid: 0,
         nonce: build.into(),
     }
@@ -262,13 +262,13 @@ mod one_conversation_one_session {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
-    use micold_core::project::{Availability, Project};
-    use micold_core::session::{
+    use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+    use micold_core::sessions::session::{
         AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
     };
-    use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-    use micold_core::store::{JsonFileStore, ProjectStore};
-    use micold_core::workspace::Workspace;
+    use micold_core::workspaces::project::{Availability, Project};
+    use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+    use micold_core::workspaces::workspace::Workspace;
     use uuid::Uuid;
 
     fn session_id() -> SessionId {
@@ -318,7 +318,7 @@ mod one_conversation_one_session {
             assert!(
                 AiCli::Pi
                     .provider()
-                    .is_available(&micold_core::provider::process_path()),
+                    .is_available(&micold_core::sessions::provider::process_path()),
                 "the guard has to actually put {} on `PATH`, or nothing is ever spawned and the \
                  count below is trivially satisfied",
                 AiCli::Pi.provider().command()
@@ -404,7 +404,7 @@ mod one_conversation_one_session {
     async fn wait_for_live(
         state: &Arc<DaemonState>,
         id: SessionId,
-    ) -> Arc<micold_daemon::supervisor::PtySession> {
+    ) -> Arc<micold_daemon::sessions::supervisor::PtySession> {
         for _ in 0..200 {
             if let Some(pty) = state.live_session(id) {
                 return pty;

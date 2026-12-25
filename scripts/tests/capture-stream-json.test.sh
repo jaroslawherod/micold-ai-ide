@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Drives the scrub step of scripts/capture-stream-json.sh (feature 938, T001) on canned lines: each
+# Drives the scrub step of scripts/dev/capture-stream-json.sh (feature 938, T001) on canned lines: each
 # secret a recorded `claude` stream-json line can carry is replaced by its fixed placeholder, and
 # nothing else on the line changes. Recording itself needs a logged-in CLI, so it is not run here.
 
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-# shellcheck source=../capture-stream-json.sh
-source "$ROOT/scripts/capture-stream-json.sh"
+# shellcheck source=../dev/capture-stream-json.sh
+source "$ROOT/scripts/dev/capture-stream-json.sh"
 
 failures=0
 cases=0
@@ -148,7 +148,7 @@ FAKE
 chmod +x "$fake_root/bin/claude"
 git -C "$fake_root/repo" init -q
 (cd "$fake_root/repo" && PATH="$fake_root/bin:$PATH" TMPDIR="$fake_root" \
-  timeout 20 bash -c "source '$ROOT/scripts/capture-stream-json.sh'; capture_main --interrupt-after-first-delta probe 'tell a long story'") 2>/dev/null
+  timeout 20 bash -c "source '$ROOT/scripts/dev/capture-stream-json.sh'; capture_main --interrupt-after-first-delta probe 'tell a long story'") 2>/dev/null
 fixture="$fake_root/repo/crates/micold-core/tests/fixtures/stream-json/probe.jsonl"
 check "--interrupt-after-first-delta writes the interrupt request after the first text delta" \
   '{"stdin":{"type":"control_request","request_id":"micold-1","request":{"subtype":"interrupt"}}}' \

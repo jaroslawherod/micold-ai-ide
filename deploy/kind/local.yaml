@@ -1,15 +1,24 @@
 # The kind cluster of `mise run local-stack` (#1732 M5, FR-019): one control-plane node. The node
-# image is the one kind v0.33.0 (scripts/install-kube-tools.sh) ships for, pinned by digest; bump
-# both together. Nothing is published on the host: scripts/local-stack-kind.sh port-forwards.
+# image is the one kind v0.33.0 (scripts/dev/install-kube-tools.sh) ships for, pinned by digest; bump
+# both together. The API and the web client are published on the host's loopback (BUG-2925), to the NodePorts that
+# deploy/environments/local/micold.yaml sets; scripts/local-stack/local-stack-kind.sh replaces the port placeholders.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
   - role: control-plane
     image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-    # The host data directory (#2071): scripts/local-stack-kind.sh replaces the placeholder with
+    # The host data directory (#2071): scripts/local-stack/local-stack-kind.sh replaces the placeholder with
     # MICOLD_LOCAL_DATA_DIR, resolved. The chart's hostData.path keeps all state under it, so it
     # outlives the cluster. selinuxRelabel: SELinux hosts (Fedora) deny the node access otherwise.
     extraMounts:
       - hostPath: __MICOLD_LOCAL_DATA_DIR__
         containerPath: /var/micold-local
         selinuxRelabel: true
+    # Set when the cluster is made, so they survive any pod restart and need no process on the host.
+    extraPortMappings:
+      - containerPort: 30730
+        hostPort: __MICOLD_LOCAL_API_PORT__
+        listenAddress: "127.0.0.1"
+      - containerPort: 30731
+        hostPort: __MICOLD_LOCAL_WEB_PORT__
+        listenAddress: "127.0.0.1"

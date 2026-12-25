@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::session::{AiCli, Session, TerminalMode};
-use micold_core::worktree_parent::ParentChoice;
-use micold_daemon::config_watch::ConfigRuntime;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::mcp::policy::CrossSessionAccess;
+use micold_core::sessions::session::{AiCli, Session, TerminalMode};
+use micold_core::workspaces::worktree_parent::ParentChoice;
+use micold_daemon::platform::config_watch::ConfigRuntime;
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 pub(crate) const DEFAULT: u128 = 1;
@@ -54,21 +54,29 @@ impl Fixture {
 
     /// The fixture with `max` as `session.max_depth`, or no configuration file when `None`.
     pub(crate) async fn new(max: Option<u8>) -> Self {
-        Self::build(max, true).await
+        Self::build(max, true, Self::seeded_sessions()).await
     }
 
     /// A fixture with no configuration, for a test that puts its own in force later (a
     /// configuration is set once): the start gate then runs with its defaults.
     pub(crate) async fn unconfigured() -> Self {
-        Self::build(None, false).await
+        Self::build(None, false, Self::seeded_sessions()).await
     }
 
-    async fn build(max: Option<u8>, pin_gate: bool) -> Self {
+    /// A fixture whose session in `default` is stored as a coordinator.
+    pub(crate) async fn with_a_coordinator() -> Self {
+        let mut sessions = Self::seeded_sessions();
+        let standing = serde_json::from_value(json!({"role": "coordinator", "depth": 1}));
+        sessions[0].standing = Some(standing.unwrap());
+        Self::build(None, false, sessions).await
+    }
+
+    async fn build(max: Option<u8>, pin_gate: bool, sessions: Vec<Session>) -> Self {
         let project = tempfile::tempdir().unwrap();
         let store = tempfile::tempdir().unwrap();
         init_repo(project.path());
         let state = state_over(
-            vec![(project.path().to_path_buf(), true, Self::seeded_sessions())],
+            vec![(project.path().to_path_buf(), true, sessions)],
             store.path(),
         );
         state
@@ -147,7 +155,7 @@ impl Fixture {
 }
 
 /// Place live worktree `dir` under `parent` and record the link, as `create_worktree` would.
-fn link(state: &DaemonState, project: &Path, dir: &str, parent: ParentChoice) {
+pub(crate) fn link(state: &DaemonState, project: &Path, dir: &str, parent: ParentChoice) {
     let placed = state.place_worktree(project, Some(parent)).unwrap();
     state.record_worktree_parent(project, dir, placed.as_ref());
 }
@@ -593,7 +601,7 @@ impl Live {
         std::fs::write(&file, daemon_toml("")).unwrap();
         let runtime = Arc::new(ConfigRuntime::open(&file).expect("a valid file opens"));
         f.state.set_config(runtime.clone());
-        let task = runtime.spawn(micold_daemon::config_watch::WatchMode::Full);
+        let task = runtime.spawn(micold_daemon::platform::config_watch::WatchMode::Full);
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         Self {
             f,

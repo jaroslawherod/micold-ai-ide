@@ -14,28 +14,28 @@
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind};
-use micold_core::session::{AiCli, PermissionMode, SessionId, SessionKind};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::structured::effort::{EffortChoice, EffortLevel};
-use micold_core::structured::model::{ModelChoice, ModelName};
-use micold_core::structured::StructuredEvent;
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::HistoryStore;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, PermissionMode, SessionId, SessionKind};
+use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
+use micold_core::sessions::structured::model::{ModelChoice, ModelName};
+use micold_core::sessions::structured::StructuredEvent;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::HistoryStore;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -226,14 +226,14 @@ fn load_catalog(store: &Path) -> Catalog {
 /// A daemon over the catalog saved in `store`, saving histories in `history`.
 fn daemon(store: &Path, history: &Path) -> Arc<DaemonState> {
     let state = undriven(store, history);
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     state
 }
 
 /// [`daemon`] with no input driver: the test takes the turn ends and hands them on.
 fn undriven(store: &Path, history: &Path) -> Arc<DaemonState> {
     let state = unanswered(store, history);
-    micold_daemon::server::spawn_effort_answers(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_effort_answers(Arc::clone(&state));
     state
 }
 
@@ -241,14 +241,14 @@ fn undriven(store: &Path, history: &Path) -> Arc<DaemonState> {
 fn unanswered(store: &Path, history: &Path) -> Arc<DaemonState> {
     let state = Arc::new(DaemonState::new(load_catalog(store)));
     state.set_history_store(HistoryStore::new(history.to_path_buf(), true));
-    micold_daemon::server::spawn_model_answers(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_model_answers(Arc::clone(&state));
     state
 }
 
 /// [`daemon`] whose CLIs' answers to deferred effort changes the test takes and hands on.
 fn effort_answers_held(store: &Path, history: &Path) -> Arc<DaemonState> {
     let state = unanswered(store, history);
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     state
 }
 
@@ -649,7 +649,7 @@ async fn a_pick_that_changes_nothing_writes_no_note() {
 /// whatever order they are written in.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_notes_of_quick_picks_end_with_the_choice_held() {
-    use micold_daemon::state::EffortPick;
+    use micold_daemon::platform::state::EffortPick;
     let rig = Rig::structured(1);
     let id = rig.ids[0];
     for effort in [level("high"), level("low")] {
@@ -667,7 +667,7 @@ async fn the_notes_of_quick_picks_end_with_the_choice_held() {
 /// Review A M2 F1: a late answer to an idle pick never replaces a choice stored after it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_late_answer_never_replaces_a_later_stored_choice() {
-    use micold_daemon::state::EffortPick;
+    use micold_daemon::platform::state::EffortPick;
     let rig = Rig::structured(1);
     let id = rig.ids[0];
     rig.start(0, "efforts high low\n").await;
@@ -965,7 +965,7 @@ async fn a_deferred_pick_claude_refuses_is_a_note_and_the_choice_goes_back() {
 /// M3 T018 (FR-005): a refused deferred pick is not put back over a pick made since.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_deferred_pick_is_not_put_back_over_a_later_pick() {
-    use micold_daemon::state::EffortAnswer;
+    use micold_daemon::platform::state::EffortAnswer;
     let rig = Rig::structured(1);
     let (id, dir) = (rig.ids[0], rig.dir(0));
     rig.start_turns(0, "efforts\n").await;
@@ -1066,10 +1066,12 @@ async fn a_model_change_during_a_turn_reapplies_the_level_at_the_turns_end() {
 /// The ends of `dir`'s first turn, held back once its `result` is read: the turn is over for the
 /// CLI and not yet handed on to the daemon, until [`hand_on`].
 async fn hold_turn_end(
-    ends: &mut tokio::sync::mpsc::UnboundedReceiver<micold_daemon::structured::TurnClosed>,
+    ends: &mut tokio::sync::mpsc::UnboundedReceiver<
+        micold_daemon::sessions::structured::TurnClosed,
+    >,
     dir: &Path,
-) -> Vec<micold_daemon::structured::TurnClosed> {
-    use micold_daemon::structured::ClosedBy;
+) -> Vec<micold_daemon::sessions::structured::TurnClosed> {
+    use micold_daemon::sessions::structured::ClosedBy;
     std::fs::write(dir.join("turn-1"), "").unwrap();
     let mut held = Vec::new();
     loop {
@@ -1086,7 +1088,7 @@ async fn hold_turn_end(
 }
 
 /// Hand the turn ends [`hold_turn_end`] held on to the daemon.
-async fn hand_on(rig: &Rig, held: Vec<micold_daemon::structured::TurnClosed>) {
+async fn hand_on(rig: &Rig, held: Vec<micold_daemon::sessions::structured::TurnClosed>) {
     let state = Arc::clone(&rig.state);
     tokio::task::spawn_blocking(move || held.into_iter().for_each(|c| state.turn_closed(c)))
         .await
@@ -1165,7 +1167,7 @@ async fn a_refused_idle_pick_after_a_refused_deferred_one_goes_back_to_the_level
 /// still holds then; once that refusal is handled the choice is the one before both.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_idle_pick_settled_before_the_deferred_refusal_is_handled_never_asks_it_again() {
-    use micold_daemon::state::EffortAnswer;
+    use micold_daemon::platform::state::EffortAnswer;
     let rig = Rig::effort_answers_held();
     let (id, dir) = (rig.ids[0], rig.dir(0));
     let mut answers = rig
@@ -1206,7 +1208,7 @@ async fn a_refused_idle_pick_settled_before_the_deferred_refusal_is_handled_neve
 /// re-applies that pick's level, not the stored choice before it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_change_while_an_idle_pick_is_unanswered_keeps_that_pick() {
-    use micold_daemon::state::EffortPick;
+    use micold_daemon::platform::state::EffortPick;
     let rig = Rig::structured(1);
     let (id, dir) = (rig.ids[0], rig.dir(0));
     rig.start_reported(0, "models sonnet opus\nefforts high low\n")
@@ -1235,7 +1237,7 @@ async fn a_model_change_while_an_idle_pick_is_unanswered_keeps_that_pick() {
 /// choice before that one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_pick_goes_back_to_a_written_one_not_to_the_choice_before_it() {
-    use micold_daemon::state::EffortAnswer;
+    use micold_daemon::platform::state::EffortAnswer;
     let rig = Rig::structured(1);
     let (id, dir) = (rig.ids[0], rig.dir(0));
     rig.start_turns(0, "").await;
@@ -1259,7 +1261,7 @@ async fn a_refused_pick_goes_back_to_a_written_one_not_to_the_choice_before_it()
 /// back to the stored choice.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pick_left_unwritten_by_an_ended_process_is_not_carried_into_the_next() {
-    use micold_daemon::state::EffortAnswer;
+    use micold_daemon::platform::state::EffortAnswer;
     let rig = Rig::structured(1);
     let (id, dir) = (rig.ids[0], rig.dir(0));
     rig.start_turns(0, "").await;

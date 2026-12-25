@@ -126,6 +126,18 @@ worktree or session can be started in it.
 | `known_hosts_file` | none | `UserKnownHostsFile` for that key. |
 | `signing_key_file` | none | Secret. The commit-signing key. Without it, `commit.gpgsign` and `tag.gpgsign` are removed. |
 
+### `[coordinator]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `allow` | built in | Claude Code permission rules a coordinator's session runs without asking. |
+| `ask` | built in | Rules that always ask, even where `allow` covers them. |
+
+A list set here **replaces** that list of the defaults; leave a key out to keep its default.
+`ask = []` removes every always-ask rule. The rules are in Claude Code's own syntax
+(`Bash(git status:*)`, `mcp__micold__list_sessions`). See
+[Permissions of a coordinator's session](coordinators.md#permissions-of-a-coordinators-session).
+
 ### Git author of a session
 
 A session commits as the first identity that resolves:
@@ -138,6 +150,13 @@ A session commits as the first identity that resolves:
    the project reaches the daemon.
 2. The `[git] config_file` shared copy (container and pod sessions).
 3. On a host or SSH daemon, the user's own git configuration.
+
+A worker that a [coordinator](coordinators.md#what-a-worker-needs) starts needs an author. When its
+project has none, it is placed only on a container or pod daemon whose `config_file` has both a
+`user.name` and a `user.email`. The daemon reports only whether it has them, not the values, and
+reports a change of the file at once. A daemon too old to report it counts as having none. When no
+daemon that could take the work has an author, the start is refused `access_missing`; when those
+that have one are full, it is refused `no_capacity`.
 
 Sessions the daemon isolates (container, pod, and every work-order task) also get
 `user.useConfigOnly=true`, so git never invents an author from the user and host. When none
@@ -195,6 +214,11 @@ that project and hands it to the daemon, and to no daemon that has no work for t
   credential helper of that work, and to the `gh` shim, which sets `GH_TOKEN` on the one `gh`
   process it starts. Git configuration, process arguments and the daemon's environment never hold a
   value.
+- **Who gets it.** Only processes that the work's own session started are answered on its socket.
+  What the daemon keeps of a session has the token masked, with limits: see
+  [What keeps a token with its work](coordinators.md#what-keeps-a-token-with-its-work). For that it
+  keeps the values it was handed, replaced ones included, in memory while a session of that
+  directory is listed.
 - **When it goes.** The daemon drops the token and removes the socket when the work ends, and removes
   any socket left by a previous run when it starts. A token the orchestrator cannot renew within 60
   seconds (the link is down) is no longer served; git then fails naming the token.
@@ -496,6 +520,8 @@ review_ship = 10
 [kanban.rules]
 fast_path_label = "fast-path"
 no_checks_green = false
+auto_start = false
+max_waiting_in_plan = 1
 ```
 
 | Key | Default | Meaning |
@@ -504,11 +530,27 @@ no_checks_green = false
 | `kanban.limits.plan`, `implement`, `ci`, `review_ship` | `3`, `2`, `6`, `10` | The most tasks in each phase of one project, of all its coordinators. 1 to 100. |
 | `kanban.rules.fast_path_label` | `fast-path` | The label of a GitHub issue whose task skips PLAN. 1 to 50 characters. |
 | `kanban.rules.no_checks_green` | `false` | Whether a pull request without any check counts as green. |
+| `kanban.rules.auto_start` | `false` | Whether the orchestrator starts the next queued task of a running coordinator by itself when the board has room. See below. |
+| `kanban.rules.max_waiting_in_plan` | `1` | The most tasks of one project that wait in PLAN for a place in IMPLEMENT before auto-start stops. 1 to 100. |
 | `kanban.rules.return_overflow` | `1` | Tasks that may come back to IMPLEMENT over its limit. 0 to 10. Not used yet. |
 | `kanban.rules.max_ci_bounces` | `3` | Failed checks before a user is asked. 1 to 20. Not used yet. |
-| `kanban.rules.review_reminder_hours` | `24` | Hours in REVIEW/SHIP before a reminder. 1 to 720. Not used yet. |
+| `kanban.rules.review_reminder_hours` | `24` | Hours in REVIEW/SHIP before a reminder. 1 to 720. |
 
 A value outside its range stops the start and names its key.
+
+**Auto-start.** With `auto_start = true`, each time the board has room the orchestrator starts the
+first startable queued task of the project in queue order (position, then enqueue time), as
+`start_task` would: it respects the phase limits, `global_cap`, `after` dependencies, blocked tasks
+and the project's access to GitHub, and it never starts more than `max_waiting_in_plan` tasks that
+wait in PLAN. Only the queues of running coordinators count. The coordinator gets one
+`auto_started` notice for each task started this way. A start that fails is told once as
+`auto_start_failed` and is not tried again until the coordinator starts or moves the task. Off by
+default; `capacity_free` is sent as before. `list_queue` shows both rules.
+
+Where each worker gets a pod of its own, auto-start also waits for a free place, and for the end of
+the pause after a start that found no room in the cluster. A pod that could not be made is told as
+`worker_start_failed`, and the task then waits for its coordinator in the same way. `capacity_free`
+does not name a task that auto-start is about to start.
 
 ### `[orchestrator_link]`
 
@@ -632,11 +674,12 @@ daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove th
 | `session.env` | `{}` | Added to every session's environment. |
 | `session.secret_env` | `{}` | Variable name to secret file; set to the file's content (trailing newline stripped) at session start. |
 | `session.env_allowlist` | `[]` | Names of the daemon's own variables that every session and worktree setup script also gets, besides the basics (see below). Names only; a reserved name is refused (V16). A project's allowlist, set in the orchestrator, is added to this one. |
+| `session.worker_auto_compact` | CLI default | `[session.worker_auto_compact]` with `mode` (`default`, `on`, `off`) and `threshold_pct` (1 to 95, `on` only): whether the CLI of a coordinator's worker session compacts its own context when it fills (#2891). Absent or `default`: the CLI's own behaviour, which for Claude Code is on. Applied to worker sessions only, as environment variables; a variable you set in `[[ai.cli]].env` or `[session.env]` wins. A bad value is refused (V21). See [Auto-compact of worker sessions](#auto-compact-of-worker-sessions). |
 | `session.files` | `[]` | `{ file, as, mode }`: copied into the session home, `mode` default `"0600"`. `as` is relative, stays inside the home and outside every CLI config dir. |
 | `session.max_depth` | `3` | How deep agents may nest worktrees below the project root: a whole number from 1 to 4, anything else is refused (V20). It is live: an edit is in force within 5 seconds without a restart, and an invalid edit keeps the last good value and shows in `last_error`. Lowering it removes nothing: worktrees and sessions deeper than the new value stay, only new creation is limited. `create_worktree` and `create_session` refuse deeper with `depth_limit`; see [agent tools](agent-tools.md#how-deep-a-tree-of-worktrees-can-grow). |
 | `session.role_rules.<code>` | `warn` | Each role rule's mode, `warn` or `block`; the codes are in [agent tools](agent-tools.md#role-rules). `warn` lets the call through and logs it; `block` refuses it with `refused_by_policy`. |
-| `session.start_gate.mode` | `warn` | `create_session`, and `create_worktree` with a session, check the daemon's own memory, load and live sessions first. `warn` (the current default; a later release switches it to `block`) only logs a start that would be refused and lets it through; `block` refuses it with `no_capacity` and the reason. A coordinator weighs one third of a worker. The scripts no longer have a cap or a gate of their own: a coordinator reads the verdict with the `start_capacity` tool ([agent tools](agent-tools.md)). |
-| `session.start_gate.reserve_mib`, `per_unit_mib` | `1536`, `1536` | The workers the daemon holds are `max(1, (memory limit - reserve) / per_unit)`; a 6 GiB daemon holds 3 workers and the coordinator. |
+| `session.start_gate.mode` | `warn` | `create_session`, and `create_worktree` with a session, check the daemon's own memory, load and live sessions first. `warn` (the current default; a later release switches it to `block`) only logs a start that would be refused and lets it through; `block` refuses it with `no_capacity` and the reason. A coordinator weighs half of a worker. The scripts no longer have a cap or a gate of their own: a coordinator reads the verdict with the `start_capacity` tool ([agent tools](agent-tools.md)). |
+| `session.start_gate.reserve_mib`, `per_unit_mib` | `1536`, `4096` | `per_unit_mib` is the memory one worker gets, 4 GiB by default; a coordinator gets half of it, 2 GiB by default, so both follow this one setting. The workers the daemon holds are `max(1, (memory limit - reserve) / per_unit)`: a 13.5 GiB daemon holds 3 workers and the coordinator, a 6 GiB daemon 1 (it held 3 when `per_unit_mib` was 1536). Set `per_unit_mib = 1536` to get the old sizes back. |
 | `session.start_gate.min_available_mib`, `max_load` | `max(1536, 15% of the limit)`, the core count | A start is refused below that available memory or above that one-minute load. Memory or load that cannot be read skips its check. |
 | `network.ca_file` | none | An extra CA bundle exported to sessions. |
 
@@ -645,6 +688,28 @@ These names are reserved and refused in `session.env`, `session.secret_env` and 
 `GITHUB_TOKEN`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `PI_CODING_AGENT_DIR`,
 `XDG_DATA_HOME`, `MICOLD_*`, and the key variable of a CLI that has an `api_key_file` or `token_file`
 (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `COPILOT_GITHUB_TOKEN`).
+
+#### Auto-compact of worker sessions
+
+A worker whose context fills compacts and goes on instead of stalling. The setting is the daemon's
+default for every worker session (a session of a coordinator's task); other sessions are not touched.
+
+```toml
+[session.worker_auto_compact]
+mode = "on"          # "default" (the CLI's own), "on" or "off"
+threshold_pct = 70   # percent of the context window, with "on"; 1 to 95
+```
+
+What each CLI supports (checked against Claude Code 2.1.337):
+
+| CLI | `off` | `on` + `threshold_pct` | Mechanism |
+|---|---|---|---|
+| Claude Code | yes | yes | `DISABLE_AUTO_COMPACT=1`; `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=<pct>`. `DISABLE_COMPACT` is not used: it also turns off a manual `/compact`. `on` without a threshold leaves the CLI's own |
+| Codex, Copilot, Pi, OpenCode | no | no | No control known: the session starts as before, nothing is added, no error |
+
+When the CLI compacts a worker's context, the coordinator gets a `compacted` event in its inbox
+(`read_inbox`) naming the worker, and a `context_full` event can be raised again if the context
+fills again. Per-coordinator and per-task settings follow with #2891's second slice.
 
 #### What a session and a setup script inherit
 

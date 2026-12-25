@@ -15,12 +15,12 @@ use std::sync::Arc;
 use conn::connect;
 use futures_util::{SinkExt, StreamExt};
 use mcp_support::*;
-use micold_core::naming::DerivedNames;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::worktree::CreateMode;
-use micold_daemon::ops;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::workspaces::naming::DerivedNames;
+use micold_core::workspaces::worktree::CreateMode;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::workspaces::ops;
 
 /// Worktree rows (dir, branch, display name), and directories on disk.
 type Outcome = (Vec<(String, Option<String>, String)>, Vec<String>);

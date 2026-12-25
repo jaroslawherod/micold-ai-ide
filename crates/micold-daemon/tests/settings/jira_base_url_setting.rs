@@ -15,10 +15,10 @@ use conn::{
     answer, both_registered, connect_with_settings, next_settings_changed, service, set, stored,
 };
 use futures_util::SinkExt;
-use micold_core::jira::{connection_key, JiraBaseUrl};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::settings::JiraBaseUrlChange;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::settings::JiraBaseUrlChange;
+use micold_core::trackers::jira::{connection_key, JiraBaseUrl};
 
 fn base(url: &str) -> JiraBaseUrl {
     JiraBaseUrl::parse(url).expect("valid base URL")

@@ -1,6 +1,6 @@
 //! T025 [US2] — worktree naming derivation (FR-005a/b, FR-006, FR-008, SC-003b).
 
-use micold_core::naming::{
+use micold_core::workspaces::naming::{
     derive, display_name, parse_tags, slugify, ConventionalType, DerivedNames, NamingError, Tag,
     WorktreeNaming,
 };
@@ -227,7 +227,7 @@ fn display_name_never_empty() {
 // Feature 016 — the branch → directory inverse mapping (FR-014).
 // =======================================================================================
 
-use micold_core::naming::dir_name_from_branch;
+use micold_core::workspaces::naming::dir_name_from_branch;
 
 #[test]
 fn dir_name_from_branch_inverts_the_derive_mapping() {
@@ -465,7 +465,7 @@ fn a_second_boundary_is_part_of_the_name() {
 /// type, with and without a ticket, and for the names that stress the slug rules.
 #[test]
 fn the_tool_derives_the_same_names_as_the_form() {
-    use micold_core::mcp::tools::{parse_call, Operation};
+    use micold_core::platform::mcp::tools::{parse_call, Operation};
     use serde_json::json;
 
     // The derived strings themselves, literally, for every type (SC-001): the table below only
@@ -515,9 +515,9 @@ fn the_tool_derives_the_same_names_as_the_form() {
 
 mod from_issue {
     use super::*;
-    use micold_core::github::Issue;
-    use micold_core::issue_types::{default_mapping, LabelTypeEntry};
-    use micold_core::naming::{name_from_title, naming_for_issue};
+    use micold_core::trackers::github::Issue;
+    use micold_core::trackers::issue_types::{default_mapping, LabelTypeEntry};
+    use micold_core::workspaces::naming::{name_from_title, naming_for_issue};
 
     fn issue(number: u64, title: &str, labels: &[&str]) -> Issue {
         Issue::new(
@@ -611,10 +611,10 @@ mod from_issue {
 
 mod from_jira_issue {
     use super::*;
-    use micold_core::github::Issue;
-    use micold_core::issue_types::default_mapping;
-    use micold_core::jira::ProjectKey;
-    use micold_core::naming::{derive, naming_for_issue, parse_tags, Tag};
+    use micold_core::trackers::github::Issue;
+    use micold_core::trackers::issue_types::default_mapping;
+    use micold_core::trackers::jira::ProjectKey;
+    use micold_core::workspaces::naming::{derive, naming_for_issue, parse_tags, Tag};
 
     fn jira(key: &str, number: u64, summary: &str) -> Issue {
         Issue::jira(key, number, summary.to_string(), vec![], String::new())

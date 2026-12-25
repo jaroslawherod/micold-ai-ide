@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-complete-verdict.sh (#2382): the `ci complete` verdict, in particular that a
+# Drives scripts/ci/ci-complete-verdict.sh (#2382): the `ci complete` verdict, in particular that a
 # skipped Rust job is success only when this run has nothing for it, and a failure otherwise.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-V="$ROOT/scripts/ci-complete-verdict.sh"
+V="$ROOT/scripts/ci/ci-complete-verdict.sh"
 failures=0
 cases=0
 
@@ -19,7 +19,7 @@ run() {
   local name="$1" want="$2"; shift 2
   local out got
   out="$(env CLASSIFY=success LINT=success SHELLSUITES=success CLIENT=skipped CLIENTE2E=skipped \
-    TEST=success TESTEXTRAS=success TESTBUILD=skipped FAILFAST=skipped SHARDS=1 REALRUNTIMEBUILD=skipped SANDBOX=skipped KUBECHART=skipped \
+    TEST=success TESTEXTRAS=success FAILFAST=skipped REALRUNTIMEBUILD=skipped SANDBOX=skipped KUBECHART=skipped \
     E2EIMAGES=skipped KUBEE2E=skipped KUBEPRODE2E=skipped KUBEPOLICY=skipped COMPOSEEXAMPLE=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
     MUTANTS=success EVENT=pull_request RUST=true DOCS_ONLY=false FULL_CI=false PR_PROVEN=false \
     PLAN="$plan_rust" GITHUB_STEP_SUMMARY=/dev/null "$@" "$V" 2>&1)"
@@ -66,12 +66,12 @@ run "docs only, Rust jobs skipped" 0 DOCS_ONLY=true RUST=false EVENT=push LINT=s
 run "proven push, lint skipped" 0 EVENT=push PR_PROVEN=true LINT=skipped E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success
 run "proven push, test skipped" 1 EVENT=push PR_PROVEN=true TEST=skipped
 
-# Sharding (#2382 M4b): the archive job runs exactly when the plan shards the tests.
-run "sharded, archive built" 0 SHARDS=4 TESTBUILD=success
-run "sharded, archive skipped while rust=true" 1 SHARDS=4 TESTBUILD=skipped
-run "sharded, archive failed" 1 SHARDS=4 TESTBUILD=failure TEST=skipped
-run "unsharded, archive skipped" 0 SHARDS=1 TESTBUILD=skipped
-run "no shard count, archive skipped" 0 SHARDS= TESTBUILD=skipped
+# Diff coverage (#2845): a step of `test`, read as its own result.
+run "blocking diff coverage red" 1 TEST=failure DIFFCOVERAGE=failure GUARDRAIL_COVERAGE_BLOCK=true
+run "advisory diff coverage red (its step does not fail the job)" 0 DIFFCOVERAGE=failure GUARDRAIL_COVERAGE_BLOCK=false
+run "blocking diff coverage skipped though the tests ran" 1 DIFFCOVERAGE=skipped GUARDRAIL_COVERAGE_BLOCK=true
+run "diff coverage skipped on a push" 0 EVENT=push DIFFCOVERAGE=skipped GUARDRAIL_COVERAGE_BLOCK=true E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success
+run "diff coverage skipped with the tests" 0 "${rust_off[@]}" GUARDRAIL_COVERAGE_BLOCK=true
 # Fail fast (#2382 M4b): the cancel job is information only; the red cheap check blocks.
 run "fail-fast cancelled the run, lint red" 1 FAILFAST=success LINT=failure TEST=cancelled
 run "fail-fast cancelled itself" 0 FAILFAST=cancelled
@@ -132,6 +132,27 @@ run "main, e2e skipped" 1 EVENT=push PLAN="$plan_full" CLIENT=success CLIENTE2E=
 run "main, the sandbox job skipped" 1 EVENT=push PLAN="$plan_full" "${all_ran[@]}" SANDBOX=skipped
 run "main, docs only, e2e skipped" 0 EVENT=push DOCS_ONLY=true RUST=false PLAN= LINT=skipped TEST=skipped
 run "nightly, e2e ran" 0 EVENT=schedule PLAN="$plan_full" "${all_ran[@]}"
+# #2849: a draft's fast lane skips the heavy jobs; the cheap checks still block. Its gate is named `draft checks`
+# (ci.yml), so it never satisfies the required `ci complete`; the same results on the ready pull request are blocked.
+draft_lane=(PLAN="$plan_full" FAST_LANE=true)
+run "draft, the cheap checks ran, the heavy jobs skipped" 0 "${draft_lane[@]}" CLIENT=success
+run "draft, a red cheap check blocks" 1 "${draft_lane[@]}" CLIENT=success LINT=failure
+run "draft, the tests skipped blocks" 1 "${draft_lane[@]}" CLIENT=success TEST=skipped
+run "draft, the web unit tests skipped blocks" 1 "${draft_lane[@]}" CLIENT=skipped
+run "draft, the shell suites skipped blocks" 1 "${draft_lane[@]}" CLIENT=success SHELLSUITES=skipped
+run "draft then ready on the same commit: the draft's results do not pass" 1 PLAN="$plan_full" FAST_LANE=false CLIENT=success
+run "draft then ready on the same commit: the full run passes" 0 PLAN="$plan_full" FAST_LANE=false "${all_ran[@]}"
+run "ready: skipped browsers block" 1 PLAN="$plan_full" FAST_LANE=false "${all_ran[@]}" CLIENTE2E=skipped
+tmp="$(mktemp)"
+GITHUB_STEP_SUMMARY="$tmp" CLASSIFY=success CLIENT=success EVENT=pull_request PLAN="$plan_full" FAST_LANE=true "$V" >/dev/null 2>&1
+cases=$((cases + 1))
+if grep -q 'mark the pull request ready' "$tmp" && ! grep -q 'Label the pull request `run-e2e`' "$tmp"; then
+  echo "ok   draft summary says how to get the full run"
+else
+  failures=$((failures + 1)); echo "FAIL draft summary says how to get the full run"; cat "$tmp"
+fi
+rm -f "$tmp"
+
 tmp="$(mktemp)"
 GITHUB_STEP_SUMMARY="$tmp" CLASSIFY=success LINT=skipped TEST=skipped EVENT=pull_request PLAN="$plan_none" \
   RUST=false DOCS_ONLY=false FULL_CI=false KUBEE2E=skipped "$V" >/dev/null 2>&1

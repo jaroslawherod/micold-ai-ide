@@ -31,7 +31,7 @@ crates/micold-core/tests/fixtures/stream-json/*.jsonl -text
 #
 # This is the single declaration. Two consumers read it, both through `git check-attr micold-docs`,
 # so they cannot drift apart:
-#   - scripts/classify-change.sh                          (which paths did this change touch)
+#   - scripts/ci/classify-change.sh                          (which paths did this change touch)
 #   - crates/micold-core/tests/documentation_is_not_read.rs (which paths may no test read)
 #
 # Pinned by scripts/tests/documentation-set.test.sh. `set` means documentation; both `unset` and
@@ -50,7 +50,7 @@ specs/**      micold-docs
 # own runtime state (`worktrees/`, local settings), which is untracked and not prose.
 .claude/skills/** micold-docs
 # Sub-agent definitions (#2476): prose the agent reads. `scripts/autopilot/agent-hook.sh` only tests that
-# one exists; the autopilot shell suite builds its own. `docs check` runs scripts/check-doc-set-complete.sh
+# one exists; the autopilot shell suite builds its own. `docs check` runs scripts/checks/check-doc-set-complete.sh
 # (frontmatter present, linked files exist) instead of any test.
 .claude/agents/** micold-docs
 # The coordinator's task books and ledgers (untracked today; declared so one that is tracked is docs).
@@ -99,23 +99,12 @@ specs/**      micold-docs
 # Read by a test, so a test input rather than documentation: `crates/micold-core/tests/client_routing_contract.rs` (#1726): every example frame in it must decode.
 /specs/orchestrator/contracts/client-routing.md -micold-docs
 
-# Read by a test, so a test input rather than documentation: this page's provider table must list
-# every `AiCli` variant, which `crates/micold-core/tests/provider_origin_docs.rs` checks (feature
-# 551, SC-005). If it stayed documentation, a provider added without a row would skip the pipeline
-# that catches it. Must stay after `docs/**`, which sets the attribute.
-/docs/user-guide/worktrees-and-sessions.md -micold-docs
-
-# Read by a test, so a test input rather than documentation: this page's review shortcut table
-# must equal the review key table, which `crates/micold-core/tests/review_keys_doc.rs` checks
-# (feature 1276, FR-004). Must stay after `docs/**`, which sets the attribute.
-/docs/user-guide/reviewing-changes.md -micold-docs
-
 # The packaging set (#952).
 #
 # `micold-packaging` marks paths that can change the shipped packages or how they are built. No
 # ci.yml job is gated on it since the Windows ARM64 package job went with #1897. A path is outside
 # the set until declared; the
-# failure direction is "run it". Read by scripts/classify-change.sh (`packaging=` output), pinned by
+# failure direction is "run it". Read by scripts/ci/classify-change.sh (`packaging=` output), pinned by
 # scripts/tests/classify-change.test.sh. Later gates add their own attribute the same way.
 packaging/**                          micold-packaging
 /Cargo.toml                           micold-packaging
@@ -126,8 +115,8 @@ packaging/**                          micold-packaging
 /LICENSE                              micold-packaging
 /assets/fonts/LICENSE*                micold-packaging
 /assets/fonts/PROVENANCE.md           micold-packaging
-scripts/remote-daemon-bundle.sh       micold-packaging
-scripts/build-lock.sh                 micold-packaging
+scripts/dev/remote-daemon-bundle.sh       micold-packaging
+scripts/dev/build-lock.sh                 micold-packaging
 /rust-toolchain.toml                  micold-packaging
 /.cargo/config.toml                   micold-packaging
 
@@ -136,15 +125,16 @@ scripts/build-lock.sh                 micold-packaging
 # `micold-daemon-runtime` marks paths that can change what the real-runtime jobs of ci.yml build
 # or test: `sandbox against a real runtime` (the `sandbox_real_*` targets of micold-core and
 # micold-daemon, against the :dev sandbox and basic images), and `remote daemon over a real sshd`
-# (the `ssh_real_*` targets of micold-daemon). One attribute serves all three: their code paths are
+# (the `ssh_real_*` targets of micold-orchestrator, whose binary they run). One attribute serves all three: their code paths are
 # the same crates, the sandbox jobs only add the image directories, and the sshd job (about five
 # minutes) is never the critical path, so a second attribute would buy a minute-scale saving at
 # the price of a second output to keep in step. Pull requests run the jobs only when a change
 # touches the set -- or carries `full-ci` -- and main pushes and the nightly always run them. A path
-# is outside the set until declared; the failure direction is "run it". Read by scripts/classify-change.sh (`daemon_runtime=` output), pinned by
+# is outside the set until declared; the failure direction is "run it". Read by scripts/ci/classify-change.sh (`daemon_runtime=` output), pinned by
 # scripts/tests/classify-change.test.sh.
 crates/micold-core/**                 micold-daemon-runtime
 crates/micold-daemon/**               micold-daemon-runtime
+crates/micold-orchestrator/**         micold-daemon-runtime
 /Cargo.toml                           micold-daemon-runtime
 /Cargo.lock                           micold-daemon-runtime
 /rust-toolchain.toml                  micold-daemon-runtime
@@ -162,25 +152,31 @@ scripts/basic-image-hash.sh           micold-daemon-runtime
 # chart, the orchestrator image and the sources it is built from, the kind harness, the pinned
 # kube tools, the e2e crate and the workflow. Pull
 # requests run `kube-chart` only when a change touches the set -- or carries `full-ci` -- and main
-# pushes always run it. The failure direction is "run it". Read by scripts/classify-change.sh
+# pushes always run it. The failure direction is "run it". Read by scripts/ci/classify-change.sh
 # (`kube_paths=` output), pinned by scripts/tests/classify-change.test.sh.
 deploy/helm/**                        micold-kube
-/Dockerfile.orchestrator              micold-kube
-scripts/e2e-kind.sh                   micold-kube
+/packaging/orchestrator/Dockerfile              micold-kube
+scripts/e2e/e2e-kind.sh                   micold-kube
 # The production and policy kind jobs (#1740 M5): their scripts, clusters, Gateway and daemon example.
-scripts/e2e-kind-prod.sh              micold-kube
-scripts/e2e-kind-policy.sh            micold-kube
-scripts/e2e-kind-common.sh            micold-kube
+scripts/e2e/e2e-kind-prod.sh              micold-kube
+scripts/e2e/e2e-kind-policy.sh            micold-kube
+scripts/e2e/e2e-kind-common.sh            micold-kube
 # #2473: the images the e2e jobs load, built once.
-scripts/e2e-images.sh                 micold-kube
+scripts/e2e/e2e-images.sh                 micold-kube
 scripts/lib/e2e-prebuilt.sh           micold-kube
 /.github/actions/load-e2e-images/**   micold-kube
 scripts/tests/e2e-images.test.sh      micold-kube
-deploy/e2e/gateway.yaml               micold-kube
+deploy/environments/**                micold-kube
+deploy/helmfile.yaml.gotmpl           micold-kube
+deploy/hooks/**                       micold-kube
+deploy/e2e/**                         micold-kube
+scripts/lib/helmfile.sh               micold-kube
+scripts/lib/local-stack-secrets.sh    micold-kube
+scripts/tests/helmfile.test.sh        micold-kube
 deploy/examples/**                    micold-kube
-scripts/install-kube-tools.sh         micold-kube
+scripts/dev/install-kube-tools.sh         micold-kube
 # The chart job's own check and the tests only it runs.
-scripts/chart-check.sh                micold-kube
+scripts/checks/chart-check.sh                micold-kube
 scripts/tests/chart-conformance.test.sh micold-kube
 scripts/tests/chart-check.test.sh     micold-kube
 scripts/tests/install-kube-tools.test.sh micold-kube
@@ -188,14 +184,13 @@ scripts/tests/e2e-kind.test.sh         micold-kube
 scripts/tests/e2e-kind-common.test.sh  micold-kube
 # The local kind stack (#1732 M5): its cluster, web image, scripts and their tests.
 deploy/kind/**                        micold-kube
-/Dockerfile.web                       micold-kube
-scripts/local-stack.sh                micold-kube
-scripts/local-stack-kind.sh           micold-kube
-scripts/local-stack-probe.sh          micold-kube
-scripts/local-stack-session-probe.sh  micold-kube
-scripts/e2e-kind-local.sh            micold-kube
-scripts/e2e-inventory.txt            micold-kube
-scripts/e2e-daemons-online.mjs       micold-kube
+/packaging/web/Dockerfile                       micold-kube
+scripts/local-stack/local-stack.sh                micold-kube
+scripts/local-stack/local-stack-kind.sh           micold-kube
+scripts/local-stack/local-stack-probe.sh          micold-kube
+scripts/local-stack/local-stack-session-probe.sh  micold-kube
+scripts/e2e/e2e-kind-local.sh            micold-kube
+scripts/e2e/e2e-inventory.txt            micold-kube
 scripts/tests/e2e-inventory.test.sh  micold-kube
 scripts/tests/chart-local.test.sh     micold-kube
 scripts/tests/local-stack-kind.test.sh micold-kube
@@ -207,6 +202,7 @@ scripts/tests/local-stack-docs.test.sh micold-kube
 # runs the image smoke before it reaches main.
 crates/micold-core/**                 micold-kube
 crates/micold-daemon/**               micold-kube
+crates/micold-orchestrator/**         micold-kube
 /Cargo.toml                           micold-kube
 /Cargo.lock                           micold-kube
 /.cargo/config.toml                   micold-kube
@@ -220,7 +216,7 @@ crates/micold-e2e/**                  micold-kube
 #
 # `micold-client` marks the TypeScript web client and the pnpm workspace around it: the paths whose
 # change the `client` job of ci.yml (lint, typecheck, Jest, web export) must prove. Read by
-# scripts/classify-change.sh (`client=` output), pinned by scripts/tests/classify-change.test.sh.
+# scripts/ci/classify-change.sh (`client=` output), pinned by scripts/tests/classify-change.test.sh.
 # A path is outside the set until declared; the failure direction is "run it". The workflow itself
 # is in the daemon-runtime set above, which is what makes an edit to the job run it.
 apps/client/**                        micold-client
@@ -231,13 +227,13 @@ packages/protocol/**                  micold-client
 
 # What documents a user-facing change (Constitution Principle VII). `micold-user-guide` marks the
 # prose; `micold-user-facing` marks the paths whose change a reader of it could notice, read with
-# it by scripts/check-user-guide-updated.sh and pinned by scripts/tests/check-user-guide-updated.test.sh.
+# it by scripts/checks/check-user-guide-updated.sh and pinned by scripts/tests/check-user-guide-updated.test.sh.
 # No path is declared `micold-user-facing` since the desktop app was retired (#1959), so the gate does
 # not fire until the web client's screens are declared.
 docs/user-guide/** micold-user-guide
 
 # `micold-rust` marks paths that can change the Rust build, lint or tests (#2382): the `rust` output
-# of scripts/classify-change.sh is true when ANY touched path carries it. The set is deliberately wide (an
+# of scripts/ci/classify-change.sh is true when ANY touched path carries it. The set is deliberately wide (an
 # undeclared path is false, so add a new Rust-affecting path here), wider than `crates/**`: every file a Rust test or a shell suite under
 # `scripts/tests` can read is in it. A path in no set (apps/client/**, docs, most of .claude) cannot
 # change a Rust result; a new path that does must be added here, and `scripts/tests/classify-change.test.sh`
@@ -252,7 +248,6 @@ crates/**                             micold-rust
 .cargo/**                             micold-rust
 .config/**                            micold-rust
 /.dockerignore                        micold-rust
-/Dockerfile*                          micold-rust
 /package.json                         micold-rust
 /release-please-config.json           micold-rust
 /.release-please-manifest.json        micold-rust
@@ -260,7 +255,7 @@ deploy/**                             micold-rust
 packaging/**                          micold-rust
 assets/**                             micold-rust
 scripts/**                            micold-rust
-# Data the CI triage reads (#2716); a change runs only scripts/tests/ci-triage.test.sh (scripts/ci-plan.sh).
+# Data the CI triage reads (#2716); a change runs only scripts/tests/ci-triage.test.sh (scripts/ci/ci-plan.sh).
 ci/**                                 micold-rust
 .github/workflows/**                  micold-rust
 .github/actions/**                    micold-rust
@@ -280,8 +275,6 @@ packages/protocol/**                  micold-rust
 /specs/014-hide-agent-worktrees/spec.md                   micold-rust
 /specs/029-worktree-provenance/spec.md                    micold-rust
 /specs/582-attach-provider-worktrees-sessions/spec.md     micold-rust
-/docs/user-guide/worktrees-and-sessions.md                 micold-rust
-/docs/user-guide/reviewing-changes.md                      micold-rust
 # Read by shell suites under scripts/tests (site stage and checks, docs and skill greps, the token
 # drift check, the autopilot eval, this file itself), so a change to them can change a result.
 /docs/user-guide/**                   micold-rust

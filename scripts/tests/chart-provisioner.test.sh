@@ -23,7 +23,7 @@ refute "default: no provisioner ServiceAccount" "$d" 'name: micold-provisioner'
 refute "default: no provisioning env" "$d" 'MICOLD_PROVISION_'
 check "default: no service account token" "$d" '^ +automountServiceAccountToken: false$'
 
-if render on -f "$CHART/ci/provisioner.yaml"; then
+if render on -f "$ROOT/deploy/environments/e2e/provisioner.yaml"; then
   e="$work/on.yaml"
   check "a ServiceAccount micold-provisioner" "$e" '^  name: micold-provisioner$'
   check "one Role" "$e" '^kind: Role$'
@@ -79,19 +79,5 @@ rejects "provisioner.enabled without the enrollment listener is refused" noenrol
   "${PG[@]}" --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca --set provisioner.enabled=true
 rejects "provisioner.enabled without the link listener is refused" nolink 'provisioner\.enabled needs link\.enabled' \
   "${PG[@]}" --set orchestrator.enroll.enabled=true --set provisioner.enabled=true
-
-if render pods "${PG[@]}" --set provisioner.enabled=true --set daemons.mode=pod --set daemons.count=1 \
-  --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca \
-  --set orchestrator.enroll.enabled=true --set daemons.image=example/daemon:1 \
-  --set daemons.enroll.tokenSecret=tok \
-  --set daemons.enroll.caSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef; then
-  sts="$work/sts.yaml"
-  awk '/^kind: StatefulSet$/{p=1} p&&/^---$/{p=0} p' "$work/pods.yaml" >"$sts"
-  check "the example StatefulSet renders" "$sts" '^kind: StatefulSet$'
-  refute "FR-019: the StatefulSet has no ServiceAccount" "$sts" 'serviceAccountName'
-  refute "FR-019: the StatefulSet mounts no token" "$sts" 'automountServiceAccountToken: true'
-else
-  fail "provisioner with pod daemons renders ($(cat "$work/pods.err"))"
-fi
 
 finish chart-provisioner

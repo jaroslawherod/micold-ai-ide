@@ -70,7 +70,10 @@ names a daemon; plans are at most 16 KiB (FR-021); no GitHub or daemon call runs
 
 *Checked before Phase 0 and again after Phase 1.*
 
-- [x] **I. Test-First**: each milestone starts with its failing kind test and its failing engine tables. On kind a fake stands
+- [x] **I. Test-First**: each milestone starts with its failing kind test and its failing engine tables. *M3 deviates*: the
+  red run of its kind test K3 was never observed, its green one only in the CI of PR #2847. Of its service tests, most of
+  T044 to T046 were written with or after the code; the fixes of its review were test-first but for two that were not seen
+  red (tdd/cycle-log.md). On kind a fake stands
   in for GitHub only; orchestrator, store, link, daemon and CLI process are real. The principle names the web client as part
   of the end-to-end path; by jaro's decision it is tested against a fake backend instead (see *Complexity Tracking*).
 - [x] **II. Multi-Session**: state is keyed by task and lives in the orchestrator store. Coordinators share only the
@@ -272,24 +275,32 @@ bounce limit. `board_sessions.rs` compares it with the snapshot:
 - **Park**: the session is live and in no turn on two looks. `units.parked_at` is written first, in a board transaction
   that checks again that no session is wanted and no resume is claimed; then the existing `ClientMsg::SessionStop` stops
   the process and keeps session, conversation and worktree. `settle_exited`, `gone_sessions` and the stuck rule of #2812
-  skip a parked unit; `apply_room` does not count it.
+  skip a parked unit; `apply_room` does not count it. The worker of an item that is over is stopped in the same order:
+  an item that is DONE, or that ended in another way and whose unit is closed. A stop that fails takes `parked_at` back,
+  so a later look makes it again; one that is done stays noted, and a session a user starts again runs on.
 - **Resume**: `parked_at` is set, a session is wanted and the snapshot shows the old process stopped. The machine must
   have room; otherwise the item shows that it waits for the machine. The run that sets `units.resume_started_at` calls
   `restart_session`, which resumes the conversation; every other run leaves it alone, so none stops a session that is
-  just starting. Once the snapshot shows the session live, one update clears `parked_at`, `resume_started_at` and
-  `resume_failures`, then the pending pointer is typed. Not live after 60 s: `resume_failures` + 1 and the claim is free.
+  just starting. A session that starts, or starts again after it died, is not live: the snapshot tells it apart from an
+  idle one. Once two looks show the session live, the pending pointer is typed, and when that succeeded one update clears
+  `parked_at`, `resume_started_at` and `resume_failures`; a send that fails is made again. Not live after 60 s: `resume_failures` + 1 and the claim is free.
 - **Replace**: at `resume_failures` = 3 a new session starts in the same workspace under the same claim. It is created
-  without a prompt. A live session in that workspace that is not the unit's is one a crash left behind, and is taken
-  instead of a second one. Then one transaction points `units.session_id` at the new session, moves the unit's
+  without a prompt. The sessions that are in the workspace before it are stored first: one that a crash or a lost answer
+  left behind is the agent session that is not among them, and is taken instead of a second one. Then one transaction points `units.session_id` at the new session, moves the unit's
   unacknowledged messages (`to_session`) and the asker of its open questions (`from_session`) from the old session to
-  the new one, sets their pointers pending, and clears the three columns above. Only then the brief, plan and cause are
-  sent as its first prompt. An answer stored at that moment for the old session is moved by the next run, which repeats
+  the new one and sets their pointers pending. The unit stays parked until the new session is live and the brief, plan
+  and cause were sent as its first prompt. An answer stored at that moment for the old session is moved by the next run, which repeats
   the same update for every unit with a message to a session it no longer has.
 - The cause is one durable `event` for the worker, keyed `return:<task>:v<item version>`, so a retry stores it once and
   a replaced worker reads that same event.
 
 A bounce that reaches `max_ci_bounces` stores one question of the item, already escalated, that only a user can answer.
 The answer resets the count, clears the mark and is what the worker reads.
+
+BUG-2936: green checks of a report, read since it, do the same in IMPLEMENT, and the item goes on to CI; the question is
+dismissed in the same transaction. The question is marked `user_only` in the coordinator's inbox and in the client's
+`QuestionRow`; the client shows it on the Chat tab as well as under "Needs you". `report_pr` answers from the board after
+the move. Design and files: [bugs/BUG-2936.md](bugs/BUG-2936.md).
 
 ### The approval gate (M3, R7)
 
@@ -317,7 +328,7 @@ The answer resets the count, clears the mark and is what the worker reads.
   10 minute event of FR-018 goes to the coordinator (FR-043).
 - **Claim.** A board transaction stores the fresh read, checks all conditions again and sets `merging_at` and
   `merging_pr`. Then `PUT .../pulls/{n}/merge` goes out with `sha` set to the approved head, so GitHub itself refuses any
-  other commit.
+  other commit. The merge method is read before the claim, so a slow GitHub does not use up its 20 s.
 - **Hold.** While `merging_at` is set, `observe` gives the item no move, no ending and no void: a failed check, a
   requested change, a closed unit or a removed coordinator that arrives now is stored, and takes effect after the hold.
   So no merge can land on an approval that was voided under it (FR-042).
@@ -480,3 +491,5 @@ dependents can already keep their dependency out.
 | Kind end-to-end tests without the web client (Principle I names it as part of the path) | jaro, 2026-12-21: no UI tests in the end-to-end run, because they take long; the UI is tested in parallel against a fake backend | The browser on kind, planned before: a new shard with a browser for each milestone. Without the contract check: the fake could differ from the real API unseen, so FR-062 makes the check part of every milestone |
 | A tenant-wide board lock | The global cap and `after` edges cross projects, so a lock per project cannot hold them | A lock per project (the cap could be passed); a serializable transaction with retries (SQLite and PostgreSQL behave differently) |
 | `queue_tasks.state` stays, written from the phase and read by nothing | The column is `NOT NULL` and an index uses it; removing it in SQLite rebuilds the table in the same release that changes its meaning | Dropping it in 0026 |
+
+**Bugfix**: 2026-12-24 — BUG-2936 Updated from bugfix patch (*Parking and resuming*).

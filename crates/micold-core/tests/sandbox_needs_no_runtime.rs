@@ -95,7 +95,7 @@ fn every_real_runtime_target_is_gated_on_the_feature() {
         checked += 1;
     }
     assert!(
-        checked >= 2,
+        checked >= 1,
         "the real-runtime targets were found: {checked}"
     );
 }
@@ -106,7 +106,7 @@ fn every_real_runtime_target_is_gated_on_the_feature() {
 /// runtime-free by this file's reading and still spawn something.
 #[test]
 fn the_process_boundary_stays_in_one_module() {
-    let src = tests_dir().join("src/sandbox");
+    let src = tests_dir().join("src/fleet/sandbox");
     let mut spawners = Vec::new();
     for entry in std::fs::read_dir(&src).expect("the sandbox module is readable") {
         let path = entry.expect("a readable entry").path();

@@ -8,10 +8,10 @@
 
 use std::time::Duration;
 
-use micold_core::clock::Uptime;
-use micold_core::mcp::submission::{encode_submission, OutputSettled, SETTLE_AFTER};
-use micold_core::provider::InputReadiness;
-use micold_core::session::AiCli;
+use micold_core::platform::clock::Uptime;
+use micold_core::platform::mcp::submission::{encode_submission, OutputSettled, SETTLE_AFTER};
+use micold_core::sessions::provider::InputReadiness;
+use micold_core::sessions::session::AiCli;
 
 fn at(millis: u64) -> Uptime {
     Uptime::from_nanos(millis * 1_000_000)

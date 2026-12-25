@@ -8,15 +8,17 @@ name: basic image
 # content hash of `packaging/basic/` (`scripts/basic-image-hash.sh`), and the client pins it by
 # digest. A tag, once pushed, is never moved: a second run for the same tree finds it and stops.
 #
-#   pull_request touching packaging/basic   build both architectures, push nothing
+#   pull_request touching packaging/basic   build both architectures, push nothing (a draft: only when labelled, #2849)
 #   push to main touching packaging/basic   build, push, and print the `BASIC_IMAGE` pin in the
 #   workflow_dispatch                        run's summary (unless `<hash>` exists already)
 #
-# The pin itself lands in a follow-up PR (`BASIC_IMAGE` in crates/micold-core/src/sandbox/basic_image.rs),
+# The pin itself lands in a follow-up PR (`BASIC_IMAGE` in crates/micold-core/src/fleet/sandbox/basic_image.rs),
 # because the digest exists only once this has run on main.
 
 on:
   pull_request:
+    # #2849: a draft builds no image (see `build`); marking it ready starts the build without a push.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - packaging/basic/**
       - scripts/basic-image-hash.sh
@@ -63,7 +65,7 @@ jobs:
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
           echo "content hash: $hash ($check)"
           if [ "$check" != "CURRENT" ]; then
-            echo "::error::BASIC_IMAGE_CONTENT_HASH in crates/micold-core/src/sandbox/basic_image.rs is not the tree's hash: $check" >&2
+            echo "::error::BASIC_IMAGE_CONTENT_HASH in crates/micold-core/src/fleet/sandbox/basic_image.rs is not the tree's hash: $check" >&2
             exit 1
           fi
       # Publishing is for main only: a tag is immutable, so a manual run on an unmerged branch
@@ -112,7 +114,13 @@ jobs:
   build:
     name: build (${{ matrix.arch }})
     needs: hash
-    if: github.event_name == 'pull_request' || needs.hash.outputs.publish == 'true'
+    # #2849: a draft builds it only with a `full-ci` or `run-e2e` label, as ci.yml's image jobs.
+    if: >-
+      ${{ (github.event_name == 'pull_request' && (github.event.pull_request.draft != true
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || contains(github.event.pull_request.labels.*.name, 'ci:full')
+      || contains(github.event.pull_request.labels.*.name, 'run-e2e')))
+      || needs.hash.outputs.publish == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -187,7 +195,7 @@ jobs:
           {
             echo "## Basic image published"
             echo
-            echo "Pin it in \`crates/micold-core/src/sandbox/basic_image.rs\`:"
+            echo "Pin it in \`crates/micold-core/src/fleet/sandbox/basic_image.rs\`:"
             echo
             echo '```rust'
             echo "pub const BASIC_IMAGE: &str = \"$ref@$digest\";"

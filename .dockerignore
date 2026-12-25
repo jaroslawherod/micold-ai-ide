@@ -1,4 +1,4 @@
-# Build context of Dockerfile.orchestrator: the workspace sources, without build output, history
+# Build context of packaging/orchestrator/Dockerfile: the workspace sources, without build output, history
 # or the trees the daemon does not compile. rust-toolchain.toml is left out so the builder image's
 # own pinned toolchain builds instead of rustup fetching `stable`.
 .git

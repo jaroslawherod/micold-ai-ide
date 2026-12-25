@@ -7,15 +7,19 @@ use std::process::Command;
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::attach::{AttachItem, AttachOutcome, AttachResult, DiscoveryReport, RefuseReason};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg, OperationResult};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
+    CatalogSnapshot, ClientMsg, DaemonMsg, OperationResult,
+};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::workspaces::attach::{
+    AttachItem, AttachOutcome, AttachResult, DiscoveryReport, RefuseReason,
+};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -109,9 +113,11 @@ fn fresh_state(store: &Path, project: &Path) -> Arc<DaemonState> {
 // T019 [US2] — sessions: discovering, attaching idle, resuming (feature 582, M2)
 // ---------------------------------------------------------------------------
 
-use micold_core::attach::{ResumableStatus, SkipReason};
-use micold_core::session::{AiCli, Session, SessionId, SessionLifecycle, SessionLocation};
-use micold_core::terminal::LaunchMode;
+use micold_core::sessions::session::{
+    AiCli, Session, SessionId, SessionLifecycle, SessionLocation,
+};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::attach::{ResumableStatus, SkipReason};
 use uuid::Uuid;
 
 /// One scratch home for every provider store in this test binary. The providers read their base
@@ -308,8 +314,8 @@ fn catalog_with_session_in(
     let mut session = Session::restored(
         SessionId::from_uuid(Uuid::new_v4()),
         SessionLocation::Default,
-        micold_core::session::SessionLabel::Pending,
-        micold_core::session::TerminalMode::AiCli,
+        micold_core::sessions::session::SessionLabel::Pending,
+        micold_core::sessions::session::TerminalMode::AiCli,
         AiCli::ClaudeCode,
     );
     session.lifecycle = lifecycle;
@@ -423,7 +429,7 @@ fn the_resume_launch_carries_the_right_argument_and_session_id_for_each_provider
 // T024 [US3] — resume into an occupied location (feature 776, FR-007, FR-008b, FR-008c, FR-012)
 // ---------------------------------------------------------------------------
 
-use micold_core::session::{SessionLabel, TerminalMode};
+use micold_core::sessions::session::{SessionLabel, TerminalMode};
 
 fn item(id: Uuid, replace: bool, allow_additional_session: bool) -> AttachItem {
     AttachItem::Session {
@@ -563,7 +569,7 @@ fn a_failed_write_on_replace_leaves_the_old_session_listed() {
     workspace
         .sessions
         .insert(project.clone(), vec![old.clone()]);
-    let store = micold_core::store::FakeProjectStore::loaded(workspace)
+    let store = micold_core::workspaces::store::FakeProjectStore::loaded(workspace)
         .failing_save(std::io::ErrorKind::PermissionDenied);
     let store_dir = tempfile::tempdir().unwrap();
     let mut catalog = Catalog::load(

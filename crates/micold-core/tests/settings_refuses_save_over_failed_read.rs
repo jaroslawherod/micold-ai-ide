@@ -17,10 +17,10 @@
 //! `bugs/BUG-025-evidence/settings.json.daemon-block-reset.2026-09-03`.
 
 #[cfg(unix)]
-use micold_core::sandbox::placement::PlacementKind;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::fleet::sandbox::placement::PlacementKind;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 #[cfg(unix)]
-use micold_core::theme::ThemePreference;
+use micold_core::platform::theme::ThemePreference;
 
 /// A stored document that is unmistakably the user's, not the defaults. Only the unix test, which
 /// can make a file unreadable, stores one.
@@ -116,7 +116,7 @@ fn a_save_after_a_corrupt_file_was_moved_aside_is_allowed() {
     // gone by design, so the next save has nothing left to destroy.
     assert_eq!(
         store.load().status,
-        micold_core::store::LoadStatus::Recovered
+        micold_core::workspaces::store::LoadStatus::Recovered
     );
 
     store

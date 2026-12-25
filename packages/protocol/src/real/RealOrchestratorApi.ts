@@ -9,8 +9,10 @@ import {
   type ApiErrorCode,
   type BranchRow,
   type ChildRow,
+  type CoordinatorRemoveResult,
+  type WorkerDiscardResult,
   type TaskPlan,
-  type TaskRow,
+  type DecidedHead, type TaskDecision, type TaskRow, type FirstRoom,
   type PrRow,
   type CoordinatorRow,
   type QuestionAnswer,
@@ -93,6 +95,7 @@ import {
   type SetupEvent,
   type SetupHandle,
   type SetupRun,
+  type ReportedModel,
   type TranscriptEvent,
   type TranscriptHandle,
   type Transport,
@@ -329,13 +332,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.rows;
   }
 
-  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode } = {}): Promise<SessionId> {
+  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode; model?: string } = {}): Promise<SessionId> {
     const body = { type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind };
     const prompt = options.prompt?.trim() ? { prompt: options.prompt } : {};
     const mode = options.permissionMode ? { permission_mode: options.permissionMode } : {};
+    const model = options.model ? { model: options.model } : {};
     // Absent `structured` lets the daemon decide: structured for Claude Code (#2225 FR-003).
     const structured = options.structured === undefined ? {} : { structured: options.structured };
-    const reply = await this.request({ ...body, ...structured, ...prompt, ...mode });
+    const reply = await this.request({ ...body, ...structured, ...prompt, ...mode, ...model });
     if (reply.type !== "session_created") throw new ApiError("internal");
     return sessionId(reply.session);
   }
@@ -643,7 +647,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   async removeProvisionedDaemon(daemon: string, confirm?: boolean): Promise<ProvisionRemoveResult> {
     const reply = await this.request({ type: "remove_provisioned_daemon", daemon, ...(confirm !== undefined ? { confirm } : {}) });
     if (reply.type === "removed") return { outcome: "removed", leftovers: reply.leftovers };
-    if (reply.type === "confirmation_required") return { outcome: "confirmation_required", willDelete: reply.will_delete ?? [] };
+    if (reply.type === "confirmation_required") return { outcome: "confirmation_required", willDelete: reply.will_delete ?? [], ...(reply.unsaved ? { unsaved: reply.unsaved } : {}) };
     throw new ApiError("internal");
   }
 
@@ -1042,6 +1046,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.defaultPrompt !== undefined) wire.default_prompt = patch.defaultPrompt;
     if (patch.tracker !== undefined) wire.tracker = patch.tracker;
     if (patch.kanban !== undefined) wire.kanban = patch.kanban;
+    if (patch.requireApproval !== undefined) wire.require_approval = patch.requireApproval;
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
@@ -1100,8 +1105,23 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.coordinatorRuntime({ type: "start_coordinator", coordinator });
   }
 
-  async removeCoordinator(coordinator: string): Promise<void> {
-    return this.coordinatorRuntime({ type: "remove_coordinator", coordinator });
+  async removeCoordinator(coordinator: string, acceptLoss: string[] = []): Promise<CoordinatorRemoveResult> {
+    const reply = await this.request({ type: "remove_coordinator", coordinator, accept_loss: acceptLoss });
+    if (reply.type === "coordinator_runtime") return { outcome: "removed" };
+    if (reply.type === "loss_confirmation") return { outcome: "loss", workers: reply.workers };
+    throw new ApiError("internal");
+  }
+
+  async discardWorkerPod(unit: string, seen: string): Promise<WorkerDiscardResult> {
+    const reply = await this.request({ type: "discard_worker_pod", unit, seen });
+    if (reply.type === "ok") return { outcome: "discarded" };
+    if (reply.type === "loss_confirmation") return { outcome: "loss", workers: reply.workers };
+    throw new ApiError("internal");
+  }
+
+  async startWorkerSession(unit: string): Promise<void> {
+    const reply = await this.request({ type: "start_worker_session", unit });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async listChildren(coordinator: string): Promise<ChildRow[]> {
@@ -1140,6 +1160,40 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async cancelQueueTask(task: string): Promise<TaskRow> {
     return this.taskRow({ type: "cancel_queue_task", task });
+  }
+
+  async holdTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "hold_task", task });
+  }
+
+  async resumeTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "resume_task", task });
+  }
+
+  async getFirstRoom(task: string): Promise<FirstRoom> {
+    const reply = await this.request({ type: "get_first_room", task });
+    if (reply.type !== "first_room") throw new ApiError("internal");
+    return reply.room;
+  }
+
+  async runTaskFirst(task: string, hold: string[]): Promise<TaskRow> {
+    return this.taskRow({ type: "run_task_first", task, hold });
+  }
+
+  async clearTaskFirst(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "clear_task_first", task });
+  }
+
+  async removeTaskDependency(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "remove_task_dependency", task });
+  }
+
+  async decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow> {
+    return this.taskRow({ type: "decide_task", task, decision, heads, ...(note === undefined ? {} : { note }) });
+  }
+
+  async retryMerge(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "retry_merge", task });
   }
 
   private async taskRow(ask: Record<string, unknown>): Promise<TaskRow> {
@@ -1351,9 +1405,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
         if (typeof message.id === "number" && this.transcripts.get(message.session) !== opener) return;
         const current = this.transcripts.get(message.session);
         if (current) current.raw = message.raw ?? false;
-        this.toTranscript(message.session, message.prompts?.length ? { type: "opened", entries: message.entries, prompts: message.prompts } : { type: "opened", entries: message.entries });
+        this.toTranscript(message.session, {
+          type: "opened",
+          entries: message.entries,
+          ...(message.prompts?.length ? { prompts: message.prompts } : {}),
+          ...(message.models?.length ? { models: message.models.map(reportedModel) } : {}),
+          ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}),
+        });
         return;
       }
+      case "transcript_models":
+        if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
+        this.toTranscript(message.session, { type: "models", models: (message.models ?? []).map(reportedModel), ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}) });
+        return;
       case "transcript_entries":
         if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "entries", entries: message.entries });
@@ -1387,8 +1451,22 @@ export class RealOrchestratorApi implements OrchestratorApi {
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
             retained: c.retained ?? false,
+            ...(c.target_dir != null ? { targetDir: c.target_dir } : {}),
+            ...(c.parent != null
+              ? { parent: c.parent.kind === "worktree" ? { kind: "worktree" as const, name: c.parent.name, dirName: c.parent.dir_name } : { kind: "project_root" as const } }
+              : {}),
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
+            ...(c.issue != null
+              ? {
+                  issue: {
+                    repository: c.issue.repository,
+                    title: c.issue.title,
+                    body: c.issue.body,
+                    ...(c.issue.number != null ? { number: c.issue.number } : {}),
+                  },
+                }
+              : {}),
           })),
         );
         return;
@@ -1725,4 +1803,9 @@ function startupScriptFromWire(reply: Wire.ServerMessage): DaemonStartupScript {
     out.script = script;
   }
   return out;
+}
+
+/** A listed model as the client holds it (#1737). */
+function reportedModel(m: { value: string; display_name?: string | null; description?: string | null }): ReportedModel {
+  return { value: m.value, ...(m.display_name ? { displayName: m.display_name } : {}), ...(m.description ? { description: m.description } : {}) };
 }

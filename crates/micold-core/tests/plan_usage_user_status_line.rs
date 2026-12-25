@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::mcp::binding::ConfigLocations;
-use micold_core::plan_usage::user_status_line::{RelayConfig, UserStatusLine};
+use micold_core::platform::mcp::binding::ConfigLocations;
+use micold_core::sessions::plan_usage::user_status_line::{RelayConfig, UserStatusLine};
 
 struct Fixture {
     _root: tempfile::TempDir,

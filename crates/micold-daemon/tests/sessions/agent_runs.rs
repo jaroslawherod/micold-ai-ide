@@ -1,10 +1,10 @@
 //! Feature 552, M2 (FR-004..FR-008, FR-014): agent runs reported by the provider are recorded on
 //! their origin session, survive a restart, and never move the origin's activity.
 
-use micold_core::agent_run::{AgentRunState, AgentSignal};
-use micold_core::protocol::messages::ActivitySignal;
-use micold_core::session::AiCli;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::messages::ActivitySignal;
+use micold_core::sessions::agent_run::{AgentRunState, AgentSignal};
+use micold_core::sessions::session::AiCli;
+use micold_daemon::platform::state::DaemonState;
 
 use crate::attention;
 use attention::{
@@ -135,7 +135,7 @@ fn a_copilot_session_never_gains_runs_from_its_event_log() {
         r#"{"type":"assistant.turn_start","data":{}}"#,
         r#"{"type":"assistant.turn_end","data":{}}"#,
     ] {
-        if let Some(event) = micold_daemon::activity::copilot_event(line) {
+        if let Some(event) = micold_daemon::sessions::activity::copilot_event(line) {
             service.note(id, event);
         }
     }

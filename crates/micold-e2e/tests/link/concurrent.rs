@@ -1,6 +1,6 @@
 //! Two daemons linked at once are both listed online (spec edge case, Principle II).
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 
 use crate::SETTLE;
 

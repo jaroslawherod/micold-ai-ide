@@ -87,4 +87,11 @@ check "a non-default phase limit alone renders the config" "$work/kanplan.yaml" 
 rejects "a zero phase limit is refused" kanzero 'plan' --set orchestrator.kanban.limits.plan=0
 rejects "an empty fast-path label is refused" kanlabel 'fastPathLabel' --set-string orchestrator.kanban.rules.fastPathLabel=
 
+# #2838: the chart runs no fixed daemons; their values are gone and the schema refuses them.
+rejects "daemons.mode is no longer a value" oldmode 'daemons' --set daemons.mode=sidecar
+rejects "daemons.count is no longer a value" oldcount 'daemons' --set daemons.count=1
+render nofixed --set daemons.image=example/daemon:1
+refute "no daemon StatefulSet is rendered" "$work/nofixed.yaml" '^kind: StatefulSet$'
+refute "no daemon container beside the orchestrator" "$work/nofixed.yaml" '^ +- name: (daemon|seed)-[0-9]$'
+
 finish chart-defaults

@@ -1,10 +1,10 @@
 //! The label-to-type mapping (feature 034, contracts/issue-naming-and-typing.md §2): the default
 //! table and the first-entry-wins lookup that turns an issue's labels into a worktree type.
 
-use micold_core::issue_types::{
+use micold_core::trackers::issue_types::{
     self, type_for_labels, validate_mapping, LabelTypeEntry, MappingError, MappingErrorKind,
 };
-use micold_core::naming::ConventionalType;
+use micold_core::workspaces::naming::ConventionalType;
 
 fn entry(label: &str, type_: ConventionalType) -> LabelTypeEntry {
     LabelTypeEntry {

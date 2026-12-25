@@ -2,13 +2,13 @@
 //! (FollowSystem) with the right status (contracts/settings-schema.md; FR-009, FR-019).
 //! Runs under `cargo test --no-default-features` against a temp directory.
 
-use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::settings::{
+use micold_core::platform::mcp::policy::CrossSessionAccess;
+use micold_core::platform::settings::{
     JsonFileSettingsStore, Settings, SettingsStore, DEFAULT_ENV_INCLUDE_ENABLED,
     DEFAULT_ENV_INCLUDE_TIMEOUT_SECS,
 };
-use micold_core::store::LoadStatus;
-use micold_core::theme::ThemePreference;
+use micold_core::platform::theme::ThemePreference;
+use micold_core::workspaces::store::LoadStatus;
 
 #[test]
 fn save_then_load_preserves_the_preference() {
@@ -117,18 +117,18 @@ fn a_settings_file_without_the_diff_layout_loads_as_unified() {
     let loaded = JsonFileSettingsStore::at(path.clone()).load().settings;
     assert_eq!(
         loaded.diff_layout,
-        micold_core::settings::DiffLayout::Unified
+        micold_core::platform::settings::DiffLayout::Unified
     );
 
     let side = Settings {
-        diff_layout: micold_core::settings::DiffLayout::SideBySide,
+        diff_layout: micold_core::platform::settings::DiffLayout::SideBySide,
         ..Settings::default()
     };
     JsonFileSettingsStore::at(path.clone()).save(&side).unwrap();
     let back = JsonFileSettingsStore::at(path).load().settings;
     assert_eq!(
         back.diff_layout,
-        micold_core::settings::DiffLayout::SideBySide
+        micold_core::platform::settings::DiffLayout::SideBySide
     );
 }
 
@@ -153,8 +153,8 @@ fn saved_settings_file_records_the_current_version() {
 // (rule S-5): the flat schema made losing a key cheap to ignore, and a nested block does not.
 // -------------------------------------------------------------------------------------------
 
-use micold_core::sandbox::placement::PlacementKind;
-use micold_core::sandbox::{
+use micold_core::fleet::sandbox::placement::PlacementKind;
+use micold_core::fleet::sandbox::{
     Bytes, MilliCpus, ResourceBudget, MIN_MEMORY, MIN_MILLI_CPUS, MIN_PIDS, MIN_STORAGE,
 };
 
@@ -374,7 +374,7 @@ fn a_full_v4_document_round_trips() {
         .daemon
         .sandbox
         .credentials
-        .insert(micold_core::sandbox::CredentialShare::AiCliAuth);
+        .insert(micold_core::fleet::sandbox::CredentialShare::AiCliAuth);
 
     store.save(&settings).unwrap();
     assert_eq!(store.load().settings, settings);
@@ -403,7 +403,7 @@ fn the_token_never_appears_in_the_written_file() {
 // T006 (feature 029) — a third CLI does not disturb the document
 // ---------------------------------------------------------------------------------------
 
-use micold_core::session::AiCli;
+use micold_core::sessions::session::AiCli;
 
 #[test]
 fn a_settings_file_written_before_pi_existed_loads_unchanged() {
@@ -772,7 +772,7 @@ fn turning_history_saving_off_survives_a_save_and_load() {
 /// field is additive, so the version stays where it was.
 #[test]
 fn folded_origins_round_trip_and_an_older_file_loads_none() {
-    use micold_core::session::SessionId;
+    use micold_core::sessions::session::SessionId;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
     std::fs::write(&path, r#"{"settings_version":4,"scrollback_lines":10000}"#).unwrap();
@@ -844,8 +844,8 @@ fn turning_github_issues_off_survives_a_save_and_load() {
 // connection is. Additive and defaulted, so `settings_version` stays 4.
 // -------------------------------------------------------------------------------------------
 
-use micold_core::jira::{connection_key, JiraBaseUrl};
-use micold_core::settings::JiraBaseUrlChange;
+use micold_core::platform::settings::JiraBaseUrlChange;
+use micold_core::trackers::jira::{connection_key, JiraBaseUrl};
 
 fn two_project_keys(dir: &tempfile::TempDir) -> (String, String) {
     (

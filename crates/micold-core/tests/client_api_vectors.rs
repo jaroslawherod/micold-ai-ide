@@ -3,11 +3,11 @@
 //! builds each case's changes with the orchestrator's own [`diff`], checks that [`apply`] reaches the
 //! target snapshot, and compares the cases with the checked-in
 //! `packages/protocol/tests/vectors/sidebar-order.json`, which `order-vectors.test.ts` replays in
-//! jest. `MICOLD_WRITE_VECTORS=1` rewrites the file (`scripts/api-types.sh` does that); without it a
+//! jest. `MICOLD_WRITE_VECTORS=1` rewrites the file (`scripts/dev/api-types.sh` does that); without it a
 //! stale file fails.
 
-use micold_core::client_api::diff::{apply, diff};
-use micold_core::client_api::messages::{
+use micold_core::platform::client_api::diff::{apply, diff};
+use micold_core::platform::client_api::messages::{
     Change, Daemon, DaemonStatus, Location, Project, Session, SessionKind, SessionState, Snapshot,
 };
 use serde_json::{json, Value};
@@ -60,6 +60,7 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         exit_status: None,
         effort: None,
         model: None,
+        provider: None,
         permission_mode: None,
         auto_unavailable: false,
         lost_to_oom: false,
@@ -70,6 +71,7 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         env_received: Vec::new(),
         binding_notice: None,
         start_failure: None,
+        process: Default::default(),
     }
 }
 
@@ -225,7 +227,7 @@ fn vectors() -> Value {
         case("remove then upsert one key", start, &[removed, restored]),
     ];
     json!({
-        "description": "FR-012 sidebar-order vectors, written by crates/micold-core/tests/client_api_vectors.rs (MICOLD_WRITE_VECTORS=1 or scripts/api-types.sh). Apply `changes` to `snapshot` in order; the row keys must equal `expected_keys` and each session's state and reachability `expected_sessions`.",
+        "description": "FR-012 sidebar-order vectors, written by crates/micold-core/tests/client_api_vectors.rs (MICOLD_WRITE_VECTORS=1 or scripts/dev/api-types.sh). Apply `changes` to `snapshot` in order; the row keys must equal `expected_keys` and each session's state and reachability `expected_sessions`.",
         "cases": cases,
     })
 }
@@ -241,10 +243,10 @@ fn the_checked_in_vectors_equal_the_generated_ones() {
         return;
     }
     let committed = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}; run scripts/api-types.sh", path.display()));
+        .unwrap_or_else(|e| panic!("{}: {e}; run scripts/dev/api-types.sh", path.display()));
     assert!(
         committed == text,
-        "{} is stale; run scripts/api-types.sh",
+        "{} is stale; run scripts/dev/api-types.sh",
         path.display()
     );
 }
@@ -280,7 +282,7 @@ fn the_grouping_case_expects_the_hand_written_order() {
 
 #[test]
 fn an_upsert_after_a_gone_row_lands_last() {
-    use micold_core::client_api::messages::{ChangeKind, Entity};
+    use micold_core::platform::client_api::messages::{ChangeKind, Entity};
     let start = base();
     let new = session("s9", "d1:p1#", SessionState::Idle);
     let after = apply(
@@ -298,7 +300,7 @@ fn an_upsert_after_a_gone_row_lands_last() {
 /// `ws_board_contract.rs` plays them against the orchestrator, `mockBoardContract.test.ts` against
 /// the client's fake backend.
 mod board_scenarios {
-    use micold_core::client_api::messages::{ClientRequest, ServerMessage};
+    use micold_core::platform::client_api::messages::{ClientRequest, ServerMessage};
     use serde::{de::DeserializeOwned, Serialize};
     use serde_json::{json, Value};
 
@@ -356,7 +358,7 @@ mod board_scenarios {
         for scenario in &scenarios {
             let name = scenario["name"].as_str().expect("a name");
             for task in scenario["seed"]["tasks"].as_array().expect("tasks") {
-                round_trips::<micold_core::client_api::messages::TaskRow>(name, task);
+                round_trips::<micold_core::platform::client_api::messages::TaskRow>(name, task);
             }
             for step in scenario["steps"].as_array().expect("steps") {
                 if let Some(push) = step.get("push") {
@@ -374,8 +376,8 @@ mod board_scenarios {
     /// and the fake backend are both held to each. The matches fail to compile for a new one.
     #[test]
     fn the_board_scenarios_hold_every_phase_and_cause() {
-        use micold_core::client_api::messages::{TaskPhase, TaskRow};
-        use micold_core::orchestrator::board::{BlockCause, WaitCause};
+        use micold_core::coordination::board::{BlockCause, WaitCause};
+        use micold_core::platform::client_api::messages::{TaskPhase, TaskRow};
         use std::collections::BTreeSet;
 
         let (mut phases, mut blocks, mut waits) =
@@ -405,6 +407,12 @@ mod board_scenarios {
                 BlockCause::Dependency => 1,
                 BlockCause::ProjectUnselected => 2,
                 BlockCause::ProjectRemoved => 3,
+                BlockCause::BounceLimit => 4,
+                BlockCause::WorkerFailed => 5,
+                BlockCause::WorkerStopped => 6,
+                BlockCause::WorkspaceLost => 7,
+                BlockCause::PrClosed => 8,
+                BlockCause::Unreachable => 9,
             }));
             waits.extend(row.waiting.map(|w| match w {
                 WaitCause::Phase { .. } => 0,
@@ -413,10 +421,17 @@ mod board_scenarios {
                 WaitCause::ChecksFailed => 3,
                 WaitCause::GithubUnreadable { .. } => 4,
                 WaitCause::Dependency => 5,
+                WaitCause::Machine => 6,
+                WaitCause::Decision => 7,
+                WaitCause::GithubReview => 8,
+                WaitCause::GithubRule => 9,
+                WaitCause::MergeRefused => 10,
+                WaitCause::Draft => 11,
+                WaitCause::OnHoldDependency => 12,
             }));
         }
         assert_eq!(phases, (0..=8).collect(), "phases");
-        assert_eq!(blocks, (0..=3).collect(), "causes of a block");
-        assert_eq!(waits, (0..=5).collect(), "causes of a wait");
+        assert_eq!(blocks, (0..=9).collect(), "causes of a block");
+        assert_eq!(waits, (0..=12).collect(), "causes of a wait");
     }
 }
