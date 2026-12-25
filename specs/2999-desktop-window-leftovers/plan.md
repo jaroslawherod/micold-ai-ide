@@ -65,7 +65,7 @@ Full lists: [data-model.md](data-model.md), *Settings file*. Contract: [contract
   tests. Serde already ignores unknown keys, so an old value of any type cannot fail the load.
 - NEW `REMOVED_SETTINGS_KEYS: [&str; 21]`: `merged_with_existing` drops these from the old document before it lays the new values
   over it. The special case for `setup_commands` goes. Keys nobody knows and the keys #2492 owns (`daemons`, `next_daemon_id`,
-  `daemon`, `RETIRED_SETTINGS_KEYS`) behave as before.
+  `legacy_default_daemon`, `daemon`, `RETIRED_SETTINGS_KEYS`) behave as before.
 - The seven fixed values become constants beside the code that uses them ([data-model.md](data-model.md), *Fixed values*).
   Their setters and getters in `platform/catalog.rs` and `platform/state.rs` go.
 - `mcp/policy.rs`: with cross-session access always "Auto", the `CrossSessionAccess` type, its parameter, the "Off" refusal and

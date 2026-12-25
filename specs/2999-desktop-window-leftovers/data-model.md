@@ -6,8 +6,8 @@
 `env_include_timeout_secs`, `default_prompt_template`, `save_terminal_history`, `issue_label_types`, `pr_status_enabled`,
 `worktree_guard_enabled`, `jira_enabled`, `jira_connections`, `jira_base_urls`, `github_issues_enabled`.
 
-**Owned by #2492, untouched**: `daemons`, `next_daemon_id`, `daemon` (legacy default), and the refused `sandbox`,
-`container_name`, `image`.
+**Owned by #2492, untouched**: `daemons`, `next_daemon_id`, `legacy_default_daemon`, the old `daemon` block (read once, never
+written), and the refused `sandbox`, `container_name`, `image`.
 
 **Removed** (`REMOVED_SETTINGS_KEYS`, 21):
 
@@ -30,7 +30,7 @@ version before the change.
 | Pi activity component | always loaded | session start of a Pi session |
 | Tool server | always bound | session start |
 | Cross-session access | allowed; no parameter in the policy | `mcp/policy.rs` |
-| `DEFAULT_AI_CLI` | `AiCli::Claude` | session create without an agent; reported |
+| `DEFAULT_AI_CLI` | `AiCli::ClaudeCode` | session create without an agent; reported |
 | Plan usage | always read; reported `true` | status route, structured sessions |
 | `PLAN_USAGE_WARN_PERCENT` | 80 | reported only |
 
@@ -58,6 +58,22 @@ connection names it. Nothing else about a connection's screen is kept.
 - the parts of `settings/settings_desktop_notifications.rs` about `unread`, into `connection/unread_state.rs`
 - `micold-orchestrator/tests/`: `orchestrator_route/{link_drop,streams}.rs`, `orchestrator_dial/outage.rs`, `orchestrator_resume/`
 
+**Moved** (kept behaviour inside a file that is deleted; moved in T006 to T008, before anything goes):
+
+| From | Case | To |
+|---|---|---|
+| `connection/scrollback_range.rs` | `plain_tail_*` (8 cases, read by `read_session_output`) | NEW `connection/session_history.rs` |
+| `connection/frame_coalescing.rs` | `each_session_keeps_its_own_capped_history_under_a_flood` | `connection/session_history.rs` |
+| `connection/pane_terminals.rs` | input and resize act on one process only; a restarted terminal streams again; sessions stay isolated | NEW `connection/terminal_input.rs` |
+| `sessions/diagnostics.rs` | `the_config_section_is_served_and_a_rejected_file_is_pushed` | NEW `sessions/config_section.rs` |
+| `mcp/worktree_refresh.rs` | a worktree made behind the daemon's back is found; a project that is no repository any more is emptied | NEW `mcp/worktree_discovery.rs`, calling `refresh_worktrees_and_broadcast` |
+| `sessions/attention_claims.rs` | which turns, waits and refusals count (`attention_seq`), without the grant | `sessions/attention_events.rs` |
+| `settings/settings_default_ai_cli.rs` | a session records its agent and keeps it across a restart | `ai_cli_availability.rs` |
+| `connection/{two_viewers,reattach_snapshot}.rs` | framer cases, while the framer has the call they use | `connection/session_history.rs` |
+
+`attach_apply.rs`, `structured_switch.rs`, `structured_single_view.rs` and `mcp/{merged_branch_check,remote_list}.rs` are read case
+by case in the task that deletes them: a case whose function still has a product caller moves, the others go.
+
 **Adjusted** (they only set a removed setting on the way; behaviour and expectations stay), in `crates/micold-daemon/tests/`:
 
 - another trigger for the refusal they need: `mcp_audit_log.rs` (a session the caller cannot see)
@@ -67,6 +83,14 @@ connection names it. Nothing else about a connection's screen is kept.
   `history_timing.rs`, `mcp_session_parameters.rs`, `mcp_create_session.rs`, `codex_opencode_start.rs`,
   `mcp/{mcp_depth_limit,mcp_stored_role}.rs`,
   `settings/{catalog_adoption,settings_default_prompt_template,settings_service_write_refuses_failed_read}.rs`
+- with T014 (`scrollback_lines` as the example of a setting): `settings/{github_issues,jira,jira_base_url,pr_status}_setting.rs`, to
+  `save_terminal_history`; `session_start.rs` (`pi_activity_component` off)
+- with T016 (`LongTaskFinished`, `with_threshold`, claims): `plan_usage_structured.rs`, `sessions/{copilot,pi}_activity.rs`
+- with T017 (attachment): `review_reports.rs`, `review_send.rs` (`review_pushes_on_attach`, `:698`),
+  `connection/vt_color_queries.rs`, `secret_mask.rs` and core `{store_roundtrip,store_fault_isolation,workspace}.rs`
+  (`foreground_by_project`); orchestrator `read_structured_events.rs` (`connect_and_attach`)
+- with T018: `history_damaged.rs` (`recent_errors`; the captured warning is still asserted)
+- with T019: `secret_mask.rs` (`attach_apply`)
 - `micold-orchestrator/tests/orchestrator/{ws_stateless_restart,ws_session_token,ws_plan_usage}.rs`; core settings tests that name
   a removed field
 
