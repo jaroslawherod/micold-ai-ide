@@ -171,17 +171,17 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 **Independent test**: `coordinator-hold.spec.ts`.
 
-- [ ] T034 [US4] Run the `ui-design` skill on contracts/client-api.md *User interface*; add the rules it finds to that section; make the
+- [X] T034 [US4] Run the `ui-design` skill on contracts/client-api.md *User interface*; add the rules it finds to that section; make the
       annotated screenshot of the four states in both themes before client code (no mockup covers the board)
 - [X] T035 [US4] Failing test in `tests/orchestrator/ws_board_contract.rs`: the clients are woken when what a first task lacks changes; check
       that every new request, refusal, mark and cause has its scenario (T014, T020, T026) and add what is missing
 - [X] T036 [US4] Wake the clients (`messages_changed`) from orch `platform/ws.rs` and `host_room.rs` when what a first task lacks changed
-- [ ] T037 [US4] Failing vitest tests, then implement: marks, texts, "{count} on hold", the holders of a first task's full kinds with those that need a person marked (FR-018), actions and `mayDecide` in
+- [X] T037 [US4] Failing vitest tests, then implement: marks, texts, "{count} on hold", the holders of a first task's full kinds with those that need a person marked (FR-018), actions and `mayDecide` in
       `client/{BoardItem,BoardColumn,BoardPane}.tsx`, `board.ts`, `useItemText.ts`; keys `board.hold.*`, `board.first.*` in
       `apps/client/src/i18n/{en,pl}.json` with ICU plurals; `board.columnEmpty` only when the column has no item
-- [ ] T038 [US4] Failing vitest tests, then implement `client/RunFirstDialog.tsx` (new, on `AppDialog`, `Choice role="checkbox"`, live
+- [X] T038 [US4] Failing vitest tests, then implement `client/RunFirstDialog.tsx` (new, on `AppDialog`, `Choice role="checkbox"`, live
       region, loading, error and empty states, "Run first" from the board in 3 steps (SC-004), the count of picks against `short` and `frees`, the picked-out dependency)
-- [ ] T039 [US4] `apps/client/e2e/coordinator-hold.spec.ts` on three engines: keyboard at phone width, two windows within 5 s, viewer,
+- [X] T039 [US4] `apps/client/e2e/coordinator-hold.spec.ts` on three engines: keyboard at phone width, two windows within 5 s, viewer,
       Polish, long and right-to-left languages, axe, screenshots in both themes
 
 ## Phase 7: Documentation and checks

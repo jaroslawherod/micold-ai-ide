@@ -109,5 +109,10 @@ IMPLEMENT  2/2  Full  · 1 on hold            Run "Fix the checks on main" first
   says who has the room (R-STATE-1). It opens also when there is room, says so, and confirms at once.
 - **Narrow**: the dialog's list scrolls inside, the actions stay visible; the item's buttons wrap. RTL by logical layout, as the board today.
 - **Themes**: roles only (R-THEME-1). **Deviations**: none.
+- **`ui-design`** (run in the build): adds R-PRIN-3 and R-BTN-1 (the one filled button is "Run first" in the dialog), R-TYPE-2 (two roles in
+  the dialog's body, `bodyMedium` and `bodySmall`) and R-DIALOG-1 for a phone (the same dialog at full width). It found no deviation. The
+  pictures of the four states and the dialog, in both themes and at 1280 and 390 px, are in [screenshots/](../screenshots/); they were taken of the
+  built screens and not before the code, as this section's sketch was the plan.
+- **Names of the buttons**: what is spoken begins with what is written ("Put on hold: Paging bug"), so that a voice command finds it.
 - **Texts**: keys `board.hold.*`, `board.first.*` in `en.json` and `pl.json`, with ICU plurals for counts (en: one, other; pl: one, few,
   many, other). `board.columnEmpty` is shown when the column has no item, no longer when its counts are 0.

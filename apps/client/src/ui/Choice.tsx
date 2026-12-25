@@ -6,6 +6,18 @@ import { spacing } from "../theme/tokens.generated";
 
 const GLYPHS = { radio: ["◉", "○"], checkbox: ["☑", "☐"] } as const;
 
+interface KeyEvent {
+  key?: string;
+  nativeEvent?: { key?: string };
+  preventDefault?(): void;
+}
+
+function pressOnSpace(e: KeyEvent, disabled: boolean, press: () => void) {
+  if (disabled || (e.key ?? e.nativeEvent?.key) !== " ") return;
+  e.preventDefault?.();
+  press();
+}
+
 export function Choice({ label, detail, checked, onPress, role = "radio", disabled = false, testID }: { label: string; /** A quieter second line. */ detail?: string; testID?: string; checked: boolean; onPress(): void; role?: "radio" | "checkbox"; disabled?: boolean }) {
   const theme = useTheme();
   return (
@@ -18,6 +30,8 @@ export function Choice({ label, detail, checked, onPress, role = "radio", disabl
       aria-checked={checked}
       disabled={disabled}
       onPress={onPress}
+      // react-native-web presses a button with Space, but not a radio or a checkbox.
+      {...({ onKeyDown: (e: KeyEvent) => pressOnSpace(e, disabled, onPress) } as object)}
       style={{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs, opacity: disabled ? 0.5 : 1 }}
     >
       <Text style={{ color: theme.colors.primary }}>{GLYPHS[role][checked ? 0 : 1]}</Text>
