@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-y3jcu8
 started: 2026-12-25
 phase: spec
-next_step: "Run the spec review (round 1, opus) from /tmp/run/spec-review-prompt.txt, act on findings, then the clarify unit (one marker, US6 s4)"
+next_step: "Dispatch the round 2 spec review (sonnet) from /tmp/run/spec-review2-prompt.txt; when clean, the plan unit (clarify is done, CLEAN)"
 prs: []
 milestones: []
 tasks:
@@ -19,7 +19,7 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: spec-review
         status: excluded
@@ -37,12 +37,24 @@ decisions:
     answer: Fewer, larger PRs
     by: user
     evidence: "unit prompt for #2989"
+  - id: D3
+    phase: clarify
+    question: "How a phone reaches Board, Queue and the coordinator actions (US6 s4)"
+    answer: "An overflow menu in the phone header; other doubts answered in spec.md, Clarifications"
+    by: agent
+    evidence: "specs/2989-coordinator-desk/spec.md#clarifications"
 reviews:
   - review: Review spec
     round: 1
     scope: design
     snapshot: "77e6959f5dcac4c0d14c150daae74b7dda74ad9d:4cd868a800d60b28d6c5f6e129fbcd3ef1015279"
     head: 4cd868a800d60b28d6c5f6e129fbcd3ef1015279
+    verdict: "CHANGES (F1-F8 all fixed in 1ce570f; fixes change requirements, re-review)"
+  - review: Review spec
+    round: 2
+    scope: design
+    snapshot: "ab0981e3039ae9e7e5d9d48cd3f507c20db1b442:1ce570fea6aff2f97bd496b33277a88b810b9a9a"
+    head: 1ce570fea6aff2f97bd496b33277a88b810b9a9a
     verdict: pending
 declined: []
 handover: None.
