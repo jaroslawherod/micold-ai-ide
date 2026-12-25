@@ -1113,7 +1113,7 @@ mod tests {
     fn tenant_record(tenant: &str, id: &str) -> DaemonRecord {
         DaemonRecord::new(
             WireDaemonId::new(id).unwrap(),
-            Kind::Host,
+            Kind::Kubernetes,
             id,
             81,
             BTreeSet::new(),

@@ -203,21 +203,15 @@ impl std::fmt::Display for SecretStatus {
 pub fn resolved_view(config: &DaemonConfig) -> ResolvedView {
     let daemon = &config.daemon;
     let kind = daemon.kind;
-    let sandbox = kind.is_sandbox();
     let home = daemon
         .home
         .clone()
         .or_else(|| directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf()));
-    let data_dir = daemon.data_dir.clone().or_else(|| match kind {
-        Kind::Host => crate::platform::paths::data_dir(),
-        Kind::Ssh => home.as_ref().map(|h| h.join(".local/share/micold-ai-ide")),
-        Kind::Container | Kind::Kubernetes => Some(PathBuf::from("/var/lib/micold-ai-ide")),
-    });
-    let listen = match &config.listen {
-        Some(table) => table.listen(),
-        None if !sandbox => Some(Listen::Socket(SocketSpec::Auto)),
-        None => None,
-    };
+    let data_dir = daemon
+        .data_dir
+        .clone()
+        .or_else(|| Some(PathBuf::from("/var/lib/micold-ai-ide")));
+    let listen = config.listen.as_ref().and_then(|table| table.listen());
     let git = &config.git;
     ResolvedView {
         schema: config.schema,
@@ -227,11 +221,7 @@ pub fn resolved_view(config: &DaemonConfig) -> ResolvedView {
         home,
         time_zone: daemon.time_zone.clone(),
         image: daemon.image.clone(),
-        idle_stop: daemon.idle_stop.unwrap_or(if kind == Kind::Kubernetes {
-            IdleStopSetting::Off
-        } else {
-            IdleStopSetting::Default
-        }),
+        idle_stop: daemon.idle_stop.unwrap_or(IdleStopSetting::Off),
         log: daemon.log.clone().unwrap_or_else(|| "info".to_string()),
         listen,
         client_token_file: config
@@ -243,12 +233,12 @@ pub fn resolved_view(config: &DaemonConfig) -> ResolvedView {
             .ssh
             .as_ref()
             .and_then(|s| s.dir.clone())
-            .or_else(|| sandbox.then(|| PathBuf::from("/run/micold/ssh"))),
+            .or_else(|| Some(PathBuf::from("/run/micold/ssh"))),
         clone_root: config
             .storage
             .as_ref()
             .and_then(|s| s.clone_root.clone())
-            .or_else(|| (kind == Kind::Kubernetes).then(|| PathBuf::from("/data/repos"))),
+            .or_else(|| Some(PathBuf::from("/data/repos"))),
         projects: config
             .projects
             .iter()
@@ -258,7 +248,7 @@ pub fn resolved_view(config: &DaemonConfig) -> ResolvedView {
             })
             .collect(),
         git: GitView {
-            isolate_host_helpers: git.isolate_host_helpers.unwrap_or(sandbox),
+            isolate_host_helpers: git.isolate_host_helpers.unwrap_or(true),
             ssh_to_https: git.ssh_to_https.unwrap_or(true),
             config_file: git.config_file.clone(),
             ssh_key_file: git.ssh_key_file.as_ref().map(|p| probe(p.path())),

@@ -1,6 +1,6 @@
 //! #2816 T007 (FR-022): a daemon tells its orchestrator whether its own configuration names a git
 //! author, both keys non-empty, and nothing else about it. The machine user's git configuration does
-//! not count, a changed file is reported at once, and a daemon that is no pod says no.
+//! not count, and a changed file is reported at once.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,8 +12,8 @@ use micold_daemon::platform::state::DaemonState;
 
 const COMPLETE: &str = "[user]\n\tname = Ada\n\temail = ada@example.org\n";
 
-/// A daemon of `kind` whose `[git] config_file` holds `author`, and that file.
-fn daemon(dir: &Path, kind: &str, author: Option<&str>) -> (DaemonState, PathBuf) {
+/// A daemon whose `[git] config_file` holds `author`, and that file.
+fn daemon(dir: &Path, author: Option<&str>) -> (DaemonState, PathBuf) {
     let copy = dir.join("gitconfig");
     if let Some(author) = author {
         std::fs::write(&copy, author).unwrap();
@@ -25,7 +25,7 @@ fn daemon(dir: &Path, kind: &str, author: Option<&str>) -> (DaemonState, PathBuf
     std::fs::write(
         &file,
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"{kind}\"\ndata_dir = '{}'\n{git}",
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{}'\n{git}",
             dir.join("data").display()
         ),
     )
@@ -35,16 +35,15 @@ fn daemon(dir: &Path, kind: &str, author: Option<&str>) -> (DaemonState, PathBuf
     (state, copy)
 }
 
-fn reported(kind: &str, author: Option<&str>) -> bool {
+fn reported(author: Option<&str>) -> bool {
     let dir = tempfile::tempdir().unwrap();
-    facts(&daemon(dir.path(), kind, author).0).git_author
+    facts(&daemon(dir.path(), author).0).git_author
 }
 
 #[test]
 fn only_a_complete_author_of_the_daemons_own_configuration_is_reported() {
-    assert!(reported("kubernetes", Some(COMPLETE)));
-    assert!(reported("container", Some(COMPLETE)));
-    assert!(!reported("kubernetes", None), "no [git] config_file");
+    assert!(reported(Some(COMPLETE)));
+    assert!(!reported(None), "no [git] config_file");
     for partial in [
         "",
         "[user]\n\tname = Ada\n",
@@ -52,19 +51,15 @@ fn only_a_complete_author_of_the_daemons_own_configuration_is_reported() {
         "[user]\n\tname =\n\temail = ada@example.org\n",
         "[user]\n\tname = Ada\n\temail = \"  \"\n",
     ] {
-        assert!(!reported("kubernetes", Some(partial)), "{partial:?}");
+        assert!(!reported(Some(partial)), "{partial:?}");
     }
-    assert!(
-        !reported("host", Some(COMPLETE)),
-        "a session of a host daemon does not read the shared copy"
-    );
 }
 
 /// The report's structural key moves with the file, which is what sends it at once.
 #[test]
 fn a_changed_file_changes_the_report_with_no_restart() {
     let dir = tempfile::tempdir().unwrap();
-    let (state, copy) = daemon(dir.path(), "kubernetes", Some(""));
+    let (state, copy) = daemon(dir.path(), Some(""));
     let before = facts(&state);
     assert!(!before.git_author);
     std::fs::write(&copy, COMPLETE).unwrap();

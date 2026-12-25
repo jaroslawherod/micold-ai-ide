@@ -1,5 +1,9 @@
 # Running the session daemon on another computer over SSH
 
+> **Removed.** Kubernetes is the only runtime a daemon starts in: a daemon set up as this page describes
+> refuses to start. See [Running the session service in a Kubernetes cluster](kubernetes-daemons.md) and
+> [When the daemon refuses to start](daemon-configuration.md#when-the-daemon-refuses-to-start).
+
 To run it in a Kubernetes cluster instead, see [Kubernetes](kubernetes-daemons.md).
 
 A daemon can run on a computer you reach with SSH, a build machine or a server, and your worktrees

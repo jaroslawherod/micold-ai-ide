@@ -133,7 +133,7 @@ async fn recent_errors_is_empty_when_diagnostics_are_unset() {
 async fn the_config_section_is_served_and_a_rejected_file_is_pushed() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("daemon.toml");
-    let valid = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n";
+    let valid = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n";
     std::fs::write(&file, valid).unwrap();
     let state = Arc::new(DaemonState::new(Catalog::ephemeral()));
     let mut client = connect(&state).await;

@@ -51,3 +51,34 @@ existed and failed before the implementation.
 - green: `runs.scope` (en, pl) drops the sandbox clause; `pnpm --filter @micold/client test` then failed only `tests/settings/daemons.test.tsx` (it expected the mock's old `host` kind from cycle 4's fixture change), updated to `kubernetes`; the two files 19 passed, client typecheck green
 - refactor: the user guide's Runs note (docs/user-guide/web-client.md) says the same
 - notes: the first green run was the whole client suite (2107 passed, 1 failed: the fixture above), not a filter.
+
+## Cycle 6: M6 registry and variants (T033, T034a)
+
+- tests: `crates/micold-core/tests/runtime_variants.rs` `kubernetes_is_the_only_kind_and_runtime` (ignored since M2, un-ignored), `a_registry_of_removed_runtimes_loads_unsupported_and_is_saved_unchanged`, `saved_settings_hold_no_retired_key`
+- red: not run as a separate step. They were written with the type change (`Kind` with one variant, `DaemonRuntime::Unsupported`), against which the old source does not compile.
+- green: `scripts/dev/build-lock.sh cargo test -p micold-core --test main runtime_variants` 3 passed
+
+## Cycle 7: M6 start-up refusals (T032, mutation after)
+
+- tests: `crates/micold-daemon/tests/config_load.rs` `the_real_binary_refuses_another_or_a_missing_runtime_with_exit_2_before_it_binds`, `the_real_binary_refuses_a_retired_settings_key_with_exit_2_naming_it_and_the_migration`
+- written after the source, so proven by a mutant: in `platform/cli.rs` the result of `refuse_retired_settings` ignored and the unsupported-runtime branch disabled; `cargo test -p micold-daemon --test main config_load` -> 16 passed, 2 failed: `left: Some(1)` (exit code 1, not 2) and `the refused daemon left something in its runtime directory: it bound its socket`
+- restored: `git checkout`; the same filter passes
+- refactor: none
+
+## Cycle 6, mutants added in review round 1 (T033)
+
+Each mutant was applied alone and restored; the unmutated source passes.
+
+- `DaemonRuntime::Unsupported` serialised as `{"kind": kind}` instead of the stored JSON (`fleet/daemons.rs`): `cargo test -p micold-core --test main runtime_variants` -> 2 passed, 1 failed: `a_registry_of_removed_runtimes_loads_unsupported_and_is_saved_unchanged` (the container's `container_name` is lost)
+- `RecordKind::from(String)` maps an unknown name to `Kubernetes` (`fleet/record.rs`): `cargo test -p micold-core --lib a_record_of_a_removed_kind` -> `left: false, right: true`; `cargo test -p micold-orchestrator a_row_of_a_removed_runtime` -> `store_migrations::a_row_of_a_removed_runtime_loads_and_keeps_its_kind` failed: `left: "kubernetes", right: "host"`
+
+## Cycle 8: M6 review round 1 fixes
+
+The Rust tests were written with their fixes, so each is proven by putting the fault back.
+
+- `config_load::the_real_binary_starts_on_a_retired_settings_key_when_it_is_about_to_go_stateless`: with the skip in `platform/cli.rs` disabled -> `the daemon exited instead of starting` (status 512, exit code 2)
+- `platform::runtime::tests::a_file_without_a_data_dir_leaves_the_users_data_directory` (orchestrator): with the `/var/lib/micold-ai-ide` default back -> `left: Some("/var/lib/micold-ai-ide"), right: None`
+- `platform::state::home_fix_tests::a_daemon_takes_the_configured_home_as_its_home` and `pod_unreachable::a_pod_runs_with_the_daemon_home_its_file_sets`: no mutant run; the image condition was the function's parameter, which is gone, so the old source does not compile against them
+- `apps/client/tests/features/fleet/removedRuntime.test.tsx`: with `DaemonConnections.tsx` as before the fix -> 3 failed (`Unable to find an element with text: /^host: runtime no longer supported/`), 1 passed; with it, all pass
+- the refusal's path: `config_load::the_real_binary_refuses_a_retired_settings_key_...` and `runtime_variants::saved_settings_hold_no_retired_key` expect the path in the message and the command
+- `config_load::the_real_binary_refuses_a_retired_settings_key_under_daemon_home`: red with `refuse_retired_settings` before `align_home` (exit code `None`, the daemon started and was killed after 20 s, expected 2); green after moving it below

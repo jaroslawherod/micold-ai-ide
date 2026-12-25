@@ -129,8 +129,8 @@ path = "tests/main.rs"
 
 # #1537: installs the process-wide settings (one `OnceLock` per process), so a target of its own.
 [[test]]
-name = "container_over_ssh_without_data_dir"
-path = "tests/container_over_ssh_without_data_dir.rs"
+name = "pod_git_setup_without_data_dir"
+path = "tests/pod_git_setup_without_data_dir.rs"
 
 # #1726: runs the built binary's `remote hold-link` with a private HOME.
 [[test]]

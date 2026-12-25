@@ -9,8 +9,8 @@ use micold_core::coordination::message::{MessageState, MessageStore, StatePatch,
 
 use super::messages::Pointer;
 
-/// How long a parked pointer waits for its session to be placed, in seconds. Its message stays in
-/// the reader's inbox after that.
+/// How long a worker's parked pointer waits for its session to be placed, in seconds. Its message
+/// stays in the reader's inbox after that. A coordinator's waits as long as it is away (#2995).
 const PARKED_SECS: i64 = 600;
 
 /// What is left to tell.
@@ -50,8 +50,16 @@ impl Outbox {
         }
     }
 
-    /// Takes the parked pointers whose reader still has one outstanding, each with its `since`. One
-    /// that waited too long is dropped and no longer outstanding, so the reader's next message types
+    /// Whether a pointer for the coordinator's own session is parked.
+    pub(crate) fn holds_one_of(&self, coordinator: &str) -> bool {
+        let parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
+        parked
+            .iter()
+            .any(|(_, p)| p.coordinator == coordinator && p.session.is_none())
+    }
+
+    /// Takes the parked pointers whose reader still has one outstanding, each with its `since`. A
+    /// worker's that waited too long is dropped and no longer outstanding, so the reader's next message types
     /// a new one.
     pub fn take_parked(&self, messages: &dyn MessageStore, now: i64) -> Vec<(i64, Pointer)> {
         let parked =
@@ -64,7 +72,7 @@ impl Outbox {
                     return true;
                 };
                 let outstanding = outstanding(&all, p.session.as_deref());
-                if now - since < PARKED_SECS {
+                if p.session.is_none() || now - since < PARKED_SECS {
                     return !outstanding.is_empty();
                 }
                 let dropped = StatePatch {

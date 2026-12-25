@@ -230,7 +230,12 @@ impl Shared {
             units: &*tokens.units,
             now: tokens.now(),
         };
-        self.unit_supervision.observe(&env, daemon, summary)
+        let telling = unit_supervision::Telling {
+            outbox: &tokens.outbox,
+            about: &|unit| crate::coordination::queue::about(tokens, unit),
+        };
+        self.unit_supervision
+            .observe(&env, &telling, daemon, summary)
     }
 
     /// Keep the notices in `tokens`' store from now on (#2175, FR-046). A second call changes
@@ -1013,10 +1018,10 @@ pub(crate) fn configured(
     let config = micold_daemon::platform::config_load::load_file(&path)
         .map_err(io::Error::other)?
         .config;
-    let data_dir = micold_core::platform::daemon_config::resolved_view(&config).data_dir;
     Ok(FileSettings {
         database: config.database,
-        data_dir,
+        // Only what the file says: a default here would win over the user's data directory.
+        data_dir: config.daemon.data_dir,
         link_listener: config.link_listener,
         auth: config.auth,
         provisioning: config.provisioning,
@@ -1784,6 +1789,22 @@ mod tests {
         assert_eq!(rest, args(&["--bind", "x"]));
     }
 
+    /// A file without `daemon.data_dir` gives none, so [`FileDefaults`] keeps the user's directory
+    /// and the store stays where it was (#2492 review A, M6).
+    #[test]
+    fn a_file_without_a_data_dir_leaves_the_users_data_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("daemon.toml");
+        let head = "schema = 1\n[daemon]\nname = \"o\"\nkind = \"kubernetes\"\n";
+        std::fs::write(&file, head).unwrap();
+        assert_eq!(configured(Some(file.clone()), None).unwrap().data_dir, None);
+        std::fs::write(&file, format!("{head}data_dir = \"/srv/o\"\n")).unwrap();
+        assert_eq!(
+            configured(Some(file), None).unwrap().data_dir,
+            Some(PathBuf::from("/srv/o"))
+        );
+    }
+
     /// FR-024 (#1732 M5): with a data directory given by `--data-dir` or its variable, the user's
     /// `<data_dir>/daemon.toml` is never looked up, so a container never reads `$HOME`.
     #[test]
@@ -1843,7 +1864,7 @@ mod tests {
     fn snapshot(seq: u64) -> Snapshot {
         let mut record = DaemonRecord::new(
             WireDaemonId::new("a").unwrap(),
-            Kind::Host,
+            Kind::Kubernetes,
             "A",
             81,
             BTreeSet::new(),
@@ -1949,7 +1970,7 @@ mod tests {
         let announcement = LinkAnnouncement {
             format: 1,
             id: WireDaemonId::new("a").unwrap(),
-            kind: Kind::Host,
+            kind: Kind::Kubernetes.into(),
             name: "A".to_owned(),
             protocol_version: PROTOCOL_VERSION,
             capabilities: BTreeSet::new(),

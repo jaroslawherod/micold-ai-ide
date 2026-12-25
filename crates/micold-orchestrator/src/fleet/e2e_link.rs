@@ -176,7 +176,7 @@ fn announcement(name: &str, announce: &Announce) -> io::Result<LinkAnnouncement>
     Ok(LinkAnnouncement {
         format: micold_core::fleet::announce::ANNOUNCEMENT_FORMAT,
         id,
-        kind: Kind::Kubernetes,
+        kind: Kind::Kubernetes.into(),
         name: name.to_owned(),
         protocol_version: announce.protocol_version.unwrap_or(PROTOCOL_VERSION),
         capabilities: announce.capabilities.iter().cloned().collect(),

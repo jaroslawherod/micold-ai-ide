@@ -52,9 +52,9 @@ orchestrator are built from source or run from their container images. See
 ## Build from source
 
 ```sh
-mise run daemon     # run the session daemon
-mise run test       # test the whole workspace, as CI does
-mise run test-core  # test only the render-free core — no GUI, much faster
+mise run local-stack  # run the whole application in a local kind cluster
+mise run test         # test the whole workspace, as CI does
+mise run test-core    # test only the render-free core — no GUI, much faster
 ```
 
 The workspace is `micold-core` (render-free logic and the wire protocol), `micold-daemon` (the

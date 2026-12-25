@@ -1,7 +1,7 @@
 // #2061 T059, T060: usage and subagents in the transcript header; pictures picked for a prompt,
 // checked against the daemon's limits and sent as `images`, with translated refusals.
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, daemonId, projectId, sessionId, type PromptImage, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
@@ -75,10 +75,10 @@ describe("transcript header", () => {
     await view;
     await send({ type: "opened", entries: [status(1, { input_tokens: 1200, output_tokens: 300, cost_usd: 0.0125 })] });
     expect(screen.getByTestId("transcript-usage")).toHaveTextContent("1,200 input tokens, 300 output tokens · $0.01 · 0 tool calls · 0 subagents");
-    expect(screen.getAllByTestId("agent-row").map((r) => r.props.children)).toEqual(["Explore, running", "Agent, finished"]);
+    expect(screen.getAllByTestId("agent-row").map((r) => within(r).getByText(/./).props.children)).toEqual(["Explore, running", "Agent, finished"]);
     await act(async () => localeStore.getState().setLocale("pl"));
     expect(screen.getByTestId("transcript-usage")).toHaveTextContent(/Tokeny wejściowe: 1\s?200, wyjściowe: 300/);
-    expect(screen.getAllByTestId("agent-row").map((r) => r.props.children)).toEqual(["Explore, w toku", "Agent, zakończony"]);
+    expect(screen.getAllByTestId("agent-row").map((r) => within(r).getByText(/./).props.children)).toEqual(["Explore, w toku", "Agent, zakończony"]);
   });
 
   it("shows the header with its status and counts before any usage, and no usage figures", async () => {

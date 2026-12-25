@@ -248,7 +248,7 @@ pub fn daemon_config_at(
     pair: &Pair,
 ) -> Arc<DaemonConfig> {
     let text = format!(
-        "schema = 1\n[daemon]\nname = \"Daemon {id}\"\nid = \"{id}\"\nkind = \"host\"\n\
+        "schema = 1\n[daemon]\nname = \"Daemon {id}\"\nid = \"{id}\"\nkind = \"kubernetes\"\n\
          [orchestrator]\nurl = \"https://{host}:{port}\"\nca_file = \"{}\"\n\
          cert_file = \"{}\"\nkey_file = \"{}\"\n",
         ca.display(),

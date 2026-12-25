@@ -46,7 +46,9 @@ use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv};
 use micold_orchestrator::coordination::queue::{claim, serve, task_branch, QueueEnv};
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 use micold_orchestrator::coordination::reservations_store::SqlReservationStore;
-use micold_orchestrator::coordination::unit_supervision::{UnitAction, UnitSupervisor};
+use micold_orchestrator::coordination::unit_supervision::{
+    About, Telling, UnitAction, UnitSupervisor,
+};
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
 use micold_orchestrator::platform::store::StoreHandle;
@@ -716,6 +718,37 @@ fn the_unit_of_a_finished_item_is_parked_before_its_session_is_stopped() {
     });
 }
 
+/// A crash between the park and the stop (#2886).
+#[test]
+fn a_finished_items_worker_is_stopped_after_a_crash_between_park_and_stop() {
+    each(|mut w| {
+        for closed in [false, true] {
+            let (task, unit) = w.implementing();
+            let stop = format!("stop s-{task}");
+            let monitor = w.report(&unit);
+            w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            if closed {
+                w.units
+                    .set_state(&UnitId::new(&unit), UnitState::Done)
+                    .unwrap();
+            }
+            *w.fake.at_stop.lock().unwrap() = Some(Box::new(|| panic!("the process ends")));
+            w.look();
+            let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.look()));
+            assert!(crashed.is_err(), "closed: {closed}");
+            w.fake.at_stop.clear_poison();
+            *w.fake.at_stop.lock().unwrap() = None;
+            w.fake.called();
+            w.looks = Looks::default();
+            assert_eq!(w.looks(), std::slice::from_ref(&stop), "closed: {closed}");
+            assert!(w.unit(&unit).is_parked());
+            w.look();
+            w.look();
+            assert!(w.fake.called().is_empty(), "closed: {closed}: stopped once");
+        }
+    });
+}
+
 #[test]
 fn a_stop_of_a_finished_items_worker_that_fails_is_made_again() {
     each(|w| {
@@ -877,6 +910,8 @@ fn summary(
         main: false,
         paused_on_user: false,
         hook_activity: None,
+        interrupted_at: None,
+        state_since: None,
     }
 }
 
@@ -890,28 +925,36 @@ fn a_parked_unit_is_on_no_ladder_and_never_stuck() {
             .with_session(session.0.to_string());
         let unit = w.units.start_unit(new).unwrap().record.id;
         let supervisor = UnitSupervisor::new(3, 60);
-        let at = |now| MessageEnv {
-            now,
-            ..w.message_env()
+        let outbox = Outbox::default();
+        let see = |now, row: &micold_core::platform::protocol::messages::SessionSummary| {
+            let env = MessageEnv {
+                now,
+                ..w.message_env()
+            };
+            let telling = Telling {
+                outbox: &outbox,
+                about: &|_| Some(About::default()),
+            };
+            supervisor.observe(&env, &telling, "d1", row)
         };
         w.queue.park_unit(&unit, w.now).unwrap();
         let mut row = summary(session, 0);
         assert_eq!(
-            supervisor.observe(&at(1_000), "d1", &row),
+            see(1_000, &row),
             UnitAction::None,
             "silent for longer than the window"
         );
         row.lifecycle = WireLifecycle::Restarting { attempts: 2 };
-        assert_eq!(supervisor.observe(&at(1_000), "d1", &row), UnitAction::None);
+        assert_eq!(see(1_000, &row), UnitAction::None);
         assert_eq!(supervisor.ladder(unit.as_str()).failures, 0);
+        let mut cut_off = summary(session, 0);
+        cut_off.interrupted_at = Some(1);
+        assert_eq!(see(1_000, &cut_off), UnitAction::None, "told of nothing");
         // It runs again: the clock starts at that moment.
         w.queue.unpark_unit(&unit).unwrap();
         let row = summary(session, 0);
-        assert_eq!(supervisor.observe(&at(1_010), "d1", &row), UnitAction::None);
-        assert!(matches!(
-            supervisor.observe(&at(1_100), "d1", &row),
-            UnitAction::Emit(_)
-        ));
+        assert_eq!(see(1_010, &row), UnitAction::None);
+        assert!(matches!(see(1_100, &row), UnitAction::Emit(_)));
     });
 }
 

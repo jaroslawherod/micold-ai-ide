@@ -17,7 +17,6 @@
 //! `bugs/BUG-025-evidence/settings.json.daemon-block-reset.2026-09-03`.
 
 #[cfg(unix)]
-use micold_core::fleet::sandbox::placement::PlacementKind;
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 #[cfg(unix)]
 use micold_core::platform::theme::ThemePreference;
@@ -26,13 +25,12 @@ use micold_core::platform::theme::ThemePreference;
 /// can make a file unreadable, stores one.
 #[cfg(unix)]
 fn users_settings() -> Settings {
-    let mut settings = Settings {
+    Settings {
         theme: ThemePreference::Dark,
         scrollback_lines: 20_000,
+        env_include_timeout_secs: 42,
         ..Settings::default()
-    };
-    settings.daemon.placement = PlacementKind::LocalSandbox;
-    settings
+    }
 }
 
 #[cfg(unix)]
@@ -79,15 +77,11 @@ fn a_save_over_an_unreadable_file_is_refused_and_leaves_it_untouched() {
         "the refused save still modified the file it could not read"
     );
 
-    // The user's settings are all still there — in particular the whole `daemon` block, which is
-    // what a default-based merge replaces wholesale.
+    // The user's settings are all still there, not the defaults the failed read handed back.
     let outcome = store.load();
     assert_eq!(outcome.settings.theme, ThemePreference::Dark);
     assert_eq!(outcome.settings.scrollback_lines, 20_000);
-    assert_eq!(
-        outcome.settings.daemon.placement,
-        PlacementKind::LocalSandbox
-    );
+    assert_eq!(outcome.settings.env_include_timeout_secs, 42);
 }
 
 #[test]

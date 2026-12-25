@@ -8,14 +8,16 @@
 // view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
+import { ActivityIndicator, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId, type SessionState } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
+import { AppBanner, AppButton, AppCard, AppText } from "../../../ui";
+import { AppIcon } from "../../../ui/AppIcon";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
-import { monoFamily } from "../../../platform/fonts";
+import type { AppTheme } from "../../../theme/buildTheme";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AvatarMark } from "./AvatarMark";
 import { ToolCard } from "./ToolCard";
@@ -61,42 +63,39 @@ function noteLabel(kind: ContentEntry["kind"]): MessageId | null {
   }
 }
 
+/** A quiet one-line marker of the transcript: a status, a model change. */
+function Marker({ children, testID }: { children: string; testID?: string }) {
+  return (
+    <AppText role="caption" tone="muted" italic selectable {...(testID ? { testID } : {})}>
+      {children}
+    </AppText>
+  );
+}
+
 /** A text entry, a status line, or a muted note (thinking, a raw line collapsed behind a toggle). */
 function Entry({ entry }: { entry: ContentEntry }) {
   const t = useT();
-  const theme = useTheme();
   const [open, setOpen] = useState(false);
   const note = noteLabel(entry.kind);
-  const muted = { color: theme.colors.onSurfaceVariant };
   const truncated = entry.truncated ? (
-    <Text variant="bodySmall" style={muted}>
+    <AppText role="caption" tone="muted">
       {t("session.content.truncated")}
-    </Text>
+    </AppText>
   ) : null;
   // #1737: a model change and a refused one are one-line markers, as a status line is.
   if (entry.kind === "model_changed" || entry.kind === "model_refused") {
     const line = entry.kind === "model_changed" ? t("model.marker.changed", { model: formatModelId(entry.text) }) : t("model.marker.refused", { model: entry.model ?? "", reason: entry.text });
     return (
-      <View testID="transcript-entry" accessible style={{ gap: spacing.xs }}>
-        <Text testID={entry.kind === "model_changed" ? "transcript-model-changed" : "transcript-model-refused"} variant="bodySmall" style={{ ...muted, fontStyle: "italic" }} selectable>
-          {line}
-        </Text>
+      <View testID="transcript-entry" accessible>
+        <Marker testID={entry.kind === "model_changed" ? "transcript-model-changed" : "transcript-model-refused"}>{line}</Marker>
       </View>
     );
   }
   if (entry.kind === "status") {
     return (
       <View testID="transcript-entry" accessible style={{ gap: spacing.xs }}>
-        {entry.text ? (
-          <Text variant="bodySmall" style={{ ...muted, fontStyle: "italic" }} selectable>
-            {entry.text}
-          </Text>
-        ) : null}
-        {entry.cli_exited ? (
-          <Text testID="transcript-cli-exited" variant="bodySmall" style={{ ...muted, fontStyle: "italic" }} selectable>
-            {t("transcript.cliExited")}
-          </Text>
-        ) : null}
+        {entry.text ? <Marker>{entry.text}</Marker> : null}
+        {entry.cli_exited ? <Marker testID="transcript-cli-exited">{t("transcript.cliExited")}</Marker> : null}
         {truncated}
       </View>
     );
@@ -105,30 +104,28 @@ function Entry({ entry }: { entry: ContentEntry }) {
     <View testID="transcript-entry" style={{ gap: spacing.xs }}>
       {note ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <Text variant="labelSmall" style={muted}>
+          <AppText role="caption" tone="muted">
             {t(note)}
-          </Text>
+          </AppText>
           {entry.kind === "raw" ? <FoldToggle open={open} label={t(open ? "transcript.collapse" : "transcript.expand")} onToggle={() => setOpen((o) => !o)} /> : null}
         </View>
       ) : null}
       {entry.kind === "raw" ? (
         open ? (
-          <Text variant="bodySmall" selectable style={{ fontFamily: monoFamily }}>
+          <AppText role="code" selectable>
             {entry.text}
-          </Text>
+          </AppText>
         ) : null
       ) : entry.kind === "thinking" ? (
-        <Text variant="bodySmall" selectable style={{ ...muted, fontStyle: "italic" }}>
-          {entry.text}
-        </Text>
+        <Marker>{entry.text}</Marker>
       ) : (
         <Markdown source={entry.text} final={entry.role !== "assistant"} />
       )}
       {entry.sign_in_needed ? (
         <>
-          <Text testID="transcript-sign-in-needed" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
+          <AppText testID="transcript-sign-in-needed" tone="danger" selectable>
             {t("transcript.signInNeeded")}
-          </Text>
+          </AppText>
           <DocsLink url={CLAUDE_SETUP_DOCS_URL} label={t("claude.setupDocs")} testID="transcript-sign-in-docs" />
         </>
       ) : null}
@@ -167,10 +164,10 @@ const itemRole = (item: TranscriptItem): ContentEntry["role"] => (item.type === 
  * accessible name (2296 FR-001). */
 function Group({ role, children }: { role: ContentEntry["role"]; children: React.ReactNode }) {
   const t = useT();
-  const theme = useTheme();
+  const { extraColors } = useTheme<AppTheme>();
   if (role === "user")
     return (
-      <View role="group" accessibilityLabel={t(ROLE.user)} style={{ alignSelf: "flex-end", maxWidth: "85%", gap: spacing.sm, padding: spacing.sm, borderRadius: shape.large, backgroundColor: theme.colors.primaryContainer }}>
+      <View role="group" accessibilityLabel={t(ROLE.user)} style={{ alignSelf: "flex-end", maxWidth: "80%", gap: spacing.sm, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: shape.large, backgroundColor: extraColors.surfaceContainer }}>
         {children}
       </View>
     );
@@ -201,17 +198,12 @@ function RunFold({ run, count, cards, children }: { run: SpawnRun | null; count:
   const line = t("spawn.group", { type: run?.agentType ?? t("agents.untyped"), count, state: t(state) });
   return (
     <View style={{ gap: spacing.sm }}>
-      <View
-        testID="spawn-group"
-        role="group"
-        accessibilityLabel={line}
-        style={{ gap: spacing.xs, padding: spacing.sm, borderRadius: shape.small, backgroundColor: theme.colors.surfaceVariant }}
-      >
-        <Text testID="spawn-group-line" variant="labelMedium" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
+      <AppCard testID="spawn-group" label={line} padding="sm">
+        <AppText testID="spawn-group-line" role="caption" tone="muted" numberOfLines={1}>
           {line}
-        </Text>
+        </AppText>
         <FoldToggle open={open} label={label} onToggle={() => setOpen((o) => !o)} />
-      </View>
+      </AppCard>
       {cards}
       {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : null}
     </View>
@@ -228,12 +220,41 @@ function findRun(runs: readonly SpawnRun[], id: string): SpawnRun | null {
   return null;
 }
 
-const NOTICE: Partial<Record<TranscriptState["connection"], MessageId>> = {
-  opening: "transcript.opening",
-  disconnected: "transcript.disconnected",
-  refused: "transcript.refused",
-  closed: "transcript.closed",
-};
+/** An opening transcript, in the place of its content (R-STATE-2). */
+function Opening() {
+  const t = useT();
+  const { colors } = useTheme();
+  return (
+    <View accessible style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+      <ActivityIndicator size={ICON_SIZE} color={colors.onSurfaceVariant} />
+      <AppText tone="muted">{t("transcript.opening")}</AppText>
+    </View>
+  );
+}
+
+/** A session nothing was sent to (R-STATE-1). Only one who may write is told to. */
+function Empty() {
+  const t = useT();
+  const { colors } = useTheme();
+  return (
+    <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xl }}>
+      <AppIcon name="message-outline" size={EMPTY_ICON_SIZE} color={colors.onSurfaceVariant} />
+      <AppText role="heading" align="center">{t("session.content.empty")}</AppText>
+      <WhenMayChange>
+        <AppText role="caption" tone="muted" align="center">
+          {t("session.content.emptyHint")}
+        </AppText>
+      </WhenMayChange>
+    </View>
+  );
+}
+
+const ICON_SIZE = 16;
+const EMPTY_ICON_SIZE = 24;
+
+/** The conversation's readable width, in px (R-TCARD-1): it and the composer are one centred column. */
+export const COLUMN_WIDTH = 720;
+const COLUMN = { width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const;
 
 export interface TranscriptViewProps {
   daemon: DaemonId;
@@ -321,7 +342,13 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   }, [orchestrator, daemon, project, sessionId, showRaw]);
   useEffect(() => setPages(1), [daemon, project, sessionId]);
 
-  const notice = NOTICE[state.connection];
+  // What stops the conversation shows above it (R-STATE-3): the lost connection, or why it was refused.
+  const trouble =
+    state.connection === "disconnected"
+      ? t("transcript.disconnected")
+      : state.connection === "refused"
+        ? [t("transcript.refused"), state.refused ? t(streamRefusalMessage(state.refused.code, state.refused.reason)) : null].filter((x) => x !== null).join(" ")
+        : null;
   const answerable = connected && state.connection === "live";
   // Each prompt under its tool call; one whose call is not shown (yet) after the entries.
   const card = (h: (typeof state.prompts)[number]) => <PermissionCard key={`prompt-${h.prompt.id}`} daemon={daemon} sessionId={sessionId} held={h} enabled={answerable} />;
@@ -391,41 +418,48 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         showRaw={showRaw}
         onShowRaw={setShowRaw}
       />
+      {trouble ? <AppBanner tone="error" text={trouble} testID="transcript-banner" /> : null}
       <View style={{ flex: 1, minHeight: tight ? TRANSCRIPT_MIN_HEIGHT_TIGHT : TRANSCRIPT_MIN_HEIGHT }}>
       <ScrollView
         ref={bottom.ref}
         onScroll={bottom.onScroll}
         scrollEventThrottle={16}
         onContentSizeChange={bottom.onContentSizeChange}
+        // The banner above takes height from the view without changing its content: follow then too.
+        onLayout={bottom.onContentSizeChange}
         testID="transcript-scroll"
-        focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1 }} contentContainerStyle={{ gap: spacing.md }}>
+        focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1 }} contentContainerStyle={{ ...COLUMN, flexGrow: 1, gap: spacing.md }}>
         <SubagentList agents={agents} runs={tree.roots} />
         {hidden > 0 ? (
-          <Button mode="text" compact testID="transcript-earlier" onPress={showEarlier} style={{ alignSelf: "flex-start" }}>
-            {t("transcript.earlier", { count: hidden })}
-          </Button>
+          <View style={{ alignSelf: "center" }}>
+            <AppButton testID="transcript-earlier" label={t("transcript.earlier", { count: hidden })} onPress={showEarlier} />
+          </View>
         ) : null}
         {flow(shownMain, false)}
         {loose.map(card)}
-        {state.connection === "live" && state.entries.length === 0 ? <Text>{t("session.content.empty")}</Text> : null}
-        {notice ? (
-          <View accessible accessibilityRole={state.connection === "opening" ? undefined : "alert"} style={{ gap: spacing.xs }}>
-            <Text>{t(notice)}</Text>
-            {state.refused ? <Text variant="bodySmall">{t(streamRefusalMessage(state.refused.code, state.refused.reason))}</Text> : null}
+        {state.connection === "opening" ? <Opening /> : null}
+        {state.connection === "live" && state.entries.length === 0 ? <Empty /> : null}
+        {closed ? (
+          <View accessible accessibilityRole="alert">
+            <AppText role="caption" tone="muted">
+              {t("transcript.closed")}
+            </AppText>
           </View>
         ) : null}
       </ScrollView>
       {bottom.away ? (
-        <Button mode="contained-tonal" compact testID="transcript-jump" onPress={bottom.follow} style={{ position: "absolute", bottom: spacing.md, alignSelf: "center" }}>
-          {bottom.unread ? <Text testID="transcript-jump-unread">{"● "}</Text> : null}
-          {bottom.unreadCount > 0 ? t("transcript.jumpNew", { count: bottom.unreadCount }) : t("transcript.jump")}
-        </Button>
+        // It floats over the text, so it has the shadow of a thing that floats (R-ELEV-2).
+        <View style={{ position: "absolute", bottom: spacing.md, alignSelf: "center" }}>
+          <AppCard tone="raised" padding="none">
+            <AppButton testID="transcript-jump" icon={bottom.unread ? "circle-medium" : "arrow-down"} {...(bottom.unread ? { iconTestID: "transcript-jump-unread" } : {})} onPress={bottom.follow} label={bottom.unreadCount > 0 ? t("transcript.jumpNew", { count: bottom.unreadCount }) : t("transcript.jump")} />
+          </AppCard>
+        </View>
       ) : null}
       </View>
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <WhenMayChange>
-        <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
+        <ScrollView testID="composer-scroll" style={{ ...COLUMN, flexGrow: 0, flexShrink: 1 }}>
           <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} />
         </ScrollView>
       </WhenMayChange>

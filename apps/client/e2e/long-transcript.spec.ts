@@ -12,6 +12,8 @@ test("a session with a long history opens on its newest entries only", async ({ 
   const entries = page.getByTestId("transcript-entry");
   expect(await entries.count()).toBeLessThanOrEqual(200);
   await expect(scroll).not.toContainText("Start the long job");
+  // Every tool card of a long history is folded (#2381 M5.3).
+  await expect(page.getByTestId("transcript-entry").locator('[aria-expanded="true"]')).toHaveCount(0);
   const earlier = page.getByRole("button", { name: /^Show earlier entries/ });
   await expect(earlier).toBeVisible();
   const before = await entries.count();

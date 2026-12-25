@@ -27,7 +27,7 @@ pub struct Daemon {
 /// The configuration of a host daemon named `id` that dials `socket`.
 pub fn config(id: &str, socket: &Path) -> Arc<daemon_config::DaemonConfig> {
     let text = format!(
-        "schema = 1\n[daemon]\nname = \"Daemon {id}\"\nid = \"{id}\"\nkind = \"host\"\n\
+        "schema = 1\n[daemon]\nname = \"Daemon {id}\"\nid = \"{id}\"\nkind = \"kubernetes\"\n\
          [orchestrator_link]\nenabled = true\nsocket = \"{}\"\n",
         socket.display()
     );
