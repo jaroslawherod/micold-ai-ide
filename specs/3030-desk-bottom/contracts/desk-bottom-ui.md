@@ -1,0 +1,64 @@
+# UI contract: message box and status
+
+Test ids are the tests' interface; texts are ids in `en.json` and `pl.json`.
+
+## Row (`composer-actions`, inside `composer-box`)
+
+| Form | Start | End |
+|---|---|---|
+| wide | `composer-attach`, `composer-commands`, `mode-chip`, `effort-chip`, `model-chip` | `composer-expand`, `composer-send` |
+| narrow | `composer-menu` ("+"), `model-chip` | `composer-send` |
+
+- DOM and Tab order: field, then the row from start to end. Gap `spacing.xs`; no wrap.
+- Unavailable as today: attach and expand while disconnected or sending; commands also while there is text; each choice while disconnected or
+  while its request runs; Send also without text. The field stays writable while disconnected.
+- Gone: `composer-bar`, `composer-pill`.
+
+## "+" menu (narrow)
+
+`composer-menu-attach`, `composer-menu-commands`, `composer-menu-mode` ("Mode: Default"), `composer-menu-effort` ("Effort: Default"),
+`composer-menu-expand`. Mode and effort show their choices in the same place: `composer-menu-mode-<value>`, `composer-menu-effort-<value>`,
+the current one selected and ticked.
+
+## Notes (`composer-notes`, above the box)
+
+In this order, each only when it applies: failed send (`composer-failed`, alert), `composer-attach-refused` (alert), refused command (alert),
+`mode-auto-unavailable` (alert), refused choice (alert), `composer-pictures`, `command-palette`, status line (disconnected text; `composer-hint`
+while the field has the focus and Enter sends).
+
+## Status in the list (`desk-status`, `role="group"`, named `status.label`)
+
+| Part | Test id | English | Polish |
+|---|---|---|---|
+| connection | `desk-status-connection` | `status.connected`, `status.disconnected` | |
+| daemons | `desk-status-daemons` | `desk.status.daemons`: "2 of 2 daemons", "1 of 1 daemon" | "2 z 2 demonów", "1 z 1 demona" |
+| plan area | `desk-status-plans`, region named `status.plan.label` | | |
+| a daemon's plan | `desk-status-plan-<id>` | `desk.status.plan`: "Plan: 5-hour 42%", then " · near the limit" and " · resets 14:00" from `status.plan.*` | "Plan: 5-godzinny 42%" |
+
+## Mark (`desk-status-mark`, at the rail's foot above `rail-expand`)
+
+| State | Icon | Tone |
+|---|---|---|
+| connected | `lan-connect` | default |
+| warning | `alert-outline` | danger |
+| disconnected | `lan-disconnect` | danger |
+
+Name and tip: `status.label` and the status' words. The tip opens on hover, focus and press; a press keeps it until a second press, a press
+elsewhere or Escape.
+
+## Counts and marks
+
+| Where | Test id | Words |
+|---|---|---|
+| rail, "All sessions" | `rail-badge-all-sessions` | "All sessions, 2 wait for you" (`desk.allSessions.waiting`) |
+| phone's menu button | `nav-toggle-mark` in `nav-toggle` | `shell.nav.openWaits`: "Open navigation, something waits for you" / "Otwórz nawigację, coś na Ciebie czeka" |
+
+## Other new texts
+
+| Id | English | Polish |
+|---|---|---|
+| `composer.placeholderCoordinator` | "Tell {name} what to do next…" | "Napisz, co {name} ma teraz zrobić…" |
+| `composer.attachShort` | "Attach" | "Dołącz" |
+| `composer.commandsShort` | "Commands" | "Polecenia" |
+
+The chips' accessible names stay `attach.action` and `composer.commands`, which contain the short texts.
