@@ -52,6 +52,8 @@ Recorded reasons for `scripts/autopilot/plan-drift.sh`. The script reads no `.ts
 - `packages/protocol/tests/mockTurnQueue.test.ts`
 - `packages/protocol/tests/real/transcript.test.ts`
 
+- `apps/client/e2e/visual/screens.ts`
+
 ## Other
 
 - `.specify/feature.json`: written by the spec unit to point at this feature.
