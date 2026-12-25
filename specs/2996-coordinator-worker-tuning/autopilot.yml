@@ -594,6 +594,18 @@ reviews:
     snapshot: "102b0342bc0f9f28a0dc1293703cff01143d8014:e2fbb58a77747f3db431c42be02184a26075ac74"
     head: e2fbb58a77747f3db431c42be02184a26075ac74
     verdict: pending
+  - review: Review A M3
+    round: 2
+    scope: M3
+    snapshot: "102b0342bc0f9f28a0dc1293703cff01143d8014:e2fbb58a77747f3db431c42be02184a26075ac74"
+    head: 576135462b3c94a50b3e853ff077ccb14b8f572c
+    verdict: "CHANGES: 1 MAJOR 1 MINOR (F1, F2), both fixed with tests; round 3 on the fix diff"
+  - review: Review A M3
+    round: 3
+    scope: M3
+    snapshot: "7164057365080d1ec6229d2d271d32110ede553b:576135462b3c94a50b3e853ff077ccb14b8f572c"
+    head: 576135462b3c94a50b3e853ff077ccb14b8f572c
+    verdict: pending
 declined: []
 tokens:
   - phase: M1
