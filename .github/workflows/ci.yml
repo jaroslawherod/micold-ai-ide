@@ -388,6 +388,12 @@ jobs:
         run: |
           git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
           scripts/ci/diff-coverage.py --lang web --lcov apps/client/coverage/lcov.info --base "origin/$BASE" --summary client-diff-coverage.md
+      # #2381 M4: screenshots are never committed (PR bodies and CI artifacts carry them).
+      - name: No new images
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: scripts/ci/no-new-images.sh "origin/$BASE"
       - name: Web export
         run: pnpm --filter @micold/client web:export
       - name: Bundle check (no mock in the production export)
