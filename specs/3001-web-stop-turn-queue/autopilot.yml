@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
-phase: spec
-next_step: "Dispatch the spec review, round 1 (/tmp/scratch-3001/spec-review-prompt.txt, model opus); act on it, then the clarify unit"
+phase: clarify
+next_step: "Dispatch the spec re-review, round 2 (/tmp/scratch-3001/spec-rereview-prompt.txt, model sonnet); clarify is CLEAN, then the plan unit"
 prs: []
 milestones: []
 tasks:
@@ -40,12 +40,36 @@ decisions:
     answer: "Yes: it is information of a session they already read, as the preview is; every change stays refused"
     by: agent-resolved
     evidence: "specs/1736-web-viewer-read-only/spec.md FR-004, FR-006, FR-007"
+  - id: D3
+    phase: spec
+    question: "After an overdue stop, offer to stop the session or to end it?"
+    answer: "Stop it: the session, its conversation and its queue are kept. End session would remove them"
+    by: agent-resolved
+    evidence: "specs/941-structured-prompt-input/spec.md FR-015"
+  - id: D4
+    phase: spec
+    question: "What happens when a take-back gets no answer, the service removing the entry before it replies?"
+    answer: "The text goes to the composer when the entry is gone from the queue; lost pictures are named. No new service rule"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/platform/server.rs QueueTake"
 reviews:
   - review: Review spec
     round: 1
     scope: design
     snapshot: "0f7ee5f2d06b56f56c39b53d5597a1c41529eb83:0f74910fc3b312d0b661311ab06e2ff78a79a444"
     head: 0f74910fc3b312d0b661311ab06e2ff78a79a444
+    verdict: pending
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "0f7ee5f2d06b56f56c39b53d5597a1c41529eb83:0f74910fc3b312d0b661311ab06e2ff78a79a444"
+    head: d6c7939050224221985ef8f5fb7d52a97c20322e
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all six fixed"
+  - review: Review spec
+    round: 2
+    scope: design
+    snapshot: "7dc06e82c3721003c9ed3bf3f6775dca5f4cba4c:d6c7939050224221985ef8f5fb7d52a97c20322e"
+    head: d6c7939050224221985ef8f5fb7d52a97c20322e
     verdict: pending
 declined: []
 handover: None.
