@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-24
 
-**Status**: Draft
+**Status**: Closed 2026-12-25 — shipped in PRs #2969, #2980, #2991
 
 **Input**: Issue #2956 "Put tasks on hold and run one task first", verbatim in [Input](#input-issue-2956-verbatim) at the end.
 jaro, 2026-12-24: "add ability to pause the work on task with will pause the session. [...] I would like also in such cases put
