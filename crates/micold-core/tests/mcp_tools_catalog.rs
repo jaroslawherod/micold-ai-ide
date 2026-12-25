@@ -36,7 +36,7 @@ const READ_TOOLS: [&str; 14] = [
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 43] = [
+const SHIPPED: [&str; 47] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -70,6 +70,10 @@ const SHIPPED: [&str; 43] = [
     "reorder_task",
     "set_task_after",
     "cancel_task",
+    "hold_task",
+    "resume_task",
+    "run_task_first",
+    "clear_task_first",
     "report_pr",
     "record_plan",
     "report_plan_invalid",
@@ -1678,6 +1682,24 @@ fn the_coordinators_tools_say_how_a_worker_in_a_pod_answers() {
             &["starting", "worker_started", "worker_start_failed"],
         ),
         ("cancel_task", &["still starting"]),
+        // #2956: what the user's words decide.
+        ("hold_task", &["only when the user asked"]),
+        (
+            "resume_task",
+            &["only when the user asked", "send it nothing"],
+        ),
+        (
+            "run_task_first",
+            &[
+                "only when the user asked",
+                "needs_choice",
+                "ask the user which",
+            ],
+        ),
+        (
+            "clear_task_first",
+            &["only when the user asked", "stay on hold"],
+        ),
         (
             "close_unit",
             &["checking", "released", "kept", "still starting"],

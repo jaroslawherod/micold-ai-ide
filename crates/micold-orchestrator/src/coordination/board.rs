@@ -17,6 +17,7 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
 use super::beside_store::Beside;
+use super::holds::Told;
 use super::messages::{ask_bounces, clipped, pointer_of, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
 use crate::coordination::board_store::{bounce_request, bounce_requests, Advanced, Loaded, Reads};
@@ -30,6 +31,10 @@ const MAX_REASON_BYTES: usize = 4 * 1024;
 pub const PHASE_OPEN_EVENT: &str = "phase_open";
 /// The event of a worker whose item came back to it (FR-033).
 pub const RETURNED_EVENT: &str = "returned";
+/// The one event of a worker whose task goes on after a hold (#2956 FR-012).
+pub const RESUMED_EVENT: &str = "resumed";
+/// The `cause` of a [`RESUMED_EVENT`] when nothing happened during the hold.
+const GOES_ON: &str = "goes_on";
 /// The event of a coordinator whose item is BLOCKED (FR-036).
 pub const ITEM_BLOCKED_EVENT: &str = "item_blocked";
 /// The event of a coordinator whose item's pull requests have no check (FR-018).
@@ -65,6 +70,8 @@ pub struct Projects {
     pub registry: Option<BTreeSet<String>>,
     /// The units whose workspace is gone, when the daemons were looked at.
     pub lost: Option<BTreeSet<String>>,
+    /// The room of the daemons was looked at just now, for this run alone.
+    pub fresh: bool,
 }
 
 impl Projects {
@@ -97,6 +104,7 @@ impl Projects {
                 .collect(),
             registry: Some(rows.iter().map(|r| r.identity.clone()).collect()),
             lost: None,
+            fresh: false,
         }
     }
 }
@@ -116,6 +124,7 @@ pub(crate) fn change<R>(
         registry: projects.registry.as_ref(),
         removed,
         lost: projects.lost.as_ref(),
+        fresh: projects.fresh,
         now: env.now,
     };
     let (out, done) = env.queue.change(reads, f).map_err(internal)?;
@@ -141,20 +150,17 @@ pub(super) fn change_beside<R>(
         registry: projects.registry.as_ref(),
         removed,
         lost: projects.lost.as_ref(),
+        fresh: projects.fresh,
         now: env.now,
     };
-    let Some((out, done, wrote)) = env
+    let Some((out, done, _)) = env
         .queue
         .change_beside(reads, beside, f)
         .map_err(internal)?
     else {
         return Ok(None);
     };
-    let mut pointers = tell(env, &done);
-    for message in &wrote.messages {
-        pointers.extend(told(env, pointer_of(&env.message_env(), message)));
-    }
-    Ok(Some((out, pointers)))
+    Ok(Some((out, tell(env, &done))))
 }
 
 /// The result of a [`change`] whose rules may refuse. A refusal carries no pointers, and the same
@@ -194,6 +200,7 @@ pub(crate) fn advance_seen(
         registry: projects.registry.as_ref(),
         removed: None,
         lost: projects.lost.as_ref(),
+        fresh: projects.fresh,
         now: env.now,
     };
     let done = env.queue.advance(reads).map_err(internal)?;
@@ -218,7 +225,10 @@ fn told(
 
 fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     let board = &done.after;
-    let mut pointers = Vec::new();
+    let stored = done.messages.iter();
+    let mut pointers: Vec<Pointer> = stored
+        .filter_map(|message| told(env, pointer_of(&env.message_env(), message)))
+        .collect();
     for (id, cause) in &done.blocked {
         if let Some(task) = board.task(id) {
             pointers.extend(told(env, tell_mark(env, board, task, *cause)));
@@ -251,6 +261,10 @@ fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     }
     for task in &board.tasks {
         if let (Judged::StillFailed, Some(at)) = (board.judged(&task.task.id), task.reported_at) {
+            let note = task.hold_note.as_ref();
+            if task.on_hold() || note.is_some_and(|n| n.covers_report(at)) {
+                continue;
+            }
             let key = format!("{RETURNED_EVENT}:{}:still:{at}", task.task.id);
             let cause = "checks_still_failed";
             pointers.extend(told(env, tell_returned(env, board, task, &key, cause)));
@@ -269,6 +283,11 @@ fn tell_move(
     seq: i64,
     cause: MoveCause,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
+    // One message after the resume tells all of it (#2956 FR-012).
+    let note = task.hold_note.as_ref();
+    if task.on_hold() || note.is_some_and(|n| n.covers_move(seq)) {
+        return Ok(None);
+    }
     if cause == MoveCause::Planned {
         return tell_phase_open(env, task, seq);
     }
@@ -315,6 +334,21 @@ fn tell_returned(
     let Some((unit, session)) = worker_of(env, task)? else {
         return Ok(None);
     };
+    let (_, pointer) = store_event_for(
+        &env.message_env(),
+        &task.task.coordinator,
+        Some(&session),
+        Some(&unit),
+        key,
+        RETURNED_EVENT,
+        &format!("your item is back: {}", cause.replace('_', " ")),
+        &with_note(returned_body(board, task, cause)),
+    )?;
+    Ok(pointer)
+}
+
+/// What a worker is told of why its item is where it is, and what is next.
+fn returned_body(board: &Loaded, task: &StoredTask, cause: &str) -> Value {
     let failed = matches!(cause, "checks_failed" | "checks_still_failed");
     let reports = board.reports(&task.task.id).iter();
     let prs: Vec<Value> = reports
@@ -350,9 +384,11 @@ fn tell_returned(
         "conflict" | "behind" => {
             "bring the branch up to date with its base, push, then call report_pr again"
         }
+        "planned" => "your plan is recorded and IMPLEMENT has room: go on",
+        GOES_ON => "go on with it",
         _ => "do what the review asks, push, then call report_pr again",
     };
-    let body = json!({
+    json!({
         "task": task.task.id,
         "cause": cause,
         "phase": task.phase_text(),
@@ -362,17 +398,76 @@ fn tell_returned(
         "bounces": task.bounces,
         "max_ci_bounces": board.limits_of(task).max_ci_bounces,
         "next": next,
+    })
+}
+
+/// Tells `session`, the worker of `task`, of the hold that is over and of all that happened meanwhile, in
+/// one message (#2956 FR-012); nothing when it was told, or never on hold. Its pointer when none is
+/// outstanding.
+pub(super) fn tell_resumed(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    task: &StoredTask,
+    session: &str,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let Some(note) = task.hold_note.as_ref().filter(|n| n.untold().is_some()) else {
+        return Ok(None);
+    };
+    let id = &task.task.id;
+    let mut last = None;
+    for phase in [Phase::Plan, Phase::Implement] {
+        let entered = env.queue.entered(phase).map_err(internal)?;
+        let mine = entered.into_iter().filter(|(_, of, _)| of == id);
+        last = last.max(mine.map(|(seq, _, cause)| (seq, cause)).next_back());
+    }
+    let still = board.judged(id) == Judged::StillFailed;
+    let cause = match last {
+        _ if still => "checks_still_failed",
+        Some((_, cause))
+            if task.since >= note.held_at && (cause == MoveCause::Planned || cause.is_return()) =>
+        {
+            cause.as_str()
+        }
+        _ => GOES_ON,
+    };
+    let mut body = returned_body(board, task, cause);
+    let what = if note.cut_off {
+        "the turn that ran then was cut off, so what it ran did not finish: look at the workspace \
+         first. "
+    } else {
+        ""
+    };
+    let next = body["next"].as_str().unwrap_or_default();
+    body["next"] = json!(format!("your task was on hold; {what}{next}"));
+    body["held"] = json!({
+        "since": note.held_at,
+        "until": note.resumed_at,
+        "by": note.by.role(),
     });
-    let (_, pointer) = store_event_for(
+    body["cut_off"] = json!(note.cut_off);
+    let stored = store_event_for(
         &env.message_env(),
         &task.task.coordinator,
-        Some(&session),
-        Some(&unit),
-        key,
-        RETURNED_EVENT,
-        &format!("your item is back: {}", cause.replace('_', " ")),
+        Some(session),
+        task.unit.as_deref(),
+        &format!("{RESUMED_EVENT}:{id}:{}", note.held_at),
+        RESUMED_EVENT,
+        &format!("your task goes on: {}", cause.replace('_', " ")),
         &with_note(body),
-    )?;
+    );
+    let pointer = match stored {
+        Ok((_, pointer)) => pointer,
+        // Stored just before the last process ended, with other facts of its pull requests.
+        Err(refused) if refused.code == "request_mismatch" => None,
+        Err(refused) => return Err(refused),
+    };
+    let told = Told {
+        seq: last.map_or(0, |(seq, _)| seq),
+        report: task.reported_at.filter(|_| still),
+    };
+    env.queue
+        .resume_told(id, note.held_at, told)
+        .map_err(internal)?;
     Ok(pointer)
 }
 
@@ -695,7 +790,8 @@ pub(crate) fn tell_again(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, Coordinator
     let units = env.units.units().map_err(internal)?;
     let board = env.queue.board(&units).map_err(internal)?;
     let mut pointers = Vec::new();
-    for task in &board.tasks {
+    // What a task on hold has is told once it goes on.
+    for task in board.tasks.iter().filter(|t| !t.on_hold()) {
         for cause in task.blocks() {
             pointers.extend(told(env, tell_mark(env, &board, task, cause)));
         }

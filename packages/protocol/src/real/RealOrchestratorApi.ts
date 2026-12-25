@@ -12,7 +12,7 @@ import {
   type CoordinatorRemoveResult,
   type WorkerDiscardResult,
   type TaskPlan,
-  type DecidedHead, type TaskDecision, type TaskRow,
+  type DecidedHead, type TaskDecision, type TaskRow, type FirstRoom,
   type PrRow,
   type CoordinatorRow,
   type QuestionAnswer,
@@ -1160,6 +1160,28 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async cancelQueueTask(task: string): Promise<TaskRow> {
     return this.taskRow({ type: "cancel_queue_task", task });
+  }
+
+  async holdTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "hold_task", task });
+  }
+
+  async resumeTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "resume_task", task });
+  }
+
+  async getFirstRoom(task: string): Promise<FirstRoom> {
+    const reply = await this.request({ type: "get_first_room", task });
+    if (reply.type !== "first_room") throw new ApiError("internal");
+    return reply.room;
+  }
+
+  async runTaskFirst(task: string, hold: string[]): Promise<TaskRow> {
+    return this.taskRow({ type: "run_task_first", task, hold });
+  }
+
+  async clearTaskFirst(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "clear_task_first", task });
   }
 
   async removeTaskDependency(task: string): Promise<TaskRow> {

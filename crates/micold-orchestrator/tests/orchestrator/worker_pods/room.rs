@@ -322,9 +322,9 @@ impl Stand {
 }
 
 /// How long a start waits for room in the cluster here.
-const ENROL: Duration = Duration::from_secs(4);
+pub(super) const ENROL: Duration = Duration::from_secs(4);
 
-fn no_node() -> Play {
+pub(super) fn no_node() -> Play {
     Play::Refuse(waits(Reason::Unschedulable))
 }
 
@@ -616,8 +616,12 @@ async fn room_announced_before_the_daemon_links_is_typed_when_it_does() {
     assert!(stand.announced(&office).await.is_empty());
     stand.listener.kill(&office.daemon);
     stand.goes_offline(&office.daemon).await;
-    stand.places(2);
+    // The room comes after the restart: a look of the stopped orchestrator may still be finishing,
+    // and what it announces it parks in memory, which goes with it.
     let stand = stand.restart().await;
+    stand.places(2);
+    // Past the pause between two looks: the first one may have come before the room.
+    stand.later(10);
     until("the look told it", async || {
         stand.announced(&office).await == [[task.clone()]]
     })

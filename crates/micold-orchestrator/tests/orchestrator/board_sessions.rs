@@ -6,25 +6,34 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use futures_util::FutureExt;
-use micold_core::coordination::board::{BlockCause, DecisionKind, PrResult, WaitCause};
+use micold_core::coordination::board::{
+    BlockCause, DecisionKind, ItemState, Outside, Pool, PoolRoom, PrResult, Slot, WaitCause,
+};
 use micold_core::coordination::message::{
     AnsweredBy, MessageKind, MessageStore, NewMessage, StatePatch,
 };
 use micold_core::coordination::pr_monitor::{Ci, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
+use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::messages::{
     ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind,
-    ProcessState, Project, Session, SessionKind, SessionState, Snapshot,
+    ProcessState, Project, RequestBody, Session, SessionKind, SessionState, Snapshot,
 };
 use micold_core::platform::protocol::messages::{ActivitySignal, WireLifecycle};
 use micold_core::sessions::session::SessionId;
-use micold_orchestrator::coordination::board::{advance, record_plan, reported, wall_ms, Projects};
+use micold_orchestrator::coordination::board::{
+    advance, record_plan, reported, tell_missed, wall_ms, Projects,
+};
 use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks, SessionsEnv};
 use micold_orchestrator::coordination::board_store::{Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_calls::apply_room;
 use micold_orchestrator::coordination::decisions_store::NewDecision;
+use micold_orchestrator::coordination::holds::{
+    guard, units_at, wakes, worker_may_act, Named, OrderedBy,
+};
+use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{
     answer, serve as serve_message, settle_exited, stopped_sessions, Answers, Caller, LostWatch,
     MessageEnv, Pointer,
@@ -42,7 +51,7 @@ use micold_orchestrator::fleet::directory::{ApiError, CreateOptions, LinkDirecto
 use micold_orchestrator::platform::store::StoreHandle;
 use serde_json::{json, Value};
 
-use super::store_support::dialect_handles;
+use super::store_support::{dialect_handles, text_rows};
 
 /// The coordinator whose row starting a unit makes.
 const C: &str = micold_core::coordination::unit::IMPLICIT_COORDINATOR;
@@ -278,8 +287,8 @@ impl World {
         value
     }
 
-    /// A task of project `a` whose worker implements, live in its workspace.
-    fn implementing(&self) -> (String, String) {
+    /// A task of project `a` and its worker, which was just made.
+    fn starting(&self) -> (String, String) {
         let made = self.call(
             "enqueue_task",
             json!({"project": "a", "title": "one", "brief": "do the thing"}),
@@ -292,9 +301,20 @@ impl World {
             .for_coordinator(CoordinatorId::new(C))
             .with_session(&session);
         let unit = self.units.start_unit(new).unwrap().record.id;
-        self.queue.link_unit(&task, unit.as_str()).unwrap();
-        self.fake.place(&session, &task_branch(&task));
-        record_plan(&self.env(), unit.as_str(), "first this").unwrap();
+        (task, unit.as_str().to_owned())
+    }
+
+    /// The worker of `task` is there, live in its workspace.
+    fn link(&self, task: &str, unit: &str) {
+        self.queue.link_unit(task, unit).unwrap();
+        self.fake.place(&format!("s-{task}"), &task_branch(task));
+    }
+
+    /// A task of project `a` whose worker implements, live in its workspace.
+    fn implementing(&self) -> (String, String) {
+        let (task, unit) = self.starting();
+        self.link(&task, &unit);
+        record_plan(&self.env(), &unit, "first this").unwrap();
         // It read that IMPLEMENT is open.
         for (m, _) in self.messages.list(C).unwrap() {
             let read = StatePatch {
@@ -303,7 +323,7 @@ impl World {
             };
             self.messages.patch(&m.id, &read).unwrap();
         }
-        (task, unit.as_str().to_owned())
+        (task, unit)
     }
 
     fn report(&self, unit: &str) -> String {
@@ -355,6 +375,7 @@ impl World {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: self.now,
         };
         self.queue.change(reads, f).unwrap();
@@ -364,7 +385,12 @@ impl World {
     /// its worker: the unit and its session. The merge gate closed the unit.
     fn decided(&self, kind: DecisionKind) -> (String, String) {
         let (task, unit) = self.implementing();
-        let monitor = self.report(&unit);
+        self.decide(&task, &unit, kind);
+        (unit, format!("s-{task}"))
+    }
+
+    fn decide(&self, task: &str, unit: &str, kind: DecisionKind) {
+        let monitor = self.report(unit);
         self.read(&monitor, "h1", Ci::Passing);
         let new = NewDecision {
             id: "d1".to_owned(),
@@ -373,20 +399,19 @@ impl World {
             note: (!kind.merges()).then(|| "do it over".to_owned()),
             heads: vec![("repo".to_owned(), 12, "h1".to_owned())],
         };
-        self.change(|b| b.decide(&task, new, self.now).unwrap());
+        self.change(|b| b.decide(task, new, self.now).unwrap());
         if kind.merges() {
             self.change(|b| {
-                b.edit_decision(&task, |d| {
+                b.edit_decision(task, |d| {
                     d.decision.heads[0].result = Some(PrResult::Merged);
                 });
             });
             self.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
         }
-        let ended = !self.queue.get(&task).unwrap().unwrap().is_open();
+        let ended = !self.queue.get(task).unwrap().unwrap().is_open();
         assert_eq!(ended, kind != DecisionKind::RejectTodo);
-        let id = self.unit(&unit).record.id;
+        let id = self.unit(unit).record.id;
         self.units.set_state(&id, UnitState::Done).unwrap();
-        (unit, format!("s-{task}"))
     }
 
     fn look(&self) -> Vec<Pointer> {
@@ -1319,5 +1344,658 @@ fn a_pointer_that_was_never_typed_is_typed_once_its_session_is_resumed() {
         assert!(typed[0].contains("IMPLEMENT"), "{typed:?}");
         assert!(!w.unit(&unit).is_parked());
         assert_eq!(UnitId::new(unit.clone()).as_str(), unit);
+    });
+}
+
+// Tasks on hold (#2956 research R6).
+
+impl World {
+    fn hold(&self, task: &str) {
+        let jaro = OrderedBy::User {
+            user: "u1".into(),
+            name: "jaro".into(),
+        };
+        self.change(|b| assert!(b.hold(task, &jaro, None, self.now)));
+    }
+
+    fn resume(&self, task: &str) {
+        self.change(|b| assert!(b.resume(task, self.now)));
+    }
+
+    /// `d1` was seen to take so many `workers`, with so many `live` ones.
+    fn saw(&self, workers: u64, live: u64) {
+        let facts = DaemonFacts {
+            memory: None,
+            live_workers: live,
+            live_coordinators: 0,
+            worker_cap: Some(workers),
+            memory_floor_mib: None,
+            load_limit: 1.0,
+            load1: None,
+            cores: 1,
+            git_author: false,
+        };
+        let machine = Machine {
+            facts: Some(facts),
+            held: 0,
+        };
+        self.queue.saw(Look {
+            machines: [("d1".to_owned(), machine)].into(),
+            ..Look::default()
+        });
+    }
+
+    /// What the board makes of it.
+    fn machine(&self) -> PoolRoom {
+        let mut rooms = None;
+        self.change(|b| rooms = b.board.rooms.clone());
+        rooms.unwrap().pools[&Pool::Machine("d1".to_owned())].clone()
+    }
+
+    /// The board's part of a tick, just after `d1` was seen to take so many `workers`.
+    fn tick(&self, workers: u64) {
+        self.saw(workers, 0);
+        let projects = Projects {
+            fresh: true,
+            ..Projects::default()
+        };
+        advance(&self.env(), &projects).unwrap();
+    }
+
+    fn slot(&self, task: &str) -> Slot {
+        match self.queue.get(task).unwrap().unwrap().place {
+            ItemState::Open(open) => open.slot,
+            ItemState::Ended(_) => panic!("{task} is over"),
+        }
+    }
+
+    fn stopping(&self, task: &str) -> bool {
+        let units = self.units.units().unwrap();
+        let unit = self.queue.get(task).unwrap().unwrap().unit;
+        let worker = units
+            .iter()
+            .find(|u| unit.as_deref() == Some(u.record.id.as_str()));
+        let board = self.queue.board(&units).unwrap();
+        let unparked = |u: &StoredUnit| u.record.state == UnitState::Running && !u.is_parked();
+        worker.is_some_and(unparked) || board.unstopped.contains(task)
+    }
+}
+
+#[test]
+fn a_held_worker_is_parked_and_stopped_in_the_middle_of_its_turn_and_goes_on_once_after_the_resume()
+{
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Working);
+        w.hold(&task);
+        assert!(w.stopping(&task));
+        // An exit that is seen before the stop is answered counts as none.
+        let (store, id) = (
+            SqlUnitStore::new(w.db.clone(), TenantId::default()),
+            unit.clone(),
+        );
+        *w.fake.at_stop.lock().unwrap() = Some(Box::new(move || {
+            let units = store.units().unwrap();
+            let unit = units.iter().find(|u| u.record.id.as_str() == id).unwrap();
+            assert!(unit.is_parked(), "parked before it is stopped");
+        }));
+        w.look();
+        assert_eq!(w.fake.called(), [format!("stop {session}")]);
+        w.look();
+        assert!(!w.stopping(&task));
+        let note = w.queue.get(&task).unwrap().unwrap().hold_note.unwrap();
+        assert!(note.cut_off, "{note:?}");
+        w.tick(1);
+        w.look();
+        assert!(w.fake.called().is_empty(), "a held worker stays away");
+
+        w.resume(&task);
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        w.look();
+        assert!(w.fake.called().is_empty(), "no room was given yet");
+        w.tick(1);
+        assert_eq!(w.slot(&task), Slot::Taken);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        let typed = w.looks();
+        assert_eq!(typed.len(), 1, "{typed:?}");
+        assert!(!w.unit(&unit).is_parked());
+        w.look();
+        assert!(w.fake.called().is_empty(), "one session runs");
+    });
+}
+
+/// FR-031: on a shared machine the start of a held task still ends in a worker, which reads its brief
+/// after the resume.
+#[test]
+fn a_task_held_while_its_worker_starts_gets_its_brief_after_the_resume() {
+    each(|w| {
+        let (task, unit) = w.starting();
+        w.hold(&task);
+        w.link(&task, &unit);
+        assert!(w.unit(&unit).parking.brief_due);
+        let session = format!("s-{task}");
+        w.look();
+        assert_eq!(w.fake.called(), [format!("stop {session}")]);
+        w.look();
+        w.resume(&task);
+        w.tick(1);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        let typed = w.looks();
+        let briefs = typed.iter().filter(|t| t.contains("do the thing"));
+        assert_eq!(briefs.count(), 1, "{typed:?}");
+        assert!(!w.unit(&unit).parking.brief_due);
+        assert!(w.looks().is_empty());
+    });
+}
+
+/// FR-005, FR-011: the same for a task that was resumed before its worker was there: it has no slot yet, so
+/// its worker does not run, and reads its brief once it has one.
+#[test]
+fn a_task_resumed_while_its_worker_starts_gets_its_brief_once_it_has_room() {
+    each(|w| {
+        let (task, unit) = w.starting();
+        w.hold(&task);
+        w.resume(&task);
+        w.link(&task, &unit);
+        assert!(w.unit(&unit).parking.brief_due);
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Working);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("stop {session}")]);
+        w.look();
+        assert!(w.fake.called().is_empty(), "it waits for room");
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        w.tick(1);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        let typed = w.looks();
+        let briefs = typed.iter().filter(|t| t.contains("do the thing"));
+        assert_eq!(briefs.count(), 1, "{typed:?}");
+        assert!(!w.unit(&unit).parking.brief_due);
+        assert!(w.looks().is_empty());
+    });
+}
+
+/// The same when it got its room before a look could stop it: the live worker reads its brief, once.
+#[test]
+fn a_worker_that_was_never_stopped_reads_the_brief_that_is_due() {
+    each(|w| {
+        let (task, unit) = w.starting();
+        w.hold(&task);
+        w.link(&task, &unit);
+        w.resume(&task);
+        w.tick(1);
+        assert_eq!(w.slot(&task), Slot::Taken);
+        w.look();
+        assert!(w.fake.called().is_empty());
+        let typed = w.looks();
+        let briefs = typed.iter().filter(|t| t.contains("do the thing"));
+        assert_eq!(briefs.count(), 1, "{typed:?}");
+        let parking = w.unit(&unit).parking;
+        assert!(!parking.brief_due && parking.at.is_none(), "{parking:?}");
+        assert!(w.looks().is_empty());
+    });
+}
+
+#[test]
+fn a_held_worker_that_is_not_stopped_is_stopped_by_a_later_look() {
+    each(|w| {
+        let (task, _) = w.implementing();
+        let session = format!("s-{task}");
+        w.hold(&task);
+        let answers = |status| w.fake.snapshot.lock().unwrap().daemons[0].status = status;
+        answers(DaemonStatus::Offline);
+        w.look();
+        assert!(w.fake.called().is_empty());
+        assert!(w.stopping(&task), "its daemon does not answer");
+        answers(DaemonStatus::Online);
+        *w.fake.stuck.lock().unwrap() = true;
+        w.look();
+        w.look();
+        assert_eq!(w.fake.called(), vec![format!("stop {session}"); 2]);
+        assert!(w.stopping(&task));
+        *w.fake.stuck.lock().unwrap() = false;
+        w.look();
+        w.look();
+        assert_eq!(w.fake.called(), [format!("stop {session}")]);
+        assert!(!w.stopping(&task));
+    });
+}
+
+/// A worker marked failed for its silence may still run, and one that was stopped may be started
+/// again: neither does while its task is on hold, and the unit keeps its state.
+#[test]
+fn a_failed_or_stopped_worker_of_a_held_task_does_not_run() {
+    for state in [UnitState::Failed, UnitState::Stopped] {
+        each(|w| {
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            let id = w.unit(&unit).record.id;
+            w.units.set_state(&id, state).unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+            w.hold(&task);
+            w.look();
+            assert_eq!(w.fake.called(), [format!("stop {session}")]);
+            w.look();
+            assert!(!w.stopping(&task));
+            w.fake.state(&session, SessionState::Idle);
+            w.look();
+            w.look();
+            assert_eq!(w.fake.called(), [format!("stop {session}")]);
+            assert_eq!(w.unit(&unit).record.state, state);
+
+            w.resume(&task);
+            w.look();
+            assert!(w.fake.called().is_empty());
+            w.tick(1);
+            w.look();
+            assert_eq!(w.fake.called(), [format!("restart {session}")]);
+            w.looks();
+            assert_eq!(w.unit(&unit).record.state, UnitState::Running);
+            assert_eq!(w.blocks(&task), BTreeSet::new());
+        });
+    }
+}
+
+#[test]
+fn a_resumed_task_whose_place_was_taken_after_the_look_frees_its_slot_again() {
+    each(|mut w| {
+        let (task, _) = w.implementing();
+        w.hold(&task);
+        w.look();
+        w.look();
+        w.fake.called();
+        w.resume(&task);
+        w.tick(1);
+        assert_eq!(w.slot(&task), Slot::Taken);
+        w.room = false;
+        w.now += 1;
+        w.look();
+        assert!(w.fake.called().is_empty());
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        assert_eq!(
+            w.waiting(&task),
+            serde_json::to_value(WaitCause::Machine).unwrap()
+        );
+        w.tick(0);
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        w.room = true;
+        w.tick(1);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart s-{task}")]);
+    });
+}
+
+/// FR-018: the session of a unit that is over gives its place back for a moment only, and one that no task
+/// has is stopped by nobody, so no first task waits for either for ever.
+#[test]
+fn a_unit_that_is_over_is_not_leaving_for_ever() {
+    for kind in [DecisionKind::Approve, DecisionKind::RejectTodo] {
+        each(|mut w| {
+            let alone = NewUnit::new("a", "alone", "d1")
+                .unwrap()
+                .for_coordinator(CoordinatorId::new(C))
+                .with_session("s-alone");
+            let alone = w.units.start_unit(alone).unwrap().record.id;
+            w.units.set_state(&alone, UnitState::Done).unwrap();
+            w.saw(1, 1);
+            assert_eq!(w.machine().leaving, 0, "no board stops it");
+            let (unit, session) = w.decided(kind);
+            assert_eq!(w.machine().leaving, 1, "its last turn runs");
+            w.look();
+            w.look();
+            assert_eq!(w.fake.called(), [format!("stop {session}")]);
+            assert!(w.unit(&unit).is_parked());
+            assert_eq!(w.machine().leaving, 1);
+            w.now += 31;
+            let room = w.machine();
+            assert_eq!(room.leaving, 0);
+            assert_eq!(room.outside, [Outside::UserSessions].into());
+        });
+    }
+}
+
+/// FR-010: a held task that ends does not bring its dead worker back.
+#[test]
+fn a_held_task_that_ends_leaves_its_dead_worker_alone() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let monitor = w.report(&unit);
+        let id = w.unit(&unit).record.id;
+        w.units.set_state(&id, UnitState::Failed).unwrap();
+        w.hold(&task);
+        w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        assert!(!w.queue.get(&task).unwrap().unwrap().is_open());
+        let unit = w.unit(&unit);
+        assert_eq!(unit.record.state, UnitState::Failed);
+        assert!(!unit.is_parked());
+    });
+}
+
+/// FR-012: a new attempt has a new worker, which was never on hold.
+#[test]
+fn a_task_sent_back_to_todo_forgets_the_hold_of_its_last_worker() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        w.hold(&task);
+        w.resume(&task);
+        w.tick(1);
+        assert!(w.queue.get(&task).unwrap().unwrap().hold_note.is_some());
+        w.decide(&task, &unit, DecisionKind::RejectTodo);
+        let stored = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!((stored.phase_text(), stored.unit), ("todo", None));
+        assert_eq!(stored.hold_note, None);
+    });
+}
+
+/// SC-010, FR-013: a return whose machine was full keeps its slot, and a task that waits after a hold
+/// gets no place before it.
+#[test]
+fn a_return_without_room_goes_before_a_resumed_task() {
+    each(|mut w| {
+        let (back, _, session, monitor) = w.parked();
+        let (task, _) = w.implementing();
+        w.hold(&task);
+        w.look();
+        w.look();
+        w.fake.called();
+        w.resume(&task);
+        w.read(&monitor, "h1", Ci::Failing);
+        w.room = false;
+        w.look();
+        assert_eq!(w.slot(&back), Slot::Taken);
+        assert!(w.queue.get(&back).unwrap().unwrap().machine_wait);
+        w.room = true;
+        w.tick(1);
+        assert_eq!(w.slot(&back), Slot::Taken);
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+    });
+}
+
+fn refusal(w: &World, named: Named<'_>) -> Option<(String, String)> {
+    let refused = guard(&w.queue, &w.units, named).err();
+    refused.map(|e| (e.code, e.message))
+}
+
+/// FR-005, FR-014: nobody starts the worker of a held task, or puts input into it, and the refusal of one
+/// that waits says for what.
+#[test]
+fn a_held_worker_is_not_started_by_hand() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        let names = [Named::Session(&session), Named::Unit(&unit)];
+        let codes = |w: &World| names.map(|n| refusal(w, n).map(|(code, _)| code));
+        assert_eq!(codes(&w), [None, None]);
+        w.hold(&task);
+        assert_eq!(codes(&w), [Some("on_hold".into()), Some("on_hold".into())]);
+        assert_eq!(refusal(&w, Named::Session("s-other")), None);
+        // Nor by drafts that are typed into the session of its location.
+        let snapshot = w.fake.snapshot.lock().unwrap().clone();
+        let at = |id: &str| {
+            let units = w.units.units().unwrap();
+            let there = units_at(&snapshot, &units, id);
+            there
+                .map(|u| u.record.id.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let mine = snapshot.sessions.iter().find(|s| s.id == session).unwrap();
+        assert_eq!(at(&mine.location_id), vec![unit.clone()]);
+        assert_eq!(at("l-other"), [""; 0]);
+        w.look();
+        w.look();
+        w.resume(&task);
+        let (code, message) = refusal(&w, names[0]).unwrap();
+        assert_eq!(code, "waits_for_room");
+        assert!(message.contains("room on its machine"), "{message}");
+        w.tick(1);
+        assert_eq!(codes(&w), [None, None]);
+        // Rows that cannot be read are no permission.
+        let sql = "ALTER TABLE queue_tasks RENAME TO gone";
+        text_rows(&w.db, sql);
+        assert_eq!(refusal(&w, names[0]).unwrap().0, "internal");
+    });
+}
+
+#[test]
+fn every_request_that_wakes_a_worker_names_it() {
+    let request = |value: Value| serde_json::from_value::<RequestBody>(value).unwrap();
+    let guarded = [
+        json!({"type": "send_prompt", "daemon": "d1", "session": "s", "text": "go", "images": []}),
+        json!({"type": "restart_session", "daemon": "d1", "session": "s"}),
+        json!({"type": "open_terminal", "daemon": "d1", "session": "s"}),
+        json!({"type": "terminal_input", "session": "s", "serial": 1, "data": "eA=="}),
+        json!({"type": "answer_permission", "daemon": "d1", "session": "s", "prompt": 1,
+            "choice": {"kind": "allow"}}),
+    ];
+    for value in guarded {
+        let body = request(value.clone());
+        assert_eq!(wakes(&body), Some(Named::Session("s")), "{value}");
+    }
+    let start = request(json!({"type": "start_worker_session", "unit": "u"}));
+    assert_eq!(wakes(&start), Some(Named::Unit("u")));
+    // Its drafts are typed into the session of the location.
+    let review = request(
+        json!({"type": "send_review", "daemon": "d1", "project": "d1:a",
+        "location": "l"}),
+    );
+    assert_eq!(wakes(&review), Some(Named::Location("l")));
+    for value in [
+        json!({"type": "end_session", "daemon": "d1", "session": "s"}),
+        json!({"type": "resume_task", "task": "t"}),
+        json!({"type": "answer_question", "request_id": "r", "text": "yes"}),
+    ] {
+        assert_eq!(wakes(&request(value.clone())), None, "{value}");
+    }
+}
+
+// What a worker is told once its task goes on (#2956 research R7).
+
+impl World {
+    /// The events of `kind` as (reader, body), oldest first.
+    fn events(&self, kind: &str) -> Vec<(Option<String>, Value)> {
+        let all = self.messages.list(C).unwrap().into_iter();
+        all.filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
+            .map(|(m, _)| {
+                let body = serde_json::from_str(&m.message.body).unwrap();
+                (m.message.to_session, body)
+            })
+            .collect()
+    }
+
+    /// Holds `task` and lets its worker stop.
+    fn hold_and_stop(&self, task: &str) {
+        self.hold(task);
+        self.look();
+        self.look();
+        self.fake.called();
+    }
+
+    /// Resumes `task`, gives it room and lets its session come back; what was typed.
+    fn go_on(&self, task: &str) -> Vec<String> {
+        self.resume(task);
+        self.tick(1);
+        self.look();
+        let session = self.unit(&self.queue.get(task).unwrap().unwrap().unit.unwrap());
+        let session = session.session_id.unwrap();
+        assert_eq!(self.fake.called(), [format!("restart {session}")]);
+        self.looks()
+    }
+
+    /// As at the next boot: what may be untold is told again.
+    fn tell_again(&self) {
+        self.outbox.missed();
+        tell_missed(&self.env());
+    }
+}
+
+/// FR-007, FR-012: what happens to a held task is told to nobody while it is on hold, and its worker
+/// reads it once, in one message.
+#[test]
+fn a_failure_during_a_hold_is_told_once_and_to_the_worker_after_the_resume() {
+    each(|mut w| {
+        let (task, _, session, monitor) = w.parked();
+        w.hold(&task);
+        w.now += 10;
+        w.read(&monitor, "h1", Ci::Failing);
+        w.tell_again();
+        for kind in ["ci_failed", "returned", "item_blocked", "resumed"] {
+            assert_eq!(w.events(kind), [], "{kind}");
+        }
+        // The board has the news all the same.
+        let seen = w.prs.get(&monitor).unwrap().unwrap().record;
+        assert_eq!(seen.ci, Ci::Failing);
+        let item = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!((item.phase_text(), item.bounces), ("ci", 0));
+
+        w.look();
+        w.look();
+        w.fake.called();
+        w.now += 10;
+        let typed = w.go_on(&task);
+        assert_eq!(typed.len(), 1, "{typed:?}");
+        assert!(typed[0].contains("read_inbox"), "{typed:?}");
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 1);
+        let (reader, body) = &told[0];
+        assert_eq!(reader.as_deref(), Some(&*session));
+        assert_eq!(body["cause"], "checks_failed");
+        assert_eq!(body["phase"], "implement");
+        assert_eq!(body["bounces"], 1);
+        assert_eq!(body["cut_off"], false);
+        let held = json!({"since": 1_000, "until": 1_020, "by": "user"});
+        assert_eq!(body["held"], held);
+        assert_eq!(body["prs"][0]["head"], "h1");
+        w.tell_again();
+        w.look();
+        assert_eq!(w.events("returned"), [], "it was told with the resume");
+        assert_eq!(w.events("resumed").len(), 1);
+
+        // A later return is one as any other, also when its machine is full.
+        let unit = w.queue.get(&task).unwrap().unwrap().unit.unwrap();
+        w.report(&unit);
+        w.fake.state(&session, SessionState::Idle);
+        w.look();
+        w.look();
+        w.fake.called();
+        w.read(&monitor, "h2", Ci::Failing);
+        // CI first, and back with the next look.
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.events("returned").len(), 1);
+        w.room = false;
+        w.look();
+        assert_eq!(w.slot(&task), Slot::Taken);
+        assert!(w.queue.get(&task).unwrap().unwrap().machine_wait);
+    });
+}
+
+#[test]
+fn a_worker_that_was_cut_off_is_told_so_once_per_hold() {
+    each(|mut w| {
+        let (task, _) = w.implementing();
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Working);
+        w.now += 5;
+        w.hold_and_stop(&task);
+        w.go_on(&task);
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].1["cause"], "goes_on");
+        assert_eq!(told[0].1["cut_off"], true);
+        let next = told[0].1["next"].as_str().unwrap();
+        assert!(next.contains("cut off"), "{next}");
+    });
+    each(|mut w| {
+        let (task, _) = w.implementing();
+        w.hold_and_stop(&task);
+        w.go_on(&task);
+        w.now += 5;
+        w.hold_and_stop(&task);
+        w.go_on(&task);
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 2);
+        let next = told[1].1["next"].as_str().unwrap();
+        assert!(!next.contains("cut off"), "{next}");
+    });
+}
+
+/// A hold that is taken away before its worker was stopped leaves the session as it is.
+#[test]
+fn a_worker_that_was_never_stopped_is_told_of_the_hold_too() {
+    each(|w| {
+        let (task, _) = w.implementing();
+        w.hold(&task);
+        w.resume(&task);
+        w.tick(1);
+        assert_eq!(w.slot(&task), Slot::Taken);
+        let pointers = w.look();
+        assert_eq!(w.fake.called(), Vec::<String>::new());
+        assert_eq!(pointers.len(), 1, "{pointers:?}");
+        assert_eq!(w.events("resumed").len(), 1);
+        assert_eq!(w.look(), []);
+        assert_eq!(w.events("resumed").len(), 1);
+    });
+}
+
+/// FR-007: a newer green run takes the failure back, and the worker is not needed.
+#[test]
+fn green_checks_during_the_hold_replace_the_failure() {
+    each(|mut w| {
+        let (task, _, _, monitor) = w.parked();
+        w.hold(&task);
+        w.read(&monitor, "h1", Ci::Failing);
+        w.now += 10;
+        w.read(&monitor, "h1", Ci::Passing);
+        w.resume(&task);
+        w.tick(1);
+        w.look();
+        w.look();
+        let item = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!((item.phase_text(), item.bounces), ("review_ship", 0));
+        assert_eq!(w.events("resumed"), []);
+        assert_eq!(w.fake.called(), Vec::<String>::new());
+    });
+}
+
+/// US1.8: a conversation that cannot be resumed goes on in a new session, with the brief and the message.
+#[test]
+fn a_new_session_reads_what_the_held_one_was_to_be_told() {
+    each(|mut w| {
+        let (task, unit) = w.implementing();
+        w.hold_and_stop(&task);
+        w.resume(&task);
+        w.tick(1);
+        w.give_up();
+        *w.fake.dead.lock().unwrap() = false;
+        let mut typed = Vec::new();
+        for _ in 0..6 {
+            w.look();
+            typed.extend(w.fake.called());
+        }
+        let session = w.unit(&unit).session_id.unwrap();
+        assert_ne!(session, format!("s-{task}"));
+        let brief = typed.iter().filter(|t| t.contains("do the thing"));
+        assert_eq!(brief.count(), 1, "{typed:?}");
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].0.as_deref(), Some(&*session));
+    });
+}
+
+/// contracts/agent-tools.md *Changed*: a worker that still runs changes nothing of its held task.
+#[test]
+fn a_held_worker_reports_nothing() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        assert!(worker_may_act(&w.queue, &unit).is_ok());
+        w.hold(&task);
+        assert_eq!(worker_may_act(&w.queue, &unit).unwrap_err().code, "on_hold");
+        w.resume(&task);
+        assert!(worker_may_act(&w.queue, &unit).is_ok());
     });
 }

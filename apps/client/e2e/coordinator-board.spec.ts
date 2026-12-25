@@ -31,7 +31,7 @@ test("every phase is a column with its count, limit and marks; every item names 
   await expect(page.getByTestId(`${boardColumn("ci")}-paused`)).toHaveText("1 paused");
   await expect(count(page, "review_ship")).toHaveText("8/10");
   await expect(page.getByTestId("task-wait-p1")).toContainText("Paused: waits for a free place in Implement");
-  await expect(page.getByTestId("task-wait-p8")).toContainText("Paused: waits for task p4");
+  await expect(page.getByTestId("task-wait-p8")).toContainText("Waits for: task p4, which is on hold");
   await expect(page.getByTestId("task-wait-q0")).toContainText("Waits for the owner's approval");
   await expect(page.getByTestId("task-wait-q1")).toContainText("Waits for a review on GitHub");
   await expect(page.getByTestId("task-wait-q2")).toContainText("A rule on GitHub holds the merge");

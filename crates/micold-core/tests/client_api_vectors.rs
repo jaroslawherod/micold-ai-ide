@@ -426,10 +426,11 @@ mod board_scenarios {
                 WaitCause::GithubRule => 9,
                 WaitCause::MergeRefused => 10,
                 WaitCause::Draft => 11,
+                WaitCause::OnHoldDependency => 12,
             }));
         }
         assert_eq!(phases, (0..=8).collect(), "phases");
         assert_eq!(blocks, (0..=8).collect(), "causes of a block");
-        assert_eq!(waits, (0..=11).collect(), "causes of a wait");
+        assert_eq!(waits, (0..=12).collect(), "causes of a wait");
     }
 }

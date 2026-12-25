@@ -7,13 +7,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::coordination::board::{
-    start_check, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState, MoveCause,
-    Occupancy, Phase, Ready, WaitCause,
+    kept_pools, start_check, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState,
+    MoveCause, Occupancy, Phase, Pool, Ready, Slot, WaitCause,
 };
 use micold_core::coordination::message::{pointer_text, MessageStore};
 use micold_core::coordination::queue::{
-    auto_start_pick, capacity_free_for, edge_check, reorder, start_phase, state_refusal, AutoStart,
-    Candidate, Enqueue, StartRefusal, Task, TaskState, CAPACITY_FREE_EVENT,
+    auto_start_pick, capacity_free_for, edge_check, first_start_pick, reorder, start_phase,
+    state_refusal, AutoStart, Candidate, Enqueue, StartRefusal, Task, TaskState,
+    CAPACITY_FREE_EVENT,
 };
 use micold_core::coordination::unit::UnitState;
 use micold_core::coordination::worker_pod::WorkerRecord;
@@ -37,6 +38,10 @@ pub const QUEUE_TOOLS: &[&str] = &[
     "reorder_task",
     "set_task_after",
     "cancel_task",
+    "hold_task",
+    "resume_task",
+    "run_task_first",
+    "clear_task_first",
 ];
 
 /// What the service runs over.
@@ -87,8 +92,30 @@ pub fn start_refusal(refused: &StartRefusal) -> CoordinatorCallError {
             "{}: the task stays in TODO; a capacity_free event says when there is room",
             full.text()
         ),
+        StartRefusal::OnHold => "the user put this task on hold: only resume_task, on the user's \
+                                 request, takes that away"
+            .to_owned(),
+        StartRefusal::KeptForFirst { first } => kept_for_first(first),
     };
     refusal(refused.code(), message)
+}
+
+/// What a refusal says of the room that `first`, a task's title or id, keeps (#2956 FR-017).
+pub(crate) fn kept_for_first(first: &str) -> String {
+    format!("this room is kept for \"{first}\", which runs first: the task stays in TODO")
+}
+
+/// [`start_refusal`] of a start judged on `board`, which knows the titles.
+fn refused_start(refused: StartRefusal, board: &Loaded) -> CoordinatorCallError {
+    let named = match refused {
+        StartRefusal::KeptForFirst { first } => StartRefusal::KeptForFirst {
+            first: board
+                .task(&first)
+                .map_or(first.clone(), |t| t.task.title.clone()),
+        },
+        other => other,
+    };
+    start_refusal(&named)
 }
 
 fn str_arg<'a>(args: &'a Value, name: &str) -> Option<&'a str> {
@@ -107,7 +134,7 @@ fn required<'a>(args: &'a Value, name: &str) -> Result<&'a str, CoordinatorCallE
 }
 
 /// What the board of `loaded` says `t` waits for (FR-051).
-fn waiting(t: &StoredTask, loaded: &Loaded) -> Option<WaitCause> {
+pub(super) fn waiting(t: &StoredTask, loaded: &Loaded) -> Option<WaitCause> {
     let blocked = !t.blocks().is_empty();
     if t.machine_wait && !blocked && loaded.wants_session(&t.task.id) {
         return Some(WaitCause::Machine);
@@ -125,6 +152,9 @@ fn waiting(t: &StoredTask, loaded: &Loaded) -> Option<WaitCause> {
 fn review_cause(gate: &Gate) -> Option<WaitCause> {
     match gate {
         Gate::Decision => Some(WaitCause::Decision),
+        Gate::NoSlot => Some(WaitCause::Phase {
+            phase: Phase::ReviewShip,
+        }),
         Gate::Dependency => Some(WaitCause::Dependency),
         Gate::Checks => Some(WaitCause::Checks),
         Gate::NoChecks => Some(WaitCause::NoChecks),
@@ -133,7 +163,7 @@ fn review_cause(gate: &Gate) -> Option<WaitCause> {
         Gate::GithubRule => Some(WaitCause::GithubRule),
         Gate::Refused(_) => Some(WaitCause::MergeRefused),
         Gate::Draft { .. } => Some(WaitCause::Draft),
-        Gate::Closed | Gate::Merging | Gate::Blocked | Gate::Merge { .. } => None,
+        Gate::Closed | Gate::Merging | Gate::OnHold | Gate::Blocked | Gate::Merge { .. } => None,
     }
 }
 
@@ -188,6 +218,12 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
         "after": t.task.after,
         "position": t.task.position,
         "unit": t.unit,
+        "on_hold": t.hold.as_ref().map(|hold| json!({
+            "since": hold.at, "by": hold.by.name(), "for": hold.for_task,
+        })),
+        "waits_for_room": matches!(&t.place, ItemState::Open(o)
+            if matches!(o.slot, Slot::AfterHold { .. })),
+        "first": super::holds::first_value(t, loaded),
     })
 }
 
@@ -199,7 +235,7 @@ fn returning(t: &StoredTask) -> bool {
 /// Whether the task is counted in its phase (FR-010).
 fn holds_slot(t: &StoredTask) -> bool {
     match &t.place {
-        ItemState::Open(o) => o.holds_slot,
+        ItemState::Open(o) => o.holds_slot(),
         ItemState::Ended(_) => false,
     }
 }
@@ -208,14 +244,14 @@ fn holds_slot(t: &StoredTask) -> bool {
 /// items of every phase, of every coordinator's items; the rules and the global cap.
 fn board_value(project: &str, loaded: &Loaded) -> Value {
     let held = Occupancy::of(&loaded.board);
-    let paused = |phase: Phase| {
+    let with = |phase: Phase, slot: Slot| {
         loaded
             .board
             .items
             .iter()
             .filter(|i| i.project == project)
             .filter_map(|i| i.open())
-            .filter(|o| o.phase == phase && !o.holds_slot)
+            .filter(|o| o.phase == phase && o.slot == slot)
             .count()
     };
     let phases: serde_json::Map<String, Value> = Phase::ALL
@@ -226,7 +262,8 @@ fn board_value(project: &str, loaded: &Loaded) -> Value {
                 json!({
                     "n": held.count(project, phase),
                     "limit": loaded.board.limit(project, phase),
-                    "paused": paused(phase),
+                    "paused": with(phase, Slot::Paused),
+                    "on_hold": with(phase, Slot::OnHold),
                 }),
             )
         })
@@ -406,6 +443,38 @@ pub fn serve(
             let pointers = cancel(env, coordinator, task)?;
             Ok((json!({ "task": task, "phase": "cancelled" }), pointers))
         }
+        "hold_task" | "resume_task" | "clear_task_first" => {
+            let task = required(&args, "task")?;
+            own(env, coordinator, task)?;
+            let by = super::holds::OrderedBy::Coordinator {
+                coordinator: coordinator.to_owned(),
+            };
+            let pointers = match tool {
+                "hold_task" => super::holds::hold(env, &by, task)?,
+                "resume_task" => super::holds::resume(env, &by, task)?,
+                _ => super::holds::clear_first(env, &by, task)?,
+            };
+            Ok((one_value(env, task)?, pointers))
+        }
+        "run_task_first" => {
+            let task = required(&args, "task")?;
+            own(env, coordinator, task)?;
+            let hold: Option<Vec<String>> =
+                match args.get("hold").filter(|h| !h.is_null()) {
+                    None => None,
+                    Some(hold) => Some(serde_json::from_value(hold.clone()).map_err(|_| {
+                        refusal("invalid_argument", "hold must be a list of task ids")
+                    })?),
+                };
+            for held in hold.iter().flatten() {
+                env.queue
+                    .get(held)
+                    .map_err(internal)?
+                    .filter(|t| t.task.coordinator == coordinator)
+                    .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))?;
+            }
+            super::holds::run_first_for(env, coordinator, task, hold.as_deref())
+        }
         "set_task_after" => {
             let task = required(&args, "task")?;
             let after = str_arg(&args, "after").filter(|a| !a.is_empty());
@@ -458,7 +527,18 @@ pub fn remove_dependency(
     Ok(pointers)
 }
 
-fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {
+/// Refuses a task that is not one of `coordinator`'s, or is over.
+fn own(env: &QueueEnv<'_>, coordinator: &str, task: &str) -> Result<(), CoordinatorCallError> {
+    let t = env.queue.get(task).map_err(internal)?;
+    let refused = match t.filter(|t| t.task.coordinator == coordinator) {
+        None => StartRefusal::UnknownTask,
+        Some(t) if !t.is_open() => StartRefusal::TaskFinished,
+        Some(_) => return Ok(()),
+    };
+    Err(start_refusal(&refused))
+}
+
+pub(super) fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {
     let loaded = loaded(env)?;
     Ok(loaded
         .task(id)
@@ -518,7 +598,7 @@ pub fn claim(
     // Only a refusal for capacity is remembered (#2883): a start that fails for another cause
     // must not be woken by `capacity_free`, or two coordinators wake each other without end.
     match &claimed {
-        Err(StartRefusal::NoCapacity { .. }) => env
+        Err(StartRefusal::NoCapacity { .. } | StartRefusal::KeptForFirst { .. }) => env
             .queue
             .mark_capacity_refused(coordinator, env.now)
             .map_err(internal)?,
@@ -528,7 +608,7 @@ pub fn claim(
             .map_err(internal)?,
         Err(_) => {}
     }
-    claimed.map_err(|refused| start_refusal(&refused))?;
+    claimed.map_err(|refused| refused_start(refused, &done.after))?;
     done.after
         .task(task)
         .cloned()
@@ -551,7 +631,7 @@ pub fn admit(
     board.reselected(task, selection);
     let target = start_phase(fast_path);
     let project = match start_check(&board.board, coordinator, task, selection, target) {
-        Ok(_) | Err(StartRefusal::NoCapacity { .. }) => {
+        Ok(_) | Err(StartRefusal::NoCapacity { .. } | StartRefusal::KeptForFirst { .. }) => {
             board.task(task).map(|t| t.task.project.clone())
         }
         Err(_) => None,
@@ -710,7 +790,7 @@ pub(super) fn candidate(t: &StoredTask) -> Candidate<'_> {
         task: &t.task,
         fast_path: t.fast_path,
         created_at: t.created_at,
-        held: t.held,
+        passed_over: t.held,
     }
 }
 
@@ -729,15 +809,53 @@ pub fn auto_start_next(
     Ok(auto_start_pick(running, &loaded.board, &candidates))
 }
 
-/// Tell the coordinator once per start of `task` that auto-start started it (`failed` is `None`,
-/// `unit` the unit) or could not (`failed` is the cause), and hold a failed one out of auto-start
-/// until the coordinator acts (#2910, FR-008). The pointers to deliver.
+/// The first task that the runtime starts next (#2956 FR-016), with auto-start on or off.
+pub fn first_start_next(
+    env: &QueueEnv<'_>,
+    running: &[String],
+) -> Result<Option<AutoStart>, CoordinatorCallError> {
+    Ok(first_start_pick(running, &loaded(env)?.board))
+}
+
+/// The pools of host room whose next place a first task keeps from `task`, or from a worker without a
+/// queued one, each with the title of that first task (#2956 FR-017). **Blocking.**
+pub fn kept_host_room(
+    env: &QueueEnv<'_>,
+    task: Option<&str>,
+) -> Result<BTreeMap<Pool, String>, CoordinatorCallError> {
+    if !env.queue.has_first().map_err(internal)? {
+        return Ok(BTreeMap::new());
+    }
+    let loaded = loaded(env)?;
+    let title = |id: String| {
+        loaded
+            .task(&id)
+            .map_or(id.clone(), |t| t.task.title.clone())
+    };
+    let kept = kept_pools(&loaded.board, task).into_iter();
+    Ok(kept.map(|(pool, first)| (pool, title(first))).collect())
+}
+
+/// The refusal of a worker whose host room is kept for the first task `title`.
+pub(super) fn kept_refusal(title: &str, of_task: bool) -> CoordinatorCallError {
+    let message = if of_task {
+        kept_for_first(title)
+    } else {
+        format!("this room is kept for \"{title}\", which runs first: try again later")
+    };
+    refusal("kept_for_first", message)
+}
+
+/// Tell the coordinator once per start of `task` that the runtime started it (`started` has the unit),
+/// by auto-start or as a first task, or could not (`started` has the cause), and pass over a failed one
+/// until the coordinator starts it, or a person marks it first again (#2910 FR-008, #2956 FR-016). The
+/// pointers to deliver.
 pub fn tell_auto_start(
     env: &QueueEnv<'_>,
     task: &StoredTask,
     started: Result<&str, &CoordinatorCallError>,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let (kind, subject, body) = match started {
+    let (kind, subject, mut body) = match started {
         Ok(unit) => (
             AUTO_STARTED_EVENT,
             format!("auto-started: {}", task.task.title),
@@ -755,7 +873,12 @@ pub fn tell_auto_start(
             )
         }
     };
-    let key = format!("{kind}:{}:a{}", task.task.id, task.attempt);
+    let mut key = format!("{kind}:{}:a{}", task.task.id, task.attempt);
+    if task.first.is_some() {
+        body["first"] = json!(true);
+        // Marked again it is tried again, in the same attempt.
+        key.push_str(&format!(":{}", task.orders));
+    }
     Ok(store_event(
         &env.message_env(),
         &task.task.coordinator,
@@ -911,16 +1034,21 @@ pub(crate) fn capacity_changed(
     }
 }
 
-/// Moves the board on and types what it told, now and what it could not before. Errors are logged:
-/// the next run retries. **Blocking.**
+/// Moves the board on and types what it told, now and what it could not before. `fresh`: the daemons
+/// were looked at just before, so room on them is given. Errors are logged: the next run retries. **Blocking.**
 pub(crate) fn board_changed(
     tokens: &crate::trackers::tokens::TokenService,
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
+    fresh: bool,
 ) {
     let env = tokens.queue_env();
     let missed = super::board::tell_missed(&env);
-    match judged(&env, advance_seen(&env, &Projects::read(tokens)), missed) {
+    let projects = Projects {
+        fresh,
+        ..Projects::read(tokens)
+    };
+    match judged(&env, advance_seen(&env, &projects), missed) {
         Ok(((moved, changed), mut pointers)) => {
             pointers.extend(moved);
             if changed || !pointers.is_empty() {
@@ -998,7 +1126,7 @@ pub(crate) fn board_tick(
     room: &dyn Fn(&str) -> bool,
     came_up: &dyn Fn(&str),
 ) -> Option<Capacity> {
-    board_changed(tokens, directory, handle);
+    board_changed(tokens, directory, handle, true);
     sessions_looked_at(tokens, directory, handle, room, came_up);
     deliver_parked(tokens, directory, handle);
     // GitHub may take minutes to answer, and the watch waits for this tick.
@@ -1095,19 +1223,12 @@ pub(crate) fn reads_fast_path(tokens: &crate::trackers::tokens::TokenService, ta
 }
 
 /// The session of each unit, and whether it is parked.
-type Sessions = BTreeMap<String, (Option<String>, bool)>;
+pub(super) type Sessions = BTreeMap<String, (Option<String>, bool)>;
 
-/// A task as the client sees it (contracts/client-api.md, FR-064): no brief, no daemon.
-/// `sessions` holds what it shows of each unit.
-pub fn task_row(
-    t: &StoredTask,
-    loaded: &Loaded,
-    sessions: &Sessions,
-) -> micold_core::platform::client_api::messages::TaskRow {
-    use micold_core::platform::client_api::messages::{
-        StartEnd, TaskBlock, TaskIssue, TaskPhase, TaskPlanRow, TaskRow,
-    };
-    let phase = match &t.place {
+/// The phase of `t`, or how it ended, as the clients read it.
+pub(super) fn phase_row(t: &StoredTask) -> micold_core::platform::client_api::messages::TaskPhase {
+    use micold_core::platform::client_api::messages::TaskPhase;
+    match &t.place {
         ItemState::Open(o) => match o.phase {
             Phase::Todo => TaskPhase::Todo,
             Phase::Plan => TaskPhase::Plan,
@@ -1119,12 +1240,30 @@ pub fn task_row(
         ItemState::Ended(Ending::Failed) => TaskPhase::Failed,
         ItemState::Ended(Ending::Cancelled) => TaskPhase::Cancelled,
         ItemState::Ended(Ending::Rejected) => TaskPhase::Rejected,
+    }
+}
+
+/// A task as the client sees it (contracts/client-api.md, FR-064): no brief, no daemon.
+/// `sessions` holds what it shows of each unit.
+pub fn task_row(
+    t: &StoredTask,
+    loaded: &Loaded,
+    sessions: &Sessions,
+) -> micold_core::platform::client_api::messages::TaskRow {
+    use micold_core::platform::client_api::messages::{
+        StartEnd, TaskBlock, TaskIssue, TaskPlanRow, TaskRow,
     };
+    let phase = phase_row(t);
     let (session, parked) = t
         .unit
         .as_deref()
         .and_then(|unit| sessions.get(unit).cloned())
         .unwrap_or_default();
+    // Until the first look after the hold it is as its unit says (#2956 FR-004).
+    let blocks = t.blocks();
+    let over =
+        blocks.contains(&BlockCause::WorkerFailed) || blocks.contains(&BlockCause::WorkerStopped);
+    let unstopped = session.is_some() && !parked && !over || loaded.unstopped.contains(&t.task.id);
     TaskRow {
         id: t.task.id.clone(),
         coordinator: t.task.coordinator.clone(),
@@ -1172,6 +1311,9 @@ pub fn task_row(
                 no_room: end == LastStart::NoRoom,
                 cause: t.start_cause.clone(),
             }),
+        hold: t.hold.as_ref().map(|h| Box::new(h.row(unstopped))),
+        waits_since: t.waits_since(),
+        first: super::holds::first_row(t, loaded, sessions).map(Box::new),
     }
 }
 
@@ -1243,7 +1385,7 @@ impl crate::trackers::tokens::TokenService {
     }
 
     /// The board and the session of each unit.
-    fn board_read(&self) -> Result<(Loaded, Sessions), CoordinatorCallError> {
+    pub(super) fn board_read(&self) -> Result<(Loaded, Sessions), CoordinatorCallError> {
         let units = self.units.units().map_err(internal)?;
         let sessions = units
             .iter()
@@ -1443,7 +1585,7 @@ impl crate::trackers::tokens::TokenService {
 
     /// The answer to a user's change of `task`. Its caller types one pointer; the readers of the
     /// others get theirs from the tick.
-    fn changed_by_user(
+    pub(super) fn changed_by_user(
         &self,
         task: &str,
         changed: Result<Vec<Pointer>, CoordinatorCallError>,

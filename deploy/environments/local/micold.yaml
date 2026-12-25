@@ -75,4 +75,4 @@ daemonTemplates:
     # BUG-2829: <data>/instance-pvc/<claim>/volume, found again by a new cluster (hostdata-volumes.yaml).
     storage: {size: 2Gi, className: micold-instances, retention: delete}
     allowedSecrets: []
-    maxInstances: 4
+    maxInstances: 8

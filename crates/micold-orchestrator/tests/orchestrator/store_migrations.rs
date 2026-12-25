@@ -1185,3 +1185,48 @@ fn the_worker_pods_migration_adds_empty_tables_and_leaves_every_task_untold() {
         }
     }
 }
+
+/// #2956: a task of before the migration was never on hold and has no mark, and a worker's pod that
+/// ran has its node.
+#[test]
+fn the_hold_migration_leaves_every_task_as_never_held_and_gives_running_pods_their_node() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_hold_and_first.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        target.execute(
+            "INSERT INTO queue_tasks (tenant_id, id, coordinator_id, project, title, brief, \
+             position, state, version, created_at, updated_at, phase, phase_since, holds_slot) \
+             VALUES ('default','t1','c1','p','T','B',0,'running',1,100,100,'ci',100,0); \
+             INSERT INTO worker_pods (tenant_id, unit_id, coordinator, project, branch, worktree, \
+             start_id, state, running_since, created_at, updated_at) VALUES \
+             ('default','ran','c1','p','b','w','s1','running',90,80,90), \
+             ('default','starts','c1','p','b','w','s2','starting',NULL,80,90);",
+        );
+        drop(target.open().unwrap());
+        for (what, sql) in [
+            (
+                "never held, no mark, no order",
+                "SELECT count(*) FROM queue_tasks WHERE id = 't1' AND holds_slot = 0 \
+                 AND on_hold_at IS NULL AND on_hold_by IS NULL AND on_hold_for IS NULL \
+                 AND resumed_at IS NULL AND hold_note IS NULL AND first_order IS NULL \
+                 AND first_by IS NULL AND first_at IS NULL AND orders = 0",
+            ),
+            (
+                "only the pod that ran has a node",
+                "SELECT count(*) FROM worker_pods WHERE on_node = 1 AND unit_id = 'ran'",
+            ),
+            (
+                "the other has none",
+                "SELECT count(*) FROM worker_pods WHERE on_node = 0 AND unit_id = 'starts'",
+            ),
+        ] {
+            assert_eq!(target.int(sql), 1, "{dialect}: {what}");
+        }
+    }
+}

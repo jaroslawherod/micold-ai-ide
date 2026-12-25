@@ -52,7 +52,7 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
   const tooLong = new TextEncoder().encode(note).length > NOTE_MAX_BYTES;
   const heads = headsOf(shown);
   // The user's own decision moves the item before its answer is here: that is no news to them.
-  const gone = !busy && !(task && mayDecide(task));
+  const gone = !busy && !(task && mayDecide(task, ask === "reject"));
   const stale = !busy && !gone && JSON.stringify(headsOf(live)) !== JSON.stringify(heads);
   const decided = gone && task ? textOf(task).decision : null;
   const obstacle = ask === "approve" ? approvalObstacle(owner, shown) : null;
@@ -144,7 +144,7 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
         )}
         {gone ? (
           <Text accessibilityRole="alert" variant="bodySmall" testID="decision-gone">
-            {[t(task?.phase === "review_ship" ? "refusal.decision.alreadyDecided" : "refusal.decision.notInReview"), decided].filter(Boolean).join(" ")}
+            {[t(task?.hold ? "refusal.hold.onHold" : task?.phase === "review_ship" ? "refusal.decision.alreadyDecided" : "refusal.decision.notInReview"), decided].filter(Boolean).join(" ")}
           </Text>
         ) : null}
         {failure && !gone ? (

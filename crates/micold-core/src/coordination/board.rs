@@ -121,6 +121,8 @@ pub enum MoveCause {
     NoRoom,
     /// It was cancelled while its worker started.
     StartCancelled,
+    /// It was put on hold while its worker started; it is back in TODO, on hold (#2956 FR-031).
+    HeldAtStart,
     /// Its plan is recorded.
     Planned,
     /// Its pull requests are reported.
@@ -159,12 +161,13 @@ pub enum MoveCause {
 
 impl MoveCause {
     /// Every cause.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Started,
         Self::FastPath,
         Self::StartFailed,
         Self::NoRoom,
         Self::StartCancelled,
+        Self::HeldAtStart,
         Self::Planned,
         Self::Reported,
         Self::Green,
@@ -206,6 +209,7 @@ impl MoveCause {
             Self::StartFailed => "start_failed",
             Self::NoRoom => "no_room",
             Self::StartCancelled => "start_cancelled",
+            Self::HeldAtStart => "held_at_start",
             Self::Planned => "planned",
             Self::Reported => "reported",
             Self::Green => "green",
@@ -317,6 +321,8 @@ pub enum WaitCause {
     },
     /// The item it comes after is not far enough.
     Dependency,
+    /// The item it comes after is on hold, and not far enough.
+    OnHoldDependency,
     /// The owner's approval.
     Decision,
     /// A review that GitHub requires.
@@ -340,6 +346,45 @@ pub struct Want {
     pub since: i64,
 }
 
+/// Whether an item is counted in its phase, and why not (#2956 research R1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Slot {
+    /// It is counted.
+    #[default]
+    Taken,
+    /// It gave its slot up until the item it comes after is ready (FR-019).
+    Paused,
+    /// A person put it on hold.
+    OnHold,
+    /// It was resumed and waits for all the room it needs.
+    AfterHold {
+        /// Since when, Unix seconds.
+        since: i64,
+    },
+}
+
+/// The mark of an item that runs before all others (#2956 FR-015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FirstMark {
+    /// The higher one was marked later and goes first.
+    pub order: u64,
+}
+
+/// How the last start of an item in TODO stands (#2956 FR-016).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StartState {
+    /// It can be tried.
+    #[default]
+    Ready,
+    /// It failed: a person or the coordinator starts it, or marks it first again.
+    Failed,
+    /// The cluster had no space for its pod.
+    NoSpace {
+        /// When it is tried again, Unix seconds.
+        next_try: i64,
+    },
+}
+
 /// An unended item's place on the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Open {
@@ -347,12 +392,24 @@ pub struct Open {
     pub phase: Phase,
     /// When it entered it, Unix seconds.
     pub since: i64,
-    /// Whether it is counted in its phase; false while it is paused for its dependency (FR-019).
-    pub holds_slot: bool,
+    /// Whether it is counted in its phase.
+    pub slot: Slot,
     /// The phase it is ready for and waits to enter.
     pub want: Option<Want>,
     /// Why it is BLOCKED; empty when it is not.
     pub blocks: BTreeSet<BlockCause>,
+}
+
+impl Open {
+    /// Whether it is counted in its phase.
+    pub fn holds_slot(&self) -> bool {
+        self.slot == Slot::Taken
+    }
+
+    /// Whether a person put it on hold.
+    pub fn on_hold(&self) -> bool {
+        self.slot == Slot::OnHold
+    }
 }
 
 /// An item's state: an ended one has no pending move and no mark.
@@ -379,11 +436,39 @@ pub struct Item {
     pub position: u32,
     /// How often failed checks returned it since it was last green or a user answered (FR-035).
     pub bounces: u32,
+    /// Whether it skips PLAN (FR-024).
+    pub fast_path: bool,
+    /// The mark that it runs before all others.
+    pub first: Option<FirstMark>,
+    /// How its last start stands.
+    pub start: StartState,
+    /// How its last report stands, as [`absorb`] saw it.
+    pub judged: Judged,
+    /// Its worker waits for room on its machine to go on.
+    pub machine_wait: bool,
     /// Its state.
     pub state: ItemState,
 }
 
 impl Item {
+    /// The item `id` with nothing but `state`: no dependency, no mark, at position 0.
+    pub fn new(id: &str, coordinator: &str, project: &str, state: ItemState) -> Self {
+        Self {
+            id: id.to_owned(),
+            coordinator: coordinator.to_owned(),
+            project: project.to_owned(),
+            after: None,
+            position: 0,
+            bounces: 0,
+            fast_path: false,
+            first: None,
+            start: StartState::Ready,
+            judged: Judged::Accepted,
+            machine_wait: false,
+            state,
+        }
+    }
+
     /// Its place on the board; none when it ended.
     pub fn open(&self) -> Option<&Open> {
         match &self.state {
@@ -392,7 +477,8 @@ impl Item {
         }
     }
 
-    fn open_mut(&mut self) -> Option<&mut Open> {
+    /// Its state while it has not ended, to change.
+    pub fn open_mut(&mut self) -> Option<&mut Open> {
         match &mut self.state {
             ItemState::Open(open) => Some(open),
             ItemState::Ended(_) => None,
@@ -404,13 +490,38 @@ impl Item {
         self.open().map(|o| o.phase)
     }
 
-    /// Puts it in `phase` with a slot, without a pending move.
+    /// Puts it on hold: its slot is free and its first mark is gone. Whether anything changed; an
+    /// ended item and one that is on hold do not (#2956 FR-001, FR-003).
+    pub fn hold(&mut self) -> bool {
+        let Some(open) = self.open_mut().filter(|o| !o.on_hold()) else {
+            return false;
+        };
+        open.slot = Slot::OnHold;
+        self.first = None;
+        true
+    }
+
+    /// Takes the hold away: from `now` it waits for the room it needs; in TODO it needs none.
+    pub fn resume(&mut self, now: i64) -> bool {
+        let Some(open) = self.open_mut().filter(|o| o.on_hold()) else {
+            return false;
+        };
+        open.slot = match open.phase {
+            Phase::Todo => Slot::Taken,
+            _ => Slot::AfterHold { since: now },
+        };
+        true
+    }
+
+    /// Puts it in `phase` with a slot, without a pending move. One that is on hold stays on hold.
     pub fn enter(&mut self, phase: Phase, now: i64) {
         let blocks = self.open().map(|o| o.blocks.clone()).unwrap_or_default();
+        let on_hold = self.open().is_some_and(Open::on_hold);
+        self.judged = Judged::Accepted;
         self.state = ItemState::Open(Open {
             phase,
             since: now,
-            holds_slot: true,
+            slot: if on_hold { Slot::OnHold } else { Slot::Taken },
             want: None,
             blocks,
         });
@@ -427,6 +538,8 @@ pub struct Board {
     pub limits: BTreeMap<String, Limits>,
     /// The most items in PLAN and IMPLEMENT over all projects, for new starts (FR-015).
     pub global_cap: u32,
+    /// The host room of the last look; none until the first one after a boot.
+    pub rooms: Option<Rooms>,
 }
 
 impl Board {
@@ -442,19 +555,6 @@ impl Board {
             None => Limits::default().of(phase),
         }
     }
-
-    /// Whether `phase` of `project` has room: below its limit, or for `returning` items below its
-    /// bound (FR-014).
-    fn has_room(&self, project: &str, phase: Phase, returning: bool) -> bool {
-        let built_in = Limits::default();
-        let limits = self.limits.get(project).unwrap_or(&built_in);
-        let most = if returning {
-            limits.bound(phase)
-        } else {
-            limits.of(phase)
-        };
-        most.is_none_or(|most| Occupancy::of(self).count(project, phase) < most)
-    }
 }
 
 /// The slots held per project and phase: the one place that counts (FR-010).
@@ -466,7 +566,7 @@ impl Occupancy {
     pub fn of(board: &Board) -> Self {
         let mut counts = BTreeMap::new();
         for item in &board.items {
-            if let Some(open) = item.open().filter(|o| o.holds_slot) {
+            if let Some(open) = item.open().filter(|o| o.holds_slot()) {
                 *counts
                     .entry((item.project.clone(), open.phase))
                     .or_insert(0) += 1;
@@ -574,6 +674,8 @@ pub enum StartRefusal {
     TaskRunning,
     /// It ended.
     TaskFinished,
+    /// It is on hold (#2956 FR-006).
+    OnHold,
     /// It is BLOCKED.
     TaskBlocked,
     /// It comes after the named task, which is not in CI yet.
@@ -591,6 +693,11 @@ pub enum StartRefusal {
         /// What is full.
         full: Full,
     },
+    /// A task that runs first keeps the room (#2956 FR-017).
+    KeptForFirst {
+        /// That task.
+        first: String,
+    },
 }
 
 impl StartRefusal {
@@ -600,10 +707,12 @@ impl StartRefusal {
             Self::UnknownTask => "unknown_task",
             Self::TaskRunning => "task_running",
             Self::TaskFinished => "task_finished",
+            Self::OnHold => "on_hold",
             Self::TaskBlocked => "task_blocked",
             Self::TaskWaiting { .. } => "task_waiting",
             Self::ProjectNotAssigned { .. } => "project_not_assigned",
             Self::NoCapacity { .. } => "no_capacity",
+            Self::KeptForFirst { .. } => "kept_for_first",
         }
     }
 }
@@ -624,7 +733,7 @@ pub fn ready(board: &Board, item: &Item) -> bool {
         return true;
     };
     board.item(after).is_some_and(|dep| match &dep.state {
-        ItemState::Open(open) => open.phase == Phase::ReviewShip && open.holds_slot,
+        ItemState::Open(open) => open.phase == Phase::ReviewShip && open.holds_slot(),
         ItemState::Ended(ending) => *ending == Ending::Done,
     })
 }
@@ -638,31 +747,66 @@ pub fn start_check(
     selection: &[String],
     target: Phase,
 ) -> Result<Phase, StartRefusal> {
-    let item = board
+    if let Some(refused) = start_refusal(board, coordinator, task, selection, target) {
+        return Err(refused);
+    }
+    let kept = board
         .item(task)
-        .filter(|i| i.coordinator == coordinator)
-        .ok_or(StartRefusal::UnknownTask)?;
-    let open = item.open().ok_or(StartRefusal::TaskFinished)?;
+        .and_then(|item| room::kept_from(board, item, target));
+    match kept {
+        Some(first) => Err(StartRefusal::KeptForFirst { first }),
+        None => Ok(target),
+    }
+}
+
+/// What [`start_check`] refuses but for the room a first task keeps; what is about room comes last.
+fn start_refusal(
+    board: &Board,
+    coordinator: &str,
+    task: &str,
+    selection: &[String],
+    target: Phase,
+) -> Option<StartRefusal> {
+    let barred = start_barred(board, coordinator, task, selection);
+    barred.or_else(|| {
+        let project = &board.item(task)?.project;
+        full_for(board, project, target).map(|full| StartRefusal::NoCapacity { full })
+    })
+}
+
+/// What [`start_refusal`] refuses whatever room there is.
+fn start_barred(
+    board: &Board,
+    coordinator: &str,
+    task: &str,
+    selection: &[String],
+) -> Option<StartRefusal> {
+    let Some(item) = board.item(task).filter(|i| i.coordinator == coordinator) else {
+        return Some(StartRefusal::UnknownTask);
+    };
+    let Some(open) = item.open() else {
+        return Some(StartRefusal::TaskFinished);
+    };
     if open.phase != Phase::Todo {
-        return Err(StartRefusal::TaskRunning);
+        return Some(StartRefusal::TaskRunning);
+    }
+    if open.on_hold() {
+        return Some(StartRefusal::OnHold);
     }
     if !open.blocks.is_empty() {
-        return Err(StartRefusal::TaskBlocked);
+        return Some(StartRefusal::TaskBlocked);
     }
     if let Some(after) = item.after.as_ref().filter(|a| !startable_after(board, a)) {
-        return Err(StartRefusal::TaskWaiting {
+        return Some(StartRefusal::TaskWaiting {
             after: after.clone(),
         });
     }
     if !selection.contains(&item.project) {
-        return Err(StartRefusal::ProjectNotAssigned {
+        return Some(StartRefusal::ProjectNotAssigned {
             project: item.project.clone(),
         });
     }
-    match full_for(board, &item.project, target) {
-        Some(full) => Err(StartRefusal::NoCapacity { full }),
-        None => Ok(target),
-    }
+    None
 }
 
 /// What has no free place for a start on `project` into `target`: the phase, else every project
@@ -1277,15 +1421,20 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         }
         _ => None,
     };
+    // A held item is only looked at: nobody asked for its end, and its approval stands until it is
+    // resumed (#2956 FR-008, FR-010).
+    let held = open.on_hold();
+    let without_pr = |e: &(Ending, MoveCause)| e.1 == MoveCause::DoneWithoutPr;
+    let approval = facts.approval().filter(|_| !held);
     Some(Observation {
-        ending: ending(open, facts),
+        ending: ending(open, facts).filter(|e| !(held && without_pr(e))),
         want,
         blocks: blocks(board, item, open, facts),
         checks,
         passed,
         evidence,
         judged,
-        void: facts.approval().and(want).map(|(_, cause)| cause),
+        void: approval.and(want).map(|(_, cause)| cause),
     })
 }
 
@@ -1331,10 +1480,12 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
     // right after a push GitHub may have made none yet. The item goes to CI with it.
     let reported = seen.want == Some((Phase::Ci, MoveCause::Reported));
     let checked = matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip));
-    let green = checked && seen.checks == Checks::Green || reported && seen.passed;
+    let held = item.open().is_some_and(Open::on_hold);
+    let green = !held && (checked && seen.checks == Checks::Green || reported && seen.passed);
     if green {
         item.bounces = 0;
     }
+    item.judged = seen.judged;
     let open = item.open_mut()?;
     if let Some((ending, cause)) = seen.ending {
         let from = open.phase;
@@ -1370,22 +1521,34 @@ fn paused(board: &Board, item: &Item) -> bool {
 }
 
 /// Takes the slot from every paused item. One item without a slot in REVIEW/SHIP is not ready for
-/// its own dependents, so this runs until nothing changes.
+/// its own dependents, so this runs until nothing changes. A resumed item that waits only for the
+/// item it comes after is paused like the others.
 fn take_slots(board: &mut Board, changes: &mut Vec<Change>) {
+    let rests = |open: &Open| match open.slot {
+        Slot::Taken => true,
+        Slot::AfterHold { .. } => {
+            open.blocks.is_empty() && !open.want.is_some_and(|w| w.cause.is_return())
+        }
+        Slot::Paused | Slot::OnHold => false,
+    };
     while let Some(at) = board
         .items
         .iter()
-        .position(|i| i.open().is_some_and(|o| o.holds_slot) && paused(board, i))
+        .position(|i| i.open().is_some_and(rests) && paused(board, i))
     {
         let item = &mut board.items[at];
         let id = item.id.clone();
-        if let Some(open) = item.open_mut() {
-            open.holds_slot = false;
+        let Some(open) = item.open_mut() else {
+            return;
+        };
+        let held = open.holds_slot();
+        open.slot = Slot::Paused;
+        if held {
+            changes.push(Change::Slot {
+                item: id,
+                holds: false,
+            });
         }
-        changes.push(Change::Slot {
-            item: id,
-            holds: false,
-        });
     }
 }
 
@@ -1434,38 +1597,6 @@ fn waiting<K: Ord>(
     groups
 }
 
-/// The first waiting item of the first group with room.
-fn admitted(
-    board: &Board,
-    groups: BTreeMap<(String, Phase), Vec<Waiting>>,
-    returning: bool,
-) -> Option<usize> {
-    groups
-        .into_iter()
-        .filter(|((project, phase), _)| board.has_room(project, *phase, returning))
-        .find_map(|(_, group)| first(group))
-}
-
-/// Gives one slot back to an item whose dependency became ready, below the limit of its phase.
-fn give_slot(board: &mut Board, changes: &mut Vec<Change>) -> bool {
-    let groups = waiting(board, |item, open| {
-        (!open.holds_slot && ready(board, item))
-            .then(|| ((item.project.clone(), open.phase), open.since))
-    });
-    let Some(at) = admitted(board, groups, false) else {
-        return false;
-    };
-    let id = board.items[at].id.clone();
-    if let Some(open) = board.items[at].open_mut() {
-        open.holds_slot = true;
-    }
-    changes.push(Change::Slot {
-        item: id,
-        holds: true,
-    });
-    true
-}
-
 /// The pending move of `item` when nothing but room holds it. A return passes a BLOCKED mark and a
 /// pause; a forward move does not, so nothing enters REVIEW/SHIP before its dependency is ready.
 fn movable(board: &Board, item: &Item, open: &Open) -> Option<Want> {
@@ -1473,15 +1604,10 @@ fn movable(board: &Board, item: &Item, open: &Open) -> Option<Want> {
         .filter(|w| w.cause.is_return() || (open.blocks.is_empty() && !paused(board, item)))
 }
 
-/// Applies the pending move of the item at `at`. The failed checks that reach the project's limit
-/// mark it BLOCKED (FR-035).
-fn apply(board: &mut Board, at: usize, now: i64, changes: &mut Vec<Change>) {
-    let built_in = Limits::default();
-    let item = &mut board.items[at];
-    let limits = board.limits.get(&item.project).unwrap_or(&built_in);
-    let Some((from, want)) = item.open().and_then(|o| Some((o.phase, o.want?))) else {
-        return;
-    };
+/// Applies the pending move of `item`. The failed checks that reach the project's limit mark it
+/// BLOCKED (FR-035).
+fn apply_to(item: &mut Item, limits: &Limits, now: i64) -> Option<Change> {
+    let (from, want) = item.open().and_then(|o| Some((o.phase, o.want?)))?;
     item.enter(want.to, now);
     if want.cause == MoveCause::ChecksFailed {
         item.bounces += 1;
@@ -1491,25 +1617,46 @@ fn apply(board: &mut Board, at: usize, now: i64, changes: &mut Vec<Change>) {
             }
         }
     }
-    changes.push(Change::Moved {
+    Some(Change::Moved {
         item: item.id.clone(),
         from,
         to: want.to,
         cause: want.cause,
-    });
+    })
 }
 
-/// Makes the first pending move its target admits, of the returns or of the others.
-fn move_one(board: &mut Board, returning: bool, now: i64, changes: &mut Vec<Change>) -> bool {
-    let groups = waiting(board, |item, open| {
-        movable(board, item, open)
-            .filter(|w| w.cause.is_return() == returning)
-            .map(|w| ((item.project.clone(), w.to), w.since))
-    });
-    let Some(at) = admitted(board, groups, returning) else {
+fn apply(board: &mut Board, at: usize, now: i64, changes: &mut Vec<Change>) {
+    let built_in = Limits::default();
+    let item = &mut board.items[at];
+    let limits = board.limits.get(&item.project).unwrap_or(&built_in);
+    changes.extend(apply_to(item, limits, now));
+}
+
+/// Carries out the first ask that fits and that no first task holds up (#2956 FR-013, FR-017).
+fn admit(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
+    let Some(ask) = room::admit(board) else {
         return false;
     };
-    apply(board, at, now, changes);
+    let id = board.items[ask.at].id.clone();
+    match ask.step {
+        room::Step::Move => apply(board, ask.at, now, changes),
+        room::Step::Slot | room::Step::Elsewhere => {
+            if let Some(open) = board.items[ask.at].open_mut() {
+                open.slot = Slot::Taken;
+            }
+            changes.push(Change::Slot {
+                item: id.clone(),
+                holds: true,
+            });
+        }
+    }
+    let host = ask.need.kinds.iter().find_map(|kind| match kind {
+        Kind::Host(pools) => Some(pools),
+        _ => None,
+    });
+    if let (Some(pools), Some(rooms)) = (host, &mut board.rooms) {
+        rooms.give(&id, pools);
+    }
     true
 }
 
@@ -1538,7 +1685,7 @@ fn close_path(edges: &BTreeMap<(Phase, Phase), usize>, path: &mut Vec<Phase>) ->
 fn exchange(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
     let waits = waiting(board, |item, open| {
         movable(board, item, open)
-            .filter(|_| open.holds_slot)
+            .filter(|_| open.holds_slot())
             .map(|w| ((item.project.clone(), open.phase, w.to), w.since))
     });
     let mut projects: BTreeMap<String, BTreeMap<(Phase, Phase), usize>> = BTreeMap::new();
@@ -1567,19 +1714,16 @@ fn exchange(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
     false
 }
 
-/// Applies the pending moves until none is admissible and says what changed, in order: returns
-/// first, then slots given back, then forward moves (FR-008), and when no phase has room the
-/// circles (FR-009). A forward move never puts a phase over its limit, a return never over its
-/// bound. It ends: each round gives one slot back or makes moves, and a move clears its want.
+/// Gives room to the items that wait until none can have it, and says what changed, in order: tasks
+/// that run first, returns, items without a slot, forward moves (#2814 FR-008, #2956 FR-013), and
+/// when no phase has room the circles (FR-009). A forward move never puts a phase over its limit, a
+/// return never over its bound. It ends: each round gives one slot or makes moves, a move clears its
+/// want, and nothing in a round gives back what an ask took.
 pub fn settle(board: &mut Board, now: i64) -> Vec<Change> {
     let mut changes = Vec::new();
     loop {
         take_slots(board, &mut changes);
-        if !move_one(board, true, now, &mut changes)
-            && !give_slot(board, &mut changes)
-            && !move_one(board, false, now, &mut changes)
-            && !exchange(board, now, &mut changes)
-        {
+        if !admit(board, now, &mut changes) && !exchange(board, now, &mut changes) {
             return changes;
         }
     }
@@ -1592,33 +1736,48 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
     if !open.blocks.is_empty() {
         return None;
     }
-    if let Some(want) = open.want.filter(|w| w.cause.is_return()) {
-        return Some(WaitCause::Phase { phase: want.to });
-    }
-    if paused(board, item) || (!open.holds_slot && !ready(board, item)) {
-        return Some(WaitCause::Dependency);
-    }
-    if let Some(want) = open.want {
-        return Some(WaitCause::Phase { phase: want.to });
-    }
-    if !open.holds_slot {
-        return Some(WaitCause::Phase { phase: open.phase });
+    let dependency = || {
+        let after = item.after.as_ref().and_then(|a| board.item(a));
+        let held = after.and_then(Item::open).is_some_and(Open::on_hold);
+        if held {
+            WaitCause::OnHoldDependency
+        } else {
+            WaitCause::Dependency
+        }
+    };
+    if !open.on_hold() {
+        let returning = open.want.filter(|w| w.cause.is_return());
+        let resumed = matches!(open.slot, Slot::AfterHold { .. });
+        if returning.is_none()
+            && (paused(board, item) || open.slot == Slot::Paused && !ready(board, item))
+        {
+            return Some(dependency());
+        }
+        if resumed && room::waits_for_host(board, item) {
+            return Some(WaitCause::Machine);
+        }
+        if open.want.is_some() || !open.holds_slot() {
+            let phase = open.want.map_or(open.phase, |w| w.to);
+            return Some(WaitCause::Phase { phase });
+        }
     }
     match open.phase {
         Phase::Todo => item
             .after
             .as_ref()
             .is_some_and(|after| !startable_after(board, after))
-            .then_some(WaitCause::Dependency),
-        // In IMPLEMENT only an item that returned and is reported again waits for its checks.
-        Phase::Ci | Phase::Implement => match checks {
+            .then(dependency),
+        Phase::ReviewShip if !open.on_hold() => None,
+        // In IMPLEMENT only an item that returned and is reported again waits for its checks. An
+        // item on hold shows what its checks say, wherever it is.
+        Phase::Ci | Phase::Implement | Phase::ReviewShip => match checks {
             Checks::Pending => Some(WaitCause::Checks),
             Checks::NoChecks => Some(WaitCause::NoChecks),
             Checks::Failed => Some(WaitCause::ChecksFailed),
             Checks::Unreadable(reason) => Some(WaitCause::GithubUnreadable { reason }),
             Checks::Green | Checks::NotReported => None,
         },
-        Phase::Plan | Phase::ReviewShip => None,
+        Phase::Plan => None,
     }
 }
 
@@ -1634,11 +1793,18 @@ pub fn wants_session(item: &Item, judged: Judged) -> bool {
     ];
     item.open().is_some_and(|open| {
         matches!(open.phase, Phase::Plan | Phase::Implement)
+            && open.holds_slot()
             && open.want.is_none()
             && judged != Judged::Unread
             && !lost.iter().any(|cause| open.blocks.contains(cause))
     })
 }
+
+mod room;
+pub use room::{
+    comes_after, first_room, host_order, host_room, keepers, kept_pools, lacks, obstacle,
+    FirstRoom, FullKind, HostNeed, Kind, Lacks, Obstacle, Outside, Pool, PoolRoom, Rooms, Taker,
+};
 
 mod decision;
 pub use decision::{
@@ -1648,6 +1814,8 @@ pub use decision::{
 
 #[cfg(test)]
 mod approval;
+#[cfg(test)]
+mod holds;
 #[cfg(test)]
 mod returns;
 #[cfg(test)]

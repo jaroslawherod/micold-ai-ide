@@ -3,7 +3,7 @@
 
 use super::{
     latest, observe, Board, Checks, CiReason, Ending, Facts, Item, ItemState, Limits, Phase,
-    PrFacts, PrState,
+    PrFacts, PrState, Slot,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -190,6 +190,10 @@ pub enum Gate {
     Merging,
     /// The owner's approval.
     Decision,
+    /// It is on hold: only a rejection is taken (#2956 FR-010).
+    OnHold,
+    /// It was resumed and waits for a slot in REVIEW/SHIP.
+    NoSlot,
     /// It is BLOCKED.
     Blocked,
     /// The item it comes after is not DONE, or it gave up its slot for it.
@@ -231,6 +235,9 @@ pub fn gate(board: &Board, item: &Item, facts: &Facts) -> Gate {
     if facts.decision().is_some_and(|d| d.merging) {
         return Gate::Merging;
     }
+    if open.on_hold() {
+        return Gate::OnHold;
+    }
     let Some(seen) = observe(board, item, facts) else {
         return Gate::Closed;
     };
@@ -240,6 +247,9 @@ pub fn gate(board: &Board, item: &Item, facts: &Facts) -> Gate {
     if !seen.blocks.is_empty() {
         return Gate::Blocked;
     }
+    if matches!(open.slot, Slot::AfterHold { .. }) {
+        return Gate::NoSlot;
+    }
     if facts.approval().is_none() && !facts.approval_off {
         return Gate::Decision;
     }
@@ -248,7 +258,7 @@ pub fn gate(board: &Board, item: &Item, facts: &Facts) -> Gate {
             .item(after)
             .is_some_and(|dep| dep.state == ItemState::Ended(Ending::Done))
     };
-    if !open.holds_slot || !item.after.as_ref().is_none_or(done) {
+    if !open.holds_slot() || !item.after.as_ref().is_none_or(done) {
         return Gate::Dependency;
     }
     match seen.checks {
@@ -319,7 +329,7 @@ impl ReviewClock {
         let Some(open) = item.open().filter(|o| o.phase == Phase::ReviewShip) else {
             return Self::default();
         };
-        match (open.holds_slot, self.since) {
+        match (open.holds_slot(), self.since) {
             (true, None) => Self {
                 since: Some(now),
                 ..self

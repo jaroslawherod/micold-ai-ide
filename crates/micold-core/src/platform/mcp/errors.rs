@@ -258,6 +258,31 @@ pub const REFUSALS: &[Refusal] = &[
         "enqueue a new task if more work is needed",
     ),
     row(
+        "on_hold",
+        ErrorCategory::Conflict,
+        "the user put the task on hold (#2956)",
+        "a worker stops and is told when its task goes on; a coordinator leaves the task alone, and \
+         calls resume_task only when the user asks for it",
+    ),
+    row(
+        "waits_for_room",
+        ErrorCategory::Conflict,
+        "the task was resumed and waits for room (#2956)",
+        "nothing to do: its worker goes on by itself",
+    ),
+    row(
+        "kept_for_first",
+        ErrorCategory::Conflict,
+        "the free room is kept for a task that runs first (#2956)",
+        "wait: a capacity_free event says when there is room for others",
+    ),
+    row(
+        "held_dependency",
+        ErrorCategory::Conflict,
+        "the task comes after one that would be put on hold for it (#2956)",
+        "ask the user for another choice, without the task it comes after",
+    ),
+    row(
         "task_blocked",
         ErrorCategory::Conflict,
         "the task is blocked: the task it waits for did not succeed, or its project left the selection",
@@ -741,6 +766,10 @@ mod tests {
             "retention_keep",
             "removed",
             "starting",
+            "on_hold",
+            "waits_for_room",
+            "kept_for_first",
+            "held_dependency",
         ] {
             assert!(refusal(code).is_some(), "{code}");
         }
