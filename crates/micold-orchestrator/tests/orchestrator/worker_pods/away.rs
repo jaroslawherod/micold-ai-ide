@@ -61,9 +61,18 @@ impl Stand {
             .await;
     }
 
-    /// The worker events after its start: each one's type and body.
+    /// The types of all worker events.
+    async fn every_event(&self, office: &Office) -> Vec<String> {
+        let told = self.told(office).await.into_iter();
+        told.map(|(event, _)| event).collect()
+    }
+
+    /// The worker events after its start: each one's type and body. Without `worker_idle`, which the
+    /// stand-in is told as whenever the clock moves on after its turn
+    /// ([`a_worker_that_ends_its_turn_early_is_told_once`]).
     pub(super) async fn told_since(&self, office: &Office) -> Vec<(String, Value)> {
         let mut told = self.told(office).await;
+        told.retain(|(event, _)| event != "worker_idle");
         assert_eq!(told.remove(0).0, "worker_started");
         for (_, body) in &told {
             let text = body.to_string();
@@ -486,17 +495,166 @@ async fn a_crash_around_each_change_tells_it_exactly_once() {
     assert_eq!(stand.blocked_told(&office).await, 0);
 }
 
-/// US5.3, FR-025: the loss of the coordinator's pod touches no worker; the briefing of the new
-/// session lists it as running, and what it reports reaches that session.
+/// #2995 FR-037, SC-012: a worker whose pod restarts in the middle of a turn is marked in `list_queue`
+/// and told once, over a second restart and one of the orchestrator, until its next turn begins.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lost_coordinator_is_briefed_on_the_workers_that_go_on() {
+async fn a_worker_cut_off_in_its_turn_is_marked_and_told_once() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let row = stand.worker_when("it has its brief", |w| w.briefed).await;
+    until("it is in its turn", async || stand.in_turn(&row)).await;
+    let worker = async |stand: &Stand| stand.task(&office, &task).await["worker"].clone();
+    until("it works", async || {
+        worker(&stand).await["state"] == "working"
+    })
+    .await;
+    assert_eq!(worker(&stand).await["interrupted"], false);
+    let session = stand.session(&row).await;
+    let at = stand.worktree(&row);
+    crate::ws_stateless_restart::leave_conversation(&at, session.parse().unwrap());
+    let daemon = row.instance.as_ref().unwrap();
+    for starts in [2, 3] {
+        stand.goes_away(&row).await;
+        stand.listener.revive(daemon).await;
+        stand
+            .worker_when("it is back", |w| w.unlinked_since.is_none())
+            .await;
+        until("it is resumed", async || {
+            crate::structured::starts(&at) == starts
+        })
+        .await;
+        until("it is marked", async || {
+            let now = worker(&stand).await;
+            now["interrupted"] == true && now["state"] == "idle"
+        })
+        .await;
+        assert!(!stand.in_turn(&row), "nothing takes the turn up again");
+        until("it is told", async || {
+            stand.passes(8).await;
+            stand.events_since(&office).await == ["worker_interrupted"]
+        })
+        .await;
+        stand.passes(40).await;
+        assert_eq!(stand.events_since(&office).await, ["worker_interrupted"]);
+    }
+    let (_, body) = stand.told_since(&office).await.remove(0);
+    assert_eq!(body["task"], json!(task));
+    assert!(body["next"]
+        .as_str()
+        .unwrap()
+        .contains("send_session_input"));
+
+    let stand = stand.restart().await;
+    stand.settle().await;
+    stand.passes(40).await;
+    assert_eq!(stand.events_since(&office).await, ["worker_interrupted"]);
+    assert_eq!(worker(&stand).await["interrupted"], true);
+    let on = json!({"session": session, "text": "go on"});
+    stand.call(&office, "send_session_input", on).await.unwrap();
+    until("it works again", async || {
+        let now = worker(&stand).await;
+        now["interrupted"] == false && now["state"] == "working"
+    })
+    .await;
+}
+
+/// #2995 FR-038, SC-013: a worker that ends its turn with its item unfinished is told once and wakes
+/// its coordinator; one restarted between two turns is neither marked nor told as cut off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_ends_its_turn_early_is_told_once() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    let inbox = stand.call(&office, "read_inbox", json!({})).await.unwrap();
+    let ids: Vec<Value> = inbox["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].clone())
+        .collect();
+    let ack = json!({ "ack": ids });
+    stand.call(&office, "read_inbox", ack).await.unwrap();
+    let told = async || stand.every_event(&office).await;
+    until("it is told", async || {
+        stand.passes(8).await;
+        told().await == ["worker_started", "worker_idle"]
+    })
+    .await;
+    // The stand-in's coordinator is in a turn that does not end, so its daemon holds the line back.
+    let id = office.coordinator.clone();
+    let all = read(stand.dir(), move |db| {
+        let store = SqlMessageStore::new(db, TenantId::default());
+        store.list(&id).unwrap()
+    })
+    .await;
+    assert!(all.last().unwrap().1.pointer_pending, "a pointer is made");
+    let worker = stand.task(&office, &task).await["worker"].clone();
+    let idle = json!({"state": "idle", "parked": false, "interrupted": false,
+                      "interrupted_at": null});
+    assert_eq!(worker, idle);
+    stand.goes_away(&row).await;
+    stand.listener.revive(row.instance.as_ref().unwrap()).await;
+    stand
+        .worker_when("it is back", |w| w.unlinked_since.is_none())
+        .await;
+    stand.passes(40).await;
+    let worker = stand.task(&office, &task).await["worker"].clone();
+    assert_eq!(worker["interrupted"], false);
+    assert!(!told().await.contains(&"worker_interrupted".to_owned()));
+}
+
+/// #2995 FR-038: a coordinator whose own restart cuts it off between a pointer and its `read_inbox`
+/// is typed one more, with no new message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinator_that_is_back_is_told_again_of_what_it_did_not_read() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, _) = stand.at_work(&office).await;
-    let before = stand.unit(&row).await;
-    let (pods, starts) = (
-        stand.pods_of_workers(&office),
-        crate::structured::starts(&stand.worktree(&row)),
+    let area = coordinator_area(&stand, &office);
+    crate::ws_stateless_restart::leave_conversation(&area, office.session.parse().unwrap());
+    let (daemon, session) = (row.instance.as_ref().unwrap(), stand.session(&row).await);
+    let ask = json!({"subject": "Which port?", "request_id": "q1"});
+    stand
+        .call_from(daemon, &session, "ask_coordinator", ask)
+        .await
+        .unwrap();
+    // Its turn does not end, so its daemon holds the pointer back, and loses it with its process.
+    let before = pointers(&stand, &office);
+    stand.listener.kill(&office.daemon);
+    stand.goes_offline(&office.daemon).await;
+    let unlinked = async || stand.runtime(&office.coordinator).await.unlinked_since;
+    until("the absence is seen", async || unlinked().await.is_some()).await;
+    // The watch of the capacity looks every two seconds.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    stand.listener.revive(&office.daemon).await;
+    until("it is back", async || unlinked().await.is_none()).await;
+    until("it is woken again", async || {
+        pointers(&stand, &office) > before
+    })
+    .await;
+    assert_eq!(
+        stand.runtime(&office.coordinator).await.session.as_deref(),
+        Some(office.session.as_str())
     );
+}
+
+/// The state area of `office`'s coordinator.
+fn coordinator_area(stand: &Stand, office: &Office) -> PathBuf {
+    let home = stand.listener.home(&office.daemon).unwrap();
+    home.join("data/coordinator-areas")
+        .join(&office.coordinator)
+        .join(".claude/worktrees/state")
+}
+
+/// How many pointers were typed into the coordinator's session.
+fn pointers(stand: &Stand, office: &Office) -> usize {
+    let lines = crate::structured::stdin_lines(&coordinator_area(stand, office));
+    let pointer = |line: &&String| line.contains("call `read_inbox`");
+    lines.iter().filter(pointer).count()
+}
+
+/// The coordinator's pod is lost and replaced: the new session, and what it is told first.
+async fn replaced(stand: &Stand, office: &Office) -> (Office, String) {
     stand.listener.kill(&office.daemon);
     stand.goes_offline(&office.daemon).await;
     let runtime = async || stand.runtime(&office.coordinator).await;
@@ -523,6 +681,47 @@ async fn a_lost_coordinator_is_briefed_on_the_workers_that_go_on() {
     })
     .await;
     let text = briefed();
+    (anew, text)
+}
+
+/// #2995 FR-037: a coordinator whose new session starts after its worker was cut off is told so in the
+/// briefing, whatever became of the event.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_session_is_briefed_on_the_worker_that_was_cut_off() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let row = stand.worker_when("it has its brief", |w| w.briefed).await;
+    until("it is in its turn", async || stand.in_turn(&row)).await;
+    let session = stand.session(&row).await.parse().unwrap();
+    crate::ws_stateless_restart::leave_conversation(&stand.worktree(&row), session);
+    stand.goes_away(&row).await;
+    stand.listener.revive(row.instance.as_ref().unwrap()).await;
+    until("it is marked", async || {
+        stand.task(&office, &task).await["worker"]["interrupted"] == true
+    })
+    .await;
+    let (_, text) = replaced(&stand, &office).await;
+    let line = format!(
+        "in worktree {}, attempt 1: a restart cut off its last turn; send it on with send_session_input",
+        row.worktree
+    );
+    assert!(text.contains(&line), "{text}");
+}
+
+/// US5.3, FR-025: the loss of the coordinator's pod touches no worker; the briefing of the new
+/// session lists it as running, and what it reports reaches that session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_coordinator_is_briefed_on_the_workers_that_go_on() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    let before = stand.unit(&row).await;
+    let (pods, starts) = (
+        stand.pods_of_workers(&office),
+        crate::structured::starts(&stand.worktree(&row)),
+    );
+    let (anew, text) = replaced(&stand, &office).await;
     let running = text.split_once("These units are running").expect(&text).1;
     let line = format!("in worktree {}, attempt 1", row.worktree);
     assert!(running.contains(&line), "{text}");

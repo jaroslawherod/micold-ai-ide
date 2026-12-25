@@ -125,6 +125,14 @@ the item's marks, and that a move in one window shows in a second one.
 6. **Given** a phone-wide window, a keyboard only, or a right-to-left locale, **Then** every column, item and
    action is reachable and readable.
 7. **Given** no items, **Then** an empty state says that the coordinator has queued nothing in this project.
+8. (BUG-2995) **Given** a started item whose worker's pod or daemon restarts in the middle of a turn, **When** its session is
+   back, **Then** the coordinator reads in `list_queue` that the worker is interrupted and gets one message that names the
+   item and says to send it on; once it does, the mark is gone. A worker that was in no turn, and had no agent run running, is neither marked nor told as interrupted.
+9. (BUG-2995) **Given** an idle coordinator with a worker on an open item, **When** that worker fails, is stopped, stops at a
+   prompt, ends its turn with the item unfinished and no question open, cannot be reached, is back or is lost, **Then** the
+   coordinator is woken by one message that names the item, says what happened and what to do, without a person's input or another
+   message. A worker that is parked or on hold, or whose item waits for checks, a review, an approval or room,
+   is not told as idle.
 
 ---
 
@@ -489,6 +497,28 @@ keyboard and with a screen reader; no action depends on dragging.
   dependency ended without DONE (any phase); its project is not selected (TODO); the bounce limit was reached; its worker
   failed or stopped; its workspace is lost; or its PR was closed unmerged. The mark clears when the cause is gone. A
   BLOCKED item keeps its slot, unless FR-019 took it, and does not move forward or merge; an approval it has is kept.
+- **FR-037** (BUG-2995): `list_queue` MUST show, for every open item with a worker, what the worker does now: `working`,
+  `waiting` (for an answer), `idle`, `starting`, `unreachable`, `stopped` or `lost`. A worker whose turn was cut off because its
+  session's process was replaced (its pod, its daemon or the whole stack restarted, or its CLI crashed) MUST be marked
+  interrupted there until its next turn begins or its process ends cleanly, and its coordinator MUST get one durable message that names
+  the item and says to resume it, also when the coordinator or the orchestrator restarted meanwhile. A stop on request in the middle of
+  a turn, by a user or by the runtime's rule for silent workers, counts once the session is started again. An agent run that was
+  still running counts as an open turn. A worker with neither MUST NOT be marked; a turn that the CLI began by itself, with
+  no prompt and no agent run, is not known and not marked. The mark is no cause of BLOCKED (FR-036) and holds no move back, and the runtime sends the
+  worker no prompt because of it.
+- **FR-038** (BUG-2995): A coordinator MUST be told of each change of a worker that it has to react to, by one durable message for each
+  change, and an idle coordinator MUST be woken by it. The changes are: its turn was cut off (FR-037); it failed or was stopped
+  (`item_blocked`; `escalated` for a worker without an open item); it was silent in its turn (`stuck`); its context is nearly full (`context_full`); it asks (`ask_coordinator`) or
+  stands at a permission prompt or a question for the user; it ended its turn while its item is in PLAN or IMPLEMENT and needs it, with
+  no question of it open; it cannot be reached for longer than a restart takes, is back after that, or is lost. That it cannot be reached and is
+  back holds for a daemon with several workers too, except the coordinator's own; there one that stays away counts as stopped, unless the
+  install keeps such daemons. A worker that is cut off, idle or at a prompt is told only when it stays so
+  for 30 seconds and nothing was sent to it in that time. A worker that is parked or on hold, or whose item waits for checks, a review,
+  an approval or room, MUST NOT be told as idle. A message that asks for no reaction (`compacted`) wakes nobody. No message may keep a
+  later one from waking its reader: a wake-up that could not be typed is typed again,
+  however long the coordinator was away, and so is one that a restart of the coordinator cut off before its messages were handled;
+  one whose turn ended before the coordinator handled its messages is typed once more for each message. One spell of a worker being
+  idle or at a prompt is told once, whatever is typed into the session or a shell tab of it meanwhile.
 
 **Human approval**
 
@@ -633,6 +663,9 @@ keyboard and with a screen reader; no action depends on dragging.
 - **SC-010**: An install upgraded with tasks in every state shows each once, in the phase FR-003 names, and stops none.
 - **SC-011**: Renaming or dropping a field, or changing a refusal, in the orchestrator or in the fake backend alone turns a
   required check red.
+- **SC-012** (BUG-2995): Within 60 seconds of an interrupted worker's session being back, its coordinator has exactly one message about it.
+- **SC-013** (BUG-2995): Within 60 seconds of each change of FR-038, counted from its end of turn, prompt, exit or bound, an idle
+  coordinator that can be reached has begun a turn about it, with one message for the change.
 
 ## Dependencies
 
@@ -774,3 +807,5 @@ _Generated by [Claude Code](https://claude.ai/code)_
 
 **Bugfix**: 2026-12-24 — [BUG-2936](bugs/BUG-2936.md) Green checks lift the bounce limit in IMPLEMENT; where the user answers; what `report_pr` answers (US3 scenario 6, FR-035).
 **Bugfix**: 2026-12-25 — [BUG-2886](bugs/BUG-2886.md) The stop of a finished item's session survives a restart (FR-030).
+
+**Bugfix**: 2026-12-25 — [BUG-2995](bugs/BUG-2995.md) `list_queue` shows each worker's state; a worker that a restart cut off is marked and told once; every change of a worker that needs a reaction wakes the coordinator (US2 scenarios 8 and 9, FR-037, FR-038, SC-012, SC-013).

@@ -297,6 +297,25 @@ pub(super) fn loaded(env: &QueueEnv<'_>) -> Result<Loaded, CoordinatorCallError>
     env.queue.board(&units).map_err(internal)
 }
 
+/// What an event about `unit` says of it (#2995 FR-038); `None` when the board cannot be read.
+/// **Blocking.**
+pub(crate) fn about(
+    tokens: &crate::trackers::tokens::TokenService,
+    unit: &micold_core::coordination::unit::StoredUnit,
+) -> Option<super::unit_supervision::About> {
+    let board = loaded(&tokens.queue_env()).ok()?;
+    let id = unit.record.id.as_str();
+    let task = board
+        .tasks
+        .iter()
+        .find(|t| t.is_open() && t.unit.as_deref() == Some(id));
+    Some(super::unit_supervision::About {
+        reference: super::worker_pods::ref_at(tokens, &unit.record.project, &unit.record.worktree),
+        needs_worker: task.is_some_and(|t| board.wants_session(&t.task.id)),
+        task: task.map(|t| t.task.id.clone()),
+    })
+}
+
 fn tasks_of(stored: &[StoredTask]) -> Vec<Task> {
     stored.iter().map(|t| t.task.clone()).collect()
 }
@@ -1027,7 +1046,7 @@ pub(crate) fn capacity_changed(
     match run() {
         Ok(pointers) => {
             tokens.messages_changed();
-            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
         }
         Err(error) => {
             tracing::warn!(code = %error.code, "queue: capacity change not handled: {}", error.message);
@@ -1055,7 +1074,7 @@ pub(crate) fn board_changed(
             if changed || !pointers.is_empty() {
                 tokens.messages_changed();
             }
-            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
         }
         Err(error) => {
             tracing::warn!(code = %error.code, "board: not moved on: {}", error.message);
@@ -1085,9 +1104,7 @@ fn sessions_looked_at(
             if changed || !pointers.is_empty() {
                 tokens.messages_changed();
             }
-            let left =
-                super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
-            tokens.outbox.park(tokens.now(), left);
+            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
         }
         Err(error) => {
             tracing::warn!(code = %error.code, "board: sessions not looked at: {}", error.message);
@@ -1102,10 +1119,20 @@ fn deliver_parked(
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
 ) {
+    // A removed coordinator reads nothing any more, and its pointers do not expire. Rows that cannot be
+    // read drop none.
+    let live = tokens.coordinator_runtime.live().ok();
+    let removed = |p: &Pointer| {
+        p.session.is_none()
+            && live
+                .as_ref()
+                .is_some_and(|rows| !rows.iter().any(|r| r.coordinator == p.coordinator))
+    };
     let (since, pointers): (Vec<i64>, Vec<Pointer>) = tokens
         .outbox
         .take_parked(&*tokens.messages, tokens.now())
         .into_iter()
+        .filter(|(_, p)| !removed(p))
         .unzip();
     let left = super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
     for (since, pointer) in since.into_iter().zip(pointers) {
@@ -1129,6 +1156,7 @@ pub(crate) fn board_tick(
 ) -> Option<Capacity> {
     board_changed(tokens, directory, handle, true);
     sessions_looked_at(tokens, directory, handle, room, came_up);
+    super::coordinator_wakes::look(tokens, directory, handle);
     deliver_parked(tokens, directory, handle);
     // GitHub may take minutes to answer, and the watch waits for this tick.
     let posting = std::sync::Arc::clone(tokens);
@@ -1158,7 +1186,7 @@ pub(crate) fn board_tick(
             if !pointers.is_empty() {
                 tokens.messages_changed();
             }
-            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
             Some(now)
         }
         Err(error) => {

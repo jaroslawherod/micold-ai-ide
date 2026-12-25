@@ -230,7 +230,12 @@ impl Shared {
             units: &*tokens.units,
             now: tokens.now(),
         };
-        self.unit_supervision.observe(&env, daemon, summary)
+        let telling = unit_supervision::Telling {
+            outbox: &tokens.outbox,
+            about: &|unit| crate::coordination::queue::about(tokens, unit),
+        };
+        self.unit_supervision
+            .observe(&env, &telling, daemon, summary)
     }
 
     /// Keep the notices in `tokens`' store from now on (#2175, FR-046). A second call changes
