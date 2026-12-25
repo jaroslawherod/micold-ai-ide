@@ -2201,8 +2201,8 @@ async fn default_models_of_a_worker_in_its_own_pod_are_those_when_it_was_asked_f
     pick("sonnet").await;
     stand.listener.play(Play::Run);
     let second = async || {
-        let all = stand.workers().await.into_iter();
-        all.filter(|w| w.task.is_some() && runs(w)).last()
+        let mut all = stand.workers().await.into_iter();
+        all.find(|w| w.task.is_some() && runs(w))
     };
     until("the second runs", async || second().await.is_some()).await;
     let at = stand.worktree(&second().await.unwrap());
