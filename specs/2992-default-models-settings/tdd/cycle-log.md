@@ -39,7 +39,7 @@
 ## Cycle 6: Settings, view and dialog (U22 to U25, A4, A17 to A21)
 
 - Red: 10 of the Jest tests failed. The browser spec was written before its first run but after the code:
-  it was not seen failing, the section it opens did not exist before.
+  it was first seen failing in cycle 8.
 - Green: client Jest 2762 passed; Playwright Chromium 90 passed (`default-models`, `settings-layout`,
   `pseudo`, `coordinator*`, `rtl`). Firefox and WebKit run in CI.
 
@@ -51,3 +51,15 @@
   Playwright Chromium 127 passed (`default-models`, `desk`, `settings-layout`, `pseudo`, `coordinator*`, `rtl`).
 - Row L26 of the kind stack picks both defaults in Settings and sees them in the desk's header. It was not
   run here, for want of a cluster: CI runs it.
+
+## Cycle 8: the first review round (U17, A10, U25, T021)
+
+- U17, the coordinator's session that is there already or is resumed:
+  `default_models_do_not_reach_a_coordinator_session_that_is_there_or_is_resumed` passed on its first run,
+  so the product needed no change. To see it fail, the daemon's launch plan was made to forget the session's
+  model: it failed with `left: (None, None), right: (Some("opus"), None)`. That edit was reverted.
+- U25, a session that is stopped while its runtime still says `running`. Red: the new row of
+  `coordinatorModels.test.tsx` failed (`model Opus` where `model Default (Haiku)` is due). Green: client Jest 2899 passed.
+- T021, the browser spec's red, late: against a mock export of the client and protocol sources of
+  `origin/main` (244d8815c, the merge base) all 8 tests of `default-models.spec.ts` failed, on the missing Settings section and
+  the missing model lines. Green on this branch: 32 passed in Chromium with `settings-layout` and `pseudo`.

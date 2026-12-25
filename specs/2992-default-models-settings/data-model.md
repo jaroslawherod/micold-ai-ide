@@ -58,7 +58,7 @@ named, or not read yet, plain "Default".
 
 | Place | Condition | Model shown |
 |---|---|---|
-| Coordinator line | `runtime.state` is `running` | the session's reported model, else the session's `model`, else plain "Default" (also when the session is not listed yet) |
+| Coordinator line | `runtime.state` is `running`, and its session is not listed as `stopped` (the runtime of a coordinator with no pod of its own stays `running` when its session ends) | the session's reported model, else the session's `model`, else plain "Default" (also when the session is not listed yet) |
 | | any other state | the coordinator's own model, else "Default (`defaults.coordinator`)" |
 | New-workers line | always | the coordinator's worker model, else "Default (`defaults.worker`)" |
 | Dialog, coordinator chip and its "Default" item | always | the picked model, else "Default (`defaults.coordinator`)" |

@@ -63,7 +63,7 @@ on its own choices.
 - [x] T024 [US1] [U22] Extract the model half of `SessionChoicePickers` as `ModelPicker` in `client/src/features/sessions/transcript/SessionChoicePickers.tsx` (same `modelValues` from `sessionChoices.ts`), existing tests unchanged and green
 - [x] T025 [US1] [U22][U23][U24] Add `client/src/features/coordination/DefaultModelsSettings.tsx` and the section in `client/src/features/platform/settings/SettingsPage.tsx`: one `SettingsCard` "Default models" with `description` (applies to sessions started afterwards; a choice for a coordinator or worker wins), chips "Coordinators: …" and "Workers: …" wrapping with `spacing.sm`, `AppBanner tone="error"` above on failure; keys in `client/src/i18n/{en,pl}.json`, no daemon, pod or node wording; rules R-CARD-1, R-CHIP-1, R-DENS-1, R-STATE-2/3, R-SPACE-1/2, R-TYPE-1/2/4, R-PRIN-3, R-COLOR-2/4, R-THEME-1 (FR-002, FR-014)
 - [x] T026 [US1] [U26] Make the mock give a started coordinator a session on the resolved model in `proto/src/mock/index.ts`, after first writing the failing check of the mock's resolution against `default-models.json` in `proto/tests/mockContract.test.ts` (SC-007)
-- [x] T027 [US1] Rewrite *Choosing the model and effort* in `docs/user-guide/coordinators.md` (the two defaults, order: named for the worker, the coordinator's choice, Settings, the AI CLI; when a change takes effect; drop the now false "Default (the AI CLI's own)"), and what an unnamed `model` means for `create_worktree` and `start_task` in `docs/user-guide/agent-tools.md` (FR-015)
+- [x] T027 [US1] Rewrite *Choosing the model and effort* in `docs/user-guide/coordinators.md` (the two defaults, order: named for the worker, the coordinator's choice, Settings, the AI CLI; when a change takes effect; drop the now false "Default (the AI CLI's own)"), and what an unnamed `model` means for `create_worktree` and `start_task` in `docs/user-guide/agent-tools.md`; the new section in the list of Settings sections in `docs/user-guide/web-client.md` (FR-015)
 - [x] T028 [US1] [U8] Add a failing assertion that both tool descriptions name the Settings default, then update the `create_worktree` and `start_task` descriptions in `core/platform/mcp/tools.rs` (FR-015)
 
 **Checkpoint**: US1 to US3 work end to end.
@@ -83,7 +83,7 @@ on its own choices.
 
 ## Phase 5: Cross-cutting (same PR)
 
-- [ ] T032 Run quickstart.md §A (targeted), the i18n catalog check, `pnpm --filter @micold/client lint` and `typecheck`, `mise run api-types -- --check`, the docs build and `ui-review` on the diff; before/after screenshots at 1280 and 390 px, light and dark, in the PR; read every new text for daemon, pod or node wording; `default-models.spec.ts` green on three engines (FR-014)
+- [x] T032 Run quickstart.md §A (targeted), the i18n catalog check, `pnpm --filter @micold/client lint` and `typecheck`, `mise run api-types -- --check`, the docs build and `ui-review` on the diff; before/after screenshots at 1280 and 390 px, light and dark, in the PR; read every new text for daemon, pod or node wording; `default-models.spec.ts` green on three engines (FR-014). Done here with Chromium; Firefox and WebKit run in CI on the PR, and the screenshots go into the PR when it is opened
 
 ## Dependencies & Execution Order
 
