@@ -26,7 +26,7 @@ The TypeScript types are generated (`packages/protocol`). Every request below is
 |---|---|---|
 | `decide_task` approve, request changes; `retry_merge` | refused `on_hold` | as in REVIEW/SHIP today |
 | `decide_task` reject | as today; `reject_todo` leaves it on hold in TODO | as today |
-| every request that starts a session of the task's worker or puts input into it: `send_prompt`, `restart_session`, `start_worker_session`, `open_terminal`, `terminal_input`, `answer_permission` | refused `on_hold`: resume the task | refused `waits_for_room`, naming the room |
+| every request that starts a session of the task's worker or puts input into it: `send_prompt`, `restart_session`, `start_worker_session`, `open_terminal`, `terminal_input`, `answer_permission`, `send_review` (by the worker of its location) | refused `on_hold`: resume the task | refused `waits_for_room`, naming the room |
 | `answer_question` | accepted, kept | accepted, kept |
 | `cancel_queue_task`, `reorder_queue_task`, `remove_task_dependency` | as today | as today |
 
@@ -80,7 +80,9 @@ pub struct Taker {
 The picks free enough when for every `full[i]` at least `short` picked takers have `i` in `frees`. No daemon and no pod is named.
 A taker frees a `Pods` room only while its worker is still starting (M1 gives back no pod of a worker that has run); when too few do, the
 picks are not enough and the dialog says so; "Run first" can still be confirmed.
-Scenario `all_pods_taken` of `board-scenarios.json`: all places for pods are held by running workers, takers are ticked, the line stays not enough.
+Scenario `all_pods_taken` of `board-scenarios.json` holds the shape of what the board shows then. That such takers free no place is the
+orchestrator's reckoning (`tests/orchestrator/board.rs` `no_worker_that_runs_makes_room_for_a_pod`), and that the line stays not enough with
+all of them ticked is the dialog's (`board.test.tsx`).
 
 ## User interface
 
@@ -93,7 +95,7 @@ IMPLEMENT  2/2  Full  · 1 on hold            Run "Fix the checks on main" first
 ┌──────────────────────────────┐             No free place: IMPLEMENT of api (2 of 2)
 │ Paging bug                   │             ☐ Paging bug        IMPLEMENT · api-crew · working
 │ ⏸ On hold · jaro · 5 min ago │             ☑ Search filter     IMPLEMENT · api-crew · waits for an answer
-│ ⚠ Checks failed              │             Login form          IMPLEMENT · comes before this task, cannot be picked
+│ ⏳ The checks failed          │             Login form          IMPLEMENT · comes before this task, cannot be picked
 │ [Resume] [Run first]         │             ✓ Enough: 1 of 1 place is freed
 └──────────────────────────────┘                                              [Cancel] [Run first]
 ```

@@ -65,8 +65,16 @@ describe("the worker of a task on hold in the fake backend (#2956)", () => {
     const ref = { daemon: "d1" as DaemonId, session: "s1" as SessionId };
     const wakes = () => [api.orchestrator.sendPrompt(ref, "go"), api.orchestrator.restartSession(ref), api.orchestrator.startWorkerSession("u1")];
     put({ ...task, hold: { since: 1, by: { kind: "user", name: "you" } } });
-    for (const call of wakes()) await expect(call).rejects.toEqual(new ApiError("refused", "on_hold"));
+    for (const call of wakes()) await expect(call).rejects.toMatchObject({ code: "refused", reason: "on_hold" });
     put({ ...task, waits_since: 2 });
-    for (const call of wakes()) await expect(call).rejects.toEqual(new ApiError("refused", "waits_for_room"));
+    for (const call of wakes()) await expect(call).rejects.toMatchObject({ code: "refused", reason: "waits_for_room" });
+    // Drafts are typed into the session of their location.
+    const snapshot = await api.orchestrator.getSnapshot();
+    const at = snapshot.locations.find((l) => snapshot.sessions.some((s) => s.locationId === l.id))!;
+    const there = snapshot.sessions.find((s) => s.locationId === at.id)!;
+    const send = () => api.orchestrator.sendReview("d1" as DaemonId, at.projectId, at.id);
+    await expect(send()).rejects.toMatchObject({ code: "refused", reason: "invalid_input" });
+    put({ ...task, session: there.id, waits_since: 2 });
+    await expect(send()).rejects.toMatchObject({ code: "refused", reason: "waits_for_room" });
   });
 });

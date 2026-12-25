@@ -20,6 +20,7 @@ use super::board_sessions::STOP_SECS;
 use super::board_store::Reads;
 use super::coordinator_calls::{candidates_for, fresh_facts, online_daemons, placed_of};
 use super::coordinator_runtime_store::{runtime_rows_in, RuntimeRow};
+use super::queue::attempt_branch;
 use super::queue_store::{SqlQueueStore, StoredTask};
 use super::reservations_store::SqlReservationStore;
 use super::worker_pods_store::{book_from, rows_in, Cluster};
@@ -200,6 +201,20 @@ impl Seen<'_> {
         self.pods.rows.iter().find(|row| row.unit == unit)
     }
 
+    /// Whether the look at the sessions stops the session of the closed `unit` and parks it then: it was
+    /// the worker of a task that ended, or of an attempt that was sent back. Nothing stops any other one.
+    fn is_over(&self, unit: &StoredUnit) -> bool {
+        let record = &unit.record;
+        let was_of = |t: &StoredTask| {
+            let sent_back = || {
+                let mut before = (1..t.attempt).map(|n| attempt_branch(&t.task.id, n));
+                t.task.project == record.project && before.any(|b| b == record.worktree)
+            };
+            !t.is_open() && t.unit.as_deref() == Some(record.id.as_str()) || sent_back()
+        };
+        record.state == UnitState::Done && self.tasks.iter().any(was_of)
+    }
+
     /// What `task` needs once its worker has something to do; none when it was not looked at.
     fn need(&self, task: &StoredTask, item: &Item) -> Option<HostNeed> {
         if !task.is_open() {
@@ -252,7 +267,7 @@ impl Seen<'_> {
             // A session that is not wanted any more: its place comes back once it ended.
             let stopped = |at: i64| self.now - at < STOP_SECS;
             let held = open.is_some_and(|(t, _)| t.on_hold());
-            let over = unit.record.state == UnitState::Done && unit.session_id.is_some();
+            let over = unit.session_id.is_some() && self.is_over(unit);
             let going = if unit.is_parked() {
                 !runs && unit.parking.at.is_some_and(stopped)
             } else {

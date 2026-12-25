@@ -1802,8 +1802,8 @@ pub fn wants_session(item: &Item, judged: Judged) -> bool {
 
 mod room;
 pub use room::{
-    comes_after, first_room, host_order, keepers, kept_pools, lacks, obstacle, FirstRoom, FullKind,
-    HostNeed, Kind, Lacks, Obstacle, Outside, Pool, PoolRoom, Rooms, Taker,
+    comes_after, first_room, host_order, host_room, keepers, kept_pools, lacks, obstacle,
+    FirstRoom, FullKind, HostNeed, Kind, Lacks, Obstacle, Outside, Pool, PoolRoom, Rooms, Taker,
 };
 
 mod decision;

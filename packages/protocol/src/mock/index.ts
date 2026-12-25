@@ -1327,6 +1327,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
           const index = snap.locations.filter((l) => l.projectId === project).indexOf(found);
           if (pr !== 100 + index) throw new ApiError("refused", "pr_not_found");
         }
+        // The drafts are typed into the session of the location.
+        awake((t) => snap.sessions.some((s) => s.id === t.session && s.locationId === location));
         if (!(reviews.get(location) ?? []).some((c) => c.status === "draft" && c.pr === pr)) throw new ApiError("refused", "invalid_input");
         sendDrafts(location, pr);
         return reviewEntry(location);

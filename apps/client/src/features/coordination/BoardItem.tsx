@@ -16,7 +16,7 @@ import { useT } from "../../i18n/IntlProvider";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { approvalObstacle, BLOCK_KEY, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
+import { approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
 import { Mark } from "./Mark";
@@ -133,7 +133,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {task.decision?.merging ? <Mark testID={`task-merging-${id}`} icon="source-merge" text={t("board.merging")} /> : null}
       {task.phase === "review_ship" && task.review_overdue ? <Mark testID={`task-overdue-${id}`} icon="bell-outline" text={t("board.overdue")} /> : null}
       {task.waits_since != null && !lacks ? <Mark testID={`task-resumed-${id}`} icon="timer-sand" text={t("board.hold.waits")} /> : null}
-      {wait && !task.hold ? <Mark testID={`task-wait-${id}`} icon="timer-sand" text={wait} /> : null}
+      {wait && (!task.hold || CHECK_WAITS.has(task.waiting!.cause)) ? <Mark testID={`task-wait-${id}`} icon="timer-sand" text={wait} /> : null}
       {error ? <Mark testID={`task-decision-error-${id}`} icon="alert-circle-outline" text={error} /> : null}
       {task.parked ? <Mark testID={`task-parked-${id}`} icon="sleep" text={t("board.parked")} /> : null}
       {task.fast_path ? <Mark testID={`task-fast-path-${id}`} icon="fast-forward" text={t("board.fastPath")} /> : null}

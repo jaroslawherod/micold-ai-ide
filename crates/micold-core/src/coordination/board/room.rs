@@ -211,6 +211,17 @@ fn host(board: &Board, item: &Item) -> Option<Kind> {
     }
 }
 
+/// Whether the last look left host room for a start of `item`: a start that is tried without it only fails.
+/// One that was not looked at yet may be tried.
+pub fn host_room(board: &Board, item: &Item) -> bool {
+    let need = |r: &Rooms| match r.needs.get(&item.id) {
+        Some(HostNeed::OneOf(pools)) => pools.iter().any(|p| r.free(p) > 0),
+        Some(HostNeed::Unreachable) => false,
+        Some(HostNeed::Has) | None => true,
+    };
+    board.rooms.as_ref().is_none_or(need)
+}
+
 /// What `item` needs to start in `target`.
 fn start_need(board: &Board, item: &Item, target: Phase) -> Need {
     let mut kinds = places(board, item, target);

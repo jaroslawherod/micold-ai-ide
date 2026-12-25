@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use super::board::StartRefusal;
-use super::board::{start_check, Board, Item, Phase, StartState};
+use super::board::{host_room, start_check, Board, Item, Phase, StartState};
 
 /// The most unfinished tasks a queue holds (FR-060); the next enqueue is `queue_full`.
 pub const MAX_UNFINISHED_TASKS: usize = 200;
@@ -454,13 +454,14 @@ fn runs_first(board: &Board, task: &str) -> bool {
 }
 
 /// The first task the runtime starts next (#2956 FR-016): the one marked last of those in TODO that
-/// [`start_check`] admits, whose coordinator is one of `running_coordinators`, whose last start did
-/// not fail and for which no try is pending. Neither auto-start nor `max_waiting_in_plan` is asked.
+/// [`start_check`] admits and that have host room, whose coordinator is one of `running_coordinators`,
+/// whose last start did not fail and for which no try is pending. Neither auto-start nor `max_waiting_in_plan` is asked.
 pub fn first_start_pick(running_coordinators: &[String], board: &Board) -> Option<AutoStart> {
     let marked = board.items.iter().filter_map(|i| Some((i.first?.order, i)));
     marked
         .filter(|(_, i)| i.start == StartState::Ready)
         .filter(|(_, i)| running_coordinators.contains(&i.coordinator))
+        .filter(|(_, i)| host_room(board, i))
         .filter_map(|(order, i)| {
             let selection = std::slice::from_ref(&i.project);
             let target = start_phase(i.fast_path);
@@ -904,6 +905,32 @@ mod tests {
         }
         board.items[1].hold();
         assert_eq!(first_pick(&board), None);
+    }
+
+    /// FR-016: a first task whose machine is full, or that has no machine, does not stop one that has room.
+    #[test]
+    fn a_first_task_without_host_room_does_not_hold_up_another() {
+        use crate::coordination::board::{HostNeed, Pool, PoolRoom, Rooms};
+        let (_, mut board) = first_board(&[("a", 1), ("b", 2), ("c", 3)]);
+        let machine = |name: &str| Pool::Machine(name.to_owned());
+        let on = |name: &str| HostNeed::OneOf([machine(name)].into());
+        let room = |free| PoolRoom {
+            free,
+            ..PoolRoom::default()
+        };
+        let mut rooms = Rooms {
+            running: ["c1".to_owned()].into(),
+            pools: [(machine("d1"), room(0)), (machine("d2"), room(1))].into(),
+            ..Rooms::default()
+        };
+        rooms.needs.insert("a".to_owned(), on("d2"));
+        rooms.needs.insert("b".to_owned(), HostNeed::Unreachable);
+        rooms.needs.insert("c".to_owned(), on("d1"));
+        board.rooms = Some(rooms.clone());
+        assert_eq!(first_pick(&board).as_deref(), Some("a"));
+        rooms.pools.insert(machine("d2"), room(0));
+        board.rooms = Some(rooms);
+        assert_eq!(first_pick(&board), None, "no start is tried");
     }
 
     #[test]

@@ -199,7 +199,7 @@ pub(super) fn state_of(session: &Session) -> Seen {
 
 /// The location `unit` works in: its session's, or the one of its branch when the daemon does not
 /// know the session any more.
-fn location_of<'s>(
+pub(super) fn location_of<'s>(
     snapshot: &'s Snapshot,
     unit: &StoredUnit,
     session: Option<&Session>,
@@ -291,9 +291,11 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         stops.iter().any(|(.., session)| !down.contains(*session))
     };
     let due = unstopped
-        || held
-            .iter()
-            .any(|h| h.wants == h.unit.is_parked() || h.unit.parking.go_on_due);
+        || held.iter().any(|h| {
+            let parking = h.unit.parking;
+            let unread = h.wants && parking.brief_due;
+            h.wants == h.unit.is_parked() || parking.go_on_due || unread
+        });
     let none = held.is_empty() && ended.is_empty() && closed.is_empty() && stops.is_empty();
     if none || !(due || queue.now % 10 < 2) {
         return Ok((pointers, false));
@@ -340,6 +342,14 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         }
         if h.task.on_hold() {
             // Stopped above, whatever its turn does.
+        } else if h.unit.parking.brief_due && !h.unit.is_parked() && h.wants {
+            // It has room, and was not stopped since its hold: the next look types its brief.
+            queue
+                .queue
+                .park_unit(&h.unit.record.id, queue.now)
+                .map_err(internal)?;
+        } else if h.unit.parking.brief_due && h.task.waits_since().is_some() {
+            stop_unbriefed(env, h, at)?;
         } else if h.wants {
             if h.unit.is_parked() {
                 bring_back(env, &board, h, &snapshot, session, at, &mut now)?;
@@ -415,6 +425,25 @@ fn stop_held(
         tracing::warn!(task = id, error = %error.message, "board: the session of a task on hold was not stopped");
     }
     Ok(false)
+}
+
+/// Stops the worker of a task that was resumed before its worker was there, and waits for room: it runs
+/// without a slot, and has not got its brief (#2956 FR-005, FR-031).
+fn stop_unbriefed(
+    env: &SessionsEnv<'_>,
+    h: &Held<'_>,
+    at: Seen,
+) -> Result<(), CoordinatorCallError> {
+    let (queue, id) = (&env.queue, &h.unit.record.id);
+    let parked = h.unit.is_parked() || queue.queue.park_unit(id, queue.now).map_err(internal)?;
+    if !parked || at == Seen::Down {
+        return Ok(());
+    }
+    let stopped = env.directory.stop_session(&h.unit.daemon, h.session);
+    if let Err(error) = env.handle.block_on(stopped) {
+        tracing::warn!(unit = id.as_str(), error = %error.message, "board: the session of a task that waits for room was not stopped");
+    }
+    Ok(())
 }
 
 /// The workers, those that wait with their slot for room on their machine in the order in which they

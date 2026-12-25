@@ -23,6 +23,7 @@ use micold_core::coordination::worker_pod::{Accepted, WorkerRecord, WorkerState}
 use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
+use micold_core::platform::client_api::messages::{FirstRoom, RoomKind};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::trackers::github::GithubRepo;
 use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
@@ -2341,6 +2342,12 @@ impl World {
         self.queue.board(&units).unwrap().board.rooms.unwrap()
     }
 
+    fn first_room(&self, task: &str) -> FirstRoom {
+        let units = self.units.units().unwrap();
+        let board = self.queue.board(&units).unwrap();
+        holds::first_room(task, &board, &Default::default()).unwrap()
+    }
+
     fn pod(&self, unit: &str, task: Option<&str>, state: WorkerState) {
         let start = Accepted {
             unit: unit.to_owned(),
@@ -2410,6 +2417,51 @@ fn the_room_of_a_machine_is_read_from_the_look_and_the_units_of_the_transaction(
         assert_eq!(rooms.needs[&two], HostNeed::Unreachable);
         assert_eq!(rooms.needs[&three], HostNeed::Unreachable);
         assert!(rooms.pools.is_empty());
+    });
+}
+
+/// FR-019, the scenario `all_pods_taken`: a hold of a worker that runs keeps its pod, so it makes no room;
+/// one that is still starting gives its pod back.
+#[test]
+fn no_worker_that_runs_makes_room_for_a_pod() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let [one, two, first] = ["1", "2", "3"].map(|t| w.add("a", t, None));
+        for task in [&one, &two] {
+            w.start(task);
+        }
+        w.queue.saw(Look {
+            own_pods: true,
+            cluster: Some(pods_for(2)),
+            ..Look::default()
+        });
+        let frees = |room: &FirstRoom| {
+            let pods = room.full.iter().map(|f| (f.room.clone(), f.short));
+            assert_eq!(pods.collect::<Vec<_>>(), [(RoomKind::Pods, 1)]);
+            let takers = room.takers.iter();
+            takers
+                .map(|t| (t.task.clone(), t.frees.clone()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        w.pod("p1", Some(&one), WorkerState::Running);
+        w.pod("p2", Some(&two), WorkerState::Running);
+        let none = [(one.clone(), vec![]), (two.clone(), vec![])];
+        assert_eq!(frees(&w.first_room(&first)), none.into());
+    });
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let [one, first] = ["1", "2"].map(|t| w.add("a", t, None));
+        w.start(&one);
+        w.queue.saw(Look {
+            own_pods: true,
+            cluster: Some(pods_for(1)),
+            ..Look::default()
+        });
+        w.pod("p1", Some(&one), WorkerState::Starting);
+        let room = w.first_room(&first);
+        assert_eq!(room.takers[0].frees, [0], "{room:?}");
     });
 }
 

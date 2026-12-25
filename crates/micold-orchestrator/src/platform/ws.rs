@@ -978,6 +978,7 @@ impl Connection {
         }
         crate::coordination::worker_loss::refuse_on_hold(
             self.directory.github_token_store(),
+            &*self.directory,
             &request.body,
         )
         .await

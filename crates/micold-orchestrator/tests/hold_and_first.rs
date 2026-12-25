@@ -681,8 +681,15 @@ async fn a_held_worker_is_driven_by_nobody_and_reads_later_what_was_said() {
     })
     .await;
 
+    let snapshot = rig.snapshot().await;
+    let mut sessions = snapshot["sessions"].as_array().unwrap().iter();
+    let location = sessions.find(|s| s["id"] == json!(session)).unwrap()["location_id"].clone();
+    let mut locations = snapshot["locations"].as_array().unwrap().iter();
+    let project = locations.find(|l| l["id"] == location).unwrap()["project_id"].clone();
     let mut ws = rig.api.client().await;
     for ask in [
+        json!({"id": 5, "type": "send_review", "daemon": "d1", "project": project,
+            "location": location}),
         json!({"id": 6, "type": "send_prompt", "daemon": "d1", "session": session,
             "text": "go", "images": []}),
         json!({"id": 7, "type": "restart_session", "daemon": "d1", "session": session}),

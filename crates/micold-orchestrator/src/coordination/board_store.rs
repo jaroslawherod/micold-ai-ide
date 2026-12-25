@@ -395,7 +395,7 @@ impl Loaded {
         if cause == MoveCause::RejectedToTodo {
             // The next start has a branch, a unit and pull requests of its own (research R8).
             t.evidence = Evidence::default();
-            (t.reported_at, t.unit) = (None, None);
+            (t.reported_at, t.unit, t.hold_note) = (None, None, None);
             t.attempt += 1;
             t.reject_note = note;
             return;
@@ -616,6 +616,11 @@ pub(crate) async fn lock_board_in(
     .execute(conn)
     .await
     .map(|_| ())
+}
+
+/// Whether `t`, which was `old`, goes on after a hold; one that ended leaves its worker alone.
+fn goes_on(t: &StoredTask, old: &StoredTask) -> bool {
+    old.on_hold() && !t.on_hold() && t.is_open()
 }
 
 impl SqlQueueStore {
@@ -866,8 +871,8 @@ impl SqlQueueStore {
         })
     }
 
-    /// The worker `unit` of a task that goes on after a hold runs again, parked, whether it failed or was
-    /// stopped before (#2956 research R6): the look at the sessions brings it back as any other.
+    /// The worker `unit` of a task that goes on after a hold ([`goes_on`]) runs again, parked, whether
+    /// it failed or was stopped before (#2956 research R6): the look at the sessions brings it back as any other.
     async fn revive(
         &self,
         conn: &mut AnyConnection,
@@ -1226,7 +1231,7 @@ impl SqlQueueStore {
                     continue;
                 }
                 self.store_task(&mut tx, t, old, reads.now).await?;
-                if let Some(unit) = t.unit.as_deref().filter(|_| old.on_hold() && !t.on_hold()) {
+                if let Some(unit) = t.unit.as_deref().filter(|_| goes_on(t, old)) {
                     self.revive(&mut tx, unit, reads.now).await?;
                 }
                 for cause in t.blocks().difference(&old.blocks()) {

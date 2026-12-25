@@ -248,6 +248,10 @@ impl SqlQueueStore {
         let (column, id) = match named {
             super::holds::Named::Session(id) => ("session_id", id),
             super::holds::Named::Unit(id) => ("id", id),
+            // Its unit is looked up before: what cannot be read is refused.
+            super::holds::Named::Location(_) => {
+                return Err(self.db.corrupt("a location was not read as its unit"))
+            }
         };
         self.db.run(async {
             let sql = format!(
@@ -509,7 +513,7 @@ impl SqlQueueStore {
     /// Link the unit a start created.
     ///
     /// The worker of a task that was put on hold while it started has not read its brief: it reads it
-    /// after the resume (#2956 FR-031).
+    /// once the task was resumed and has room again (#2956 FR-031), also when the resume came first.
     pub fn link_unit(&self, id: &str, unit: &str) -> Result<bool, StoreError> {
         self.db.run(async {
             let tenant = self.tenant();
@@ -517,17 +521,20 @@ impl SqlQueueStore {
             super::board_store::lock_board_in(&mut tx, &tenant).await?;
             let linked = link_unit_in(&mut tx, &tenant, id, unit).await?;
             let sql = "SELECT on_hold_at, on_hold_by FROM queue_tasks \
-                       WHERE tenant_id = $1 AND id = $2 AND on_hold_at IS NOT NULL";
+                       WHERE tenant_id = $1 AND id = $2 \
+                       AND (on_hold_at IS NOT NULL OR resumed_at IS NOT NULL)";
             let held = sqlx::query(sql).bind(tenant.clone()).bind(id.to_owned());
             if let Some(row) = held.fetch_optional(&mut *tx).await?.filter(|_| linked) {
-                let note = HoldNote {
-                    held_at: row.try_get("on_hold_at")?,
-                    by: json_at(&row, "on_hold_by")?,
-                    resumed_at: None,
-                    cut_off: false,
-                    told: None,
-                };
-                self.set_hold_note(&mut tx, id, &note).await?;
+                if let Some(held_at) = row.try_get("on_hold_at")? {
+                    let note = HoldNote {
+                        held_at,
+                        by: json_at(&row, "on_hold_by")?,
+                        resumed_at: None,
+                        cut_off: false,
+                        told: None,
+                    };
+                    self.set_hold_note(&mut tx, id, &note).await?;
+                }
                 sqlx::query("UPDATE units SET brief_due = 1 WHERE tenant_id = $1 AND id = $2")
                     .bind(tenant)
                     .bind(unit.to_owned())

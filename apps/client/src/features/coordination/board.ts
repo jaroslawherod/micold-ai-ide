@@ -185,6 +185,9 @@ export const TOKEN_REASON_KEY: Record<TokenReason, MessageId> = {
   cannot_push: "board.refusal.token.cannotPush",
 };
 
+/** What the checks of an item say. An item on hold shows it too; for room it does not wait (#2956 FR-008). */
+export const CHECK_WAITS: ReadonlySet<WaitCause["cause"]> = new Set(["checks", "no_checks", "checks_failed", "github_unreadable"]);
+
 /** The message of what an item waits for. `github_unreadable` reads the reason's own text (`ciReasonKey`). */
 export const WAIT_KEY: Record<Exclude<WaitCause["cause"], "github_unreadable">, MessageId> = {
   phase: "board.wait.phase",

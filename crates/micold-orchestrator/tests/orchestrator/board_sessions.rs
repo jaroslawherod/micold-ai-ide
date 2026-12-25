@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use futures_util::FutureExt;
 use micold_core::coordination::board::{
-    BlockCause, DecisionKind, ItemState, PrResult, Slot, WaitCause,
+    BlockCause, DecisionKind, ItemState, Outside, Pool, PoolRoom, PrResult, Slot, WaitCause,
 };
 use micold_core::coordination::message::{
     AnsweredBy, MessageKind, MessageStore, NewMessage, StatePatch,
@@ -30,7 +30,9 @@ use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks
 use micold_orchestrator::coordination::board_store::{Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_calls::apply_room;
 use micold_orchestrator::coordination::decisions_store::NewDecision;
-use micold_orchestrator::coordination::holds::{guard, wakes, worker_may_act, Named, OrderedBy};
+use micold_orchestrator::coordination::holds::{
+    guard, units_at, wakes, worker_may_act, Named, OrderedBy,
+};
 use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{
     answer, serve as serve_message, settle_exited, stopped_sessions, Answers, Caller, LostWatch,
@@ -383,7 +385,12 @@ impl World {
     /// its worker: the unit and its session. The merge gate closed the unit.
     fn decided(&self, kind: DecisionKind) -> (String, String) {
         let (task, unit) = self.implementing();
-        let monitor = self.report(&unit);
+        self.decide(&task, &unit, kind);
+        (unit, format!("s-{task}"))
+    }
+
+    fn decide(&self, task: &str, unit: &str, kind: DecisionKind) {
+        let monitor = self.report(unit);
         self.read(&monitor, "h1", Ci::Passing);
         let new = NewDecision {
             id: "d1".to_owned(),
@@ -392,20 +399,19 @@ impl World {
             note: (!kind.merges()).then(|| "do it over".to_owned()),
             heads: vec![("repo".to_owned(), 12, "h1".to_owned())],
         };
-        self.change(|b| b.decide(&task, new, self.now).unwrap());
+        self.change(|b| b.decide(task, new, self.now).unwrap());
         if kind.merges() {
             self.change(|b| {
-                b.edit_decision(&task, |d| {
+                b.edit_decision(task, |d| {
                     d.decision.heads[0].result = Some(PrResult::Merged);
                 });
             });
             self.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
         }
-        let ended = !self.queue.get(&task).unwrap().unwrap().is_open();
+        let ended = !self.queue.get(task).unwrap().unwrap().is_open();
         assert_eq!(ended, kind != DecisionKind::RejectTodo);
-        let id = self.unit(&unit).record.id;
+        let id = self.unit(unit).record.id;
         self.units.set_state(&id, UnitState::Done).unwrap();
-        (unit, format!("s-{task}"))
     }
 
     fn look(&self) -> Vec<Pointer> {
@@ -1287,11 +1293,11 @@ impl World {
         self.change(|b| assert!(b.resume(task, self.now)));
     }
 
-    /// The board's part of a tick, just after `d1` was seen to take so many `workers`.
-    fn tick(&self, workers: u64) {
+    /// `d1` was seen to take so many `workers`, with so many `live` ones.
+    fn saw(&self, workers: u64, live: u64) {
         let facts = DaemonFacts {
             memory: None,
-            live_workers: 0,
+            live_workers: live,
             live_coordinators: 0,
             worker_cap: Some(workers),
             memory_floor_mib: None,
@@ -1308,6 +1314,18 @@ impl World {
             machines: [("d1".to_owned(), machine)].into(),
             ..Look::default()
         });
+    }
+
+    /// What the board makes of it.
+    fn machine(&self) -> PoolRoom {
+        let mut rooms = None;
+        self.change(|b| rooms = b.board.rooms.clone());
+        rooms.unwrap().pools[&Pool::Machine("d1".to_owned())].clone()
+    }
+
+    /// The board's part of a tick, just after `d1` was seen to take so many `workers`.
+    fn tick(&self, workers: u64) {
+        self.saw(workers, 0);
         let projects = Projects {
             fresh: true,
             ..Projects::default()
@@ -1404,6 +1422,55 @@ fn a_task_held_while_its_worker_starts_gets_its_brief_after_the_resume() {
     });
 }
 
+/// FR-005, FR-011: the same for a task that was resumed before its worker was there: it has no slot yet, so
+/// its worker does not run, and reads its brief once it has one.
+#[test]
+fn a_task_resumed_while_its_worker_starts_gets_its_brief_once_it_has_room() {
+    each(|w| {
+        let (task, unit) = w.starting();
+        w.hold(&task);
+        w.resume(&task);
+        w.link(&task, &unit);
+        assert!(w.unit(&unit).parking.brief_due);
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Working);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("stop {session}")]);
+        w.look();
+        assert!(w.fake.called().is_empty(), "it waits for room");
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        w.tick(1);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        let typed = w.looks();
+        let briefs = typed.iter().filter(|t| t.contains("do the thing"));
+        assert_eq!(briefs.count(), 1, "{typed:?}");
+        assert!(!w.unit(&unit).parking.brief_due);
+        assert!(w.looks().is_empty());
+    });
+}
+
+/// The same when it got its room before a look could stop it: the live worker reads its brief, once.
+#[test]
+fn a_worker_that_was_never_stopped_reads_the_brief_that_is_due() {
+    each(|w| {
+        let (task, unit) = w.starting();
+        w.hold(&task);
+        w.link(&task, &unit);
+        w.resume(&task);
+        w.tick(1);
+        assert_eq!(w.slot(&task), Slot::Taken);
+        w.look();
+        assert!(w.fake.called().is_empty());
+        let typed = w.looks();
+        let briefs = typed.iter().filter(|t| t.contains("do the thing"));
+        assert_eq!(briefs.count(), 1, "{typed:?}");
+        let parking = w.unit(&unit).parking;
+        assert!(!parking.brief_due && parking.at.is_none(), "{parking:?}");
+        assert!(w.looks().is_empty());
+    });
+}
+
 #[test]
 fn a_held_worker_that_is_not_stopped_is_stopped_by_a_later_look() {
     each(|w| {
@@ -1493,6 +1560,68 @@ fn a_resumed_task_whose_place_was_taken_after_the_look_frees_its_slot_again() {
     });
 }
 
+/// FR-018: the session of a unit that is over gives its place back for a moment only, and one that no task
+/// has is stopped by nobody, so no first task waits for either for ever.
+#[test]
+fn a_unit_that_is_over_is_not_leaving_for_ever() {
+    for kind in [DecisionKind::Approve, DecisionKind::RejectTodo] {
+        each(|mut w| {
+            let alone = NewUnit::new("a", "alone", "d1")
+                .unwrap()
+                .for_coordinator(CoordinatorId::new(C))
+                .with_session("s-alone");
+            let alone = w.units.start_unit(alone).unwrap().record.id;
+            w.units.set_state(&alone, UnitState::Done).unwrap();
+            w.saw(1, 1);
+            assert_eq!(w.machine().leaving, 0, "no board stops it");
+            let (unit, session) = w.decided(kind);
+            assert_eq!(w.machine().leaving, 1, "its last turn runs");
+            w.look();
+            w.look();
+            assert_eq!(w.fake.called(), [format!("stop {session}")]);
+            assert!(w.unit(&unit).is_parked());
+            assert_eq!(w.machine().leaving, 1);
+            w.now += 31;
+            let room = w.machine();
+            assert_eq!(room.leaving, 0);
+            assert_eq!(room.outside, [Outside::UserSessions].into());
+        });
+    }
+}
+
+/// FR-010: a held task that ends does not bring its dead worker back.
+#[test]
+fn a_held_task_that_ends_leaves_its_dead_worker_alone() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let monitor = w.report(&unit);
+        let id = w.unit(&unit).record.id;
+        w.units.set_state(&id, UnitState::Failed).unwrap();
+        w.hold(&task);
+        w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        assert!(!w.queue.get(&task).unwrap().unwrap().is_open());
+        let unit = w.unit(&unit);
+        assert_eq!(unit.record.state, UnitState::Failed);
+        assert!(!unit.is_parked());
+    });
+}
+
+/// FR-012: a new attempt has a new worker, which was never on hold.
+#[test]
+fn a_task_sent_back_to_todo_forgets_the_hold_of_its_last_worker() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        w.hold(&task);
+        w.resume(&task);
+        w.tick(1);
+        assert!(w.queue.get(&task).unwrap().unwrap().hold_note.is_some());
+        w.decide(&task, &unit, DecisionKind::RejectTodo);
+        let stored = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!((stored.phase_text(), stored.unit), ("todo", None));
+        assert_eq!(stored.hold_note, None);
+    });
+}
+
 /// SC-010, FR-013: a return whose machine was full keeps its slot, and a task that waits after a hold
 /// gets no place before it.
 #[test]
@@ -1537,6 +1666,18 @@ fn a_held_worker_is_not_started_by_hand() {
         w.hold(&task);
         assert_eq!(codes(&w), [Some("on_hold".into()), Some("on_hold".into())]);
         assert_eq!(refusal(&w, Named::Session("s-other")), None);
+        // Nor by drafts that are typed into the session of its location.
+        let snapshot = w.fake.snapshot.lock().unwrap().clone();
+        let at = |id: &str| {
+            let units = w.units.units().unwrap();
+            let there = units_at(&snapshot, &units, id);
+            there
+                .map(|u| u.record.id.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let mine = snapshot.sessions.iter().find(|s| s.id == session).unwrap();
+        assert_eq!(at(&mine.location_id), vec![unit.clone()]);
+        assert_eq!(at("l-other"), [""; 0]);
         w.look();
         w.look();
         w.resume(&task);
@@ -1569,6 +1710,12 @@ fn every_request_that_wakes_a_worker_names_it() {
     }
     let start = request(json!({"type": "start_worker_session", "unit": "u"}));
     assert_eq!(wakes(&start), Some(Named::Unit("u")));
+    // Its drafts are typed into the session of the location.
+    let review = request(
+        json!({"type": "send_review", "daemon": "d1", "project": "d1:a",
+        "location": "l"}),
+    );
+    assert_eq!(wakes(&review), Some(Named::Location("l")));
     for value in [
         json!({"type": "end_session", "daemon": "d1", "session": "s"}),
         json!({"type": "resume_task", "task": "t"}),

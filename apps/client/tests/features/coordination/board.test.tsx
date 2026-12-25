@@ -473,6 +473,18 @@ describe("tasks on hold and first tasks (#2956 US4)", () => {
     expect(screen.getByTestId("task-hold-mark-b")).toBeTruthy();
   });
 
+  it("keeps showing what the checks of a held task say, and no wait for room", async () => {
+    const { task, push } = await mounted();
+    const waits: NonNullable<TaskRow["waiting"]>[] = [{ cause: "checks" }, { cause: "no_checks" }, { cause: "checks_failed" }, { cause: "github_unreadable", reason: "no_token" }];
+    await push(
+      ...waits.map((waiting, i) => task(waiting.cause, "ci", i, { ...held(), waiting })),
+      task("room", "implement", 9, { ...held(), waiting: { cause: "phase", phase: "implement" } }),
+    );
+    expect(screen.getByTestId("task-wait-checks_failed")).toHaveTextContent(/The checks failed$/);
+    for (const { cause } of waits) expect(screen.getByTestId(`task-wait-${cause}`)).toBeTruthy();
+    expect(screen.queryByTestId("task-wait-room")).toBeNull();
+  });
+
   it("names what a first task lacks, and marks the holders that need a person", async () => {
     const { id, task, push } = await mounted();
     const full = [
@@ -566,6 +578,19 @@ describe("tasks on hold and first tasks (#2956 US4)", () => {
       await push(task("first", "cancelled", 3));
       expect(screen.getByTestId("run-first-gone")).toBeTruthy();
       expect(screen.getByTestId("run-first-submit")).toBeDisabled();
+    });
+
+    it("stays not enough when every place for pods is held by workers that run (all_pods_taken)", async () => {
+      const { mock, press } = await open();
+      const taker = (task: string) => ({ task, title: `Task ${task}`, project: PROJECT, coordinator: "c1", phase: "plan" as const, frees: [], pickable: true });
+      const room: FirstRoom = { task: "first", full: [{ room: { kind: "pods" }, count: 2, limit: 2, short: 1 }], takers: [taker("b"), taker("c")] };
+      jest.spyOn(mock.api.orchestrator, "getFirstRoom").mockResolvedValue(room);
+      await press("task-first-first");
+      for (const id of ["b", "c"]) {
+        await press(`run-first-pick-${id}`);
+        expect(screen.getByTestId(`run-first-pick-${id}`)).toBeChecked();
+      }
+      expect(screen.getByTestId("run-first-enough")).toHaveTextContent(/Not enough yet.*1 more/);
     });
 
     it("says who has the room when no task does", async () => {

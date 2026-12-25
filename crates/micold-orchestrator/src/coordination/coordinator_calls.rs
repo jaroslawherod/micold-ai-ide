@@ -1231,7 +1231,7 @@ async fn serve_queue(
         if let Some((unit, session)) = placed {
             if unit.parking.brief_due {
                 // It was put on hold while it started: the look at the sessions stops it, and it reads
-                // its brief after the resume (#2956 FR-031).
+                // its brief once the task was resumed and has room (#2956 FR-031).
             } else if let Err(error) = handle.block_on(directory.send_prompt(
                 &unit.daemon,
                 &session,

@@ -133,8 +133,9 @@ test (`hold_and_first.rs`), it is written first in that step.
       start; `clear_task_first`; the events `task_first` and `task_first_removed` to the coordinator (none for its own call); the audit
       entry of a hold names the task it was given for; the orders work while the coordinator is stopped (FR-026); `still_on_hold` once per coordinator when the first task ends or loses its mark; audit `task.first`,
       `task.first_removed`; scenarios in `board-scenarios.json` for `run_task_first`, `clear_task_first` and `get_first_room`, their refusals,
-      the mark `first` with what it lacks and each cause, among them `all_pods_taken` (**Plan review round 3 F2**: all places for pods held
-      by running workers, takers ticked, the dialog stays "not enough")
+      the mark `first` with what it lacks and each cause, among them `all_pods_taken` (**Plan review round 3 F2**: the shape on the wire
+      only; `board.rs` `no_worker_that_runs_makes_room_for_a_pod` proves that all places for pods held by running workers are freed by no
+      taker, `board.test.tsx` that the dialog stays "not enough" with all ticked)
 - [X] T027 [US2] Implement `run_first`, `clear_first`, `task_first`, `task_first_removed` and `still_on_hold` in orch `holds.rs`, `board.rs`; `run_task_first`, `clear_task_first`,
       `get_first_room` (read) and `TaskRow.first` in core `platform/client_api/{messages,classify}.rs`, orch `platform/ws.rs`,
       `packages/protocol/src/generated` and, with the same rules, `packages/protocol/src/mock`

@@ -8,10 +8,11 @@ use micold_core::coordination::board::{
     StartState, WaitCause,
 };
 use micold_core::coordination::briefing::{orders_paragraph, HeldTask};
+use micold_core::coordination::unit::StoredUnit;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::messages::{
-    FirstLacks, FirstRoom, FullRoom, OrderedBy as OrderedByRow, RequestBody, RoomKind,
+    FirstLacks, FirstRoom, FullRoom, OrderedBy as OrderedByRow, RequestBody, RoomKind, Snapshot,
     Taker as TakerRow, TaskFirst, TaskHold as TaskHoldRow, TaskName, TaskRow,
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
@@ -20,6 +21,7 @@ use serde_json::{json, Value};
 
 use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, judged, Projects};
+use super::board_sessions::location_of;
 use super::board_store::Loaded;
 use super::messages::{event, Pointer};
 use super::queue::{internal, loaded, one_value, phase_row, refusal, waiting, QueueEnv, Sessions};
@@ -810,6 +812,8 @@ pub enum Named<'a> {
     Session(&'a str),
     /// By its unit.
     Unit(&'a str),
+    /// By the location that it works in, which only the daemons' snapshot knows ([`units_at`]).
+    Location(&'a str),
 }
 
 /// The worker whose session `request` would start or put input into: refused while its task is on hold
@@ -823,6 +827,8 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::TerminalInput { session, .. }
         | RequestBody::AnswerPermission { session, .. } => Some(Named::Session(session)),
         RequestBody::StartWorkerSession { unit } => Some(Named::Unit(unit)),
+        // The daemon types the drafts into the session of the location, and starts it for that.
+        RequestBody::SendReview { location, .. } => Some(Named::Location(location)),
         RequestBody::Ping
         | RequestBody::ListDaemons
         | RequestBody::ListDaemonDetails
@@ -874,7 +880,6 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::GetReview { .. }
         | RequestBody::EditReview { .. }
         | RequestBody::SetReviewed { .. }
-        | RequestBody::SendReview { .. }
         | RequestBody::FileDiff { .. }
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
@@ -950,6 +955,19 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::CloseSetup { .. }
         | RequestBody::CreateWorktree { .. } => None,
     }
+}
+
+/// The units of `units` that work in `location`, by their session or, without one, by their branch.
+pub fn units_at<'u>(
+    snapshot: &'u Snapshot,
+    units: &'u [StoredUnit],
+    location: &'u str,
+) -> impl Iterator<Item = &'u StoredUnit> {
+    units.iter().filter(move |unit| {
+        let session = unit.session_id.as_deref();
+        let row = session.and_then(|id| snapshot.sessions.iter().find(|s| s.id == id));
+        location_of(snapshot, unit, row).is_some_and(|l| l.id == location)
+    })
 }
 
 /// The room that `cause` waits for, in words.
