@@ -1035,6 +1035,64 @@
         }
       }
     },
+    "workerLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory",
+        "cpu"
+      ],
+      "properties": {
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min",
+            "max"
+          ],
+          "properties": {
+            "min": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^[0-9]+(Ki|Mi|Gi|Ti|k|M|G|T)?$"
+            },
+            "max": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^[0-9]+(Ki|Mi|Gi|Ti|k|M|G|T)?$"
+            }
+          }
+        },
+        "cpu": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min",
+            "max"
+          ],
+          "properties": {
+            "min": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^([0-9]+m|[0-9]+(\\.[0-9]+)?)$"
+            },
+            "max": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^([0-9]+m|[0-9]+(\\.[0-9]+)?)$"
+            }
+          }
+        }
+      }
+    },
     "daemonTemplates": {
       "type": "object",
       "additionalProperties": {

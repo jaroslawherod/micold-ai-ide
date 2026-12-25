@@ -54,6 +54,8 @@ settings.
 | `listener.replicas` | `2` | a Lease picks the one replica that reconciles |
 | `listener.caSecret` | `""` | Secret with `ca.crt`; empty uses `orchestrator.ca.secret` |
 | `daemonTemplates.<name>` | `default` | one `DaemonTemplate` per entry |
+| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project's own value may give its workers; in every template. A changed limit restarts nothing |
+| `workerLimits.cpu.min` / `max` | `500m` / `8` | the same for the processor |
 
 A template sets the image, the CPU and memory of each role (`coordinator`, `worker`), the
 volume (`storage.size`, `storage.className`, `storage.retention`), the sign-in Secrets a pod may

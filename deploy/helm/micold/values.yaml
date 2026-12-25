@@ -104,6 +104,13 @@ daemonTemplates:
     # Instances of this template that roll out a template change at once (#2794); the rest wait.
     rolloutConcurrency: 1
 
+# The smallest and the largest memory and CPU a project may give its workers (#2996); written into every DaemonTemplate.
+# A project's own value outside them is cut to the nearest one, unless a user confirmed it above the largest. A changed
+# limit restarts nothing.
+workerLimits:
+  memory: {min: 1Gi, max: 12Gi}
+  cpu: {min: 500m, max: "8"}
+
 orchestrator:
   # 1, or 0 only while the local stack restores a database (#2657 M4): an orchestrator started on
   # the new, empty database deletes every token value file whose row is not there yet.

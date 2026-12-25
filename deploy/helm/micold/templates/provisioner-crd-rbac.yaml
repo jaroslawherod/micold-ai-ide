@@ -1,6 +1,6 @@
 {{- /*
 #2689 FR-011: backend crd. The orchestrator's provisioner ServiceAccount creates and deletes
-DaemonInstance objects and reads DaemonTemplates and the listener Lease; no pods, PVCs or secrets.
+DaemonInstance objects, writes the projects' WorkerSettings (#2996), and reads DaemonTemplates and the listener Lease; no pods, PVCs or secrets.
 Sessions namespace only, no ClusterRole.
 */}}
 {{- if include "micold.crdBackend" . }}
@@ -19,6 +19,9 @@ rules:
   - apiGroups: ["micold.dev"]
     resources: ["daemontemplates"]
     verbs: ["get", "list"]
+  - apiGroups: ["micold.dev"]
+    resources: ["workersettings"]
+    verbs: ["get", "list", "create", "patch", "delete"]
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     verbs: ["get"]
