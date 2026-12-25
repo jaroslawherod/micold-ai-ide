@@ -616,6 +616,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const tell = (id: SessionId, e: TranscriptEvent) => {
     for (const cb of [...(followers.get(id) ?? [])]) cb(e);
   };
+  /** The connection is gone: each open transcript hears it, as the real client tells it. */
+  const lose = (s: ConnectionState) => {
+    for (const id of [...followers.keys()]) tell(id, { type: "disconnected" });
+    setConnection(s);
+  };
   const echo = (data: Uint8Array) => new TextEncoder().encode(new TextDecoder().decode(data).replace(/\r/g, "\r\n"));
 
   const setConnection = (s: ConnectionState) => {
@@ -1967,8 +1972,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
       session = null;
       for (const cb of lostListeners) cb();
     },
-    dropConnection: () => setConnection({ kind: "reconnecting", attempt: connection.kind === "reconnecting" ? connection.attempt + 1 : 1 }),
-    goOffline: () => setConnection({ kind: "offline" }),
+    dropConnection: () => lose({ kind: "reconnecting", attempt: connection.kind === "reconnecting" ? connection.attempt + 1 : 1 }),
+    goOffline: () => lose({ kind: "offline" }),
     restoreConnection: () => setConnection({ kind: "connected" }),
     setRole: (next) => {
       role = next;
