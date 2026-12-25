@@ -653,17 +653,8 @@ fn pointers(stand: &Stand, office: &Office) -> usize {
     lines.iter().filter(pointer).count()
 }
 
-/// US5.3, FR-025: the loss of the coordinator's pod touches no worker; the briefing of the new
-/// session lists it as running, and what it reports reaches that session.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_lost_coordinator_is_briefed_on_the_workers_that_go_on() {
-    let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let (row, _) = stand.at_work(&office).await;
-    let before = stand.unit(&row).await;
-    let (pods, starts) = (
-        stand.pods_of_workers(&office),
-        crate::structured::starts(&stand.worktree(&row)),
-    );
+/// The coordinator's pod is lost and replaced: the new session, and what it is told first.
+async fn replaced(stand: &Stand, office: &Office) -> (Office, String) {
     stand.listener.kill(&office.daemon);
     stand.goes_offline(&office.daemon).await;
     let runtime = async || stand.runtime(&office.coordinator).await;
@@ -690,6 +681,47 @@ async fn a_lost_coordinator_is_briefed_on_the_workers_that_go_on() {
     })
     .await;
     let text = briefed();
+    (anew, text)
+}
+
+/// #2995 FR-037: a coordinator whose new session starts after its worker was cut off is told so in the
+/// briefing, whatever became of the event.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_session_is_briefed_on_the_worker_that_was_cut_off() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let row = stand.worker_when("it has its brief", |w| w.briefed).await;
+    until("it is in its turn", async || stand.in_turn(&row)).await;
+    let session = stand.session(&row).await.parse().unwrap();
+    crate::ws_stateless_restart::leave_conversation(&stand.worktree(&row), session);
+    stand.goes_away(&row).await;
+    stand.listener.revive(row.instance.as_ref().unwrap()).await;
+    until("it is marked", async || {
+        stand.task(&office, &task).await["worker"]["interrupted"] == true
+    })
+    .await;
+    let (_, text) = replaced(&stand, &office).await;
+    let line = format!(
+        "in worktree {}, attempt 1: a restart cut off its last turn; send it on with send_session_input",
+        row.worktree
+    );
+    assert!(text.contains(&line), "{text}");
+}
+
+/// US5.3, FR-025: the loss of the coordinator's pod touches no worker; the briefing of the new
+/// session lists it as running, and what it reports reaches that session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_coordinator_is_briefed_on_the_workers_that_go_on() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    let before = stand.unit(&row).await;
+    let (pods, starts) = (
+        stand.pods_of_workers(&office),
+        crate::structured::starts(&stand.worktree(&row)),
+    );
+    let (anew, text) = replaced(&stand, &office).await;
     let running = text.split_once("These units are running").expect(&text).1;
     let line = format!("in worktree {}, attempt 1", row.worktree);
     assert!(running.contains(&line), "{text}");

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use micold_core::platform::clock::Uptime;
-use micold_core::platform::protocol::messages::WireLifecycle;
+use micold_core::platform::protocol::messages::{ActivitySignal, WireLifecycle};
 use micold_core::platform::settings::FakeSettingsStore;
 use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLocation, TerminalMode, RESTART_STABLE_AFTER,
@@ -179,6 +179,9 @@ fn a_respawn_after_a_crash_in_a_turn_marks_the_session() {
 
     let session = state.sessions_for(project.path()).remove(0);
     assert!(session.interrupted_at.is_some(), "its turn was cut off");
+    let mut listed = state.catalog_snapshot().projects.remove(0).sessions;
+    let activity = listed.remove(0).activity;
+    assert_eq!(activity, ActivitySignal::Unknown, "it is in no turn");
     state.live_session(id).unwrap().kill().expect("kill");
 }
 

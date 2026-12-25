@@ -63,7 +63,7 @@ async fn stack() -> (Api, LinkedDaemon, PathBuf, tempfile::TempDir) {
     (api, daemon, data, dir)
 }
 
-async fn create(ws: &mut Ws, id: u64, name: &str, projects: &[&str]) -> String {
+pub(crate) async fn create(ws: &mut Ws, id: u64, name: &str, projects: &[&str]) -> String {
     let made = ws
         .ask(json!({"id":id,"type":"create_coordinator","name":name,"projects":projects}))
         .await;
@@ -71,7 +71,7 @@ async fn create(ws: &mut Ws, id: u64, name: &str, projects: &[&str]) -> String {
     made["coordinator"]["id"].as_str().unwrap().to_owned()
 }
 
-async fn start(ws: &mut Ws, id: u64, coordinator: &str, daemon: &str) -> Value {
+pub(crate) async fn start(ws: &mut Ws, id: u64, coordinator: &str, daemon: &str) -> Value {
     ws.ask(
         json!({"id":id,"type":"start_coordinator_session","coordinator":coordinator,
         "daemon":daemon}),
@@ -97,7 +97,7 @@ fn refused(reply: &Value, reason: &str) {
     assert_eq!(reply["reason"], reason, "{reply}");
 }
 
-fn area_of(data: &Path, coordinator: &str) -> StateArea {
+pub(crate) fn area_of(data: &Path, coordinator: &str) -> StateArea {
     StateArea::at(data, coordinator).unwrap()
 }
 

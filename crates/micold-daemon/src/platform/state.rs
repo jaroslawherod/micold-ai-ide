@@ -529,6 +529,12 @@ impl Inner {
     fn note_process_started(&mut self, id: SessionId) {
         if self.catalog.process_started(id, unix_secs()) {
             tracing::info!(session = %id.0, "the session's process was replaced in a turn");
+            // The new process is in no turn, and no hook will say that the old one's is over.
+            if let Some(live) = self.sessions.get_mut(&id) {
+                live.activity = Activity::new();
+                live.turn = TurnClock::default();
+                live.state_since = unix_secs();
+            }
             self.write_soon();
         }
     }
@@ -841,7 +847,7 @@ struct LiveSession {
     last_active: micold_core::platform::clock::Uptime,
     /// Since when `activity` and the pause on the user are what they are, in Unix seconds
     /// (BUG-2995): what tells one spell of a session from the next. Input and output do not move
-    /// it, nor does a shell tab or a respawn.
+    /// it, nor does a shell tab or a respawn between two turns.
     state_since: i64,
 }
 
