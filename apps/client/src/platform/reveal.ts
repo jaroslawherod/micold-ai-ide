@@ -15,7 +15,8 @@ function isScrollList(el: Measurable): boolean {
 
 /**
  * Scrolls the list a row is in so the row is inside its window, where the platform can (the web); elsewhere
- * nothing happens. Only that list moves: `scrollIntoView` would scroll the page behind the dialog too.
+ * nothing happens. Whole pixels: a browser rounds a scroll offset, which could leave the row's edge out.
+ * Only that list moves: `scrollIntoView` would scroll the page behind the dialog too.
  */
 export function reveal(el: Measurable | null): void {
   let list = el?.parentElement;
@@ -25,6 +26,6 @@ export function reveal(el: Measurable | null): void {
   if (!list || !row || !port) return;
   const above = row.top - port.top;
   const below = row.bottom - port.bottom;
-  if (above < 0) list.scrollTop = (list.scrollTop ?? 0) + above;
-  else if (below > 0) list.scrollTop = (list.scrollTop ?? 0) + below;
+  if (above < 0) list.scrollTop = (list.scrollTop ?? 0) + Math.floor(above);
+  else if (below > 0) list.scrollTop = (list.scrollTop ?? 0) + Math.ceil(below);
 }

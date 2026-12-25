@@ -152,7 +152,7 @@ describe("composer layout", () => {
       // The box is 104 px high: what a low view has less gets the notes cut, not the box.
       await boxWidth(700);
       await viewHeight(170);
-      expect(styleOf("composer-notes").minHeight).toBe(170 - 5 - 104 - 5);
+      expect(styleOf("composer-notes").minHeight).toBe(170 - 5 - 104 - 5 - 1);
       await viewHeight(80);
       expect(styleOf("composer-notes").minHeight).toBe(0);
     });

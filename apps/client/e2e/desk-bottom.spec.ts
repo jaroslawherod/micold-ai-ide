@@ -455,7 +455,7 @@ for (const size of [WIDE, { width: 1920, height: 1080 }, PHONE])
   test(`E13 the message box fills its pane, the text keeps its reading width, at ${size.width}x${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     await desk(page);
-    const filled = async (pane: string) => {
+    const filled = async (pane: string, padding = 30) => {
       const view = await box(page.getByTestId("transcript-view"));
       const around = await box(page.getByTestId(pane));
       for (const id of ["composer-notes", "composer-box"]) {
@@ -463,8 +463,8 @@ for (const size of [WIDE, { width: 1920, height: 1080 }, PHONE])
         expect(Math.abs(at.x - view.x), id).toBeLessThanOrEqual(1);
         expect(Math.abs(at.width - view.width), id).toBeLessThanOrEqual(1);
       }
-      // The pane less its padding, 15 px at each side.
-      expect(Math.abs(view.width - (around.width - 30))).toBeLessThanOrEqual(1);
+      // The pane less its padding, on the desk 15 px at each side.
+      expect(Math.abs(view.width - (around.width - padding))).toBeLessThanOrEqual(1);
       expect(await page.getByTestId("transcript-scroll").evaluate((n) => n.firstElementChild!.getBoundingClientRect().width)).toBeLessThanOrEqual(720);
       return view.width;
     };
@@ -480,11 +480,16 @@ for (const size of [WIDE, { width: 1920, height: 1080 }, PHONE])
     await expect(page.getByTestId("child-transcript")).toBeVisible();
     await filled("child-transcript");
     await openAllSessions(page);
-    await page.getByTestId("overview-session").first().click();
+    // The first one of the tree is an agent session; the coordinator's own.
+    if (phone(page)) await openMenu(page);
+    else await page.getByTestId("nav-toggle").click();
+    await page.getByTestId("session-row").first().click();
+    await expect(field(page)).toHaveAttribute("placeholder", "Tell alpha what to do next…");
     await expect(page.getByTestId("composer-box")).toBeVisible();
-    const view = await box(page.getByTestId("transcript-view"));
-    expect(Math.abs((await box(page.getByTestId("composer-box"))).width - view.width)).toBeLessThanOrEqual(1);
-    expect(Math.abs(view.width - ((await box(page.getByTestId("content-pane"))).width - 30))).toBeLessThanOrEqual(11);
+    await filled("session-content", 0);
+    // The page's own padding: 20 px at each side, on a phone 10.
+    const pane = await box(page.getByTestId("content-pane"));
+    expect(pane.width - (await box(page.getByTestId("composer-box"))).width).toBeLessThanOrEqual(42);
   });
 
 test("E14 a full desk in a low window keeps the whole message box in view", async ({ page }) => {

@@ -59,8 +59,14 @@ export function Tooltip({ title, children, press = false, fit = false }: Tooltip
   const [shown, setShown] = useState(false);
   const [box, setBox] = useState<Box | null>(null);
   const [tip, setTip] = useState({ width: 0, height: 0 });
-  // Kept by a press: neither the pointer nor the focus leaving takes it.
+  // Kept by a press: neither the pointer nor the focus leaving takes it. The ref beside it is for the leaving,
+  // whose handler react-native-web keeps from when the pointer came.
   const [kept, setKept] = useState(false);
+  const keeps = useRef(false);
+  const keep = (on: boolean) => {
+    keeps.current = on;
+    setKept(on);
+  };
   useEffect(() => () => clearTimeout(timer.current), []);
   const show = () => {
     clearTimeout(timer.current);
@@ -72,10 +78,10 @@ export function Tooltip({ title, children, press = false, fit = false }: Tooltip
     setShown(false);
   };
   const leave = () => {
-    if (!kept) hide();
+    if (!keeps.current) hide();
   };
   const release = () => {
-    setKept(false);
+    keep(false);
     hide();
   };
   const entry = useRef<OverlayEntry>({ onDismiss: release });
@@ -104,13 +110,13 @@ export function Tooltip({ title, children, press = false, fit = false }: Tooltip
     onBlur: chain(p.onBlur, leave),
     onLongPress: chain(p.onLongPress, () => {
       show();
-      if (!kept) timer.current = setTimeout(hide, TOUCH_SHOW_MS);
+      if (!keeps.current) timer.current = setTimeout(hide, TOUCH_SHOW_MS);
     }),
     ...(press
       ? {
           onPress: chain(p.onPress, () => {
-            if (kept) return release();
-            setKept(true);
+            if (keeps.current) return release();
+            keep(true);
             show();
           }),
         }

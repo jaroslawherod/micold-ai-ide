@@ -52,6 +52,8 @@ const NO_ENTRIES: readonly ContentEntry[] = [];
 const NO_PICTURES: Picture[] = [];
 /** Between the notes and the box. */
 const GAP = spacing.xs;
+/** So much more than the box that a browser rounds the box's own share to nothing. */
+const NOTES_SHRINK = 1_000_000;
 
 export interface ComposerProps {
   daemon: DaemonId;
@@ -134,9 +136,10 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const { width: windowWidth } = useWindowDimensions();
   const [box, setBox] = useState<{ width: number; height: number } | undefined>(undefined);
   const wide = (box?.width ?? windowWidth) >= COMPOSER_ROW_MIN;
-  // The notes keep their least height as long as the box has its own, and take at most a share of the room.
+  // The notes keep their least height as long as the box has its own (a reported height is rounded: 1 px less),
+  // and take at most a share of the room.
   const [notesHeight, setNotesHeight] = useState(0);
-  const least = Math.max(0, Math.min(notesHeight, COMPOSER_NOTES_MIN, room === undefined || !box ? Infinity : room - box.height - GAP));
+  const least = Math.max(0, Math.min(notesHeight, COMPOSER_NOTES_MIN, room === undefined || !box ? Infinity : room - box.height - GAP - 1));
   const most = room === undefined ? undefined : Math.max(least, room * COMPOSER_NOTES_MAX_SHARE);
   const [highlight, setHighlight] = useState(0);
   // Escape closes the list for the text it was pressed on; typing opens it again.
@@ -312,7 +315,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
           testID="composer-notes"
           onContentSizeChange={(_, height) => setNotesHeight(height)}
           onLayout={() => reveal(latest.current)}
-          style={{ flexGrow: 0, flexShrink: 1000, minHeight: least, maxHeight: most }}
+          style={{ flexGrow: 0, flexShrink: NOTES_SHRINK, minHeight: least, maxHeight: most }}
           contentContainerStyle={{ gap: spacing.xs }}
         >
           {failure ? (
