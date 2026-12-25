@@ -91,6 +91,12 @@ dir = "{{config_root}}"
 run = "scripts/local-stack/local-stack-link.sh --url"
 tools = { kubectl = "1.37.2" }
 
+[tasks.local-stack-policy]
+description = "Tell whether the daemon pods of the running local stack are restricted on the network: the policy is tried with `helm test`. Exit 1 with a warning when they are not, or when the check did not work; the owner's choice is network-policy.yaml in MICOLD_LOCAL_DATA_DIR (#3015)"
+dir = "{{config_root}}"
+run = "scripts/local-stack/local-stack-policy.sh"
+tools = { helm = "4.3.2" }
+
 [tasks.local-stack-down]
 description = "Delete the kind cluster micold-local of `mise run local-stack`; its data in MICOLD_LOCAL_DATA_DIR stays, so the next run starts from it. Exit 0 when there is no cluster (#2071)"
 dir = "{{config_root}}"

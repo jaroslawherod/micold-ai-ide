@@ -9,6 +9,7 @@ S2|local-a|local-stack-kind.test.sh: kind mode with stub tools
 S3|local-a|local-stack-probe.test.sh
 S4|local-a|dockerfile-web.test.sh
 L01|local-a|up on a new cluster reaches the summary within 300 s (SC-004); the fresh baseline
+L26|local-a|the start says that daemon pods are restricted (checked); with the policy deleted the check warns and exits 1; the rerun of L08 puts it back (#3015)
 L02|local-a|probe: link sign-in, list_sessions answered, web root 200 within 120 s
 L06|local-a|the session probe against a provisioned daemon pod: the real claude, the worktree-session-push flow, the client API, permission modes, a daemon restart restores the session (#2838)
 L07|local-a|state survives the orchestrator, web and database pod deletes (the marker row), and the ports the node publishes on 127.0.0.1 answer after them with no port forward (BUG-2925)

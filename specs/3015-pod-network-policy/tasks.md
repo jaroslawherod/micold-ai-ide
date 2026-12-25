@@ -112,13 +112,13 @@ when the test failed.
 
 **Independent test**: a start prints the check's success; the owner's file changes the choice and `git status` stays clean.
 
-- [ ] T017 [US5] Red cases: `scripts/tests/chart-local.test.sh` (the overlay turns the policy on, nothing else differs),
+- [X] T017 [US5] Red cases: `scripts/tests/chart-local.test.sh` (the overlay turns the policy on, nothing else differs),
   `helmfile.test.sh` (the owner's `networkPolicyFile` over `local/micold.yaml`, fake GitHub entry after the owner's),
   `local-stack-kind.test.sh` (file allowed before the first start, never written, path passed; an invalid file stops the start and leaves
   the running stack; check after the listener, status ignored, its line last; the four lines and exits of
   [contracts/local-stack.md](contracts/local-stack.md), `NOT RESTRICTED: a daemon pod` told apart with a stand-in output that holds the
   NOTES' command; off skips the check), `local-stack-docs.test.sh` (command and file named).
-- [ ] T018 [US5] `deploy/environments/local/micold.yaml`, `deploy/helmfile.yaml.gotmpl` (`networkPolicyFile`),
+- [X] T018 [US5] `deploy/environments/local/micold.yaml`, `deploy/helmfile.yaml.gotmpl` (`networkPolicyFile`),
   `scripts/local-stack/local-stack-policy.sh` (new; reads `helm get values -a`), `scripts/local-stack/local-stack-kind.sh` (path, the
   exemption of `network-policy.yaml` in the look at a directory without `layout`, the call at the end), task `local-stack-policy` in
   `mise.toml`; row L26 in `scripts/e2e/e2e-kind-local.sh` part a (first start printed the success; policy deleted, the script warns; the

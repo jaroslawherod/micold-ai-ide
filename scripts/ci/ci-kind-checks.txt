@@ -221,6 +221,7 @@ pr|e2e-kind-local.sh|L22
 pr|e2e-kind-local.sh|L23
 pr|e2e-kind-local.sh|L24
 pr|e2e-kind-local.sh|L25
+pr|e2e-kind-local.sh|L26
 
 # #2915: a pod for each worker. All of it is in the full set: its twins drive the real orchestrator and real daemons, and only the
 # scheduler, the quota and the volumes are the cluster's.
