@@ -29,11 +29,12 @@ way of passing the configuration".
 - **Custom resource**: an object of the `micold.dev` kinds in the cluster. Today a *DaemonTemplate* says what pods are made of and a
   *DaemonInstance* is one wanted daemon; the *listener* turns both into pods (#2689, #2794).
 - **Proposal**: a coordinator's request to change one worker setting of one project. It is *open* until it is confirmed,
-  declined, withdrawn or outdated.
+  declined, withdrawn, outdated or *replaced* by a newer one for the same setting.
 - **Evidence record**: a failure or a high use that the runtime measured on a worker of the project, with its time and the value it was
   measured under, for example an out-of-memory kill at 6 GiB. It belongs to the project and outlives the worker (FR-040).
 - **Evidence**: the evidence record that a proposal names.
-- **Limits**: the smallest and largest memory and CPU a proposal may ask for, set by the administrator of the installation.
+- **Limits**: the smallest and largest memory and CPU of a worker, set by the administrator of the installation. A proposal may go above the
+  largest only as an *above-limit proposal*, which says so to the user (FR-018). An *above-limit value* is one the user confirmed that way.
 - **Start of a worker's environment**: a pod is made for the worker, or the container restarts inside the pod it has. Both begin
   without what an earlier start left outside the volume.
 - **Start-up script**: a script that runs at every start of a worker's environment, before the worker's session. It is not a
@@ -58,8 +59,27 @@ way of passing the configuration".
   default, and interrupts their sessions (`docs/user-guide/daemon-templates.md`, *Template changes*).
 - A question for the user stands above the transcript under **Chat** and under **Needs you**, and is answered in place. The one about
   checks that failed too often can be answered by the user only; what is typed to the coordinator is no answer to it.
-- A coordinator can choose the model and effort of a session it creates (`create_session`, `create_worktree`).
+- A coordinator can choose the model and effort of a session it creates (`create_session`, `create_worktree`), without a confirmation.
 - A project has one harness repository, whose instructions, skills, hooks and MCP servers its workers use (#2778 FR-090 to FR-097).
+
+## Clarifications
+
+### Session 2026-12-25
+
+- Q: May a coordinator still choose the model and effort of each worker it starts without asking? → A: Yes, as today, while the project has no
+  confirmed value for that setting. Once it has one, using another waits for the user's confirmation. _(provisional: the recommended option of the
+  card shown to the user on 2026-12-25, not answered yet)_ Effect: FR-020, US4.5.
+- Q: What waits for the confirmation when a coordinator wants another model or effort than the project value for one worker? → A: A proposal to change
+  the project value. The start with the other choice is refused; there is no value for one worker only.
+  _(agent-resolved: spec.md#Out of scope, FR-037; provisional with the answer above)_ Effect: FR-020.
+- Q: What happens to an open proposal when a newer one for the same setting arrives? → A: The newer one replaces it, whichever coordinator of the project made it.
+  An answer to the replaced one changes nothing. _(agent-resolved: design doc shown to the user, "One open proposal per setting; a newer one replaces
+  it")_ Effect: US3.2, US3.9, FR-011, FR-015, FR-016, FR-033.
+- Q: Can a value above the administrator's largest limit be proposed? → A: Yes. The user is shown that it is above the limit and can confirm it. The
+  limit itself does not change, and the doubling rule and the smallest limit still refuse. _(agent-resolved: design doc shown to the user, row "Anything
+  above a limit: You")_ Effect: US2.5, US2.8, FR-018, FR-019.
+- Q: Is an above-limit value cut to the limit later? → A: Not by the limit it was confirmed against, nor by a higher one. When the administrator lowers the limit after the
+  confirmation, the newer act counts and the value is cut, as any other. _(agent-resolved: spec.md#FR-019)_ Effect: FR-019, FR-032.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -107,12 +127,14 @@ and assert the new limit on the worker's next pod and that the conversation resu
    restarted; the next pod made for it has 12 GiB.
 4. **Given** a confirmed value, **When** a worker's pod, the listener or the orchestrator restarts, or every worker of the project is
    done and its instance removed, **Then** the value is still in a custom resource and the next worker pod has it.
-5. **Given** a limit of 12 GiB, **When** the coordinator proposes 16 GiB, or more than double the current value, **Then** the
+5. **Given** a value of 6 GiB, **When** the coordinator proposes more than 12 GiB (more than double), or less than the smallest limit, **Then** the
    proposal is refused at once with the allowed range, and the user is not asked.
 6. **Given** a project whose workers never used more than 90% of their memory and had no out-of-memory kill, **When** the
    coordinator proposes more memory on its own, **Then** it is refused for want of evidence.
 7. **Given** a worker that was busy when 12 GiB was confirmed and so still runs with 6 GiB, **When** it is killed for want of memory
    later, **Then** it starts again with 12 GiB without another proposal, with its files, and resumes its conversation.
+8. **Given** a largest limit of 12 GiB and a worker that ran out of memory at 12 GiB, **When** the coordinator proposes 16 GiB, **Then** the proposal is open and says that
+   16 GiB is above the administrator's limit of 12 GiB; **When** the user confirms it, **Then** the next worker pod has 16 GiB and the limit is still 12 GiB.
 
 ---
 
@@ -129,8 +151,8 @@ another and revert it.
 **Acceptance Scenarios**:
 
 1. **Given** an open proposal, **When** days pass or the orchestrator restarts, **Then** it is still open and nothing has changed.
-2. **Given** an open proposal, **When** any coordinator proposes a change to the same setting of the same project, **Then** it is
-   refused, naming the open proposal.
+2. **Given** an open proposal, **When** any coordinator of the project makes another one for the same setting that is not refused, **Then** the newer one stands in its
+   place, one proposal is open, and nothing else has changed.
 3. **Given** a declined proposal, **When** the coordinator proposes the same change again without new evidence, **Then** it is
    refused; **When** a worker has run out of memory again since, **Then** it is accepted.
 4. **Given** confirmed changes, **When** the user opens the project's worker settings, **Then** each change is listed with the old
@@ -142,6 +164,8 @@ another and revert it.
    no agent tool does that, and words typed to the coordinator are no confirmation.
 8. **Given** an open proposal, **When** the user confirms or declines it, **Then** they do so in the chat or under **Needs you**, in place, as
    for a question; no dialog opens, before or after.
+9. **Given** a user who reads a proposal for 10 GiB, **When** a newer one for 12 GiB replaces it and the user then presses *Confirm* on the one for 10 GiB,
+   **Then** nothing changes, and the user is told that it was replaced and sees the newer one.
 
 ---
 
@@ -159,6 +183,8 @@ The coordinator sees that workers use all their CPU, or that a task type fails w
 2. **Given** a confirmed model and effort, **When** a worker is started without a choice of its own, **Then** its session has them.
 3. **Given** a model the worker's CLI does not accept, **When** it is proposed, **Then** the proposal is refused, naming it.
 4. **Given** a worker with a conversation, **When** a model change is confirmed, **Then** its conversation keeps its model.
+5. **Given** a project without a confirmed model, **When** the coordinator starts a worker with a model it chose, **Then** it starts at once, without a
+   confirmation; **Given** a confirmed model, **When** it starts one with another model, **Then** no worker starts and it is told to propose the change.
 
 ---
 
@@ -231,12 +257,17 @@ repository file changed.
   its board item is BLOCKED with that cause and not as unreachable,
   the coordinator is told once, and the user can revert the change, which then applies to that waiting worker.
 - **Two people answer at once**: the first answer counts; the second is told who answered and how.
-- **The value or a limit changed while a proposal was open** (a revert, a new limit, another template value): a proposal whose
-  old value or allowed range no longer holds becomes outdated, cannot be confirmed, and the coordinator is told.
-- **An administrator lowers a limit below a value in force**: the next worker pod gets the limit, and the settings say so.
-- **The template's own value is above the limit**: it stays in force; no raise can be proposed.
-- **Two coordinators share a project**: the settings belong to the project and apply to the workers of both. The proposal says so,
-  and there is one open proposal per setting for the project.
+- **The value or a limit changed while a proposal was open** (a revert, a new limit, another template value): a proposal whose old value no longer holds,
+  or whose value is above a limit that was lowered or below one that was raised meanwhile, becomes outdated, cannot be confirmed, and the coordinator is told.
+- **An administrator lowers a limit below a value in force**: the next worker pod gets the limit, and the settings say so. This holds for an
+  above-limit value too, because the administrator's act is the newer one.
+- **The template's own value is above the limit**: it stays in force; any raise is an above-limit proposal.
+- **A newer proposal is refused**: the open one stays as it is.
+- **The user confirms while a newer proposal arrives**: whichever is stored first counts. Either the older one is confirmed and the newer one is checked
+  against the new value, or it is replaced and the confirmation changes nothing.
+- **The coordinator whose newer proposal replaced another withdraws it**: the replaced one does not come back.
+- **Two coordinators share a project**: the settings belong to the project and apply to the workers of both. The proposal says so. There is one open proposal per
+  setting for the project, so one coordinator's newer proposal replaces the other's, which is told.
 - **The coordinator is removed, or loses the project**: its open proposals there are withdrawn; confirmed values and the list stay.
 - **The project is removed**: its values, with what holds them in the cluster, and its open proposals go with it; the audit log stays.
 - **The coordinator is down when a worker dies**: the message waits and is delivered once when it is back.
@@ -286,15 +317,19 @@ width, by keyboard and with a screen reader. An answer given in one window shows
   agent tool or message MUST be able to confirm or decline: unlike a worker's question, a proposal MUST NOT be answerable by the coordinator
   (#2778 FR-031, FR-033), and what a user types to the coordinator in the chat MUST NOT count as an answer.
 - **FR-009**: An open proposal MUST show the project, the setting, the old and the new value, the reason, the evidence, the
-  coordinator, the time, which workers it affects and whether one is started again for it. Texts (script, instructions, skill, hook, MCP
+  coordinator, the time, which workers it affects, whether one is started again for it, that it is above the administrator's limit with that limit (FR-018), and
+  the value of the open proposal it replaced. Texts (script, instructions, skill, hook, MCP
   server) MUST be shown whole and as a difference from the current one. The reason and texts are shown as plain text; a long text
   folds out in place.
 - **FR-010**: An open proposal MUST appear and be answered as a question for the user is: above the transcript in the coordinator's chat and
   under **Needs you**, with the options *Confirm* and *Decline* and an optional note, in the counts of waiting questions, and with the one
   notification a new question gives. A note without an option is no answer. There MUST be no dialog and no confirm card of
   another kind, also not as a second step. It MUST stay open without a time limit and over any restart. An answer in one place MUST close it in all.
-- **FR-011**: There MUST be at most one open proposal per setting and project, also with calls at the same moment. A second MUST be
-  refused, naming the open one. The coordinator that made a proposal MUST be able to withdraw it.
+- **FR-011**: There MUST be at most one open proposal per setting and project, also with calls at the same moment. A newer proposal that passes every check
+  MUST replace the open one, whichever coordinator made it, and is a new question to the user (FR-010); a refused one MUST leave the open one as it is. A
+  replaced proposal is closed: it leaves every place it is shown in as open, MUST NOT come back, and an answer to it MUST change nothing and MUST NOT count for the newer one. A
+  proposal with the same value, reason and evidence as the open one of the same coordinator MUST NOT replace it: the answer names the open one.
+  The coordinator that made a proposal MUST be able to withdraw it.
 - **FR-012**: After a decline, a proposal for the same setting and project that asks for the same value, or for memory and CPU a value
   in the same direction, MUST be refused unless it names evidence whose last time is after the decline, or FR-014 applies. For settings other
   than memory and CPU, evidence is any failure in the project's evidence records (FR-040).
@@ -306,26 +341,32 @@ width, by keyboard and with a screen reader. An answer given in one window shows
   setting and since the last decline, and the proposal MUST then say "The coordinator says that you asked for this; no measurement
   supports it". The confirmation is needed all the same.
 - **FR-015**: The coordinator MUST get one message when its proposal is confirmed, declined (with the user's optional note of up to
-  2,000 characters) or outdated.
-- **FR-016**: A proposal MUST be checked again when it is confirmed. If its old value, the limits or the setting's rules no longer
-  allow it, it MUST become outdated and change nothing. The first answer wins; a later one is told who answered and how. A confirmation MUST
+  2,000 characters), outdated, or replaced by another coordinator's proposal.
+- **FR-016**: A proposal MUST be checked again when it is confirmed. If its old value or the setting's rules no longer
+  allow it, or a limit was changed so that its value is now below the smallest, or was lowered while its value is above the largest, it MUST become outdated and change
+  nothing. The first answer wins; a later one is told who answered and how, and an answer to a replaced proposal is told that and shown the newer one. A confirmation MUST
   count only once the value is in its custom resource; when that cannot be written, the user is told and the proposal stays open.
 
 **Limits**
 
 - **FR-017**: The administrator MUST be able to set the smallest and largest memory and CPU of worker proposals in the Helm values of the
   installation. The defaults MUST be 1 to 12 GiB and 0.5 to 8 cores. No tool or page MUST change them.
-- **FR-018**: A proposal outside these limits, or that raises memory or CPU to more than double the value in force, MUST be refused
-  with the allowed range.
-- **FR-019**: A project value above a limit that was lowered later MUST be cut to the limit for the next worker pod, and the project's
-  worker settings and the diagnostics MUST say so. The same holds for a value outside the limits that was written in the cluster.
+- **FR-018**: A proposal below the smallest limit, or that raises memory or CPU to more than double the value in force, MUST be refused
+  with the allowed range. One above the largest limit MUST be accepted as an above-limit proposal when every other rule allows it: it needs the same evidence
+  (FR-013, FR-014), MUST say "Above the administrator's limit of <limit>", and is confirmed like any other. Confirming it MUST NOT change the limit, and
+  the next proposal above the limit MUST say so again.
+- **FR-019**: A project value outside the limits MUST be cut to the nearest limit for the next worker pod, and the project's worker settings and the diagnostics MUST
+  say so. There is one exception: an above-limit value MUST stay in force uncut while the largest limit is not lower than the one it was confirmed against, and they
+  MUST show it as above the limit. That it is one, and against which limit, MUST be kept with the value in the custom resource (FR-026). So a value is cut when the administrator lowers the limit
+  after the confirmation, and when it was written in the cluster without that mark.
 
 **What can be proposed**
 
 - **FR-020**: Memory, CPU, model and effort MUST be possible settings. A model or effort that the worker's CLI does not accept MUST be
-  refused. A model or effort chosen at the start of one worker goes before the project value.
-  [NEEDS CLARIFICATION: Today a coordinator picks the model and effort of each worker it starts without asking. Does that stay free,
-  or must a choice that differs from the project value be confirmed too, as "Coordinator should ask about any worker change" may mean?]
+  refused. While the project has no project value for the model, a coordinator MAY choose the model of each worker it starts, as today, without a confirmation. Once
+  it has one, a worker's start with another model MUST be refused, naming the project value and that a change can be proposed; no worker is started by that call.
+  Without a choice the worker gets the project value. The same holds for effort, on its own. An open proposal is no project value. Workers already running keep what they have (FR-027).
+  *Provisional*: the user has not answered this question yet (*Clarifications*).
 - **FR-021**: The start-up script MUST be a setting of up to 64 KiB. It MUST run at every start of a worker's environment, also when
   the container restarts inside the same pod, before the session starts or resumes, with the worker's rights and no more, for at most 10 minutes. A failure or a timeout MUST NOT keep the
   session from starting; it MUST be told to the coordinator once per change of the script and shown in the diagnostics.
@@ -393,9 +434,9 @@ width, by keyboard and with a screen reader. An answer given in one window shows
   coordinator, confirming or reverting user, reason and time. It MUST be readable by every role in the project's settings, beside
   the values in force, and kept as long as the project. The coordinator MUST be able to read it for its projects.
 - **FR-032**: An owner or operator MUST be able to revert any listed change whose value is still in force; that restores the value
-  before it, checked against the limits (FR-019). A revert is the user's own act and needs no second confirmation and no dialog. It applies as in FR-027,
+  before it, with the mark of an above-limit value if it had one, checked against the limits (FR-019). A revert is the user's own act and needs no second confirmation and no dialog. It applies as in FR-027,
   restarts no running worker and is listed as a change.
-- **FR-033**: Each proposal, confirmation, decline, withdrawal and revert MUST be in the audit log with who did it, the project and
+- **FR-033**: Each proposal, confirmation (also that it was above the limit), decline, withdrawal, replacement and revert MUST be in the audit log with who did it, the project and
   the setting, without the text of scripts, instructions or variable values.
 
 **Showing it, proof and documentation**
@@ -428,7 +469,7 @@ Rules without an issue number are those of #2915 and of the user guide.
 |---|---|
 | FR-003: a worker pod has the template's CPU and memory and "nothing a coordinator or a worker can choose" | The project value, once a user confirmed it, goes before the template's. A coordinator still chooses nothing by itself. The volume and credentials stay the template's. |
 | #2689 FR-005: an instance sets nothing about its pod beyond the fields it lists, among them the template reference | An instance still holds no value of its pod. It gets to the project's values by a reference only: either the template it names carries them, or it has one added field that names the project's values. The plan chooses (FR-026, FR-038). |
-| #2689 FR-007: the pod's resources come from the role's entry in the template | For a worker, a confirmed memory or CPU value of the project goes before that entry, cut to the limits (FR-019). Without one, and for every coordinator, the entry holds. |
+| #2689 FR-007: the pod's resources come from the role's entry in the template | For a worker, a confirmed memory or CPU value of the project goes before that entry, cut to the limits unless the user confirmed it above them (FR-019). Without one, and for every coordinator, the entry holds. |
 | #2689 FR-011: the orchestrator only reads templates and writes nothing but instances | It may also write what holds the project values. Still no right on pods, volume claims or secrets (FR-038). |
 | #2794: a change of the resource a pod is made from rolls out to running instances | Not for project values: they wait for the next pod, apart from the out-of-memory case (FR-028). Unchanged for the administrator's templates. |
 | #2778 FR-031, FR-033: the coordinator may answer any pending question | Not a proposal: only an owner or operator answers it (FR-008). |
@@ -445,9 +486,9 @@ Rules without an issue number are those of #2915 and of the user guide.
 - **Worker diagnostics**: per unit; status, last failure with reason and time, restarts, resource measurements with their time, start-up
   script result, settings in force.
 - **Evidence record**: per project; kind (failure reason, memory or CPU use), measured value, value in force, task, count, first and last time.
-- **Worker setting value**: per project and setting, in a custom resource; the value in force.
+- **Worker setting value**: per project and setting, in a custom resource; the value in force and, for an above-limit value, the limit it was confirmed against.
 - **Proposal**: project, setting, old and new value, reason, a copy of the evidence, whether the user is said to have asked, coordinator, state (open,
-  confirmed, declined, withdrawn, outdated), who answered, when, and their note.
+  confirmed, declined, withdrawn, outdated, replaced), the limit it is above, if any, who answered, when, and their note.
 - **Change**: project, setting, old and new value, the proposal or the reverted change it comes from, user, time.
 - **Limits**: smallest and largest memory and CPU of the installation.
 
@@ -494,9 +535,8 @@ Rules without an issue number are those of #2915 and of the user guide.
 - The issue sets no numbers and no build order. These come from the design doc "Coordinator tunes worker environments (#2996)" that the user was shown on
   2026-12-25 (https://claude.ai/artifact/NkgrvEN4ynHPSndaNhDfu5): 12 GiB and 8 cores as proposed defaults, at most doubling per step, the peak above 90% as
   evidence, and two pull requests. The user has not confirmed them one by one, so they are assumptions here.
-- This spec differs from that doc in two points. A second proposal for a setting is refused, where the doc lets it replace the open one, so that
-  what the user is reading does not change under them. A value above a limit is refused, where the doc lets the user approve it, because the issue
-  has the administrator set the limits.
+- This spec follows that doc in two more points: a newer proposal replaces the open one, and the user can confirm a value above a limit. The doc's "You" there is any
+  owner or operator, as for every other proposal. The limits so bind the coordinator and what applies by itself, not the user's own confirmation.
 - That doc gives largest values only. The smallest (1 GiB, half a core) keep a proposal from making a pod that cannot start.
 - The doc's "peak above 90%" is taken for memory as it is. For CPU, a short burst says nothing, so one minute is taken.
 - Evidence records are kept for 30 days: long enough for a user who is away, short enough that old measurements do not support new values.

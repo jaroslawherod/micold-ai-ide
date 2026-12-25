@@ -13,8 +13,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-256ucw
 started: 2026-12-25
-phase: spec
-next_step: "Review round 2 of spec.md: fresh sonnet reviewer with the prompt the orchestrator got, then record the verdict and go to clarify."
+phase: clarify
+next_step: "Plan unit. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
 prs: []
 milestones: []
 tasks:
@@ -23,7 +23,17 @@ tasks:
     model: opus
     effort: default
     executes: unit
-    state: handover
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2996
+    model: opus
+    effort: default
+    executes: unit
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -95,6 +105,36 @@ decisions:
     answer: Last, after managed settings, the harness repository and other repositories. The repository's value wins (FR-022, FR-023).
     by: agent-resolved
     evidence: "review round 1 F4 and F7; specs/2778-coordinator-web/spec.md FR-091"
+  - id: D12
+    phase: clarify
+    question: "May a coordinator still choose model and effort per start without asking?"
+    answer: "PROVISIONAL, the card of 2026-12-25 is not answered: freely as today while the project has no confirmed value; once it has one, another choice waits for a confirmation (FR-020)."
+    by: agent-resolved
+    evidence: "recommended option of the card in the thread, 2026-12-25; spec.md FR-020"
+  - id: D13
+    phase: clarify
+    question: "What waits when a worker start asks for another model than the confirmed one?"
+    answer: "PROVISIONAL with D12: the start is refused and the coordinator can propose a new project value. No value for one worker only (FR-020)."
+    by: agent-resolved
+    evidence: "spec.md Out of scope, FR-037"
+  - id: D14
+    phase: clarify
+    question: "What happens to an open proposal when a newer one for the same setting arrives?"
+    answer: "The newer one replaces it, also from another coordinator. An answer to the replaced one changes nothing (FR-011, FR-016)."
+    by: agent-resolved
+    evidence: "design doc shown to the user 2026-12-25: a newer one replaces it"
+  - id: D15
+    phase: clarify
+    question: "Can a value above the administrator limit be proposed?"
+    answer: "Yes, marked as above the limit; an owner or operator can confirm it. The limit stays, and doubling, evidence and the smallest limit still apply (FR-018)."
+    by: agent-resolved
+    evidence: "design doc shown to the user 2026-12-25: row Anything above a limit, You"
+  - id: D16
+    phase: clarify
+    question: "Is a value confirmed above the limit cut later?"
+    answer: "Only when the administrator lowers the limit after the confirmation: the newer act counts (FR-019)."
+    by: agent-resolved
+    evidence: spec.md FR-019
 reviews:
   - review: Spec review
     round: 1
@@ -102,7 +142,13 @@ reviews:
     snapshot: "af262da9dda63752a1195b195c2a546582fa080b:81286048f387af6c931bae8cf53923e72ba28bb2"
     head: 46b0ba127a0af51a6839f03b94748a8adf9cfb7f
     verdict: "CHANGES: 5 MAJOR 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "6bf2c4367e462b831b495684f428c4d49b13388e:75e558d6a9c352c58a5c976b85a788acde63b9ef"
+    head: d3743187b2ccd9768e514861df15ac05670fd85d
+    verdict: "CHANGES: 1 MAJOR 2 MINOR, all fixed; mechanical fixes, no third round"
 declined: []
-handover: "Done: round 1 (CHANGES, 5 MAJOR 3 MINOR) verified, all 8 fixed, verdict recorded. Next: round 2 of the spec review, a scoped re-review on sonnet of the fix diff since snapshot af262da9dda63752a1195b195c2a546582fa080b:81286048f387af6c931bae8cf53923e72ba28bb2; this unit has no Agent tool, so the orchestrator dispatches it. For clarify: the FR-020 marker, and that the spec refuses a second proposal and a value above a limit where the design doc shown to the user replaces and allows them. Issue 2995 is open and the first delivery needs it merged."
+handover: None.
 escalation: None.
 followups: []
