@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 
 use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState, Phase};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_pod::WorkerState;
 use micold_core::platform::client_api::messages::{
     DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
     SessionKind, SessionState, Snapshot,
@@ -251,10 +252,20 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     let rows = queue.queue.worker_rows().map_err(internal)?;
     let held = held(&board, &units);
     let mut ended = ended(&board, &units);
+    // A worker lost with its pod is stopped, so it is not among the held: its mark stays until its
+    // session is there again (#2915 FR-024).
+    let marked = |task: &StoredTask| task.blocks().contains(&BlockCause::WorkspaceLost);
+    let gone: Vec<(&StoredUnit, &str)> = ended
+        .iter()
+        .filter(|(task, _, _)| marked(task))
+        .map(|&(_, unit, session)| (unit, session))
+        .collect();
     // The worktree of one whose pod is on its way out was deleted: its session may run in a kept pod
     // to save the work, and the worker stays stopped (#2915 FR-033).
     ended.retain(|(_, unit, _)| {
-        let mut over = rows.iter().filter(|row| row.over.is_some());
+        let mut over = rows
+            .iter()
+            .filter(|row| row.over.is_some() || row.state == WorkerState::Releasing);
         !over.any(|row| row.unit == unit.record.id.as_str())
     });
     // A task on hold keeps its session stopped, whoever starts it, and one that waits to go on is brought
@@ -304,6 +315,14 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     let (mut now, mut lost) = (Now::default(), BTreeSet::new());
     let (back, revived) = started_again(env, &board, &ended, &snapshot, &mut now)?;
     pointers.extend(back);
+    let gone: BTreeSet<String> = gone
+        .into_iter()
+        .filter(|(unit, session)| {
+            let row = snapshot.sessions.iter().find(|s| s.id == *session);
+            !matches!(seen(&snapshot, unit, row), Seen::Live { .. })
+        })
+        .map(|(unit, _)| unit.record.id.as_str().to_owned())
+        .collect();
     let mut live = BTreeSet::new();
     for stop in stops {
         if !stop_held(env, stop, &snapshot, &mut now)? {
@@ -368,12 +387,13 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     keep(&env.looks.up, now.up);
     keep(&env.looks.lost, now.lost);
     keep(&env.looks.held, now.held);
-    let marked = |h: &&Held<'_>| h.task.blocks().contains(&BlockCause::WorkspaceLost);
-    let marked: BTreeSet<String> = held
+    let mut marked: BTreeSet<String> = held
         .iter()
-        .filter(marked)
+        .filter(|h| marked(h.task))
         .map(|h| h.unit.record.id.as_str().to_owned())
         .collect();
+    marked.extend(gone.iter().cloned());
+    lost.extend(gone);
     let changed = due || still || revived || marked != lost;
     if revived || marked != lost {
         let projects = Projects {
@@ -401,7 +421,13 @@ fn stop_held(
     let row = snapshot.sessions.iter().find(|s| s.id == session);
     let at = seen(snapshot, unit, row);
     if at == Seen::Unknown {
-        return Ok(false);
+        // Of a worker that went with its pod nothing is left to stop (#2915 FR-024).
+        let gone = unit.record.state != UnitState::Running
+            && task.blocks().contains(&BlockCause::WorkspaceLost);
+        if gone {
+            now.held.insert(session.to_owned());
+        }
+        return Ok(gone);
     }
     let (id, runs) = (task.task.id.as_str(), at != Seen::Down);
     if unit.record.state == UnitState::Running && !unit.is_parked() {

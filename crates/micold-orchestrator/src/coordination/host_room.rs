@@ -313,12 +313,13 @@ impl Seen<'_> {
                 (WorkerState::Kept, _) => {
                     room.outside.insert(Outside::KeptPods);
                 }
-                (WorkerState::Starting | WorkerState::Running, None) => {
+                // One that cannot be reached keeps its pod, as one that runs (#2915 FR-034).
+                (WorkerState::Starting | WorkerState::Running | WorkerState::Unreachable, None) => {
                     room.outside.insert(Outside::OtherWorkers);
                 }
                 // A hold ends the start (FR-031).
                 (WorkerState::Starting, Some(_)) if held => room.leaving += 1,
-                (WorkerState::Running, Some(_)) if held => {
+                (WorkerState::Running | WorkerState::Unreachable, Some(_)) if held => {
                     room.outside.insert(Outside::KeptPods);
                 }
                 (state, Some(task)) => {

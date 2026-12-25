@@ -1,5 +1,6 @@
 //! Tasks on hold and first tasks where every worker has a pod of its own (#2956 FR-016, FR-031, FR-032).
 
+use super::away::blocks;
 use super::room::{no_node, ENROL};
 use super::*;
 
@@ -167,4 +168,82 @@ async fn a_first_task_without_a_node_is_tried_again_once_a_pod_that_had_one_goes
     let runs = stand.row_when(&first, |w| w.briefed).await;
     assert!(runs.on_node);
     assert_eq!(stand.listener.instances.creates(), creates + 2);
+}
+
+/// #2915 FR-034: a held worker that cannot be reached keeps its pod, and once it is back it stays
+/// stopped until its task is resumed; then the same conversation goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_worker_that_was_unreachable_stays_stopped_until_the_resume() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    let session = stand.session(&row).await;
+    stand.stays_away(&row).await;
+    // The hold comes while nobody can stop the worker.
+    stand.order("hold_task", &task).await;
+    stand.settle().await;
+    let item = stand.task(&office, &task).await;
+    assert_eq!(blocks(&item), ["unreachable"], "{item}");
+    assert_eq!(stand.pods_of_workers(&office).len(), 1);
+
+    stand.listener.revive(row.instance.as_ref().unwrap()).await;
+    stand
+        .worker_when("it is back", |w| w.state == WorkerState::Running)
+        .await;
+    until("it is parked", async || stand.unit(&row).await.is_parked()).await;
+    stand.passes(60).await;
+    assert!(stand.unit(&row).await.is_parked(), "nobody started it");
+    let both = ["worker_unreachable", "worker_back"];
+    assert_eq!(stand.events_since(&office).await, both);
+
+    stand.order("resume_task", &task).await;
+    // A resume that a busy machine lets run out is made again only as the clock goes on.
+    until("it goes on", async || {
+        stand.passes(6).await;
+        !stand.unit(&row).await.is_parked()
+    })
+    .await;
+    assert_eq!(stand.session(&row).await, session);
+    assert!(blocks(&stand.task(&office, &task).await).is_empty());
+}
+
+/// #2915 FR-024: a held worker whose volume is gone is lost as any other: the board shows nothing left
+/// to stop, and a resume does not make its unit run again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_worker_that_is_lost_stays_lost_after_the_resume() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    let daemon = row.instance.clone().unwrap();
+    stand.order("hold_task", &task).await;
+    until("it is parked", async || stand.unit(&row).await.is_parked()).await;
+    stand.listener.kill(&daemon);
+    stand.volume_gone(&row);
+    stand.goes_offline(&daemon).await;
+    stand.nothing_left(&office).await;
+    assert_eq!(stand.events_since(&office).await, ["worker_lost"]);
+    until("nothing is left to stop", async || {
+        let queue = json!({"id": 1, "type": "list_queue", "coordinator": office.coordinator});
+        let shown = stand.api.client().await.ask(queue).await;
+        let shown = &shown["tasks"][0];
+        assert_eq!(shown["blocks"][0]["cause"], "workspace_lost", "{shown}");
+        shown["hold"].is_object() && shown["hold"]["stopping"].is_null()
+    })
+    .await;
+
+    stand.order("resume_task", &task).await;
+    // The looks of the board, which come every second or two, leave it as it is.
+    for _ in 0..3 {
+        stand.later(10);
+        tokio::time::sleep(Duration::from_millis(2_100)).await;
+    }
+    assert_eq!(stand.unit(&row).await.record.state, UnitState::Stopped);
+    let item = stand.task(&office, &task).await;
+    assert_eq!(blocks(&item), ["workspace_lost"], "{item}");
+    assert_eq!(stand.events_since(&office).await, ["worker_lost"]);
+    assert_eq!(stand.blocked_told(&office).await, 0);
+
+    stand.close(&office, &row).await;
+    until("its task ends", async || {
+        stand.task(&office, &task).await["phase"] == "failed"
+    })
+    .await;
 }

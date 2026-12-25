@@ -4,7 +4,7 @@ use super::*;
 
 impl Stand {
     /// The runtime row of `coordinator`.
-    async fn runtime(&self, coordinator: &str) -> RuntimeRow {
+    pub(super) async fn runtime(&self, coordinator: &str) -> RuntimeRow {
         let id = coordinator.to_owned();
         read(self.dir(), move |db| {
             let store = SqlCoordinatorRuntimeStore::new(db, TenantId::default());
@@ -41,14 +41,14 @@ impl Stand {
 
     /// `seconds` go by at once, and the pods that are up are linked again after it: no coordinator
     /// but one whose pod is dead is unlinked for longer than one leap.
-    async fn leaps(&self, seconds: u64) {
+    pub(super) async fn leaps(&self, seconds: u64) {
         self.later(seconds);
         self.settle().await;
     }
 
     /// Wait until every pod that is up is linked. A leap makes its daemon silent, and it is asked
     /// again only once the clock goes on.
-    async fn settle(&self) {
+    pub(super) async fn settle(&self) {
         until("the pods that are up are linked", async || {
             // The link is looked at every second.
             for _ in 0..100 {
@@ -277,7 +277,7 @@ impl Stand {
         // The look's own delivery is over by the next tick.
         tokio::time::sleep(Duration::from_millis(2_500)).await;
         assert_eq!(typed(), before);
-        self.listener.revive(&office.daemon);
+        self.listener.revive(&office.daemon).await;
         until("the message is typed", async || typed() > before).await;
     }
 

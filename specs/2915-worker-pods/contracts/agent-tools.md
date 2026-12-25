@@ -10,8 +10,8 @@ or a pod.
 | `start_task` | Within 10 s: `{"task": id, "unit": ref, "state": "starting"}`, or a refusal. The access check (#2816) gets 5 s; a GitHub that is silent is "not verified", as today |
 | `create_worktree` | The same: `{"ref": ref, "state": "starting"}` |
 | `cancel_task` | Also for a task whose worker is starting. A running one stays `task_running` |
-| `close_unit` | Takes the `ref` that `start_task` answers as well, starting or running. On a starting unit: cancels the start. Else as today; the answer adds that the pod is released, or kept when work is unsaved |
-| `delete_worktree` | On a starting unit: cancels the start. Else ends the session at once, checks, and answers within 10 s: `released`, `kept` with the unsaved work, or `checking` |
+| `close_unit` | Takes the `ref` that `start_task` answers as well, starting or running. On a starting unit: cancels the start. Else as today; the answer adds that the pod is released, or kept when work is unsaved, and `lost` when its volume was found gone with what was not pushed |
+| `delete_worktree` | On a starting unit: cancels the start. Else ends the session at once, checks, and answers within 10 s: `released`, `kept` with the unsaved work, or `checking`; `released` has `lost` as for `close_unit` |
 | `start_capacity` | Adds `places: {limit, taken}` and, during a hold, its cause |
 | every tool that needs the worker's session | `starting` until it runs |
 
@@ -34,8 +34,8 @@ or a pod.
 | `worker_start_failed` | `worker_start:<start_id>` | task, cause, attempts; that the task is not announced again: start it again when the cause is cured |
 | `worker_no_room` | `worker_start:<start_id>` | task, the cluster's reason, that it is told when to try again |
 | `worker_kept` | `worker_kept:<unit>` | ref, `UnsavedWork` or that it could not be read |
-| `worker_unreachable`, `worker_back` (M2) | `worker_unreachable:<unit>:<unlinked_since>` and the same with `:back` | ref, cause |
-| `worker_lost` (M2) | `worker_lost:<unit>` | ref, that work that was not pushed is gone |
+| `worker_unreachable`, `worker_back` (M2) | `worker_unreachable:<unit>:<unlinked_since>` and the same with `:back` | task, ref, cause, what to do next: `worker_back` says whether the session resumed |
+| `worker_lost` (M2) | `worker_lost:<unit>` | task, ref, branch, that work that was not pushed is gone, what to do next |
 | `capacity_free` | `capacity_free:<coordinator>:t<told_at>` | as today: every task of that coordinator that can be started now; when it is sent: research R7 |
 
 A message is stored in the transaction of the change it tells. The three ends of a start share one key, so a start has exactly one. A cancelled start sends none to the coordinator that cancelled

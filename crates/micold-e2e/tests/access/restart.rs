@@ -9,7 +9,7 @@ use std::time::Duration;
 use micold_e2e::fleet::cluster::Cluster;
 use micold_e2e::fleet::daemons;
 use micold_e2e::platform::env::cluster_or_skip;
-use micold_e2e::platform::mcp_tools::on_daemon;
+use micold_e2e::platform::mcp_tools::{on_daemon, record_conversation};
 use micold_e2e::sessions::session_runner::{self, In};
 use serde_json::json;
 
@@ -18,24 +18,6 @@ use crate::rig::{bindings, clone_on_both, end_workers, start_worker, Running, Wo
 use crate::session::{alone, enqueue, handed, run_in, set_author, set_token, stamp, AUTHOR};
 use crate::support::{ready, restart_daemon, Api, DAEMONS, IDENTITY};
 use crate::worker::missing_access;
-
-/// Leaves the conversation the worker's CLI would have recorded, once its daemon has recorded the
-/// session as running: a real CLI writes none before its first prompt is answered, and a session with
-/// no conversation is not resumed (`tests/tokens/resume.rs`). The CLI's arguments name its id.
-const SEED: &str = r#"
-for p in /proc/[0-9]*; do
-  args=$(tr '\0' '\n' <$p/cmdline 2>/dev/null)
-  printf '%s\n' "$args" | grep -qxF -- "$BINDING" || continue
-  id=$(printf '%s\n' "$args" | grep -x -A1 -e '--session-id' | tail -n1)
-  key=$(readlink $p/cwd | sed 's/[^A-Za-z0-9]/-/g')
-  grep -l '"was_running": *true' "$DATA"/sessions/*.json 2>/dev/null | xargs grep -l "$id" >/dev/null || exit
-  dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$key"
-  mkdir -p "$dir"
-  printf '%s\n' '{"type":"user","message":{"role":"user","content":"hello"}}' >"$dir/$id.jsonl"
-  echo seeded
-  exit
-done
-"#;
 
 /// What a daemon has to resume its sessions from: what each record says of its run, the recorded
 /// conversations, and the AI CLIs that run. No prompt, no token.
@@ -54,16 +36,12 @@ done
 true
 "#;
 
+/// Leaves the worker a conversation its restarted daemon resumes.
 pub(crate) fn seed(api: &Api, worker: &Worker) {
-    let script = format!(
-        "BINDING='{}'; DATA={}\n{SEED}",
-        worker.binding,
-        daemons::data_dir(&worker.daemon)
-    );
     api.until(
         "the worker's session to be recorded as running",
         Duration::from_secs(60),
-        || (on_daemon(&api.cluster, &worker.daemon, &script).trim() == "seeded").then_some(()),
+        || record_conversation(&api.cluster, &worker.daemon, &worker.binding),
     );
 }
 

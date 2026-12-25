@@ -24,7 +24,7 @@
 #            smoke-tested first (scripts/checks/image-smoke.sh: every binary of scripts/checks/image-binaries.list).
 #   access   #2816: on the tokens release too, after `coordinator`: `--test access` (a worker's gh, commit, merge and push).
 #   workers  #2915: on a release of its own (deploy/environments/e2e/workers.yaml, scripts/e2e/e2e-kind-workers.sh): `--test workers`,
-#            workers in pods of their own, rows W1..W4.
+#            workers in pods of their own, rows W1..W8.
 #   refusal  after the other suites: an upgrade with deploy/environments/e2e/corrupt-registry.yaml (no --wait: the pod
 #            must never be Ready), then `--test refusal`.
 #   provisioner  #1957 T040: with MICOLD_E2E_PROVISIONER=1, after the other suites: an upgrade with

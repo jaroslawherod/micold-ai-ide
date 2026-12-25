@@ -49,6 +49,8 @@ pub struct Beside {
     pub unit: Option<(String, NewUnit)>,
     /// A task and the unit that works on it.
     pub link: Option<(String, String)>,
+    /// A unit that is `stopped`, when it runs: its worker is lost.
+    pub stop: Option<String>,
     /// A task, how its start ended, and the cause.
     pub ended_start: Option<(String, LastStart, Option<String>)>,
     /// Tasks that a refusal for want of room leaves to be told again.
@@ -84,6 +86,7 @@ impl Beside {
             && self.removing.is_none()
             && self.unit.is_none()
             && self.link.is_none()
+            && self.stop.is_none()
             && self.ended_start.is_none()
             && self.untold.is_empty()
             && self.forgotten.is_empty()
@@ -124,6 +127,9 @@ impl Beside {
             if !super::queue_store::link_unit_in(&mut *conn, tenant, task, unit).await? {
                 return Ok(None);
             }
+        }
+        if let Some(unit) = &self.stop {
+            super::units_store::stop_in(&mut *conn, tenant, unit).await?;
         }
         let start = |sql: &'static str, task: &str| {
             sqlx::query(sql)
