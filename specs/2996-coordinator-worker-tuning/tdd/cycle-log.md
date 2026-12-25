@@ -65,6 +65,16 @@ Compiles and is declared in `scripts/ci/ci-kind-checks.txt`. Unrun: no kind here
 - checked afterwards, one fault at a time: the values in the template hash (4 and 2 tests failed), the gate opened without a look at the
   values (3 and 1), other pods not looked at (0 and 2), a pod that is not placed waits its turn (1 and 1)
 
+### Cycle 8: findings of review A and B, round 1 (tests first)
+
+- red: `--test listener_reconcile`: `FAILED. 44 passed; 2 failed`: `an_ended_pod_is_not_placed` (0 patches of the Deployment for 1: the
+  evicted pod counted as placed) and `values_that_cannot_be_read_hold_the_pod_until_they_can` (no status for `Pending`, `Internal`);
+  `micold-core --lib daemon_instance::reconcile`: `unreadable_values_make_no_pod_and_replace_and_open_nothing`: `None` for the same.
+  Before, the fake cluster counted a pod that had ended as a replica, which a ReplicaSet does not; changed with the tests
+- green: 46 and 30
+- checked afterwards, the two tests of cycle 7 without a red run: `view_of` without the two times (`left: 0, right: 1798192800`), and
+  `KubeStore::worker_settings` with an error taken for "none" (`[Ok(Some("8Gi")), Ok(None), Ok(None), Ok(None)]`): each named test failed
+
 ### T019
 
 Compiles and is declared in `scripts/ci/ci-kind-checks.txt`, whose two faults were seeded above. Unrun: no kind here.

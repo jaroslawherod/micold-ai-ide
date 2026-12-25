@@ -140,7 +140,8 @@ fn current_pod<'a>(
 }
 
 /// How long after the time a pod had to be gone by it is no longer waited for: on a live node it is
-/// gone by then, on a lost one it stays `Terminating` (#2996 R2).
+/// gone by then, on a lost one it stays `Terminating` (#2996 R2). It also has to cover how far this
+/// clock is ahead of the API server's, which set that time.
 const LOST_AFTER: u64 = 10;
 
 /// Whether `pod` may still run at `now` (Unix seconds), and so still use the volume.
@@ -158,9 +159,14 @@ fn gates(pod: &ObjectView) -> &[Value] {
     gates.map_or(&[], Vec::as_slice)
 }
 
+fn on_node(pod: &ObjectView) -> bool {
+    pod.spec["nodeName"].as_str().is_some_and(|n| !n.is_empty())
+}
+
+/// A pod that has ended (evicted) keeps its node's name, but nothing runs there.
 fn place_of(pod: Option<&ObjectView>) -> Place {
-    match pod {
-        Some(pod) if pod.spec["nodeName"].as_str().is_some_and(|n| !n.is_empty()) => Place::Bound,
+    match pod.filter(|pod| !ended(pod)) {
+        Some(pod) if on_node(pod) => Place::Bound,
         Some(pod) if gates(pod).iter().any(has_gate) => Place::Gated,
         _ => Place::Nowhere,
     }
@@ -277,8 +283,12 @@ impl Executor {
         // the instance's pod (#2794 B2).
         let (pod, current) =
             current_pod(pods.iter().filter(|p| p.name != objects.pod && !p.deleting));
+        // One that has ended no longer says why the daemon is away once the quota refuses the next.
+        let refused = workload.is_some_and(|w| w.quota_refused);
+        let replaced = refused && current.is_some_and(ended);
+        let pod = if replaced { PodState::Absent } else { pod };
         // Why it is not on a node, or was not made at all, in the cluster's own words.
-        let pod_detail = match (current, &deployment) {
+        let pod_detail = match (current.filter(|_| !replaced), &deployment) {
             (Some(view), _) => room::unscheduled(&view.status).map(|(_, said)| said),
             (None, Some(made)) => room::quota_refusal(&made.status),
             (None, None) => None,
@@ -336,7 +346,7 @@ impl Executor {
             place,
             pod_stamp: current.map(stamp_of).unwrap_or_default(),
             applied: current
-                .filter(|_| place == Place::Bound)
+                .filter(|pod| on_node(pod))
                 .and_then(|pod| workload::settings_in(&json!(pod.annotations), &pod.spec)),
             others_run,
             claim,

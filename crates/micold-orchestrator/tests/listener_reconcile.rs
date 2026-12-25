@@ -1445,6 +1445,8 @@ async fn values_that_cannot_be_read_hold_the_pod_until_they_can() {
     let wait = w.exec.reconcile_all().await.unwrap();
     assert!(wait <= std::time::Duration::from_secs(5), "{wait:?}");
     assert!(!w.has(ObjectKind::Deployment, &name));
+    let unread = Some(Reason::Internal);
+    assert_eq!(w.phase(&name), Some((Phase::Pending, unread)));
     // A coordinator has nothing to do with them.
     let other = w.store.create(coordinator("d1"));
     w.passes(2).await;
@@ -1462,6 +1464,17 @@ async fn values_that_cannot_be_read_hold_the_pod_until_they_can() {
     w.passes(2).await;
     assert_eq!(w.live(&name).await.0, pod);
     assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    // None is made for a resumed worker, which says why.
+    w.store.suspend(&name, true);
+    w.passes(2).await;
+    w.store.put_settings(VALUES, unreadable());
+    w.store.suspend(&name, false);
+    w.passes(2).await;
+    assert_eq!(w.phase(&name), Some((Phase::Starting, unread)));
+    assert_eq!(w.pods_of(&name), Vec::<String>::new());
+    w.store.put_settings(VALUES, values(json!({})));
+    w.passes(3).await;
+    let (pod, _) = w.live(&name).await;
     // No pod template is replaced.
     let ready = status_of(&w, &name);
     w.store.put_settings(VALUES, unreadable());
@@ -1543,6 +1556,41 @@ async fn the_gate_stays_shut_while_another_pod_may_run() {
     later.reconcile_all().await.unwrap();
     assert!(!gated(&w.live(&name).await.1));
     assert!(w.has(ObjectKind::Pod, &pod), "it is left where it is");
+}
+
+/// An evicted pod keeps its node's name and stays listed, but nothing runs there: a value that is
+/// made smaller to fit the quota reaches the replacement that the quota refuses.
+#[tokio::test]
+async fn an_ended_pod_is_not_placed() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("8Gi"));
+    let (name, pod) = w.runs("w1").await;
+    let refusal = "pods \"x\" is forbidden: exceeded quota: sessions";
+    w.cluster.refuse_pods(Some(refusal));
+    w.cluster
+        .set_status_of(&pod, json!({"phase": "Failed", "reason": "Evicted"}));
+    w.store.put_settings(VALUES, memory("4Gi"));
+    w.passes(1).await;
+    assert_eq!(w.count("patch deployments"), 1, "at once");
+    assert_eq!(memory_of(&pod_template(&w, &name)), 4 * GIB);
+    let status = status_of(&w, &name);
+    assert_eq!(sizes(status.wanted.as_ref()), Some((4 * GIB, "100m")));
+    assert_eq!(sizes(status.applied.as_ref()), Some((8 * GIB, "100m")));
+    w.passes(2).await;
+    let status = status_of(&w, &name);
+    let no_room = (Phase::Starting, Some(Reason::QuotaExceeded));
+    assert_eq!((status.phase, status.reason), no_room);
+    assert_eq!(status.message.as_deref(), Some(refusal));
+    assert_eq!(sizes(status.wanted.as_ref()), Some((4 * GIB, "100m")));
+    assert_eq!(w.count("patch deployments"), 1, "once");
+
+    w.cluster.refuse_pods(None);
+    w.passes(3).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    let new = status_of(&w, &name).pod_name.unwrap();
+    assert_ne!(new, pod);
+    let body = w.cluster.body(ObjectKind::Pod, &new).unwrap();
+    assert_eq!(memory_of(&body), 4 * GIB);
 }
 
 /// Another pod that has ended holds nothing; one that still runs does, also without a deletion.

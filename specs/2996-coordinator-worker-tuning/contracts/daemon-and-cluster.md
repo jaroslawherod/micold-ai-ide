@@ -12,13 +12,13 @@ Helm does not upgrade files under `crds/`: the install page says which CRDs to a
 
 ## Listener, for a worker instance
 
-"The pod" is the newest pod of the instance that is not being deleted. It is *placed* when it is bound to a node. It is *not placed* when it waits at the gate, finds no room, or does not exist
+"The pod" is the newest pod of the instance that is not being deleted. It is *placed* when it is bound to a node and has not ended. It is *not placed* when it waits at the gate, finds no room, has ended (evicted), or does not exist
 (the quota refused it, or the ReplicaSet has not made it yet). A Deployment of a worker has `RollingUpdate`, `maxSurge: 0`, `maxUnavailable: 1` (research R2). The first row that fits is done.
 
 | Seen | Done |
 |---|---|
 | `suspended`, deletion, lost volume | as today |
-| The WorkerSettings cannot be read (error, not "absent") | no pod made, no pod template replaced, no gate opened; tried again |
+| The WorkerSettings cannot be read (error, not "absent") | no pod made, no pod template replaced, no gate opened; tried again. A start that waits for them is `Pending` (`Creating` when its volume was made before, `Starting` after a suspension) with `Internal` and a message that says so |
 | No workload | made with the values in force; the pod template has the gate and both hashes |
 | `suspended` becomes false | the pod template is brought up to date before the scale to 1 |
 | Template missing or invalid, the pod waits at the gate, the project's values are those it was made from (`worker-settings-source`) | the gate is removed, as the next-to-last row says: the worker comes back in the pod it had, as today |

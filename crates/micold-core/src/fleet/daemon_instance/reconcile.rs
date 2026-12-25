@@ -37,11 +37,11 @@ pub enum PodState {
 /// Where the instance's pod is: its newest one that is not being deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
-    /// Not on a node: there is none, or no node took it yet.
+    /// Not on a node: there is none, no node took it yet, or it has ended.
     Nowhere,
     /// Not on a node, and it waits at the gate of a worker's pod (#2996).
     Gated,
-    /// Bound to a node.
+    /// Bound to a node, and not ended.
     Bound,
 }
 
@@ -96,7 +96,7 @@ pub struct Observed<'a> {
     pub place: Place,
     /// What the pod says it was made from.
     pub pod_stamp: PodStamp<'a>,
-    /// What the pod is made from, when it is bound to a node.
+    /// What the pod is made from, when it is bound to a node, also after it has ended.
     pub applied: Option<AppliedSettings>,
     /// Whether another pod of the instance may still use the volume: it has not ended, and the
     /// time it had to go is not over.
@@ -380,6 +380,7 @@ pub fn plan(
         .map(|t| Made::of(t, spec.role, observed.settings));
     if workload.replicas == 0 {
         if unreadable {
+            set(&mut out, unread(&prev, Phase::Starting));
             out.push(Action::RequeueAfter(STARTING_POLL));
             return out;
         }
@@ -552,6 +553,13 @@ fn apply(
         return set(out, pending(Reason::TemplateFull));
     }
     if spec.role == Role::Worker && observed.settings == ProjectValues::Unreadable {
+        // `Pending` says that no claim was ever made; one that was is not forgotten.
+        let phase = if prev.phase == Phase::Pending {
+            Phase::Pending
+        } else {
+            Phase::Creating
+        };
+        set(out, unread(prev, phase));
         return out.push(Action::RequeueAfter(STARTING_POLL));
     }
     let made = Made::of((template, generation), spec.role, observed.settings);
@@ -566,6 +574,17 @@ fn apply(
     });
     set(out, next);
     out.push(Action::RequeueAfter(STARTING_POLL));
+}
+
+/// `prev` moved to `phase`, where it waits for the project's values (#2996). Without a status the
+/// orchestrator would take the listener for not running. `Internal`: a cluster whose CRDs are older
+/// has no `WorkerSettings` to read, and would refuse a status with a reason it does not know.
+fn unread(prev: &DaemonInstanceStatus, phase: Phase) -> DaemonInstanceStatus {
+    let mut next = carry(prev, phase, Some(Reason::Internal));
+    next.message = Some(
+        "the project's worker settings cannot be read, so no pod is made; tried again".to_owned(),
+    );
+    next
 }
 
 /// `prev` moved to `phase` with `reason`, keeping the workload, generation and attempts.
@@ -1477,6 +1496,28 @@ mod tests {
             // The same is done at once when they can be read.
             o.settings = ProjectValues::Known(None);
             assert!(!quiet(&plan(&worker(), last.as_ref(), &o)));
+        }
+        // A start that waits for them says so: a status that stays away reads as a listener that is
+        // not running. A claim that was made once is not forgotten.
+        let mut made_once = observed(&t);
+        made_once.settings = ProjectValues::Unreadable;
+        let mut new = made_once.clone();
+        new.pvc = false;
+        let mut resumed = marks.seen(&t, None, Place::Nowhere);
+        resumed.workload = workload(0, false);
+        resumed.settings = ProjectValues::Unreadable;
+        for (o, last, phase) in [
+            (&new, None, Phase::Pending),
+            (&made_once, Some(Phase::Ready), Phase::Creating),
+            (&resumed, Some(Phase::Suspended), Phase::Starting),
+        ] {
+            let a = plan(&worker(), last.map(status).as_ref(), o);
+            assert_eq!(phase_set(&a), Some((phase, Some(Reason::Internal))));
+            let said = written(&a).unwrap().clone();
+            let why = said.message.as_deref().unwrap_or_default();
+            assert!(why.contains("worker settings cannot be read"), "{why}");
+            let a = plan(&worker(), Some(&said), o);
+            assert!(written(&a).is_none(), "said once: {a:?}");
         }
         // What is not done yet is not said to be done.
         let mut o = marks.seen(&edited, None, Place::Bound);

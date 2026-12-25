@@ -35,7 +35,9 @@ exists that has not ended. With `Recreate`, a waiting value would so keep a work
 **Decision**: a worker's Deployment uses `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`. It scales the old ReplicaSet to 0 and then makes the new pod
 without waiting for a `Terminating` one. What `Recreate` gave, one pod at a time on the volume, the gate now gives: the listener opens it only when every other
 pod of the instance is gone, has ended (`Succeeded`, `Failed`), or is more than 10 seconds past its `deletionTimestamp` (which has the grace period in it). A pod
-of a live node is gone by then; one of a lost node is not waited for, as today. This is also stricter than today for a deleted or evicted pod, whose replacement is not held back at all.
+of a live node is gone by then; one of a lost node is not waited for, as today. The API server writes the `deletionTimestamp`, the listener compares it with its
+own clock: assumed is that both are synchronised (NTP) to well under the 10 seconds. A listener clock that is
+more than that ahead would open the gate while a pod still uses its grace period; one that is behind only waits longer. The gate is also stricter than today for a deleted or evicted pod, whose replacement is not held back at all.
 The first patch after the upgrade changes the strategy together with the pod template (`template_patch` leaves the strategy alone now). Coordinators have no gate and keep `Recreate`.
 "The pod" of an instance is from now on its newest pod that is not being deleted (`current_pod` in the listener's executor).
 Whether the new pod gets the volume of a lost node depends on the storage, as today; #2915 FR-034 (reported as unreachable, discard by the user) is unchanged.

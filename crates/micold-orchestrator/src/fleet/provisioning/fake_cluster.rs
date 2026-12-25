@@ -275,12 +275,17 @@ impl FakeCluster {
             };
             // Both strategies let a pod of an older template go first; only `Recreate` then waits
             // until it is gone.
-            for outdated in owned(inner, &|v, b| !v.deleting && !of_it(b)) {
+            // A pod that has ended stays listed and is counted by nobody.
+            let active = |v: &ObjectView| {
+                let ended = matches!(v.status["phase"].as_str(), Some("Failed" | "Succeeded"));
+                !v.deleting && !ended
+            };
+            for outdated in owned(inner, &|v, b| active(v) && !of_it(b)) {
                 Self::remove_pod(inner, &(ObjectKind::Pod, outdated));
             }
             let recreate = body["spec"]["strategy"]["type"] == "Recreate";
             let held = recreate && !owned(inner, &|_, b| !of_it(b)).is_empty();
-            let mut pods = owned(inner, &|v, _| !v.deleting);
+            let mut pods = owned(inner, &|v, _| active(v));
             while pods.len() > want {
                 let gone = pods.pop().unwrap_or_default();
                 Self::remove_pod(inner, &(ObjectKind::Pod, gone));
