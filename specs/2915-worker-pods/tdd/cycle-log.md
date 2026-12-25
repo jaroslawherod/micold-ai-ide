@@ -134,3 +134,14 @@ read. The row on kind reads it from the fake GitHub. It uses the pod that W2 has
 | SC-007 | W2: 240 s; the limit of places in `worker_pod_store.rs` and W1 |
 | SC-008 | W5: 240 s; held back: `a_pod_that_is_held_back_is_unreachable_once_and_back_once` (the clock leaps over 17 minutes); both deleted: W6, 300 s and exactly one message |
 | SC-009 | the shards without worker pods, in CI |
+
+# Red and green runs, close
+
+| Tests | What was seen red | Kind | Green |
+|---|---|---|---|
+| FR-033 `a_held_worker_of_a_deleted_worktree_stays_stopped_after_the_resume` | the stopped unit ran again once (`left: 1, right: 0`). A first form looked at the unit's state only and passed, since the pod's driver stops the unit again; the final form counts in the store | before the code | yes |
+| FR-033 `a_held_worker_whose_pod_was_deleted_stays_stopped_after_the_resume` | the unit was `Running`, expected `Stopped` | before the code | yes |
+| `is_lost` in two tests of `worker_pod` | the mutant of `verification.md` finding 2 | seeded fault | yes |
+| `a_check_that_runs_out_of_time_is_unknown_and_never_nothing` | the mutant of `verification.md` finding 1 | seeded fault | yes |
+
+The kind rows W1 to W8 and the shards without worker pods ran green in CI on the head of #2975 (4bd490e61).
