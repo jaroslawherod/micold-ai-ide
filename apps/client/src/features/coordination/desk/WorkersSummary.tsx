@@ -2,8 +2,10 @@
 // them those that wait for the user, are ready and work. A press opens the list. No worker, no row.
 import React from "react";
 import { View } from "react-native";
+import { useTheme } from "react-native-paper";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
+import { useIsRtl } from "../../../platform/direction";
 import { AppIcon } from "../../../ui/AppIcon";
 import { AppListRow } from "../../../ui";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
@@ -11,6 +13,8 @@ import { workersSummary } from "./derive";
 
 export function WorkersSummary({ coordinator, onOpen }: { coordinator: string; onOpen(): void }) {
   const t = useT();
+  const { colors } = useTheme();
+  const rtl = useIsRtl();
   const { any, total, waiting, ready, working } = workersSummary(
     useSnapshot((s) => s.snapshot),
     coordinator,
@@ -24,7 +28,7 @@ export function WorkersSummary({ coordinator, onOpen }: { coordinator: string; o
   ];
   return (
     <View style={{ paddingHorizontal: spacing.sm }}>
-      <AppListRow testID="desk-workers-summary" title={title} subtitle={parts.join(" · ")} accessibilityLabel={[title, ...parts].join(", ")} trailing={<AppIcon name="chevron-right" size={20} />} onPress={onOpen} />
+      <AppListRow testID="desk-workers-summary" title={title} subtitle={parts.join(" · ")} accessibilityLabel={[title, ...parts].join(", ")} trailing={<AppIcon name={rtl ? "chevron-left" : "chevron-right"} size={20} color={colors.onSurfaceVariant} />} onPress={onOpen} />
     </View>
   );
 }

@@ -305,6 +305,14 @@ test("the pseudo-locale transforms the coordinator list, its dialog and the desk
   await seedChildren(page);
   expect(await plainTextIn(page, "desk")).toEqual([]);
   await expect(page.getByTestId("child-state-u1")).not.toHaveText("waiting on you");
+  // #2989: the phone's column, its item, summary and menu, and the state panel.
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("needs-you-position")).toBeVisible();
+  await expect(page.getByTestId("desk-workers-summary")).toBeVisible();
+  expect(await plainTextIn(page, "desk")).toEqual([]);
+  await expect(page.getByTestId("coordinator-composer-disabled")).toBeVisible();
+  await page.setViewportSize(wide);
   // #2814: the board with an item per phase, every mark, a full column and one over its limit.
   await seedBoard(page);
   expect(await plainTextIn(page, "desk")).toEqual([]);

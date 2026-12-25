@@ -107,6 +107,7 @@ export async function openDeskPart(page: Page, part: "kanban" | "children"): Pro
 
 /** Creates coordinator `name` over the mock's seeded project from the desk's list and lands on it (#2778, #2989). */
 export async function createCoordinator(page: Page, name: string): Promise<void> {
+  if ((page.viewportSize()?.width ?? 1280) < 600) await page.getByTestId("nav-toggle").click();
   await page.getByTestId("new-coordinator-action").click();
   const dialog = page.getByTestId("new-coordinator-dialog");
   await dialog.getByTestId("new-coordinator-name").locator("input").or(dialog.getByRole("textbox").first()).first().fill(name);

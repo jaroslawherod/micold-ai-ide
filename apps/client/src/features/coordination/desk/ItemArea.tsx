@@ -4,6 +4,7 @@
 import React from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { useT } from "../../../i18n/IntlProvider";
+import { DESK_ITEM_MIN_HEIGHT } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppButton } from "../../../ui";
 import { useWaitingCards, WaitingCard } from "./NeedsYou";
@@ -19,7 +20,8 @@ export function ItemArea({ coordinator, onOpenAll, onOpenBoard }: { coordinator:
   if (!first) return null;
   const count = cards.items.length;
   return (
-    <View style={{ gap: spacing.xs, paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>
+    // It gives way before the chat does (Desk.tsx), so that the composer stays in view.
+    <View style={{ flexShrink: 1000, minHeight: DESK_ITEM_MIN_HEIGHT, gap: spacing.xs, paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>
       <View style={{ alignItems: "flex-start" }}>
         <AppButton
           testID="needs-you-position"
@@ -28,7 +30,7 @@ export function ItemArea({ coordinator, onOpenAll, onOpenBoard }: { coordinator:
           onPress={onOpenAll}
         />
       </View>
-      <ScrollView testID="desk-item-area" role="region" accessibilityLabel={t("coordinator.page.needsYou")} tabIndex={0} style={{ flexGrow: 0, maxHeight: Math.round(height * MOST_OF_HEIGHT) }}>
+      <ScrollView testID="desk-item-area" role="region" accessibilityLabel={t("coordinator.page.needsYou")} tabIndex={0} style={{ flexGrow: 0, flexShrink: 1, maxHeight: Math.round(height * MOST_OF_HEIGHT) }}>
         <WaitingCard key={first.id} item={first} cards={cards} onOpenBoard={onOpenBoard} />
       </ScrollView>
     </View>

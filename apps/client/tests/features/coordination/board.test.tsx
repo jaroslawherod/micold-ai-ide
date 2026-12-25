@@ -317,6 +317,8 @@ describe("the board pane (#2814 US2)", () => {
   it("shows one column at a time on a phone, behind a selector with the counts", async () => {
     width(400);
     const { task, push, press } = await mounted();
+    await press("desk-menu");
+    await press("desk-open-board");
     await push(task("a", "todo", 0), task("b", "ci", 1));
     expect(screen.getByTestId("task-a")).toBeTruthy();
     expect(screen.queryByTestId("task-b")).toBeNull();

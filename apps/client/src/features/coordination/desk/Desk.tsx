@@ -194,7 +194,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
           <WorkersSummary coordinator={c.id} onOpen={() => (phone ? openView("workers") : openTab("children"))} />
         </>
       )}
-      <DeskChat coordinator={c} actions={actions} />
+      <DeskChat coordinator={c} tight={!full} actions={actions} />
     </>
   ) : (
     <ScrollView style={{ flex: 1, minHeight: 0 }} testID="coordinator-tab-body" contentContainerStyle={{ padding: spacing.md }}>

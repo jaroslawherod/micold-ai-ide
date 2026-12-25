@@ -254,6 +254,8 @@ export interface TranscriptViewProps {
   sessionState?: SessionState;
   /** The session title, shown in the run header. */
   title?: string;
+  /** Little height is left for it: its least height is smaller, so that the composer stays in view. */
+  tight?: boolean;
 }
 
 const NO_AGENTS: readonly AgentRow[] = [];
@@ -262,10 +264,12 @@ const NO_AGENTS: readonly AgentRow[] = [];
  * entries" adds (#2249): drawing the whole history made opening a long transcript take seconds. */
 export const ENTRY_PAGE = 200;
 
-/** The transcript's least height above a tall composer, in px. */
+/** The transcript's least height above a tall composer, in px. `tight` under other content (the
+ * phone's desk, #2989), where it gives up more so that the composer stays in view. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
+const TRANSCRIPT_MIN_HEIGHT_TIGHT = 40;
 
-export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -387,7 +391,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         showRaw={showRaw}
         onShowRaw={setShowRaw}
       />
-      <View style={{ flex: 1, minHeight: TRANSCRIPT_MIN_HEIGHT }}>
+      <View style={{ flex: 1, minHeight: tight ? TRANSCRIPT_MIN_HEIGHT_TIGHT : TRANSCRIPT_MIN_HEIGHT }}>
       <ScrollView
         ref={bottom.ref}
         onScroll={bottom.onScroll}
