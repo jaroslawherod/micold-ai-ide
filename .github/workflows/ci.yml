@@ -586,7 +586,11 @@ jobs:
         env:
           GH_TOKEN: micold-marker-gh
           GITHUB_TOKEN: micold-marker-github
+          GH_HOST: micold-marker.invalid
           GIT_ASKPASS: /nonexistent/micold-marker-askpass
+          GIT_SSH_COMMAND: /nonexistent/micold-marker-ssh
+          GIT_AUTHOR_NAME: micold-marker-author
+          MICOLD_GIT_IDENTITY_MISSING: micold-marker-identity
           GIT_CONFIG_COUNT: "1"
           GIT_CONFIG_KEY_0: user.micoldmarker
           GIT_CONFIG_VALUE_0: micold-marker-value

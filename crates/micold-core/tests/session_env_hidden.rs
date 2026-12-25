@@ -1,6 +1,6 @@
 //! #2395: no test executable sees the daemon, task or git credential variables of the Micold session
-//! it runs in. The names are taken from what the daemon hands a session, so a new one that
-//! `scripts/dev/test-env.sh` does not remove fails here. CI sets marker values on its test step, so a
+//! it runs in. The names the daemon's `git_env` builds are taken from it, so a new one there that
+//! `scripts/dev/test-env.sh` does not remove fails here; the others are listed by hand. CI sets marker values on its test step, so a
 //! run that lost the cargo runner fails too.
 
 use std::collections::BTreeSet;
@@ -32,6 +32,7 @@ fn session_names() -> BTreeSet<String> {
         "GITHUB_TOKEN",
         "GH_HOST",
         "GIT_ASKPASS",
+        "GIT_SSL_CAINFO",
     ];
     session
         .into_keys()

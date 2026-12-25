@@ -432,20 +432,21 @@ suite in CI and `mise run test`. Run as a normal user: as root the permission te
 
 **Variables the tests never see (#2395).** A Micold session hands its programs credentials and the
 daemon's own settings. Cargo's runner for Unix, `scripts/dev/test-env.sh` (`.cargo/config.toml`),
-removes them from every test executable, so a run inside a session gives CI's result and a failing
+removes them from test executables and doctests, so a run inside a session gives CI's result and a failing
 assertion cannot print a live token:
 
 - git credentials: `GH_TOKEN`, `GITHUB_TOKEN`, `GH_HOST`, `GH_ENTERPRISE_TOKEN`,
-  `GITHUB_ENTERPRISE_TOKEN`, `GIT_ASKPASS`, `GIT_SSH_COMMAND`, `GIT_TERMINAL_PROMPT`;
+  `GITHUB_ENTERPRISE_TOKEN`, `GIT_ASKPASS`, `GIT_SSH_COMMAND`, `GIT_SSL_CAINFO`, `GIT_TERMINAL_PROMPT`;
 - git configuration and author: `GIT_CONFIG*`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`;
 - daemon and task: `MICOLD_TASK_*`, `MICOLD_DAEMON_CONFIG`, `MICOLD_GIT_FALLBACK_HELPERS`,
-  `MICOLD_GIT_CREDENTIAL_ROOT`, `MICOLD_GIT_IDENTITY_MISSING`, `MICOLD_SESSION_CWD`,
+  `MICOLD_GIT_CREDENTIAL_ROOT`, `MICOLD_GIT_IDENTITY_MISSING`,
   `MICOLD_STATUS_RELAY`, `MICOLD_ORCHESTRATOR_SOCKET`, `MICOLD_KUBERNETES_POD`.
 
-A test that needs one sets it itself. Programs started by `cargo run` keep them. A test executable
-started by hand, without cargo, gets no such protection. CI sets marker values for these on its test
-step, and `micold-core`'s `session_env_hidden` tests fail if a test process sees one, or if the daemon
-hands sessions a git variable the runner does not remove.
+`MICOLD_SESSION_CWD` is kept, so deleting a worktree still ends a process a test run left behind. A
+test that needs a removed variable sets it itself. Programs started by `cargo run` keep them. A test executable
+started by hand, without cargo, gets no such protection. CI sets marker values for the main ones on its
+test step, and `micold-core`'s `session_env_hidden` tests fail if a test process sees one, or if the daemon
+builds a git variable in `git_env.rs` that the runner does not remove.
 
 ## No test left out without a word
 

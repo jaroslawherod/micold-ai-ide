@@ -11,12 +11,12 @@ fail=0
 ok() { if eval "$2"; then echo "ok - $1"; else echo "not ok - $1"; fail=1; fi; }
 
 session=(GH_TOKEN GITHUB_TOKEN GH_HOST GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
-  GIT_ASKPASS GIT_SSH_COMMAND GIT_TERMINAL_PROMPT GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_KEY_7
+  GIT_ASKPASS GIT_SSH_COMMAND GIT_SSL_CAINFO GIT_TERMINAL_PROMPT GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_KEY_7
   GIT_CONFIG_VALUE_7 GIT_CONFIG_GLOBAL GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME
   GIT_COMMITTER_EMAIL MICOLD_DAEMON_CONFIG MICOLD_GIT_FALLBACK_HELPERS MICOLD_GIT_CREDENTIAL_ROOT
-  MICOLD_GIT_IDENTITY_MISSING MICOLD_TASK_ID MICOLD_TASK_HOST MICOLD_TASK_SOCK MICOLD_SESSION_CWD
+  MICOLD_GIT_IDENTITY_MISSING MICOLD_TASK_ID MICOLD_TASK_HOST MICOLD_TASK_SOCK
   MICOLD_STATUS_RELAY MICOLD_ORCHESTRATOR_SOCKET MICOLD_KUBERNETES_POD)
-kept=(MICOLD_TEST_POSTGRES_URL MICOLD_REQUIRE_POSTGRES MICOLD_E2E MICOLD_LOG CI)
+kept=(MICOLD_TEST_POSTGRES_URL MICOLD_REQUIRE_POSTGRES MICOLD_E2E MICOLD_LOG MICOLD_SESSION_CWD CI)
 
 set_all=()
 for v in "${session[@]}"; do set_all+=("$v=micold-marker"); done
@@ -29,6 +29,10 @@ ln -s "$(command -v sh)" "$work/micold-daemon"
 out="$(env "${set_all[@]}" "$runner" "$work/probe-0123456789abcdef" -c env)"
 ok "a test executable sees no session variable" 'grep -qx CI=kept <<<"$out" && ! grep -q micold-marker <<<"$out"'
 for v in "${kept[@]}"; do ok "a test executable keeps $v" 'grep -qx "$v=kept" <<<"$out"'; done
+mkdir "$work/rustdoctestAb12"
+ln -s "$(command -v sh)" "$work/rustdoctestAb12/rust_out"
+out="$(env "${set_all[@]}" "$runner" "$work/rustdoctestAb12/rust_out" -c env)"
+ok "a doctest sees no session variable" 'grep -qx CI=kept <<<"$out" && ! grep -q micold-marker <<<"$out"'
 out="$(env "${set_all[@]}" "$runner" "$work/micold-daemon" -c env)"
 ok "a program that is not a test keeps them" '[ "$(grep -c micold-marker <<<"$out")" -eq "${#session[@]}" ]'
 "$runner" "$work/probe-0123456789abcdef" -c 'exit 3'
@@ -43,7 +47,7 @@ ok "cargo runs test executables through it" \
   'grep -A2 -F "[target.'"'"'cfg(unix)'"'"']" "$root/.cargo/config.toml" | grep -qx "runner = \[\"scripts/dev/test-env.sh\"\]"'
 ok "the root-container runner removes them too" 'grep -q "test-env.sh" "$root/scripts/dev/run-unprivileged.sh"'
 step="$(awk '/- name: Test \(selected crates, with coverage\)/{f=1;next} f&&/- name:/{exit} f' "$root/.github/workflows/ci.yml")"
-for v in GH_TOKEN GITHUB_TOKEN GIT_ASKPASS GIT_CONFIG_COUNT MICOLD_DAEMON_CONFIG MICOLD_TASK_SOCK; do
+for v in GH_TOKEN GITHUB_TOKEN GH_HOST GIT_ASKPASS GIT_SSH_COMMAND GIT_AUTHOR_NAME MICOLD_GIT_IDENTITY_MISSING GIT_CONFIG_COUNT MICOLD_DAEMON_CONFIG MICOLD_TASK_SOCK; do
   ok "CI runs the tests with a marker in $v" 'grep -qE "^ +$v: .*(micold-marker|\"1\")" <<<"$step"'
 done
 
