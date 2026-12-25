@@ -24,7 +24,7 @@ adds, edits or removes shows, and a confirmed removal does not. This compares fo
 ### `DaemonInstance` (additions)
 
 - `spec.workerSettingsRef.name?`: worker only, may be set once.
-- `status.lastTermination?`: `{reason: OutOfMemory|Error|Evicted, exitCode?, finishedAt, memoryLimit, podName, restartCount}`; the newest, kept over pods. The last two say which restart it explains (R5).
+- `status.lastTermination?`: `{reason: OutOfMemory|Error|Evicted|Other, exitCode?, finishedAt, memoryLimit, podName, restartCount}`; the newest, kept over pods. The last two say which restart it explains (R5). The listener records every container end, also exit code 0 (`Other`). Only a failure (FR-002) becomes the unit's last failure and evidence. When the daemon started again and `restartCount` did not rise far enough to explain it (the kubelet lost the count, or the status is not yet written), no record explains this start: rule 3 of R5 holds until a newer status does, or the values in force are no larger than the pod's limit (rule 1).
 - `status.restarts?`: container restarts and replaced pods since the instance was made.
 - `status.applied?`: `{settingsHash, memory, cpu}` of the pod that was last bound to a node, kept while there is none.
 - `status.wanted?`: the same, read from the Deployment's pod template, whenever no pod of the instance is bound to a node: the pod waits at the gate, finds no room, or does not exist because the quota refused it. Absent once a pod is bound, and while suspended.

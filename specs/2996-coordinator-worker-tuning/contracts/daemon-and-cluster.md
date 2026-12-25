@@ -30,7 +30,7 @@ Helm does not upgrade files under `crds/`: the install page says which CRDs to a
 | Both hashes right, the pod waits at the gate | the gate is removed once every other pod of the instance is gone, has ended, or is more than 10 s past its `deletionTimestamp`; until then looked at again every 2 s |
 | Both hashes right, the pod is past the gate | as today |
 
-A worker whose pod is not placed is `Starting` or `Updating` and counts in `others_rolling` for the workers that are placed, as one that is not ready does today.
+A worker whose pod is not placed is `Starting` or `Updating`. It counts in `others_rolling` as `rolling()` has it today: a gated pod that is `Starting` without a reason counts, and so does an `Updating` one without `RolloutPending`; one that is `Starting` with a reason (no room, quota, template missing or invalid) does not.
 
 `PodScheduled=False` with the reason `SchedulingGated` is not `Unschedulable`.
 

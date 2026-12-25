@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-256ucw
 started: 2026-12-25
 phase: plan
-next_step: "Plan review round 2 (the plan unit has no Agent tool): prompt /tmp/scratch-2996/plan-review2-prompt.txt, model sonnet; then PLAN done and the tasks unit. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
+next_step: "Tasks unit in progress. Was: Plan review round 2 (the plan unit has no Agent tool): prompt /tmp/scratch-2996/plan-review2-prompt.txt, model sonnet; then PLAN done and the tasks unit. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
 prs: []
 milestones: []
 tasks:
@@ -43,7 +43,7 @@ tasks:
     model: opus
     effort: default
     executes: unit
-    state: in_progress
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -211,7 +211,7 @@ reviews:
     scope: design
     snapshot: "e289ec2954b0a975369ef0f732f14f1411e86a78:f6a8dc59be4f6988a5eff754ced8a142a81ed699"
     head: f6a8dc59be4f6988a5eff754ced8a142a81ed699
-    verdict: pending
+    verdict: "CLEAN: 3 MINOR (m1 lastTermination.reason, m2 others_rolling, m3 step 3), all fixed, prose only"
 declined: []
 handover: "Plan, research, data model, contracts and quickstart are written. The findings of plan review round 1 are fixed. Next: plan review round 2 on the fix diff, then PLAN done and the tasks unit."
 escalation: None.

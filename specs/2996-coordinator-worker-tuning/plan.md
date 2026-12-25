@@ -90,7 +90,7 @@ so what is shown is what is applied. Coordinators' pods get no gate and no refer
 
 1. It starts when the last failure is an out-of-memory kill under a smaller limit than the memory in force: at a confirmation, and at a later kill. A unit that is over is left alone.
 2. `holding`: `WorkerHold`; `busy` waits for the end of the turn. A worker whose container was killed is held already (R5).
-3. `suspending`: `suspended = true`, until the instance is `Suspended` without a pod that still runs (`status.podName` is empty; a pod past its deletion time does not count, R2).
+3. `suspending`: `suspended = true`, until the instance is `Suspended` and `status.podName` is empty; the gate keeps the new pod back until the old one has ended (R2).
 4. `starting`: `suspended = false`. The gate lets the pod through with the values in force. The existing path resumes the session; `LadderCause::Rollout` spends no attempt; `worker_back` is sent.
 5. `waiting_for_room`: any new pod that asks for more memory or CPU than the last bound one (`status.wanted` against `applied`), not placed for want of room (`Unschedulable`, or `QuotaExceeded` with no pod at all) within the relink bound: `BlockCause::WaitingForRoom {size}` and one message, in one
    transaction. The absence check of #2915 (`BlockCause::Unreachable`) skips a row in this state. Placed: the item gets its phase back. A revert changes the resource, and the listener replaces the pod that is not placed.
@@ -162,7 +162,7 @@ repository has and reports them as `not_in_effect`. The hook guard is a subcomma
   template missing and invalid with the same and with other values; the gate against another pod that runs, has ended, is `Terminating` before and after its time; a placed pod with each hash differing.
 - **Orchestrator**: stores on SQLite and PostgreSQL. The write of R8 with a fault at each step (before the write, after it with the answer lost, before the closing transaction), each for four changes: a new value, a removal, a revert to the value
   before, a revert to no value. Each ends as stored with its change and revertible, or as not written. A removal does not read as changed in the cluster; an administrator's edit and removal do.
-  The resize driver with fake instances, restarted at each step. The answer to a held resume: with the listener down and a larger value waiting no *go* comes, however far the fake clock runs; it comes with a reason other than memory, and with a revert;
+  The resize driver with fake instances, restarted at each step. The answer to a held resume: with the listener down and a larger value waiting no *go* comes, however far the fake clock runs; it comes with a reason other than memory (also a container end with exit code 0), and with a revert;
   a reason from an earlier restart does not count. The fake cluster learns `RollingUpdate` without surge and a pod that stays `Terminating`.
 - **Daemon**: sampler, held resume, hold against a turn that starts at the same moment; script and additions.
 - **Client**: vitest and Playwright; the visual pass is `ui-review` at its four variants.
