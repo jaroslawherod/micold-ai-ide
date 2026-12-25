@@ -21,6 +21,7 @@ import { OverflowMenu } from "../../../ui/OverflowMenu";
 import { SplitSendButton } from "./SplitSendButton";
 import { fieldCaret } from "../../../platform/caretLines";
 import { enterSends } from "../../../platform/composerKeys";
+import { useDraft } from "../../../platform/drafts";
 import { isMac } from "../../../platform/keyboard";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
@@ -42,7 +43,7 @@ type Refused = { name: string; why: MessageId };
 type Caret = { start: number; end: number };
 
 const NO_ENTRIES: readonly ContentEntry[] = [];
-
+const NO_PICTURES: Picture[] = [];
 
 export interface ComposerProps {
   daemon: DaemonId;
@@ -75,13 +76,13 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
-  const [text, setText] = useState("");
-  const [pictures, setPictures] = useState<Picture[]>([]);
-  // Mirrors `pictures` synchronously so two picks/drops before a render each see the other's files.
-  const held = useRef<Picture[]>([]);
+  // The message being written outlives a remount of the page (#2989).
+  const [text, setText] = useDraft(`prompt:${sessionId}`, "");
+  const [pictures, setPictures] = useDraft(`prompt-pictures:${sessionId}`, NO_PICTURES);
   const [refusal, setRefusal] = useState<{ id: MessageId; name: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<MessageId | null>(null);
+  // A send in flight follows its draft, so that a remount does not send the message a second time (#2989).
+  const [busy, setBusy] = useDraft(`prompt-busy:${sessionId}`, false);
+  const [failure, setFailure] = useDraft<MessageId | null>(`prompt-failure:${sessionId}`, null);
   const [editing, setEditing] = useState(false);
   const [focused, setFocused] = useState(false);
   // Which of the "+" menu's mode and effort chips is open below the bar.
@@ -106,24 +107,22 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const history = useInputHistory(entries);
   const dropZone = useRef<React.ComponentRef<typeof View>>(null);
 
-  // Read through a ref by the drop listener and the picker, so each sees the pictures held now.
+  // The draft store's updater runs at once, so two picks or drops before a render each see the other's files.
   const attach = (files: PickedFile[]) => {
     if (files.length === 0) return;
-    let next = held.current;
     let refused: { id: MessageId; name: string } | null = null;
-    for (const f of files) {
-      const a = admitPicture(next, f.name, f.bytes);
-      if (a.ok) next = [...next, a.picture];
-      else refused ??= { id: a.refusal, name: a.name };
-    }
-    held.current = next;
-    setPictures(next);
+    setPictures((held) => {
+      let next = held;
+      for (const f of files) {
+        const a = admitPicture(next, f.name, f.bytes);
+        if (a.ok) next = [...next, a.picture];
+        else refused ??= { id: a.refusal, name: a.name };
+      }
+      return next;
+    });
     setRefusal(refused);
   };
-  const drop = (i: number) => {
-    held.current = held.current.filter((_, j) => j !== i);
-    setPictures(held.current);
-  };
+  const drop = (i: number) => setPictures((now) => now.filter((_, j) => j !== i));
   const attachRef = useRef(attach);
   attachRef.current = attach;
   useEffect(() => onFileDrop(dropZone.current, (files) => attachRef.current(files)), []);
@@ -170,8 +169,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
         recorded.accepted();
         setText((now) => (now === prompt ? "" : now));
         place(null);
-        if (held.current === sent) held.current = [];
-        setPictures((now) => (now === sent ? [] : now));
+        setPictures((now) => (now === sent ? NO_PICTURES : now));
         setRefusal(null);
       },
       (err: unknown) => {

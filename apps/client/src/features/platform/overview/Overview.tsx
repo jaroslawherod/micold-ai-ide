@@ -13,7 +13,7 @@ import type { MessageId } from "../../../i18n/catalog";
 import { CARD_GAP, gridColumns } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { needsYouQuestions } from "../../coordination/child";
-import { openCoordinator } from "../../coordination/CoordinatorsSection";
+import { openCoordinator } from "../../coordination/desk/address";
 import { Notice } from "../sidebar/Sidebar";
 import { parallelCount } from "../../coordination/runs/runs";
 import { useSnapshot } from "../sidebar/SnapshotProvider";

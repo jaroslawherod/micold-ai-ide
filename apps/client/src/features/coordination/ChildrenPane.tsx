@@ -49,7 +49,7 @@ export function ChildrenPane({
       ) : null}
       <View
         testID="children-list"
-        style={{ gap: spacing.xs, maxHeight: 480, overflow: "scroll" }}
+        style={{ gap: spacing.xs }}
       >
         {live.map((c) => (
           <ChildLine
@@ -130,6 +130,7 @@ function ChildLine({
       >
         <Chip
           compact
+          style={{ maxWidth: "100%" }}
           testID={`child-project-${c.unit}`}
         >{`${label} · ${t("child.repositories", { count: c.workspace.length })}`}</Chip>
         <Text variant="labelMedium" testID={`child-state-${c.unit}`}>
@@ -157,6 +158,7 @@ function ChildLine({
             <PrChip
               key={`${pr.repository}#${pr.number}`}
               testID={`child-pr-${c.unit}`}
+              short="state"
               label={label}
               repository={pr.repository}
               number={pr.number}

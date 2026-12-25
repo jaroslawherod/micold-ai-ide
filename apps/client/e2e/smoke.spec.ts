@@ -90,6 +90,10 @@ test("the keyboard reaches sign-in, the locale control in Settings and the sideb
   });
   expect(ring).toBe(true);
   await page.keyboard.press("Enter");
+  // The main screen is the coordinator desk; the sidebar is one press away, in "All sessions" (#2989).
+  await expect(page.getByTestId("desk")).toBeVisible();
+  await focusTo(/^All sessions/);
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("sidebar")).toBeVisible();
   // The language control is in Settings › Appearance (2174 FR-014), reached from the top app bar.
   await focusTo(/^Settings$/);

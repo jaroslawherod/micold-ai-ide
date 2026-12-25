@@ -6,11 +6,15 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import type { ChildRow, PrRow } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
+import { Desk } from "../../../src/features/coordination/desk/Desk";
+import { loadPage } from "../../support/mockRouter";
 import { coordinatorTabKey } from "../../../src/features/coordination/useCoordinatorTab";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1280, height: 900, scale: 1, fontScale: 1 }) }));
 
 const PROJECT = "remote:github.com/acme-org/app";
 
@@ -18,9 +22,10 @@ async function mounted() {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
   window.localStorage.setItem(coordinatorTabKey(id), "children");
+  loadPage({ id }, "/coordinator");
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <CoordinatorPage id={id} onBack={() => {}} />
+      <Desk />
     </SnapshotProvider>,
     mock,
   );
@@ -65,7 +70,9 @@ describe("the PR chip (#2778 M6)", () => {
   it("shows number, repository and unknown CI with its reason, and no link without a url", async () => {
     const { child, pr, push } = await mounted();
     await push([{ type: "child", value: child }, { type: "pr", value: pr() }]);
-    expect(screen.getByTestId("child-pr-u1")).toHaveTextContent(/\/app #12 · open · CI unknown/);
+    expect(screen.getByTestId("child-pr-u1")).toHaveTextContent(/#12 · open · CI unknown$/);
+    expect(screen.getByTestId("child-pr-u1").props.accessibilityLabel).toMatch(/\/app #12 · open · CI unknown/);
+    expect(screen.getByTestId("coordinator-prs")).toHaveTextContent(/\/app/);
     expect(screen.getByTestId("coordinator-prs")).toHaveTextContent(/the project has no GitHub token/);
     expect(screen.getByTestId("pr-app-12").props.accessibilityRole).not.toBe("link");
     expect(screen.queryByTestId("child-ready-u1")).toBeNull();
@@ -79,7 +86,7 @@ describe("the PR chip (#2778 M6)", () => {
       { type: "child", value: { ...child, ready_to_close: true } },
       { type: "pr", value: pr({ state: "merged", ci: "passing", ci_reason: undefined, url }) },
     ]);
-    expect(screen.getByTestId("child-pr-u1")).toHaveTextContent(/\/app #12 · merged · CI passing/);
+    expect(screen.getByTestId("child-pr-u1")).toHaveTextContent(/#12 · merged · CI passing$/);
     expect(screen.getByTestId("child-ready-u1")).toHaveTextContent("Ready to close");
     await act(async () => {
       fireEvent.press(screen.getByTestId("child-pr-u1"));

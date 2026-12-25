@@ -20,7 +20,7 @@ jest.mock("../../src/theme/useColorScheme", () => ({ useColorScheme: () => mockS
 
 import RootLayout from "../../app/_layout";
 import { preferences } from "../../src/platform/preferences";
-import Index from "../../app/(app)/index";
+import Index from "../../app/(app)/sessions";
 import ProtectedLayout from "../../app/(app)/_layout";
 import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { renderWithApi } from "../support/renderWithApi";

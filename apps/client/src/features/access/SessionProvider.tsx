@@ -5,6 +5,7 @@ import React, { createContext, useContext, useEffect, useState, type ReactNode }
 import { useStore } from "zustand";
 import type { AuthService, AuthSession } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
+import { resetDrafts } from "../../platform/drafts";
 import { resetSidebarState } from "../platform/sidebar/sidebarState";
 import { createSessionStore, type SessionState, type SessionStore } from "./sessionStore";
 
@@ -27,6 +28,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => auth.onSessionLost(() => {
       store.getState().lose();
       resetSidebarState();
+      resetDrafts();
     }), [auth, store]);
   useEffect(() => {
     if (!auth.restoreSession) return;

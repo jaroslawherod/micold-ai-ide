@@ -1,7 +1,6 @@
 // #2778 M4 (T047): the orders and sets the coordinator pages and the shell select from the feed.
 import type { ChildRow, CoordinatorView, QuestionRow } from "@micold/protocol";
 import {
-  inboxQuestions,
   needsYouCounts,
   needsYouQuestions,
   prLabel,
@@ -116,23 +115,6 @@ describe("needsYouQuestions (FR-032, US4 s5, US6)", () => {
       ]);
     },
   );
-
-  it("the inbox keeps answered and asker-gone questions after the waiting ones and drops dismissed ones", () => {
-    const snapshot = {
-      coordinators: [coordinator("c1")],
-      questions: [
-        question("q1", { status: "answered", created_at: 2 }),
-        question("q2", { created_at: 3 }),
-        question("q3", { status: "asker_gone" }),
-        question("q4", { status: "dismissed" }),
-      ],
-    };
-    expect(inboxQuestions(snapshot, "c1").map((q) => q.request_id)).toEqual([
-      "q2",
-      "q1",
-      "q3",
-    ]);
-  });
 });
 
 describe("questionsToNotify (US9, FR-044)", () => {

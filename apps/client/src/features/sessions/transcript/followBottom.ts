@@ -21,7 +21,7 @@ export interface Scrollable {
 export function useFollowBottom<T extends Scrollable>(latest: string) {
   const ref = useRef<T>(null);
   const following = useRef(true);
-  const offset = useRef<number | null>(null);
+  const last = useRef<{ y: number; height: number } | null>(null);
   // `away`: the user scrolled up (show a jump control); `unread`: output arrived meanwhile (#2251).
   const [away, setAway] = useState(false);
   const [unread, setUnread] = useState(false);
@@ -29,13 +29,14 @@ export function useFollowBottom<T extends Scrollable>(latest: string) {
   const [unreadCount, setUnreadCount] = useState(0);
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const at = atBottom(e.nativeEvent);
-    const unmoved = offset.current === e.nativeEvent.contentOffset.y;
-    offset.current = e.nativeEvent.contentOffset.y;
-    // A view that shrank (a banner above it) reports the offset it had, now short of the end. That is
-    // not the user reading further up: keep following, and `onContentSizeChange` scrolls down.
-    if (!at && unmoved && following.current) return;
-    following.current = at;
-    setAway(!at);
+    const seen = { y: e.nativeEvent.contentOffset.y, height: e.nativeEvent.layoutMeasurement.height };
+    // A view that changes height (a banner above it) reports a position short of the bottom at the
+    // offset it had: nobody scrolled, so it does not stop the following.
+    const resized = last.current !== null && seen.y === last.current.y && seen.height !== last.current.height;
+    last.current = seen;
+    if (at) following.current = true;
+    else if (!resized) following.current = false;
+    setAway(!following.current);
     if (at) {
       setUnread(false);
       setUnreadCount(0);
@@ -52,7 +53,6 @@ export function useFollowBottom<T extends Scrollable>(latest: string) {
   }, [latest]);
   const follow = useCallback(() => {
     following.current = true;
-    offset.current = null; // Where it was before the jump says nothing about the next position.
     setAway(false);
     setUnread(false);
     setUnreadCount(0);

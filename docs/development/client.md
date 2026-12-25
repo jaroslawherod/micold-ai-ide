@@ -7,7 +7,7 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 
 | Path | What it holds |
 |---|---|
-| `apps/client/app/` | expo-router routes: `sign-in`, the signed-in group `(app)/` (sidebar and Overview), the dev `spike` |
+| `apps/client/app/` | expo-router routes: `sign-in`, the signed-in group `(app)/` (`index` and `coordinator`: the coordinator desk; `sessions`: the sidebar and Overview; `settings`), the dev `spike` |
 | `apps/client/src/features/<domain>/` | the screens and components of one product domain: `sessions`, `workspaces`, `coordination`, `review`, `trackers`, `fleet`, `access`; `platform` holds the shell around them (sidebar, navigation, Overview, settings page) |
 | `apps/client/src/features/access/` | also the in-memory session store and the route guard; no token reaches web storage |
 | `apps/client/src/ui/` | the shared building blocks: only components that more than one domain uses. A component one domain uses lives in that domain |
