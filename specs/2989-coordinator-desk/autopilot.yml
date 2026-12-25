@@ -56,11 +56,6 @@ reviews:
     snapshot: "ab0981e3039ae9e7e5d9d48cd3f507c20db1b442:1ce570fea6aff2f97bd496b33277a88b810b9a9a"
     head: 1ce570fea6aff2f97bd496b33277a88b810b9a9a
     verdict: "CHANGES (F1 MAJOR, F2 MINOR, both fixed in the next commit; wording only, no third round)"
-  - review: Review plan
-    round: 1
-    scope: design
-    snapshot: "cc18b29b863e8a274c5b64dd61d281e0ec0f7944:9f1f6bdc9412c1f0816a90ae51c448144502b51d"
-    verdict: pending
 declined: []
 handover: None.
 escalation: None.

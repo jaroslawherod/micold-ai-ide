@@ -21,8 +21,9 @@ a phone, tabs kept. Rejected: three columns from 600 px (the chat would be under
 drawer on demand (a waiting question would be hidden, SC-002 in spirit); stacking the whole right
 column above the chat (pushes the composer away).
 
-**R6. Phone views.** Decision: `view=` in the address. Rejected: component state (the browser's Back
-would leave the desk).
+**R6. Views and the open worker.** Decision: `view=` and `worker=` in the address. Rejected: component
+state, which today's page has for the open worker (the browser's Back would leave the desk or skip the
+worker list, and a reload would lose the worker).
 
 **R7. Mock against rules.** The mock's warning border, outlined buttons and coloured chip text become
 `AppCard`'s border, `tonal` buttons and the existing chip; its two filled buttons become one primary.
@@ -37,3 +38,13 @@ bar (no room beside "Go to", Settings and account at 390 px).
 web image, orchestrator and coordinator pods. Rejected: the mock alone (Principle I requires the real
 path per milestone); a new harness serving the web export against an in-process orchestrator (no
 such harness exists, and sign-in and provisioning would need rebuilding).
+
+**R10. State dot.** Decision: extract the glyph, word, tone and pulse of `StateIndicator` into
+`StateMark`, used by both. Rejected: a separate `StateDot` (a second primitive for the same job);
+passing coordinator states to `StateIndicator` (its type is the protocol's `SessionState`, and
+coordinators have other states and words).
+
+**R11. Narrow panes.** Decision: the desk caps the shown drawer width so that the pane keeps 360 px, the
+width of a small phone, and leaves the remembered width alone. Rejected: showing the rail below a width
+(the coordinator list would vanish without a press); a higher breakpoint for the phone layout (the
+client has one breakpoint, 600).

@@ -43,7 +43,7 @@ board and the dialogs that the coordinator page uses today, and today's Overview
 | V. TypeScript client, Rust core | PASS: generated types only, strings through i18n | PASS |
 | VI. Browser reach | PASS: storage behind `platform/storage.ts` | PASS: mock e2e in three engines |
 | VII. Documentation | PASS: user guide in the same PR | PASS: FR-024 |
-| VIII. Reusable UI | PASS: kit first | PASS: `EmptyState` and `StateDot` join `src/ui/` |
+| VIII. Reusable UI | PASS: kit first | PASS: `EmptyState` joins `src/ui/`; `StateMark` is extracted from `StateIndicator` (research R10) |
 | IX. Domain layout | PASS | PASS: desk code in `features/coordination/desk/` |
 
 No violations, so Complexity Tracking is empty.
@@ -55,12 +55,20 @@ No violations, so Complexity Tracking is empty.
 Full table: [contracts/desk-ui.md](contracts/desk-ui.md). The desk reuses `/coordinator?id=`, so
 saved addresses, `openCoordinator` and notification clicks already land on it.
 
+- `features/coordination/desk/address.ts` (new): `deskHref`, `openCoordinator` (moved from
+  `CoordinatorsSection.tsx`; the Overview and the notifications use it) and `windowDesk()`, the address
+  of the desk on this window's coordinator.
 - `app/(app)/index.tsx`: with `session`, `changes`, `runs` or `file` in the query it redirects to
-  `/sessions` with the same query; otherwise it renders the desk without an id.
+  `/sessions` with the same query; otherwise it renders the desk without an id. Both keep any
+  other query parameter.
 - `app/(app)/coordinator.tsx`: renders the desk with the id.
 - `app/(app)/sessions.tsx` (new): today's `Home` moved unchanged, using
   `useSessionHistory("/sessions")`.
-- `settings.tsx`: its drawer opens sessions at `/sessions` and gains the "Coordinators" destination.
+- `useShellDrawer` (used only by `/sessions`) gains a "Coordinators" destination, first in the drawer's
+  header and in the rail, opening `windowDesk()`. It is the visible way back of FR-013 on the Overview,
+  Changes, Runs and a session (US3 s4), beside the home link; on a phone it is in the modal drawer.
+- `settings.tsx` has no drawer and gets none: `openSession` pushes `/sessions?session=`, and `onBack`
+  without a history opens `windowDesk()`. With a history it goes back to where it came from, as today.
 
 ### Selection (FR-002, FR-003, US1)
 
@@ -69,7 +77,7 @@ remembered ids ([data-model.md](data-model.md)). The desk waits for the first sn
 replaces an address that names no existing coordinator with the resolved one. An id just created
 here is exempt until the snapshot lists it. Picking pushes a history entry (replaces the phone
 drawer's entry). The centre and the right column are keyed by the coordinator id, which resets
-answer drafts, the composer and the open worker (FR-003, concurrency edge case).
+answer drafts and the composer; the open worker is in the address and is dropped (FR-003, concurrency edge case).
 
 ### Coordinator list and shell (FR-004, FR-005, FR-012)
 
@@ -77,9 +85,12 @@ The list is the existing `AppShell` navigation drawer, so resize, collapse, the 
 focus return and RTL come with it.
 
 - `desk/CoordinatorList.tsx` (new, replaces `CoordinatorsSection.tsx`): header "New coordinator";
-  body of `AppListRow` rows with `StateDot`, state word, unfinished worker count and badge; footer
+  body of `AppListRow` rows with the state's `StateMark` (dot and word), unfinished worker count and badge; footer
   "All sessions" with `snapshot.sessions.length` and `triage(...).counts["needs-you"]`, which is the
   Overview's waiting group (US3 s1).
+- `src/ui/StateMark.tsx` (new, extracted): the glyph, word, tone and pulse of `StateIndicator`, which
+  keeps its props and test ids and becomes the session states' mapping onto it. The desk maps
+  `coordinatorStateKey` onto it (`coordinatorMark` in `coordinatorCauseKey.ts`).
 - `ShellDrawer` gains `footer`, passed to `NavigationDrawer`'s existing `footer` and pinned at the
   end of `ModalDrawer`.
 - Collapsed rail: one destination per coordinator (`RailDestination` gains `badge`), then "All
@@ -95,8 +106,21 @@ focus return and RTL come with it.
 | Layout | When | Content |
 |---|---|---|
 | phone | window below 600 (`BREAKPOINT`) | header (name, state, badge, overflow), first counted item with "1 of n", workers summary, chat, composer. The menu is the top bar's navigation icon |
-| compact | from 600, pane below `DESK_SIDE_MIN_PANE` (800, new in `theme/layout.ts`) | list, header with tabs, badge and overflow; the Chat tab holds item card, workers summary, chat |
+| compact | from 600, pane below `DESK_SIDE_MIN_PANE` (800) | list, header with tabs, badge and overflow; the Chat tab holds item card, workers summary, chat |
 | full | pane 800 and more | list, header with tabs, centre, right column of `DESK_SIDE_WIDTH` (340): Needs you, Workers, Queue |
+
+The constants are new in `theme/layout.ts`. The pane is never narrower than `DESK_MIN_PANE` (360):
+`ShellDrawer` gains `maxWidth`, which the desk sets to the window's width less 360, and `AppShell`
+shows and lets drag the drawer up to it. At 600 that is 240, the drawer's least width; from 840 it no
+longer limits. The remembered `drawerWidth` is not changed by the cap, so other screens keep it.
+
+**Scrolling.** The page itself never scrolls; the header and the composer stay. The first item of phone
+and compact is in `ItemArea`, taken over from `ChatQuestions.tsx`: a `role="region"` named "Needs you",
+focusable by keyboard, at most 35 % of the window's height, scrolling inside, with the "1 of n" mark
+outside the scrolled part. Its options stay reachable by scrolling that area, and the transcript gives
+up height before the composer does. In full, the right column is one such focusable region with its own
+scroll (no cap: it is as high as the pane); the chat scrolls inside `SessionContent`. A view of phone
+and compact scrolls as a whole under its back control.
 
 In phone and compact, the overflow menu and the badge open a view named in the address
 (`view=needs|board|workers|queue`, compact only `needs` and `queue`), so the browser's Back and the
@@ -109,7 +133,8 @@ Components in `features/coordination/desk/`:
   projects, Remove); the dialogs and refusals move here from `CoordinatorPage.tsx`, which is removed.
 - `DeskChat.tsx`: `SessionContent` for a running coordinator, else the state panel (FR-015, US5):
   `EmptyState` with state, cause and Start or Start again; a progress mark while starting or
-  recovering; no action when removing or unknown. `ChatQuestions.tsx` is removed.
+  recovering; no action when removing or unknown. `ChatQuestions.tsx` is replaced by `ItemArea.tsx`
+  (*Scrolling*).
 - `NeedsYou.tsx` (replaces `InboxPane.tsx`): the order of FR-009 from `needsYouItems`. No answered
   cards, with one exception: a card this window tried to answer stays until the request succeeds, so
   a refusal shows "someone answered first" and `answered_by` (US2 s3).
@@ -120,7 +145,10 @@ Components in `features/coordination/desk/`:
   finished folded. The Workers tab stays `ChildrenPane` with all its actions; its "to question"
   action focuses the card in Needs you (opening the view where there is no right column).
 - `QueueList.tsx`: `queueOf` numbered, with `Mark` for run first, on hold and blocked.
-- Opening a worker shows today's child transcript with "back to <coordinator>" (US2 s5).
+- Opening a worker pushes `&worker=<unit>` onto the desk's address and shows today's child transcript in
+  the centre, with "back to <coordinator>" (US2 s5) and the right column kept in full. The control and the
+  browser's Back both return to the tab or view it was opened from; a reload keeps the worker. Picking a
+  coordinator drops the parameter; a unit that is not a worker of the selected one is ignored.
 
 Shortcuts and switcher (FR-014): the New session dialog, its no-daemon toast, the quick switcher and
 Alt+Up/Down move from `index.tsx` into `features/platform/shell/useSessionActions.tsx`, used by the
@@ -164,9 +192,10 @@ they follow the rules above and are shown as screenshots in the PR.
 |---|---|
 | FR-002, FR-009 order and counts, FR-011 order, FR-004 worker count | Jest, pure functions (`selection`, `needsYouItems`, `queueOf`) |
 | FR-003 to FR-010, FR-015, FR-017, FR-019, read only, refusals | Jest component tests in `tests/features/coordination/`; the tests of `CoordinatorPage`, tabs, inbox and sidebar move to the new components |
-| FR-014 redirects and shortcuts | Jest (`tests/app/`, `AppShell`), Playwright `shortcuts.spec.ts` |
+| FR-013, FR-014 redirects, ways back, shortcuts | Jest (`tests/app/`, `AppShell`, `useShellDrawer`, `SettingsRoute`), Playwright `desk.spec.ts`, `shortcuts.spec.ts` |
 | FR-001, FR-018, FR-022, FR-023, US1 to US6, two windows | Playwright `e2e/desk.spec.ts` (new), wide and phone, three engines |
-| FR-016, FR-020, FR-021, SC-002, SC-005, 320 px | catalog parity, `pseudo.spec.ts`, `rtl.spec.ts`, axe and geometry gates in `screenshots.spec.ts` (320, 390, 800, 1024, 1440, light and dark) |
+| FR-016, FR-020, FR-021, SC-002, SC-005, 320 px | catalog parity, `pseudo.spec.ts`, `rtl.spec.ts`, axe and geometry gates in `screenshots.spec.ts` (320, 390, 600 with the remembered drawer at 480, 800, 1024, 1440, light and dark) |
+| Long content, SC-001 on a phone | Playwright geometry in `desk.spec.ts`: 390x844 and 600x844 with a long question body and many options; the last option is reached by scrolling the item area, the composer is in the viewport throughout; at 1440x900 the right column scrolls alone |
 | Real path (Principle I) | row L26 on the kind local stack, below |
 | FR-024 | docs build; [quickstart.md](quickstart.md) §B visual pass |
 
@@ -193,8 +222,8 @@ compact and phone, e2e and screenshots, L26, docs. The design documents ship in 
 specs/2989-coordinator-desk/   plan.md research.md data-model.md quickstart.md contracts/desk-ui.md
 apps/client/app/(app)/         index.tsx coordinator.tsx sessions.tsx (new) settings.tsx
 apps/client/src/features/coordination/desk/   new, see Design
-apps/client/src/features/platform/shell/      AppShell, useShellDrawer, ModalDrawer, NavigationRail, useSessionActions (new)
-apps/client/src/ui/            EmptyState.tsx, StateDot.tsx (new)
+apps/client/src/features/platform/shell/      AppShell, useShellDrawer, ModalDrawer, NavigationDrawer, NavigationRail, useSessionActions (new)
+apps/client/src/ui/            EmptyState.tsx, StateMark.tsx (new), StateIndicator.tsx
 apps/client/src/platform/storage.ts, theme/layout.ts, i18n/en.json, i18n/pl.json
 apps/client/tests/, apps/client/e2e/
 scripts/e2e/, scripts/ci/ci-e2e-map.txt, .github/workflows/ci.yml
