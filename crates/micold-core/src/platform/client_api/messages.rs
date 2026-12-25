@@ -2851,6 +2851,24 @@ pub struct UpstreamCredentialRow {
     pub mapped_projects: Vec<String>,
 }
 
+/// The model and effort a coordinator's own session starts on, and the default of its workers
+/// (#2811). Absent or `null` is "Default".
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorChoicesWire {
+    /// Its own model, one of the session pickers' names.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Its own effort level.
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// The model of a worker whose start names none.
+    #[serde(default)]
+    pub worker_model: Option<String>,
+    /// The effort level of a worker whose start names none.
+    #[serde(default)]
+    pub worker_effort: Option<String>,
+}
+
 /// A coordinator as a client sees it (#2451, contracts/coordinator-api.md).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CoordinatorRow {

@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use super::unit::{CoordinatorId, IMPLICIT_COORDINATOR};
 use crate::fleet::store::StoreError;
-use crate::platform::client_api::messages::CoordinatorRow;
+use crate::platform::client_api::messages::{CoordinatorChoicesWire, CoordinatorRow};
+use crate::sessions::structured::effort::{EffortChoice, EffortLevel, EFFORT_LEVELS};
+use crate::sessions::structured::model::{ModelChoice, ModelName, MODEL_SHORTCUTS};
 
 /// The longest coordinator name, in bytes.
 pub const MAX_NAME_BYTES: usize = 128;
@@ -30,6 +32,139 @@ pub struct CoordinatorRecord {
     pub created_at: i64,
     /// The projects it may use: a sorted set.
     pub projects: Vec<String>,
+    /// What its own session and its workers start on (#2811).
+    #[serde(default)]
+    pub choices: CoordinatorChoices,
+}
+
+/// The model and effort one session starts on (#2811); a `Default` value adds nothing to the start.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionPicks {
+    /// The model.
+    pub model: ModelChoice,
+    /// The effort.
+    pub effort: EffortChoice,
+}
+
+impl SessionPicks {
+    /// The picks two stored values name. One that is no name any more reads as `Default`: a stored
+    /// choice never fails a start (FR-003a).
+    pub fn stored(model: Option<String>, effort: Option<String>) -> Self {
+        let model = model.and_then(|name| ModelName::parse(&name).ok());
+        let effort = effort.and_then(|name| EffortLevel::parse(&name).ok());
+        Self {
+            model: model.map_or(ModelChoice::Default, ModelChoice::Named),
+            effort: effort.map_or(EffortChoice::Default, EffortChoice::Level),
+        }
+    }
+
+    /// The model and the effort as a store and the wire keep them: `None` for `Default`.
+    pub fn to_stored(&self) -> (Option<String>, Option<String>) {
+        let model = match &self.model {
+            ModelChoice::Default => None,
+            ModelChoice::Named(name) => Some(name.as_str().to_owned()),
+        };
+        let effort = match &self.effort {
+            EffortChoice::Default => None,
+            EffortChoice::Level(level) => Some(level.as_str().to_owned()),
+        };
+        (model, effort)
+    }
+
+    /// Whether both values are `Default`.
+    pub fn is_default(&self) -> bool {
+        self.model.is_default() && self.effort.is_default()
+    }
+}
+
+/// What a coordinator's own session and, separately, its workers start on (#2811 FR-001).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoordinatorChoices {
+    /// Its own session's.
+    pub own: SessionPicks,
+    /// The default of the workers it starts.
+    pub workers: SessionPicks,
+}
+
+impl CoordinatorChoices {
+    /// The choices `wire` names. Only a value the session pickers offer is one (FR-006); any other
+    /// is refused [`CoordinatorError::InvalidChoice`] with its field.
+    pub fn parse(wire: &CoordinatorChoicesWire) -> Result<Self, CoordinatorError> {
+        fn listed(
+            value: &Option<String>,
+            list: &[&str],
+            field: &'static str,
+        ) -> Result<Option<String>, CoordinatorError> {
+            match value {
+                Some(named) if !list.contains(&named.as_str()) => {
+                    Err(CoordinatorError::InvalidChoice(field))
+                }
+                _ => Ok(value.clone()),
+            }
+        }
+        Ok(Self {
+            own: SessionPicks::stored(
+                listed(&wire.model, &MODEL_SHORTCUTS, "model")?,
+                listed(&wire.effort, &EFFORT_LEVELS, "effort")?,
+            ),
+            workers: SessionPicks::stored(
+                listed(&wire.worker_model, &MODEL_SHORTCUTS, "worker_model")?,
+                listed(&wire.worker_effort, &EFFORT_LEVELS, "worker_effort")?,
+            ),
+        })
+    }
+}
+
+impl From<&CoordinatorChoices> for CoordinatorChoicesWire {
+    fn from(choices: &CoordinatorChoices) -> Self {
+        let (model, effort) = choices.own.to_stored();
+        let (worker_model, worker_effort) = choices.workers.to_stored();
+        Self {
+            model,
+            effort,
+            worker_model,
+            worker_effort,
+        }
+    }
+}
+
+/// The values a worker's start names: `None` for one it does not name, which is not the same as
+/// naming `default`, the CLI's own (#2811 FR-004).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NamedPicks {
+    /// The named model.
+    pub model: Option<ModelChoice>,
+    /// The named effort.
+    pub effort: Option<EffortChoice>,
+}
+
+/// How a worker's session starts, resolved once when its start is handled (#2811 FR-004).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerSession {
+    /// Whether the start asked for a session that is not structured, which takes no picks.
+    pub terminal: bool,
+    /// What it starts on.
+    pub picks: SessionPicks,
+}
+
+impl WorkerSession {
+    /// Per value the `named` one, else that of `workers`. A start that names `structured: false`
+    /// is a terminal session's, without any (FR-004a).
+    pub fn resolve(named: NamedPicks, structured: Option<bool>, workers: &SessionPicks) -> Self {
+        if structured == Some(false) {
+            return Self {
+                terminal: true,
+                picks: SessionPicks::default(),
+            };
+        }
+        Self {
+            terminal: false,
+            picks: SessionPicks {
+                model: named.model.unwrap_or_else(|| workers.model.clone()),
+                effort: named.effort.unwrap_or_else(|| workers.effort.clone()),
+            },
+        }
+    }
 }
 
 impl From<CoordinatorRecord> for CoordinatorRow {
@@ -52,6 +187,7 @@ pub fn unix_now() -> i64 {
 pub struct NewCoordinator {
     name: String,
     projects: Vec<String>,
+    choices: CoordinatorChoices,
 }
 
 impl NewCoordinator {
@@ -67,7 +203,19 @@ impl NewCoordinator {
         Ok(Self {
             name,
             projects: validate_projects(projects)?,
+            choices: CoordinatorChoices::default(),
         })
+    }
+
+    /// The same coordinator with `choices` (#2811); without them all four are `Default`.
+    #[must_use]
+    pub fn with_choices(self, choices: CoordinatorChoices) -> Self {
+        Self { choices, ..self }
+    }
+
+    /// What its sessions start on.
+    pub fn choices(&self) -> &CoordinatorChoices {
+        &self.choices
     }
 
     /// The name, trimmed.
@@ -147,6 +295,24 @@ impl ProjectChange {
     }
 }
 
+/// A coordinator's choices replaced (#2811 FR-010): the values before and after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChoicesChange {
+    /// The coordinator's name, read in the same write.
+    pub name: String,
+    /// The choices before.
+    pub before: CoordinatorChoices,
+    /// The choices after.
+    pub after: CoordinatorChoices,
+}
+
+impl ChoicesChange {
+    /// Whether any of the four values differs.
+    pub fn changed(&self) -> bool {
+        self.before != self.after
+    }
+}
+
 /// Why a coordinator store call failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoordinatorError {
@@ -155,6 +321,8 @@ pub enum CoordinatorError {
     Invalid(&'static str),
     /// The name is `implicit`, or a set names the `implicit` coordinator.
     ReservedName,
+    /// A model or effort outside the offered lists (#2811 FR-006); the text is its field.
+    InvalidChoice(&'static str),
     /// The tenant has a coordinator of this name.
     DuplicateName,
     /// No such coordinator.
@@ -168,6 +336,7 @@ impl fmt::Display for CoordinatorError {
         match self {
             Self::Invalid(why) => write!(f, "invalid coordinator: {why}"),
             Self::ReservedName => f.write_str("the coordinator name is reserved"),
+            Self::InvalidChoice(field) => write!(f, "{field} is not one of the offered values"),
             Self::DuplicateName => f.write_str("a coordinator of this name exists"),
             Self::NotFound => f.write_str("no such coordinator"),
             Self::Store(error) => write!(f, "{error}"),
@@ -299,10 +468,98 @@ mod tests {
             creator: Some("client:owner".to_owned()),
             created_at: 1_700_000_000,
             projects: vec!["a".to_owned(), "b".to_owned()],
+            choices: CoordinatorChoices::default(),
         };
         let json = serde_json::to_string(&record).unwrap();
         assert!(json.contains(r#""created_at":1700000000"#), "{json}");
         let back: CoordinatorRecord = serde_json::from_str(&json).unwrap();
         assert_eq!(back, record);
+    }
+
+    fn picks(model: Option<&str>, effort: Option<&str>) -> SessionPicks {
+        SessionPicks::stored(model.map(str::to_owned), effort.map(str::to_owned))
+    }
+
+    fn wire(values: [Option<&str>; 4]) -> CoordinatorChoicesWire {
+        let [model, effort, worker_model, worker_effort] = values.map(|v| v.map(str::to_owned));
+        CoordinatorChoicesWire {
+            model,
+            effort,
+            worker_model,
+            worker_effort,
+        }
+    }
+
+    /// #2811 FR-006: a value outside the lists is refused with its field; absent is Default.
+    #[test]
+    fn choices_parse_only_the_listed_values_and_name_the_refused_field() {
+        let named = [Some("opus"), Some("high"), Some("sonnet"), None];
+        let parsed = CoordinatorChoices::parse(&wire(named)).unwrap();
+        assert_eq!(parsed.own, picks(Some("opus"), Some("high")));
+        assert_eq!(parsed.workers, picks(Some("sonnet"), None));
+        assert_eq!(CoordinatorChoicesWire::from(&parsed), wire(named));
+        assert_eq!(
+            CoordinatorChoices::parse(&wire([None; 4])),
+            Ok(CoordinatorChoices::default())
+        );
+        let fields = ["model", "effort", "worker_model", "worker_effort"];
+        for (at, field) in fields.into_iter().enumerate() {
+            for bad in ["", "gpt-4", "--x", "a b", "HIGH", "auto", "default"] {
+                let mut values = [None; 4];
+                values[at] = Some(bad);
+                assert_eq!(
+                    CoordinatorChoices::parse(&wire(values)),
+                    Err(CoordinatorError::InvalidChoice(field)),
+                    "{field}={bad}"
+                );
+            }
+        }
+    }
+
+    /// #2811 FR-003a: a stored value that is no name any more reads as Default.
+    #[test]
+    fn a_stored_value_that_is_no_name_reads_as_default() {
+        assert_eq!(picks(Some("a b"), Some("auto")), SessionPicks::default());
+        assert_eq!(
+            picks(Some("opus"), None).to_stored(),
+            (Some("opus".to_owned()), None)
+        );
+    }
+
+    /// #2811 FR-004, FR-004a: per value the named one, else the default; a terminal takes none.
+    #[test]
+    fn a_worker_takes_each_named_value_and_the_default_for_the_others() {
+        let workers = picks(Some("sonnet"), Some("low"));
+        let opus = picks(Some("opus"), None).model;
+        let high = picks(None, Some("high")).effort;
+        let table = [
+            (None, None, picks(Some("sonnet"), Some("low"))),
+            (Some(opus.clone()), None, picks(Some("opus"), Some("low"))),
+            (None, Some(high), picks(Some("sonnet"), Some("high"))),
+            (Some(ModelChoice::Default), None, picks(None, Some("low"))),
+            (
+                None,
+                Some(EffortChoice::Default),
+                picks(Some("sonnet"), None),
+            ),
+        ];
+        for (model, effort, want) in table {
+            let named = NamedPicks { model, effort };
+            for structured in [None, Some(true)] {
+                let got = WorkerSession::resolve(named.clone(), structured, &workers);
+                assert_eq!((got.terminal, got.picks), (false, want.clone()));
+            }
+            let shell = WorkerSession::resolve(named, Some(false), &workers);
+            assert_eq!(
+                (shell.terminal, shell.picks),
+                (true, SessionPicks::default())
+            );
+        }
+        let one = NamedPicks {
+            model: Some(opus),
+            effort: None,
+        };
+        let without = WorkerSession::resolve(one, None, &SessionPicks::default());
+        assert_eq!(without.picks, picks(Some("opus"), None));
     }
 }

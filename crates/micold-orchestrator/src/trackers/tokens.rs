@@ -182,6 +182,10 @@ impl From<CoordinatorError> for TokenFailure {
         match error {
             CoordinatorError::Invalid(reason) => refused(reason),
             CoordinatorError::ReservedName => refused("reserved_name"),
+            CoordinatorError::InvalidChoice(field) => Self::ProjectRefused {
+                reason: "invalid_choice",
+                names: vec![field.to_owned()],
+            },
             CoordinatorError::DuplicateName => refused("duplicate_name"),
             CoordinatorError::NotFound => Self::UnknownCoordinator,
             CoordinatorError::Store(error) => Self::Store(error.to_string()),
