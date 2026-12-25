@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-y3jcu8
 started: 2026-12-25
 phase: implement
-next_step: "M1 from T016 (Phase 4, US2), see handover"
+next_step: "M1: missing cases of T016, T018, T020, T021 and T024, then T023, then T027 (Phase 7, US5), see handover"
 prs: []
 milestones:
   - id: M1
@@ -93,34 +93,34 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  Done: T001 to T015 (Phases 1 to 3), pushed. Next: T016 (Phase 4, US2), then every phase to T037, verify.md,
-  review prompts, pr.md. Open findings: none. PR 2990 is open as draft and holds this branch.
-  Built earlier: desk/selection.ts, desk/address.ts, desk/derive.ts (needsYouItems, queueOf, workersSummary,
-  unfinishedWorkers, workerTitle), ui/StateMark, ui/EmptyState, coordinatorMark, ShellDrawer.footer and maxWidth,
-  RailDestination.badge, DESK_* in theme/layout.ts, shell/useSessionActions.tsx, app/(app)/sessions.tsx.
-  Built in US1: desk/Desk.tsx (selection, loading, empty state with New coordinator, shell, dialogs; `Coordinator` in it is
-  keyed by id and holds DeskHeader and DeskChat only), desk/DeskRoute.tsx (shown by index.tsx and coordinator.tsx),
-  desk/useDeskAddress.ts (pick, settle, drawer entry; pick drops view, worker and drawer and keeps other parameters),
-  desk/CoordinatorList.tsx (useCoordinatorDrawer: list, rail, and already the "All sessions" footer of T022 with
-  T021's numbers tests), createdHere in selection.ts, ui/CutText.tsx (one line with a tooltip of the full text),
-  AppListRow meta, accessibilityLabel and tooltip.
-  DeskChat shows the plain "chat is closed" line; the state panel is T028. Until T026 and T028 the desk has no Start,
-  Edit projects or Remove. CoordinatorPage.tsx is no longer routed, but its tests still render it: T025 and T026 move them.
-  The three layouts, view= and worker= are not built; Desk passes maxWidth and the phone's drawer already.
-  Mock: `?mock-coordinators=alpha,beta` seeds running coordinators coord-1, coord-2 on the fixture's first sessions,
-  so an e2e reload finds them again. Desk component tests share tests/features/coordination/desk/support.tsx.
-  e2e helpers: signInToDesk(page, address), openAllSessions(page); signIn opens All sessions after the desk.
-  Local Chromium: the preinstalled one is an older revision than Playwright expects. Use
-  PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers, a directory of links to /opt/pw-browsers with chromium-1255 and
-  chromium_headless_shell-1255 pointing at the 1243 directories; make it again when /tmp is new. Firefox and WebKit are
-  not installed here, so T037's run of them is CI's.
-  e2e run after T015 (Chromium): desk.spec 5 of 5; smoke, navigation, topbar, overview and shortcuts 40 pass, 5 fail,
-  all for T023: shortcuts:78 (no daemon), smoke:70 (first Tab stops), topbar:77, 86, 96 (the home link now opens the
-  desk). The other specs were not run.
-  To look at: the footer's text starts further in than the rows' (NavigationDrawer pads its footer).
-  Jest: *.test.tsx run without a DOM; shortcuts are tested by capturing useShortcuts' handlers (tests/app/index.test.tsx).
-  The full suite takes over 2 minutes (timeout 600000).
-  There is no tdd/test-list.md, so speckit-tdd-run was not used: test-first came from tasks.md, and each new test file was
-  run red (missing Desk module, no desk at "/") before its code.
+  Done: T001 to T015, T017, T019, T022, T025, T026; the code of US1 to US4 is in and pushed. Next: the missing cases below, then
+  T023 (run the other specs, adapt them), T027 to T037, verify.md, review prompts to /tmp/run/, pr.md. Open findings: none.
+  Written in part, so not ticked. T016: e2e of "answered first, by whom" (Jest has it). T018: Jest for a long worker and task title
+  with its full text. T020: e2e that the entry's two numbers equal the Overview's, a session opened from the Overview, and
+  the way back from Changes, Runs and the Overview's session. T021: Sidebar.test.tsx that the tree lists no coordinators. T024: e2e of a
+  removal with unsaved work. PR 2990 is open as draft and holds this branch.
+  Built in desk/: Desk.tsx (`Coordinator`: usePaneWidth, `full`, tabs, worker, focus, right column), DeskHeader (tabs, menu,
+  failure), useCoordinatorActions (start, items, failure, dialogs), NeedsYou (useWaitingCards, WaitingCard, NeedsYou),
+  WorkerList, WorkerTranscript, QueueList, Section; useDeskAddress has worker, openWorker, closeWorker;
+  QuestionNotifier on the three screens; "Coordinators" in useShellDrawer. CoordinatorPage, InboxPane, ChatQuestions and
+  CoordinatorsSection are deleted, with inboxQuestions; their tests are in tests/features/coordination/desk/, whose support.tsx
+  has push, childRow, questionRow and taskRow.
+  For T027/T028: DeskChat still shows the plain "chat is closed" line; pass it `actions` for the state panel (EmptyState,
+  actions.start, actions.failure there and then not in the header) and state read only once (`coordinator-read-only`, not shown
+  yet). Texts of FR-016 to check: coordinator.cause.*.
+  For T029 to T031: below 800 px of pane the desk has no Needs you, Workers or Queue yet, and ChildrenPane's "to question" only
+  sets the focus (it must open view=needs there). `useWaitingCards` and `WaitingCard` are made for ItemArea. "Open the Board"
+  uses the tab; on a phone it must open view=board. useDeskAddress already drops `view` on a pick. BoardPane reads the window's
+  width for its phone form.
+  e2e: desk.spec.ts 13 of 13 in Chromium. Helpers createCoordinator, seedChildren, openDecision and seedBoard still use the old
+  page's ids (T032). react-native-web replaces scrollTo on a ScrollView's node: set scrollTop.
+  Known red for T023: shortcuts:78 (no daemon), smoke:70 (first Tab stops), topbar:77, 86, 96 (the home link now opens the desk).
+  Mock: `?mock-coordinators=alpha,beta` seeds running coordinators coord-1, coord-2.
+  Local Chromium: PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers, a directory of links to /opt/pw-browsers with chromium-1255 and
+  chromium_headless_shell-1255 pointing at the 1243 directories; make it again when /tmp is new. Build first with
+  `pnpm web:export:mock`. Firefox and WebKit are not installed here, so T037's run of them is CI's.
+  Jest: `pnpm test <pattern>` in apps/client; the full suite takes over 2 minutes (timeout 600000). *.test.tsx run without a DOM.
+  Test-first: needsYou, workerList and queueList were written before their code but the run that should show them red stopped on
+  a Jest configuration error; the tests of US3 and US4 were written beside their code. The reviewer should know.
 escalation: None.
 followups: []

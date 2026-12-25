@@ -6,11 +6,15 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import type { ChildRow, PrRow } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
+import { Desk } from "../../../src/features/coordination/desk/Desk";
+import { loadPage } from "../../support/mockRouter";
 import { coordinatorTabKey } from "../../../src/features/coordination/useCoordinatorTab";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1280, height: 900, scale: 1, fontScale: 1 }) }));
 
 const PROJECT = "remote:github.com/acme-org/app";
 
@@ -18,9 +22,10 @@ async function mounted() {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
   window.localStorage.setItem(coordinatorTabKey(id), "children");
+  loadPage({ id }, "/coordinator");
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <CoordinatorPage id={id} onBack={() => {}} />
+      <Desk />
     </SnapshotProvider>,
     mock,
   );

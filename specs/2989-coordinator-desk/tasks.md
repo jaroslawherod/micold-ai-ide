@@ -97,7 +97,7 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
       down by one (SC-002); a question raised for an unselected coordinator raises only its badge; answered elsewhere
       first (mock feed): told by whom; a question, worker, queue and state change from the feed shows without a reload (FR-022); open a worker, reload, it is still open, the browser's Back and "back to" return to the
       desk; the right column scrolls alone at 1440x900 with a long question body
-- [ ] T017 [US2] Failing tests in *ctests* `desk/needsYou.test.tsx`, moving the cases of `childrenInbox.test.tsx`: order and
+- [X] T017 [US2] Failing tests in *ctests* `desk/needsYou.test.tsx`, moving the cases of `childrenInbox.test.tsx`: order and
       count of FR-009, asker and time, option buttons, "Answer in your own words", whitespace not sent, Dismiss for a
       stopped asker, an overdue item leading to the Board, refusal shown on the card, "answered first" with `answered_by`,
       empty text, read only
@@ -105,7 +105,7 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
       chip per pull request, needing the user first, finished folded, opens the worker), FR-011 (numbers, order,
       marks, empty text); long task and worker titles cut with the full text available; in `desk/desk.test.tsx`: `&worker=<unit>` shows the transcript, a unit of another coordinator is
       ignored, picking a coordinator drops it, a worker without a session says so
-- [ ] T019 [US2] Implement *desk* `NeedsYou.tsx`, `WorkerList.tsx`, `QueueList.tsx`, move `QuestionCard.tsx` to the kit's
+- [X] T019 [US2] Implement *desk* `NeedsYou.tsx`, `WorkerList.tsx`, `QueueList.tsx`, move `QuestionCard.tsx` to the kit's
       primitives, add the right column and the worker transcript to `Desk.tsx`; T016 to T018 green
 
 ## Phase 5: US3, reach every session through "All sessions" (P1)
@@ -124,7 +124,7 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
       no waiting line at zero), `tests/features/platform/sidebar/Sidebar.test.tsx` (no coordinators in the tree), and a new *ctests*
       `questionNotifier.test.tsx` (mounted on the desk, sessions and Settings; one notification per question; a click opens that coordinator); move the `CoordinatorsSection` cases of
       `coordinatorFlows.test.tsx` and `decisionDialog.test.tsx` to `desk/coordinatorList.test.tsx`
-- [ ] T022 [US3] Implement: the "All sessions" footer in *desk* `CoordinatorList.tsx`, "Coordinators" in *shell*
+- [X] T022 [US3] Implement: the "All sessions" footer in *desk* `CoordinatorList.tsx`, "Coordinators" in *shell*
       `useShellDrawer.tsx`, `app/(app)/settings.tsx`, *coord* `QuestionNotifier.tsx` (new) on the three screens; delete *coord*
       `CoordinatorsSection.tsx` and its use in `platform/sidebar/Sidebar.tsx`; T020 and T021 green
 - [ ] T023 [US3] Run the Playwright suite in Chromium and adapt the specs hit by the new route and sidebar (`shortcuts.spec.ts`,
@@ -139,12 +139,12 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
 
 - [ ] T024 [US4] Failing scenarios in `client/e2e/desk.spec.ts`: each tab; reorder and cancel on the Board; edit projects; remove
       with its confirmation and with unsaved work; removed elsewhere (mock feed): the desk goes to the first, or to the empty state
-- [ ] T025 [US4] Failing tests in *ctests* `desk/deskHeader.test.tsx`, moving the cases of `coordinatorPage.test.tsx`,
+- [X] T025 [US4] Failing tests in *ctests* `desk/deskHeader.test.tsx`, moving the cases of `coordinatorPage.test.tsx`,
       `coordinatorTabs.test.tsx` and `coordinatorFlows.test.tsx`, and moving `board.test.tsx`,
       `workerPod.test.tsx`, `decisionDialog.test.tsx` and `prChip.test.tsx` from `CoordinatorPage` to `Desk`: tabs Chat, Board, Workers remembered per coordinator (FR-008), a stored
       `inbox` reads as Chat; the menu's items per state and right (FR-006); refusals shown; the loss list and its "changed" notice;
       the Workers tab's "to question" focuses the card
-- [ ] T026 [US4] Implement tabs, `OverflowMenu`, dialogs and refusals in *desk* `DeskHeader.tsx` and `Desk.tsx`, drop `inbox` from
+- [X] T026 [US4] Implement tabs, `OverflowMenu`, dialogs and refusals in *desk* `DeskHeader.tsx` and `Desk.tsx`, drop `inbox` from
       *coord* `useCoordinatorTab.ts`, delete *coord* `CoordinatorPage.tsx` and `InboxPane.tsx`, and
       `inboxQuestions` with its cases in `child.test.ts` when nothing uses it, rename "Children" to "Workers" on screen; T024, T025 green
 

@@ -22,6 +22,7 @@ import { useSessionActions } from "../../src/features/platform/shell/useSessionA
 import { useShellDrawer } from "../../src/features/platform/shell/useShellDrawer";
 import type { LocationRowModel } from "../../src/features/platform/sidebar/store";
 import { Notice } from "../../src/features/platform/sidebar/Sidebar";
+import { QuestionNotifier } from "../../src/features/coordination/QuestionNotifier";
 import { SnapshotProvider, useSnapshot } from "../../src/features/platform/sidebar/SnapshotProvider";
 import { seenSessions, usePickedWorktree } from "../../src/features/platform/sidebar/sidebarState";
 import { useT } from "../../src/i18n/IntlProvider";
@@ -243,6 +244,7 @@ function Home() {
   );
   return (
     <>
+      <QuestionNotifier />
       <AppShell {...shell} scrolled={scrolled} drawer={drawer}>
         <View testID="home-body" style={{ flex: 1, minHeight: 0 }}>
           {open ? (

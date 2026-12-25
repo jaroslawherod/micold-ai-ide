@@ -1,153 +1,121 @@
-// A coordinator's question to the user (#2778 M4): its text, who asked, and the answer by option or by text.
-// A question only the user answers takes text beside its options (BUG-2936). "Needs you" and the chat
-// show the same card.
-import React, { useState } from "react";
+// A coordinator's question to the user (#2778 M4, #2989 FR-009): who asked and when, the question, and the
+// answer by an option or in the user's own words. A question only the user answers takes words beside its
+// options (BUG-2936); the field opens on its action there, and shows at once when there are no options.
+import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import type { QuestionRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
 import { useRequest } from "../../platform/api/useRequest";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { AppButton, AppCard, AppText, AppTextField, CutText } from "../../ui";
+import { RelativeTime } from "../../ui/RelativeTime";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { waitsForUser } from "./child";
 
-export function QuestionCard({
-  question: q,
-  focused = false,
-}: {
+export interface QuestionCardProps {
   question: QuestionRow;
-  focused?: boolean;
-}) {
+  /** Who asked, in words. */
+  asker: string;
+  /** A new object brings the card into view with the keyboard on it. */
+  focus?: object;
+  /** An answer is on its way, and it was taken. */
+  onTry?(): void;
+  onTaken?(): void;
+}
+
+export function QuestionCard({ question: q, asker, focus, onTry, onTaken }: QuestionCardProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const coordinators = useSnapshot((s) => s.snapshot?.coordinators);
   const { busy, failure, run } = useRequest();
   const [text, setText] = useState("");
-  const waiting = waitsForUser(q, coordinators);
-  const takesText = q.options.length === 0 || q.user_only === true;
-  const answer = (value: { text: string } | { option: string }) =>
+  const [own, setOwn] = useState(false);
+  const card = useRef<React.ComponentRef<typeof View>>(null);
+  useEffect(() => {
+    if (focus) (card.current as unknown as { focus?(): void } | null)?.focus?.();
+  }, [focus]);
+  const id = q.request_id;
+  const options = q.options.length > 0;
+  const takesText = !options || q.user_only === true;
+  const answer = (value: { text: string } | { option: string }) => {
+    onTry?.();
     run(
-      () => orchestrator.answerQuestion(q.request_id, value),
-      () => setText(""),
+      () => orchestrator.answerQuestion(id, value),
+      () => {
+        setText("");
+        onTaken?.();
+      },
     );
+  };
   return (
-    <View
-      testID={`question-${q.request_id}`}
-      accessibilityLabel={q.subject}
-      style={{
-        gap: spacing.xs,
-        paddingVertical: spacing.xs,
-        borderStartWidth: focused ? 3 : 0,
-        paddingStart: focused ? spacing.sm : 0,
-      }}
-    >
-      <Text variant="bodyLarge">{q.subject}</Text>
-      {q.body ? <Text variant="bodyMedium">{q.body}</Text> : null}
-      <Text variant="bodySmall" testID={`question-from-${q.request_id}`}>
-        {t("question.from", {
-          asker: q.asker_unit ?? q.asker_session,
-          request: q.request_id,
-        })}
-      </Text>
-      {q.status === "answered" ? (
-        <Text variant="bodySmall" testID={`question-answered-${q.request_id}`}>
-          {q.answered_by?.kind === "user"
-            ? t("question.answeredBy.user", {
-                name: q.answered_by.name ?? "",
-                answer: q.answer ?? "",
-              })
-            : t("question.answeredBy.coordinator", { answer: q.answer ?? "" })}
-        </Text>
-      ) : null}
-      {q.status === "asker_gone" ? (
-        <View style={{ gap: spacing.xs }}>
-          <Text
-            variant="bodySmall"
-            testID={`question-asker-gone-${q.request_id}`}
-          >
-            {t("question.askerGone")}
-          </Text>
-          {mayChange ? (
-            <Button
-              mode="outlined"
-              compact
-              disabled={busy}
-              testID={`question-dismiss-${q.request_id}`}
-              onPress={() =>
-                run(
-                  () => orchestrator.dismissQuestion(q.request_id),
-                  () => {},
-                )
-              }
-              style={{ alignSelf: "flex-start" }}
-            >
-              {t("question.dismiss")}
-            </Button>
-          ) : null}
-        </View>
-      ) : null}
-      {waiting && mayChange ? (
-        <View style={{ gap: spacing.xs }}>
-          {q.options.length > 0 ? (
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: spacing.xs,
-              }}
-            >
-              {q.options.map((option) => (
-                <Button
-                  key={option}
-                  mode="outlined"
-                  compact
-                  disabled={busy}
-                  accessibilityLabel={t("question.option", { option })}
-                  onPress={() => answer({ option })}
-                >
-                  {option}
-                </Button>
-              ))}
+    <View ref={card} tabIndex={-1} testID={`question-${id}`} role="group" accessibilityLabel={q.subject}>
+      <AppCard padding="sm" tone="outlined">
+        <View style={{ gap: spacing.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+            <View style={{ flexShrink: 1, minWidth: 0 }}>
+              <CutText role="caption" tone="muted" testID={`question-from-${id}`}>
+                {asker}
+              </CutText>
             </View>
+            <RelativeTime at={q.created_at * 1000} testID={`question-time-${id}`} />
+          </View>
+          <AppText role="bodyStrong">{q.subject}</AppText>
+          {q.body ? <AppText>{q.body}</AppText> : null}
+          {q.status === "answered" ? (
+            <AppText role="caption" tone="muted" testID={`question-answered-${id}`}>
+              {q.answered_by?.kind === "user"
+                ? t("question.answeredBy.user", { name: q.answered_by.name ?? "", answer: q.answer ?? "" })
+                : t("question.answeredBy.coordinator", { answer: q.answer ?? "" })}
+            </AppText>
           ) : null}
-          {takesText ? (
+          {q.status === "asker_gone" ? (
+            <AppText role="caption" tone="muted" testID={`question-asker-gone-${id}`}>
+              {t("question.askerGone")}
+            </AppText>
+          ) : null}
+          {mayChange && q.status === "asker_gone" ? (
+            <Row>
+              <AppButton emphasis="tonal" disabled={busy} testID={`question-dismiss-${id}`} label={t("question.dismiss")} onPress={() => run(() => orchestrator.dismissQuestion(id), () => {})} />
+            </Row>
+          ) : null}
+          {mayChange && waitsForUser(q, coordinators) ? (
             <>
-              <TextInput
-                dense
-                mode="outlined"
-                label={t("question.answerLabel")}
-                accessibilityLabel={t("question.answerLabel")}
-                accessibilityHint={q.subject}
-                value={text}
-                onChangeText={setText}
-                testID={`question-text-${q.request_id}`}
-              />
-              <Button
-                mode="contained"
-                compact
-                disabled={busy || text.trim() === ""}
-                testID={`question-send-${q.request_id}`}
-                onPress={() => answer({ text })}
-                style={{ alignSelf: "flex-start" }}
-              >
-                {t("question.send")}
-              </Button>
+              {options ? (
+                <Row>
+                  {q.options.map((option) => (
+                    <AppButton key={option} emphasis="tonal" disabled={busy} label={option} accessibilityLabel={t("question.option", { option })} onPress={() => answer({ option })} />
+                  ))}
+                </Row>
+              ) : null}
+              {takesText && options && !own ? (
+                <Row>
+                  <AppButton label={t("desk.question.own")} testID={`question-own-${id}`} onPress={() => setOwn(true)} />
+                </Row>
+              ) : null}
+              {takesText && (own || !options) ? (
+                <>
+                  <AppTextField multiline label={t("question.answerLabel")} value={text} onChangeText={setText} testID={`question-text-${id}`} />
+                  <Row>
+                    <AppButton emphasis="tonal" disabled={busy || text.trim() === ""} testID={`question-send-${id}`} label={t("question.send")} onPress={() => answer({ text })} />
+                  </Row>
+                </>
+              ) : null}
             </>
           ) : null}
+          {failure ? (
+            <View accessibilityRole="alert">
+              <AppText role="caption" tone="danger" testID={`question-failure-${id}`}>
+                {t(failure)}
+              </AppText>
+            </View>
+          ) : null}
         </View>
-      ) : null}
-      {failure ? (
-        <Text
-          accessibilityRole="alert"
-          variant="bodySmall"
-          testID={`question-failure-${q.request_id}`}
-        >
-          {t(failure)}
-        </Text>
-      ) : null}
+      </AppCard>
     </View>
   );
 }
+
+const Row = ({ children }: { children: React.ReactNode }) => <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>{children}</View>;

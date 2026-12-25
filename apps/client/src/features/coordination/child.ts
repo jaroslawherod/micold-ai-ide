@@ -91,30 +91,6 @@ export function needsYouQuestions(
 }
 
 /**
- * The inbox of one coordinator: questions waiting for the user first, then the rest (answered,
- * asker gone) newest first; dismissed ones leave (FR-032, FR-036).
- */
-export function inboxQuestions(
-  snapshot: Pick<Snapshot, "questions" | "coordinators"> | null | undefined,
-  coordinator: string,
-): QuestionRow[] {
-  const waiting = needsYouQuestions(snapshot, coordinator);
-  const shown = new Set(waiting.map((q) => q.request_id));
-  const rest = (snapshot?.questions ?? [])
-    .filter(
-      (q) =>
-        q.coordinator === coordinator &&
-        !shown.has(q.request_id) &&
-        q.status !== "dismissed" &&
-        (q.escalated ||
-          q.answered_by?.kind === "user" ||
-          q.status === "asker_gone"),
-    )
-    .sort((a, b) => b.created_at - a.created_at);
-  return [...waiting, ...rest];
-}
-
-/**
  * The questions to notify about (US9, FR-044): each waiting question once, never one already in
  * `seen`. The caller adds what it returns to `seen`.
  */

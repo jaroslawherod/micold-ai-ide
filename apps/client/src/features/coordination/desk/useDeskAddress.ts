@@ -19,6 +19,11 @@ export interface DeskAddress {
   pick(id: string): void;
   /** Names the coordinator the desk settled on, in place of an address that names none that exists. */
   settle(id: string): void;
+  /** The worker whose session is in the centre, by its unit. */
+  worker: string | undefined;
+  openWorker(unit: string): void;
+  /** Back to where the worker was opened from. */
+  closeWorker(): void;
   openDrawer(): void;
   closeDrawer(): void;
 }
@@ -34,12 +39,16 @@ export function useDeskAddress(): DeskAddress {
   };
   const go = useCallback((how: "push" | "replace", next: Params) => router[how]({ pathname: "/coordinator", params: next } as never), [router]);
   const at = useCallback((id: string) => ({ ...without(now.current, ...OPENED), id }), []);
+  const leave = useCallback((key: string) => (router.canGoBack() ? router.back() : go("replace", without(now.current, key))), [router, go]);
   return {
     id: one("id"),
+    worker: one("worker"),
+    openWorker: useCallback((unit) => go(now.current.worker ? "replace" : "push", { ...now.current, worker: unit }), [go]),
+    closeWorker: useCallback(() => leave("worker"), [leave]),
     drawer: one("drawer") === "1",
     pick: useCallback((id) => go(now.current.drawer ? "replace" : "push", at(id)), [go, at]),
     settle: useCallback((id) => go("replace", at(id)), [go, at]),
     openDrawer: useCallback(() => go("push", { ...now.current, drawer: "1" }), [go]),
-    closeDrawer: useCallback(() => (router.canGoBack() ? router.back() : go("replace", without(now.current, "drawer"))), [router, go]),
+    closeDrawer: useCallback(() => leave("drawer"), [leave]),
   };
 }

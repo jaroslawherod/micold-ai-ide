@@ -1,12 +1,10 @@
-// #2778 M1 (T001, T002 at component level): the sidebar section, the New and Edit dialogs, the page's
-// Start and Remove, its route, and a project's repositories, over the mock API and its feed. The stack
+// #2778 M1 (T001, T002 at component level): the New dialog, the coordinator's route, and a project's repositories, over the mock API and its feed. The stack
 // e2e runs the same journeys on three engines; these keep each control's handler under test.
 import React from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import Coordinator from "../../../app/(app)/coordinator";
-import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
-import { CoordinatorsSection } from "../../../src/features/coordination/CoordinatorsSection";
+import { Desk } from "../../../src/features/coordination/desk/Desk";
 import { ProjectRepositories } from "../../../src/features/workspaces/ProjectRepositories";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
@@ -14,6 +12,7 @@ import { loadPage, routerCalls } from "../../support/mockRouter";
 import { renderWithApi } from "../../support/renderWithApi";
 
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1280, height: 900, scale: 1, fontScale: 1 }) }));
 
 const PROJECT = "remote:github.com/acme-org/app";
 
@@ -33,16 +32,20 @@ const press = async (label: string | RegExp) => {
   });
 };
 
+const openNew = () => act(async () => void fireEvent.press(screen.getByTestId("new-coordinator-action")));
+
 beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
   localeStore.getState().setLocale("en");
   loadPage();
 });
 
-describe("CoordinatorsSection and the New dialog", () => {
+describe("the New coordinator dialog", () => {
   it("refuses an empty name and no project, before creating", async () => {
-    await mount(<CoordinatorsSection />);
-    expect(screen.getByText("No coordinators yet.")).toBeTruthy();
-    await press("New coordinator");
+    await mount(<Desk />);
+    expect(screen.getByTestId("desk-empty")).toBeTruthy();
+    await openNew();
     await waitFor(() => expect(screen.getByRole("checkbox")).toBeTruthy());
     expect(
       screen.getByRole("checkbox").props.accessibilityLabel ??
@@ -69,8 +72,8 @@ describe("CoordinatorsSection and the New dialog", () => {
   it("shows a refusal from the server in words and keeps the dialog", async () => {
     const mock = createMockApi();
     await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
-    await mount(<CoordinatorsSection />, mock);
-    await press("New coordinator");
+    await mount(<Desk />, mock);
+    await openNew();
     await waitFor(() => expect(screen.getByRole("checkbox")).toBeTruthy());
     await act(async () =>
       fireEvent.changeText(screen.getByLabelText("Name"), "payments"),
@@ -86,64 +89,6 @@ describe("CoordinatorsSection and the New dialog", () => {
     );
     await press("Cancel");
     expect(screen.queryByTestId("new-coordinator-dialog")).toBeNull();
-  });
-});
-
-describe("CoordinatorPage actions", () => {
-  it("starts, edits the selection and removes", async () => {
-    const mock = createMockApi();
-    const { id } = await mock.api.orchestrator.createCoordinator("payments", [
-      PROJECT,
-    ]);
-    const removed = jest.fn();
-    await mount(<CoordinatorPage id={id} onBack={removed} />, mock);
-    expect(
-      screen.getByTestId("coordinator-composer-disabled"),
-    ).toHaveTextContent(
-      "The chat is closed while the coordinator is not started.",
-    );
-    const start = jest.spyOn(mock.api.orchestrator, "startCoordinatorSession");
-    await press("Start");
-    expect(start).toHaveBeenCalledWith(id);
-    await waitFor(() =>
-      expect(screen.getByTestId("coordinator-state").props.children).toBe(
-        "State: running",
-      ),
-    );
-
-    const edit = jest.spyOn(mock.api.orchestrator, "setCoordinatorProjects");
-    await press("Edit projects");
-    await waitFor(() =>
-      expect(screen.getByRole("checkbox", { checked: true })).toBeTruthy(),
-    );
-    await act(async () => {
-      fireEvent.press(screen.getByRole("checkbox"));
-    });
-    await press("Save");
-    expect(screen.getByTestId("new-coordinator-failure")).toHaveTextContent(
-      "Tick at least one project.",
-    );
-    await act(async () => {
-      fireEvent.press(screen.getByRole("checkbox"));
-    });
-    await press("Save");
-    expect(edit).toHaveBeenCalledWith(id, [PROJECT]);
-    await waitFor(() =>
-      expect(screen.queryByTestId("new-coordinator-dialog")).toBeNull(),
-    );
-
-    await press("Remove");
-    await press("Remove coordinator");
-    await waitFor(() =>
-      expect(
-        screen.getByText("This coordinator no longer exists."),
-      ).toBeTruthy(),
-    );
-  });
-
-  it("says a removed coordinator no longer exists", async () => {
-    await mount(<CoordinatorPage id="gone" onBack={() => {}} />);
-    expect(screen.getByText("This coordinator no longer exists.")).toBeTruthy();
   });
 });
 

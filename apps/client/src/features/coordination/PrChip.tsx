@@ -59,11 +59,13 @@ export interface PrChipProps {
   number: number;
   /** The monitor's row; absent before the runtime registered one. */
   pr?: PrRow;
+  /** Only the number and CI on the chip; its accessible name stays whole. */
+  short?: boolean;
   testID?: string;
 }
 
 /** `<label>/<repository> #<n> · <state> · CI <ci>`; a link to GitHub when the record has a url. */
-export function PrChip({ label, repository, number, pr, testID }: PrChipProps) {
+export function PrChip({ label, repository, number, pr, short = false, testID }: PrChipProps) {
   const t = useT();
   const name = prLabel(label, repository, number);
   const ci = pr ? t(CI_KEY[pr.ci]) : t("pr.ci.unknown");
@@ -80,7 +82,7 @@ export function PrChip({ label, repository, number, pr, testID }: PrChipProps) {
       accessibilityLabel={url ? t("pr.openOnGithub", { pr: text }) : text}
       onPress={url ? () => void Linking.openURL(url) : undefined}
     >
-      {text}
+      {short ? t("desk.pr", { number: String(number), ci }) : text}
     </Chip>
   );
 }
