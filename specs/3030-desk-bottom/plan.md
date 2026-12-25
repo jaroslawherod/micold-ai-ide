@@ -107,11 +107,14 @@ All in `features/sessions/transcript/` unless named.
 - **Least height of the notes** (FR-005, SC-007): `composer-notes` has `minHeight` = the smaller of its measured content height
   and **`COMPOSER_NOTES_MIN` (96, new in `theme/layout.ts`)**: a failed send with a three-line text, or two commands, and the
   status line. With only the status line that is the line itself, so nothing is reserved. **What yields for it** is the
-  conversation above, not the waiting item and not the box: while the notes hold more than the status line and
-  `transcript-view` is lower than **`TRANSCRIPT_LOW_HEIGHT` (336, new)**, `TranscriptHeader` is not drawn and the transcript's
-  own least height is 0. The view's height comes from its parent, so this cannot flip back and forth. The header (title,
-  running state, raw switch) returns with the last note; the desk's header still says the coordinator's state.
-  `Composer` tells `TranscriptView` through `onNotes(shown)`.
+  conversation above, not the waiting item and not the box. While the notes hold more than the status line, or the transcript's
+  banner ("Connection lost") shows, the transcript's
+  own least height is 0 at any view height (in place of `TRANSCRIPT_MIN_HEIGHT` 96 or the tight 40), and, only while
+  `transcript-view` is also lower than **`TRANSCRIPT_LOW_HEIGHT` (about 342, new)**, `TranscriptHeader` is not drawn. That
+  number covers header and gap, box, gaps, notes of 96 and the "Connection lost" banner (R3); M1 confirms it by measurement.
+  The view's height comes from its parent, so this cannot flip back and forth. Header and least height return with the last
+  note and the banner; the desk's header still says the coordinator's state. The jump button is not drawn while the
+  transcript is lower than it, so that it covers neither banner nor header. `Composer` tells `TranscriptView` through `onNotes(shown)`.
 - **What is in view in the notes**: a notice, picture or refusal that appears is scrolled into view, and `CommandPalette` keeps its
   highlighted row in view.
 - **Coordinator's name** (FR-006): `SessionContent` finds the coordinator whose `runtime.session` is this session in the
@@ -175,7 +178,7 @@ New ids in `en.json` and `pl.json`, listed in the contract. Existing ids and the
 | FR-010, FR-011 | *Collapsed list*; badges and rows of 2989 unchanged |
 | FR-012 | *Phone's menu button* |
 | FR-013, FR-014 | *Texts*; *Design rules used* |
-| FR-015 | *Test strategy*, E1 to E13 |
+| FR-015 | *Test strategy*, E1 to E14 |
 | FR-016 | *Documentation* |
 
 ## Test strategy
@@ -185,12 +188,12 @@ Each row is written first and seen failing. No Rust changes, so no core unit tes
 | Layer | What | Covers |
 |---|---|---|
 | Jest `tests/ui/` | `ActionChip` text against name; `OverflowMenu` choices (two presses, repick, Escape, focus back); `Tooltip` press, second press, Escape, placed by height | FR-002, FR-004, FR-010 |
-| Jest `sessions/transcript/` | `composerLayout`: both forms by measured width, field kept on change of form, notes above the box, coordinator's prompt; `modeChip`, `modelChip`, `attachments`, `commandPalette`, `largeEditor`, `readOnly` adapted, each choice also from "+"; notes' least height and what is not drawn for it in a low view, only then; `TranscriptView`: "centres the conversation and the composer in one readable column" becomes "centres the conversation at a readable width and gives the composer the whole width" | FR-001 to FR-006, FR-017 |
+| Jest `sessions/transcript/` | `composerLayout`: both forms by measured width, field kept on change of form, notes above the box, coordinator's prompt; `modeChip`, `modelChip`, `attachments`, `commandPalette`, `largeEditor`, `readOnly` adapted, each choice also from "+"; notes' least height; the transcript's least height 0 with notes at any view height, the header not drawn only in a low view with notes; `TranscriptView`: "centres the conversation and the composer in one readable column" becomes "centres the conversation at a readable width and gives the composer the whole width" | FR-001 to FR-006, FR-017 |
 | Jest `coordination/` | `coordinatorChoices`, `coordinatorFlows`: the model and effort pickers of the coordinator's dialogs (`SessionChoicePickers`, which draw `ChoiceChip`) keep their names, options, disabled state and picks with the new anchor, and show the full label, as they give no short `text` | FR-004 |
 | Jest `coordination/desk/` | `deskStatus` (new): every state of the data model, several daemons, warning, failed reading, reconnect; `usePlanUsages`: with d1 and d2 read, d2 going keeps d1's reading and timer without a new request and a late reply for d2 changes nothing, d3 coming is read at once and alone, an empty list clears all; `coordinatorList`: footer, rail badge, `waits` rule | FR-007 to FR-012 |
 | Jest `platform/` | `planUsage`, `statusBar`, `home` unchanged and green; `NavigationRail` foot; `TopAppBar` mark | FR-007, FR-010, FR-012 |
 | Jest `i18n/` | catalogue completeness | FR-013 |
-| Playwright, mock, 3 engines | E1 to E13 below | FR-015, SC-001 to SC-007 |
+| Playwright, mock, 3 engines | E1 to E14 below | FR-015, SC-001 to SC-007 |
 | Pixel (`e2e/visual/screens.ts`) | new screens `desk`, `desk-menu`, `desk-status-warning`, `desk-rail`; `composer-menu` opens "+" narrow and the mode chip wide; `desk-edit` opens a coordinator's dialog with its two pickers; four variants each. The present screens that show a composer (`session-transcript`, `session-offline-banner`, `session-menu`) change with it | FR-014, SC-005 |
 | Real stack, row L26 | in `e2e-desk-browser.mjs`: with a real daemon connected, `desk-status` says Connected and counts it online, the desk has no `status-bar`, and the running coordinator's `composer-box` names it and takes text | Principle I |
 | Quickstart §B | visual pass | FR-014 |
@@ -217,6 +220,9 @@ E1 to E3 run at 1440x900 and 390x844.
   keeps its place and height; with the notes gone, `transcript-header` is back
 - **E13** "the message box fills its pane, the text keeps its reading width", at 1440x900, 1920x1080 and 390x844, on the desk, in a
   worker's transcript and in a session from All sessions; also after the list is collapsed
+- **E14** "a full desk in a low window keeps the whole message box in view" at 1440x500: a send refused
+  (`refuseNextPrompt`), then the connection dropped, so the "Connection lost" banner shows too; `composer-box` is wholly in view
+  (`toBeInViewport({ ratio: 1 })`); also with the connection only dropped, no send refused
 
 Extended: `rtl.spec.ts` "the coordinator desk mirrors and passes axe" (box, status, rail mark), `pseudo.spec.ts` "…the coordinator
 list, its dialog and the desk", `desk.spec.ts` "a long question at …" (the whole `composer-box` in view, no longer only the

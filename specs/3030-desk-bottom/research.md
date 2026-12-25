@@ -27,7 +27,8 @@
 ## R3. Where the box says things
 
 - **Decision**: all of it above the box, in one scroll area that gives way before the box does, but not below 96 px (or its content, if
-  less). For that least height the conversation's header and lines yield, only in a view lower than 336 px.
+  less). For that least height the conversation's lines yield whenever notes are shown (least height 0 at any view height),
+  and its header too, only in a view lower than about 342 px.
 - **Rationale**: the box is anchored to the bottom, so what grows above it never moves the row under the pointer, and the control row
   cannot be pushed out of view by pictures or the command list. FR-005 allows inside or above.
 - **Height with an item waiting** (estimates from the styles; the constants are set from the measured heights in M1). The chat has 344 px,
@@ -41,7 +42,9 @@
   | least transcript | 40 | 0 |
   | left for the notes | 44: less than one banner | 155: 96 kept, 59 to the conversation |
 
-  All parts at their least with the header need 331 px, hence 336. With the "Connection lost" banner (about 51 px) the 96 px still fit.
+  With the header, box, gaps, notes of 96 and the "Connection lost" banner (about 51 px) the parts need 71 + 104 + 20 + 96 + 51 =
+  342 px: the header goes below that, confirmed by measurement in M1. The transcript's least height cannot be part of the sum:
+  on a full desk or a worker's transcript it is 96, not the tight 40, and any least height there would cut `composer-box`.
 - **Rejected**: pictures and the command list inside the box (then the box needs its own inner scrolling to keep the row); a fixed
   cap on the notes (flex order does it without a number); no least height (the notes shrink to a sliver on a phone with an item
   waiting, and a failed send goes unseen); taking the room from the waiting item (at 375x667 it is already at its least, 128 px); a higher

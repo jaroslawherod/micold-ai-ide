@@ -9,10 +9,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
-phase: plan
-next_step: "Run plan review round 2 (sonnet, prompt in /tmp/scratch-3030/plan-review-2-prompt.txt), act on it, then the tasks unit"
+phase: tasks
+next_step: "Dispatch the tasks review (/tmp/scratch-3030/tasks-review-prompt.txt), act on it, then implement M1. No design PR: the whole run ships as one PR opened after M1"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    name: "One message box, status under the list"
+    tasks: T001-T015
+    tier: full
+    state: pending
 tasks:
   - id: spec
     unit: Spec unit
@@ -39,7 +44,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: ui-design
         status: run
@@ -56,7 +61,7 @@ decisions:
     question: PR slicing
     answer: "One PR for the whole run, opened after the design is done"
     by: agent-resolved
-    evidence: "orchestrator's unit prompt for #3030"
+    evidence: "orchestrator's unit prompt for #3030; no separate design PR, the one PR is opened after M1"
   - id: D3
     phase: spec
     question: Where the status shows while the coordinator list is collapsed to its icon bar
@@ -90,9 +95,9 @@ decisions:
   - id: D8
     phase: plan
     question: What yields so that a notice above the message box stays readable on a phone with an item waiting
-    answer: "The conversation's header and lines, only in a low view and only while there is a notice; the notes keep at least 96 px"
+    answer: "While there is a notice: the conversation's lines (least height 0 at any view height) and, only in a low view, its header; the notes keep at least 96 px"
     by: agent-resolved
-    evidence: "plan review round 1 F1; research.md R3"
+    evidence: "plan review rounds 1 and 2; research.md R3"
 reviews:
   - review: Review spec
     round: 1
@@ -111,6 +116,10 @@ reviews:
     scope: design
     snapshot: "e22cc52b7011e70061d8ec4f8cf2a02ac6ec90d4:aa4ebb912a671b906d921da5dde3843156d7625b"
     head: aa4ebb912a671b906d921da5dde3843156d7625b
+    verdict: "CHANGES (1 MAJOR: TRANSCRIPT_LOW_HEIGHT 336 counted the transcript at its tight 40 and no banner, so composer-box got cut on a full desk; fixed in plan.md, research.md R3, data-model.md and the contract, with e2e E14; no further plan round, the tasks review covers it)"
+  - review: Review tasks
+    round: 1
+    scope: design
     verdict: "pending: to be dispatched by the orchestrator"
 declined: []
 handover: None.

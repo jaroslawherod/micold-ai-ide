@@ -50,4 +50,5 @@ What `useModeChoice`, `useEffortChoice` and `useModelChoice` return: `label` ("M
 |---|---|
 | `notes shown` | anything of the contract's *Notes* other than the status line |
 | least height | `min(content height, COMPOSER_NOTES_MIN)` (96) |
-| `low` | `notes shown` and `transcript-view` is lower than `TRANSCRIPT_LOW_HEIGHT` (336): no transcript header, transcript's least height 0 |
+| transcript's least height | 0 while `notes shown` or the transcript's banner shows, at any view height; else as today (96, or 40 tight) |
+| `low` | `notes shown` or the banner shows, and `transcript-view` is lower than `TRANSCRIPT_LOW_HEIGHT` (about 342): no transcript header |

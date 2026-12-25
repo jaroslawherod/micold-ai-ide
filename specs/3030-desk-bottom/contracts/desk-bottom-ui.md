@@ -32,7 +32,8 @@ In this order, each only when it applies: failed send (`composer-failed`, alert)
 while the field has the focus and Enter sends).
 
 The area scrolls. It is never lower than its content or 96 px, whichever is less; what appears, and the highlighted command, is scrolled into
-view. While it holds more than the status line in a low view, `transcript-header` is not drawn.
+view. While it holds more than the status line, or `transcript-banner` shows, the transcript has no least height, and in a low view `transcript-header` is not
+drawn. `composer-box` stays wholly in view.
 
 ## Status in the list (`desk-status`, `role="group"`, named `status.label`)
 
