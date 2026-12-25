@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { useRouter } from "expo-router";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useSession } from "./SessionProvider";
+import { resetDrafts } from "../../platform/drafts";
 import { resetKeptTerminals } from "../sessions/keptTerminals";
 import { resetSidebarState } from "../platform/sidebar/sidebarState";
 
@@ -20,6 +21,7 @@ export function useSignOut(): () => Promise<void> {
       clear();
       resetSidebarState();
       resetKeptTerminals();
+      resetDrafts();
       router.replace("/sign-in" as never);
     }
   }, [auth, clear, router]);

@@ -261,6 +261,9 @@ async fn removing_a_coordinator_deletes_its_area_on_an_online_daemon() {
     refused(&start(&mut ws, 4, &c1, "d1").await, "removed");
     refused(&remove(&mut ws, 5, &c1).await, "removed");
     assert_eq!(runtime(&mut ws, 6, &c1).await["state"], "removed");
+    // A removed coordinator leaves the list, and so the snapshot and the feed built from it (#2989).
+    let listed = ws.ask(json!({"id":7,"type":"list_coordinators"})).await;
+    assert_eq!(listed["coordinators"], json!([]), "{listed}");
 }
 
 /// FR-020 (orchestrator side), US5 offline daemon: a removal while the area's daemon is offline

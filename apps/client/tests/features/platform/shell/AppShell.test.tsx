@@ -7,8 +7,9 @@ import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { buildTheme } from "../../../../src/theme/buildTheme";
 import { Text } from "react-native";
-import { AppShell } from "../../../../src/features/platform/shell/AppShell";
-import Index from "../../../../app/(app)/index";
+import { AppShell, type ShellDrawer } from "../../../../src/features/platform/shell/AppShell";
+import Index from "../../../../app/(app)/sessions";
+import { LAST_KEY, rememberShown } from "../../../../src/features/coordination/desk/selection";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { preferences } from "../../../../src/platform/preferences";
 import { back, loadPage, routerCalls } from "../../../support/mockRouter";
@@ -21,7 +22,9 @@ const sized = (width: number) => dims.mockReturnValue({ width, height: 900, scal
 
 beforeEach(() => {
   sized(1280);
-  loadPage();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  loadPage({}, "/sessions");
   localeStore.getState().setLocale("en");
   preferences.getState().setDrawerCollapsed(false);
   // A pulsing indicator never settles `act`; reduced motion keeps the test to one frame.
@@ -65,34 +68,62 @@ describe("app shell", () => {
     expect(routerCalls.push).toHaveBeenCalledWith("/settings");
   });
 
-  it("opens the Overview from the Micold home link, unless already on the bare Overview (BUG-2231)", async () => {
-    loadPage({ session: "s1" });
-    await home();
-    await act(async () => fireEvent.press(screen.getByTestId("home-link")));
-    expect(routerCalls.push).toHaveBeenCalledWith({ pathname: "/", params: {} });
-    routerCalls.push.mockClear();
-    await act(async () => fireEvent.press(screen.getByTestId("home-link")));
-    expect(routerCalls.push).not.toHaveBeenCalled();
+  // #2989: the home link goes to the desk, on the coordinator this window showed last.
+  it("opens this window's desk from the home link on every view of All sessions", async () => {
+    rememberShown("c2");
+    window.localStorage.setItem(LAST_KEY, "c9"); // another window's pick
+    for (const params of [{}, { session: "s1" }, { runs: "d1-p1-l2" }]) {
+      loadPage(params as Record<string, string>, "/sessions");
+      await home();
+      await act(async () => fireEvent.press(screen.getByTestId("home-link")));
+      expect(routerCalls.push).toHaveBeenLastCalledWith({ pathname: "/coordinator", params: { id: "c2" } });
+      await screen.unmount();
+    }
   });
 
-  it("leaves the Runs screen from the home link (#1956)", async () => {
-    loadPage({ runs: "d1-p1-l2" });
-    await home();
-    await act(async () => fireEvent.press(screen.getByTestId("home-link")));
-    expect(routerCalls.push).toHaveBeenCalledWith({ pathname: "/", params: {} });
-  });
-
-  it("opens the Overview from the home link on the Settings page (BUG-2231)", async () => {
-    loadPage({}, "/settings");
-    const rendered = renderWithApi(
+  it.each([
+    ["the main address", {}, "/", 0],
+    ["a coordinator's address", { id: "c1" }, "/coordinator", 0],
+    ["another page", {}, "/settings", 1],
+  ])("on %s the home link leaves the desk as it is, or opens it", async (_, params, path, pushes) => {
+    loadPage(params as Record<string, string>, path);
+    await renderWithApi(
       <AppShell onGoTo={() => undefined}>
-        <Text>Settings</Text>
+        <Text>Page</Text>
       </AppShell>,
-    );
-    await rendered.view;
+    ).view;
     await act(async () => {});
     await act(async () => fireEvent.press(screen.getByTestId("home-link")));
-    expect(routerCalls.push).toHaveBeenCalledWith({ pathname: "/", params: {} });
+    expect(routerCalls.push).toHaveBeenCalledTimes(pushes);
+    if (pushes) expect(routerCalls.push).toHaveBeenCalledWith({ pathname: "/", params: {} });
+  });
+
+  describe("a drawer with a footer and a maxWidth (#2989)", () => {
+    const drawer = (over: Partial<ShellDrawer> = {}): ShellDrawer => ({
+      fab: null, railFab: null, destinations: [], header: null, body: <Text>body</Text>, footer: <Text>foot</Text>, maxWidth: 260,
+      modalOpen: false, onModalOpen: () => {}, onModalClose: () => {}, view: "x", ...over,
+    });
+    const show = async (d: ShellDrawer) => {
+      await renderWithApi(<AppShell onGoTo={() => {}} drawer={d}><Text>Page</Text></AppShell>).view;
+      await act(async () => {});
+    };
+
+    it("caps the standard drawer, keeps the remembered width and pins the footer", async () => {
+      preferences.getState().setDrawerWidth(400);
+      await show(drawer());
+      expect(StyleSheet.flatten(screen.getByTestId("drawer").props.style)).toMatchObject({ width: 260 });
+      expect(preferences.getState().drawerWidth).toBe(400);
+      expect(within(screen.getByTestId("drawer")).getByText("foot")).toBeTruthy();
+      expect(within(screen.getByTestId("drawer-body")).queryByText("foot")).toBeNull();
+      preferences.getState().setDrawerWidth(300);
+    });
+
+    it("pins the footer in the phone's modal drawer", async () => {
+      sized(390);
+      await show(drawer({ modalOpen: true }));
+      expect(within(screen.getByTestId("modal-drawer")).getByText("foot")).toBeTruthy();
+      expect(within(screen.getByTestId("modal-drawer-body")).queryByText("foot")).toBeNull();
+    });
   });
 
   it("names the home link in Polish (BUG-2231)", async () => {

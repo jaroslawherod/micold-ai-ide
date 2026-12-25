@@ -2,7 +2,7 @@
 import React from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import Index from "../../../../app/(app)/index";
+import Index from "../../../../app/(app)/sessions";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { CARD_GAP, CARD_MIN_WIDTH, gridColumns } from "../../../../src/theme/layout";
 import { renderWithApi } from "../../../support/renderWithApi";

@@ -1106,7 +1106,7 @@ jobs:
     timeout-minutes: 25
     # #2657 M1, T037 (#2826 dropped the carry-over shards): one job, one matrix. `prod` is the production path (scripts/e2e/e2e-kind-prod.sh, rows
     # P1..P8); `local-a` to `local-d` the kind-mode local stack on the same chart (scripts/e2e/e2e-kind-local.sh, MICOLD_E2E_PART=a|b|c|d:
-    # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L25, L10, L15; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
+    # a is S1..S4, L01..L09, L11..L14, L16, L17, L26, B3; b is L25, L10, L15; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
     # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, the matrix and the timeout together.
     strategy:
       fail-fast: false
@@ -1123,6 +1123,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+      - name: Install the client's packages and Chromium for the desk's row (L26)
+        if: matrix.shard == 'local-a'
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile
+          scripts/ci/playwright-install.sh chromium
       - name: The registry's own cases
         run: scripts/tests/e2e-inventory.test.sh
       - uses: ./.github/actions/load-e2e-images
@@ -1131,7 +1138,7 @@ jobs:
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e/e2e-kind-prod.sh
-      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L25, L10, L15, part c rows L20, L21, part d rows L22..L24)
+      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, L26, B3, part b rows L25, L10, L15, part c rows L20, L21, part d rows L22..L24)
         if: startsWith(matrix.shard, 'local-')
         env:
           MICOLD_NO_BUILD_LOCK: "1"

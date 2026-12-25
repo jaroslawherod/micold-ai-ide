@@ -6,7 +6,7 @@ import { Platform } from "react-native";
 import { act, screen } from "@testing-library/react-native";
 import type { PlanUsage } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import Index from "../../../../app/(app)/index";
+import Index from "../../../../app/(app)/sessions";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { PLAN_USAGE_REFRESH_MS } from "../../../../src/features/platform/navigation/PlanUsageStatus";
 import { loadPage } from "../../../support/mockRouter";
