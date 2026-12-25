@@ -12,15 +12,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
-phase: milestones
-next_step: "Unit M1: T001-T022 done and ticked, review findings fixed. Review A round 2 (fix diff) is due; then the close unit. One PR for the whole run, opened by the orchestrator after the close unit."
+phase: close
+next_step: "The review of the close diff is due (prompt: /tmp/scratch-3015/review-close-prompt.txt). CLEAN: set phase done and next_step handoff, open the one PR from /tmp/scratch-3015/pr-title.txt and pr-body.md, add it to prs."
 prs: []
 milestones:
   - id: M1
     deliverable: "Daemon pods are limited on the network"
     tasks: "T001-T022"
     tier: full
-    state: running
+    state: done
 tasks:
   - id: spec
     unit: Spec 3015
@@ -63,7 +63,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: render and stub suites
         status: run
@@ -77,12 +77,31 @@ tasks:
       - gate: policy suite on Calico
         status: run
         result: "d1 and d2 pass on a local Calico cluster with stand-in images after the merge of main, and fail with the policy deleted; local-stack-policy.sh says restricted there and warns with the policy deleted; egress and ingress not run there"
-      - gate: workers suite and local stack row L26 on kind
+      - gate: workers suite and local stack row L27 on kind
         status: excluded
         reason: "kind's own network enforces nothing in a cloud session (R13); CI runs them"
       - gate: visual pass
         status: excluded
         reason: "no path under apps/client/src"
+  - id: close
+    unit: Close 3015
+    model: opus
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: tdd-verify
+        status: run
+        result: "PASS_WITH_GAPS: 14 of 15 deliberate mutants caught, the case for the last one added; r1 to r3 and L27 wait for CI"
+      - gate: plan-drift M1
+        status: run
+        result: "no unrecorded drift"
+      - gate: converge
+        status: excluded
+        reason: "review B is CLEAN for the only milestone"
+      - gate: suites after the merge of main
+        status: run
+        result: "pass: chart-policy (219), chart-local, chart-conformance, chart-defaults, chart-provisioner, helmfile, e2e-inventory, e2e-kind-outside, local-stack-docs, local-stack-tools, local-stack-kind (151, from the copy); micold-e2e clippy and 46 unit tests; cargo fmt"
 decisions:
   - id: D1
     phase: spec
@@ -132,6 +151,12 @@ decisions:
     answer: "That it is not known, with the command that updates the stack: the four lines of the contract have no fifth case."
     by: agent-resolved
     evidence: "specs/3015-pod-network-policy/contracts/local-stack.md"
+  - id: D9
+    phase: close
+    question: "Main gave row L26 to the coordinator desk while this branch had it for the policy check: which one moves?"
+    answer: "Ours: it is L27 from here on; earlier entries of this ledger say L26."
+    by: agent-resolved
+    evidence: "scripts/e2e/e2e-inventory.txt"
 reviews:
   - review: spec-review
     round: 1

@@ -19,6 +19,7 @@ does not know, so most rows are that.
 | `deploy/helm/micold/values.schema.json` | T004, T007 | named `chart/values.schema.json` there |
 | `deploy/helm/micold/values.yaml` | T004, T007, T021 | named `chart/values.yaml` there |
 | `deploy/helmfile.yaml.gotmpl` | T005, T008, T018 | named there; the script cuts the name at `.yaml` |
+| `.github/workflows/ci.yml` | T018 | the comment and the step name that list the local stack's rows; no job changes |
 | `scripts/ci/ci-kind-checks.txt` | T005, T009, T012, T013, T016, T018 | the rows of the new checks |
 | `scripts/e2e/e2e-kind.sh` | T009 | removes the stand-ins' containers when a failure left them |
 | `scripts/lib/helmfile.sh` | T018 | `helmfile_template`: the owner's file is rendered before anything is changed, so a file that is not valid stops the start first |

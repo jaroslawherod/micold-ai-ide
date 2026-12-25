@@ -38,3 +38,13 @@ Rows L27 and S2 of `scripts/e2e/e2e-kind-local.sh` cover 1 and 2 on a cluster an
 
 `helm upgrade` with the values as they were: the notes warn that daemon pods are not limited; `kubectl get networkpolicy -A` shows no
 `<release>-daemons`; the daemon pods keep their names and restart counts.
+
+## Results (2026-12-25)
+
+| Part | Result |
+|---|---|
+| A | every suite passes on the branch with `main` merged |
+| B | `d1` and `d2` pass on a local Calico cluster with stand-in images, and fail with the policy deleted; the suite's older `egress` and `ingress` tests and the real images are CI's |
+| C | not run here: in a cloud session kind's own network enforces nothing (research R13); CI runs `W1` to `W9` and `r1` to `r3` |
+| D | stub tools locally (S2); on a cluster, row L27 in CI |
+| E | the renders and notes in `chart-policy.test.sh`; no pod restarts: `r2` in CI |

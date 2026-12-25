@@ -216,6 +216,9 @@ holds "an address range with TCP, UDP and a range of ports" "$work/dpex.yaml" \
 holds "an IPv6 range, and a very wide one, are the administrator's choice" "$work/dpex.yaml" \
   "rules[5]['to'] == [{'ipBlock': {'cidr': 'fd00:1::/64'}}] and rules[6]['to'] == [{'ipBlock': {'cidr': '0.0.0.0/0'}}] and len(rules) == 7"
 holds "the fixed rules stay as they are beside exceptions" "$work/dpex.yaml" "block(rules[1])['except'] == $FIXED and ports(rules[1]) == [('TCP', 443)]"
+render dpone "${ON[@]}" --set 'networkPolicy.daemons.exceptions[0].cidr=192.0.2.1/32' --set 'networkPolicy.daemons.exceptions[0].ports[0].port=8000' \
+  --set 'networkPolicy.daemons.exceptions[0].ports[0].endPort=8000'
+holds "a range of one port is taken" "$work/dpone.yaml" "ports(rules[2]) == [('TCP', 8000, 8000)]"
 
 # FR-008: <name> <fault, a fixed string> <the entry after a good one, as YAML flow>. Refused with the policy off too.
 faulty() {

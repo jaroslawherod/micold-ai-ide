@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-25
 
-**Status**: Draft
+**Status**: Closed 2026-12-25 — shipped in the one PR of issue #3015
 
 **Input**: Issue #3015 "M1: Limit what daemon pods can reach on the network", a task of epic #3014: "An administrator turns on one
 setting, and coordinator and worker pods reach only DNS, the orchestrator, public addresses on port 443 and the services the
