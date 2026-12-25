@@ -10,11 +10,11 @@ supervised: false
 worktree_branch: claude/project-thread-y3jcu8
 started: 2026-12-25
 phase: tasks
-next_step: "Review of plan fixes (plan round 2) and tasks (round 1), dispatched by the parent (prompt in /tmp/run/tasks-review-prompt.txt); then the design PR"
+next_step: "Review of tasks round 2, dispatched by the parent (prompt in /tmp/run/tasks-review2-prompt.txt); then the design PR (title /tmp/run/pr-title, body /tmp/run/pr-body.md)"
 prs: []
 milestones:
   - id: M1
-    tasks: T001-T036
+    tasks: T001-T037
     tier: full
     deliverable: "The web client opens on the coordinator desk (chat, Needs you, Workers, Queue, coordinator list; one column on a phone), with the former main screen one press away at All sessions."
     state: queued
@@ -50,7 +50,7 @@ decisions:
     evidence: "specs/2989-coordinator-desk/spec.md#clarifications"
   - id: D4
     phase: tasks
-    question: "M1 has 36 tasks, above the split size; split it?"
+    question: "M1 has 37 tasks, above the split size; split it?"
     answer: "No: one milestone. A main screen moved in part is half-wired UI on main (milestones rule 6), and D2 asks for fewer PRs"
     by: agent-resolved
     evidence: "specs/2989-coordinator-desk/tasks.md#milestones"
@@ -78,13 +78,13 @@ reviews:
     scope: design
     snapshot: "4e614327656e447e627baa4cde0750acd50ffd62:6869cabe15c260a59b77d4cc7b598872d6d5038f"
     head: 6869cabe15c260a59b77d4cc7b598872d6d5038f
-    verdict: pending
+    verdict: CLEAN
   - review: Review tasks
     round: 1
     scope: design
     snapshot: "4e614327656e447e627baa4cde0750acd50ffd62:6869cabe15c260a59b77d4cc7b598872d6d5038f"
     head: 6869cabe15c260a59b77d4cc7b598872d6d5038f
-    verdict: pending
+    verdict: "CHANGES (F1 to F3 MAJOR, F4 MINOR, all fixed in the next commit; re-review pending)"
 declined: []
 handover: None.
 escalation: None.
