@@ -163,6 +163,18 @@ reviews:
     snapshot: "8c37d8b25a6ae7b052507d11b356c8c32e4bd322:9c59a7b65cff96940386d4ffcedd82b1072119c6"
     head: 9c59a7b65cff96940386d4ffcedd82b1072119c6
     verdict: "CHANGES: 1 MAJOR (F1 placeholders in the check command), 3 MINOR (F2-F4), all fixed; the diff review covers them"
+  - review: review-A
+    round: 1
+    scope: M1
+    snapshot: "47f984c22481ffe606a66eaf4f88da1180b75c07:e14fa633443cf510ab3842596564127a4752122f"
+    head: e14fa633443cf510ab3842596564127a4752122f
+    verdict: "pending: dispatched by the orchestrator"
+  - review: review-B
+    round: 1
+    scope: M1
+    snapshot: "47f984c22481ffe606a66eaf4f88da1180b75c07:e14fa633443cf510ab3842596564127a4752122f"
+    head: e14fa633443cf510ab3842596564127a4752122f
+    verdict: "pending: dispatched by the orchestrator"
 declined: []
 handover: None.
 escalation: None.
