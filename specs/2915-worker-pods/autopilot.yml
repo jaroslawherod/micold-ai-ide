@@ -1331,8 +1331,8 @@ reviews:
   - review: Review close
     round: 1
     scope: close
-    snapshot: "47235b4b911091d3de4890f4974b36095d8fc502:1597e19ecb589d3b5ed13e7a50d1a2f6df6a5101"
-    head: 1597e19ecb589d3b5ed13e7a50d1a2f6df6a5101
+    snapshot: "623d4cffd89d315a6b366e01275bb74095ad6bc0:1726cb9640ed59d45879d213863f687ab36b8741"
+    head: 1726cb9640ed59d45879d213863f687ab36b8741
     verdict: pending
 declined: []
 handover: None.
