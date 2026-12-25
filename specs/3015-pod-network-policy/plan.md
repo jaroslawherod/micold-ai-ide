@@ -76,7 +76,7 @@ loses the sentence that kind's network does not enforce policies (FR-020). `valu
 ### D4. The helmfile and the environments
 
 - `local`: `local/micold.yaml` turns the policy on; the helmfile puts the owner's file over it and adds the fake GitHub's entry with `fakes`.
-- `e2e-workers`: a state value `daemonPolicy: true` turns the policy on with the fake GitHub's entry; `e2e/workers.yaml` sets
+- `e2e-workers`: a state value `daemonPolicy: true` turns the policy on; its `fakes` add the fake GitHub's entry; `e2e/workers.yaml` sets
   `orchestrator.api.nodePort` (R9). The other suites' environments stay as they are, off.
 - `policy`: `sessions: true` and `daemonPolicy: true`, so the policy sits in a sessions namespace of its own, with no exception. The
   provisioner stays off there: the suite makes the labelled pods itself.
@@ -134,7 +134,7 @@ the end of the start.
 | FR-005 | R3 | chart-policy: narrowed, extended and IPv6 `clusterCIDRs` |
 | FR-006 | D1 | W1 to W9 and r1 (clone, push), d1 (clone, push) |
 | FR-007, FR-008, FR-009 | R4 | chart-policy: each shape and each refusal; r1 (named port, other port, other service) |
-| FR-010, FR-011 | D2, D3, D7 | chart-policy: the pods' script with a stand-in `nc`, four cases; the command taken from the notes with a stand-in `helm` (passes; `NOT RESTRICTED`; a test pod does not start; does not finish: both say `THE TEST DID NOT WORK`), the same text in guide and README; hooks rendered with the policy and the provisioner off; r3, d2 |
+| FR-010, FR-011 | D2, D3, D7 | chart-policy: the pods' script with a stand-in `nc`, four cases; the command taken from the notes with a stand-in `helm` (passes; `NOT RESTRICTED: a daemon pod`; a test pod does not start; does not finish: both print the line `THE TEST DID NOT WORK`, although the stand-in prints a NOTES block that holds the command, as Helm 3.18+ does), the same text in guide and README; hooks rendered with the policy and the provisioner off; r3, d2 |
 | FR-012 | D2, R2 | chart-policy: hook annotations, labels; r3: a second run, the daemons unchanged |
 | FR-013 | R2 | chart-policy: on and off differ only in the policy; r2 |
 | FR-014 | R6, D3 | chart-policy: defaults, values of an old release, the notes |
@@ -217,4 +217,6 @@ docs/user-guide/{kubernetes-install.md, web-client.md}, docs/development/kube-e2
 
 ## Complexity Tracking
 
-No violation to justify.
+| Violation | Why needed | Simpler alternative rejected because |
+|---|---|---|
+| One milestone of 22 tasks, over the task-size gate | the user asked for the whole run as one PR (ledger `input`), and a milestone is what one PR brings to `main` | several milestones need several PRs |

@@ -251,6 +251,8 @@ These come from the issue's *Tests*. The plan and the tasks must cover each.
 ## Assumptions
 
 - The cluster has a network that enforces Kubernetes network policies. Where it does not, the check says so; Micold does not install one.
+- The check is run with Helm 3.18 or newer; an older one cannot tell the two failures of FR-011 apart. A check that an exception
+  defeats (one that opens the check's own target) reports the pod as not restricted.
 - The Claude API and GitHub are reached on public IPv4 addresses on port 443. CI cannot call the real Claude API, so FR-006 is proven there by the stand-in of V-002 and the suites' stand-in for Claude.
 - The existing settings that tell where the cluster's DNS is and what its own ranges are also serve the policy; no second place for the same fact is added. Their use here is new, so FR-005 keeps the fixed ranges apart from them.
 - "Off in an installation that did not choose" follows the default taken for Q1, and the empty list the one for Q2.

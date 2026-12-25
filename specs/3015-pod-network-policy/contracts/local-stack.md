@@ -24,6 +24,6 @@ ignores its status, and prints its line after the addresses.
 | Case | Line | Exit |
 |---|---|---|
 | on, restricted | `network       daemon pods are restricted (checked)` | 0 |
-| on, `NOT RESTRICTED` in the check's output | `WARNING: daemon pods are not restricted: …` | 1 |
+| on, `NOT RESTRICTED: a daemon pod` in the check's output (the whole string: the printed notes hold the command) | `WARNING: daemon pods are not restricted: …` | 1 |
 | on, any other failure | `WARNING: the network check did not work, so it is not known whether daemon pods are restricted: …` | 1 |
 | off | `network       daemon pods are not restricted: turned off in <file>`; the check does not run | 0 |

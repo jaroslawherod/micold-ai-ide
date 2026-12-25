@@ -12,10 +12,14 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
-phase: plan
-next_step: "Plan review round 2 (sonnet) due: prompt in /tmp/scratch-3015/plan-review-prompt.txt (rebuild from tasks/review.md and review-rounds.md if gone). After a clean review: tasks unit."
+phase: tasks
+next_step: "Tasks review round 1 due: prompt in /tmp/scratch-3015/tasks-review-prompt.txt (rebuild from tasks/review.md and rubrics/tasks.md if gone); it also checks the plan round 2 fix. After a clean review: unit M1. One PR for the whole run, so no design PR."
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    name: "Daemon pods are limited on the network"
+    tasks: "T001-T022"
+    tier: full
 tasks:
   - id: spec
     unit: Spec 3015
@@ -32,11 +36,27 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: plan-review
         status: run
-        result: "round 1 CHANGES (2 MAJOR, 3 MINOR) fixed; round 2 due"
+        result: "round 1 CHANGES (2 MAJOR, 3 MINOR) fixed; round 2 CHANGES (1 MAJOR, the verdict match hit the printed notes) fixed, checked with a stand-in helm; re-checked by the tasks review"
+  - id: tasks
+    unit: Tasks 3015
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: in-review
+    gates:
+      - gate: analyze
+        status: run
+        result: "1 CRITICAL, 1 HIGH, 4 MEDIUM, all fixed"
+      - gate: tasks-review
+        status: run
+        result: "round 1 due"
+      - gate: checklists
+        status: run
+        result: "no unchecked item"
 decisions:
   - id: D1
     phase: spec
@@ -68,6 +88,12 @@ decisions:
     answer: "A Deployment as hook, an ordinary pod before and after the labelled one, and the hook-output-log-policy annotation (R5); tried on Calico."
     by: agent-resolved
     evidence: "specs/3015-pod-network-policy/research.md#R5"
+  - id: D6
+    phase: tasks
+    question: "One milestone or two?"
+    answer: "One: the run ships as one PR, although it is over the usual 800 changed lines."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/tasks.md#Milestones"
 reviews:
   - review: spec-review
     round: 1
@@ -92,7 +118,7 @@ reviews:
     scope: design
     snapshot: "17c13bd151ef07394c3f12d539438f6e17be32cb:eba9dafd0a60d008359c05bcab3e5e7405f4b07d"
     head: 530d96f3173ca2ac22405a5aa6df2c6ed6ec2a06
-    verdict: "pending: reviewer not returned yet"
+    verdict: "CHANGES: 1 MAJOR (contracts/policy-check.md:6 matches the printed notes, which hold the command), fixed"
 declined: []
 handover: None.
 escalation: None.
