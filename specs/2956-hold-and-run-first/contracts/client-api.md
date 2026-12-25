@@ -107,7 +107,7 @@ IMPLEMENT  2/2  Full  · 1 on hold            Run "Fix the checks on main" first
   but the choice of tasks (R-BTN-2). "Run first" is one press from the board: 3 steps in all (SC-004).
 - **Dialog** `RunFirstDialog.tsx` on `AppDialog` (R-DIALOG-1), primary action last and one per view (R-BTN-1); rows of `Choice` with
   `role="checkbox"`, a second line in `bodySmall` (R-LIST-1). The line that says whether it is enough is a polite live region (R-BANNER-1).
-  Loading: a small progress indicator in the place of the list (R-STATE-2); a failed read: a line with a retry (R-STATE-3); an empty list
+  Loading: a small progress indicator in the place of the list (R-STATE-2); a failed read: an error banner with a retry, which does not scroll (R-STATE-3); an empty list
   says who has the room (R-STATE-1). It opens also when there is room, says so, and confirms at once.
 - **Narrow**: the dialog's list scrolls inside, the actions stay visible; the item's buttons wrap. RTL by logical layout, as the board today.
 - **Themes**: roles only (R-THEME-1). **Deviations**: none.
