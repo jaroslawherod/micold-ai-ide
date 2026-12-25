@@ -51,7 +51,8 @@ function LineNumber({ testID, n }: { testID: string; n?: number }) {
   );
 }
 
-const NUMBER_WIDTH = 48;
+/** Five digits at the code size, narrow enough for the panel. */
+const NUMBER_WIDTH = 40;
 /** Where a line's text starts when there is no comment button: past both number columns. */
 const TEXT_INSET = NUMBER_WIDTH * 2 + spacing.sm * 2;
 

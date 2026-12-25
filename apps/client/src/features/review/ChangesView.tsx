@@ -128,6 +128,8 @@ export interface ChangesViewProps {
    * FR-030); with `onFile`, a tapped file opens there, and its back arrow calls `onFile(undefined)`. */
   file?: string;
   onFile?: (path: string | undefined) => void;
+  /** In the panel beside the conversation (#2381 M5.5), which is closed rather than gone back from. */
+  panel?: boolean;
 }
 
 /** Working tree or Pull request #n: shown while the location's review row has a pull request. */
@@ -153,7 +155,7 @@ function SourceSwitch({ number, pr, onChange }: { number: number; pr: boolean; o
 /** The file list's width beside the diff, in a pane of `BREAKPOINT` or more. */
 const LIST_WIDTH = 320;
 
-export function ChangesView({ project, location, onClose, width, file, onFile }: ChangesViewProps) {
+export function ChangesView({ project, location, onClose, width, file, onFile, panel = false }: ChangesViewProps) {
   const t = useT();
   // A viewer reads the diffs and cannot review: no send, mark, drawer or line comment (#1736 FR-004).
   const mayChange = useMayChange();
@@ -286,7 +288,7 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
       <View testID="changes-pane-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-        <IconAction icon={BACK_ICON} mirrored label={t("changes.closeLabel")} onPress={onClose} testID="changes-close" />
+        <IconAction icon={panel ? "close" : BACK_ICON} mirrored={!panel} label={t("changes.closeLabel")} onPress={onClose} testID="changes-close" />
         <View style={{ flex: 1, minWidth: 0 }}>
           <AppText role="heading">{t("changes.title", { name: locationTitle(location, t) })}</AppText>
         </View>

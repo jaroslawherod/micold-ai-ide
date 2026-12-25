@@ -123,13 +123,18 @@ describe("useSessionHistory", () => {
     expect(result.current).toMatchObject({ changes: undefined, fromHistory: true });
   });
 
-  it("opening a session leaves Changes, and Changes leaves the session", () => {
+  it("opening a session leaves Changes, and Changes opens over the session (#2381 M5.5)", () => {
     const { result } = renderHook();
     act(() => result.current.openChanges(loc));
     act(() => result.current.go(a));
     expect(result.current).toMatchObject({ open: a, changes: undefined });
     act(() => result.current.openChanges(loc));
-    expect(result.current).toMatchObject({ open: undefined, changes: loc });
+    expect(result.current).toMatchObject({ open: a, changes: loc });
+    act(() => result.current.openFile("src/a.ts"));
+    expect(result.current).toMatchObject({ open: a, changes: loc, file: "src/a.ts" });
+    act(() => result.current.up());
+    act(() => result.current.up());
+    expect(result.current).toMatchObject({ open: a, changes: undefined, file: undefined });
   });
 
   it("an in-app back on a page loaded with that URL replaces its entry with the level above", () => {

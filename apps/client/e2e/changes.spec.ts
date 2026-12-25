@@ -155,3 +155,44 @@ test("opens on the first file's diff, beside the list at 1440 px", async ({ page
   const diff = await page.getByTestId("changes-diff").boundingBox();
   expect(list && diff && diff.x >= list.x + list.width).toBe(true);
 });
+
+test("beside a session: the drawer opens on demand and closing it keeps the conversation (#2381 M5.5)", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const title = page.getByTestId("session-title");
+  await expect(title).toBeVisible();
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await page.getByTestId("breadcrumb-worktree").click();
+  const panel = page.getByTestId("changes-panel");
+  await expect(panel.getByTestId("changes-view")).toBeVisible();
+  await expect(title).toBeVisible();
+  const conversation = (await page.getByTestId("overview-pane").boundingBox())!;
+  const drawer = (await panel.boundingBox())!;
+  expect(drawer.x).toBeGreaterThanOrEqual(conversation.x + conversation.width - 1);
+  expect(Math.round(drawer.x + drawer.width)).toBe(1280);
+  await page.getByTestId("changes-close").click();
+  await expect(panel).toHaveCount(0);
+  await expect(title).toBeVisible();
+  await expect(page).toHaveURL(/session=/);
+  await expect(page).not.toHaveURL(/changes=/);
+});
+
+test("in a narrow window the changes fill the pane instead of a drawer (#2381 M5.5)", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 800 });
+  await openChanges(page, false);
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await expect(page.getByTestId("overview-card")).toHaveCount(0);
+});
+
+test("a saved address of a session with its changes opens both, and Back closes the drawer only", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  await expect(page.getByTestId("session-title")).toBeVisible();
+  await page.getByTestId("breadcrumb-worktree").click();
+  await expect(page.getByTestId("changes-panel")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await expect(page.getByTestId("session-title")).toBeVisible();
+});
