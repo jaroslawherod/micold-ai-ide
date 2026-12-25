@@ -78,3 +78,14 @@ One row for each path in tasks.md that the script does not match to a changed fi
 | `orch/worker_calls.rs` | changed: tasks.md writes a path from before the restructure, or a short one |
 | `orch/worker_pods.rs` | changed: tasks.md writes a path from before the restructure, or a short one |
 | `scripts/ci/ci-kind-checks.txt` | changed: tasks.md writes a path from before the restructure, or a short one |
+
+## At the close, against the squash
+
+Run again as `plan-drift.sh specs/2915-worker-pods M2 168355d7a^ 168355d7a`. Three files more, from the merges of main with #2956
+(tasks on hold), reviewed clean by fresh reviewers:
+
+| Path | Task | Reason |
+|---|---|---|
+| `crates/micold-orchestrator/src/coordination/host_room.rs` | T053 | a worker that cannot be reached keeps its place where rooms are counted |
+| `crates/micold-orchestrator/src/coordination/queue.rs` | T054 | a lost worker of a held task has nothing left to stop |
+| `crates/micold-orchestrator/tests/orchestrator/worker_pods/hold.rs` | T052 | a held worker that is unreachable or lost |

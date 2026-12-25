@@ -1,0 +1,27 @@
+# Contract: agent tools (coordinator only)
+
+A worker or a plain session that calls one is refused as with the other coordinator tools. No tool confirms, declines or reverts (FR-008). Names of pods and daemons never appear.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `get_worker_diagnostics` | `unit` | `status` (#2995), `last_failure?` `{reason, exit_code?, cause?, at}`, `restarts`, `memory` `{now, peak, peak_at, limit, at}`, `cpu` `{use, limit, at}`, `disk_free`, `startup_script?`, `settings[]` `{setting, value, source, waiting_value?, mark?, allowed?}`, `waiting_for_room?`, `resume_held?` (with `because`). A value never measured is `"unknown"`. A unit of another coordinator: `not_found` |
+| `propose_worker_setting` | `project`, `setting`, `value` or `remove: true`, `reason` (1 to 2,000), `evidence?` (record ids), `user_asked?` | `{proposal, state: "open", above_limit?, replaced?}` or a refusal |
+| `withdraw_worker_proposal` | `proposal` | `{state}`; only its own |
+| `list_worker_settings` | `project` | values in force with source and mark, limits, open proposals, evidence records, changes (newest first, 50 per page) |
+
+`source`: `template`, `default`, `chosen_at_start`, `project`, `cluster`. `mark`: `cut_to_limit`, `above_limit`, `not_in_effect` (with `because`).
+
+Refusal codes: `out_of_range` (with the allowed range), `needs_evidence`, `declined_before`, `unknown_value`, `not_changeable`, `not_supported_yet`, `secret_refused` (the value is not repeated), `too_large` (with the size in use), `no_change`,
+`already_open` (with the proposal), `no_worker_pods`, `busy`.
+
+`create_session` and `create_worktree` for a worker: when the project has a value for the model or effort and the call asks for another, the refusal `project_value` names it and `propose_worker_setting`; no unit is made (FR-020).
+
+## Messages to the coordinator (stored, once)
+
+| Event | When |
+|---|---|
+| `worker_failed` | FR-005: `{unit, task, reason, limit?, exit_code?}`, and that `get_worker_diagnostics` has more. Not sent where a message of #2915 or #2995 for the same event carries the reason. No repeat of the same reason while unread |
+| `worker_proposal_answered` | confirmed, declined (with the note), outdated, or replaced by another coordinator's (FR-015) |
+| `worker_waiting_for_room` | FR-030, once, instead of `worker_unreachable` |
+| `worker_back` | exists; also after a resize (FR-029) |
+| `worker_script_failed` | once per change of the script (FR-021), delivery 2 |

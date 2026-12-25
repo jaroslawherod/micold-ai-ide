@@ -10,21 +10,33 @@ labels:
 effort: default
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-avo4h7
+worktree_branch: claude/project-thread-jx8pz5
 started: 2026-12-24
-phase: milestones
-next_step: "M1: the findings of review round 1 are fixed. Next: round 2 of review A and B over the fix diff, then the pull request and the gate."
+phase: done
+next_step: handoff
 prs:
   - pr: 2969
     purpose: design
     state: merged
     sha: 72f3aeec2
+  - pr: 2980
+    purpose: M1
+    state: merged
+    sha: cf8037a8b34da2b2f4592bb30a2cb28495dd4c4f
+  - pr: 2991
+    purpose: close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T042
     tier: full
     deliverable: "A user puts a task on hold, resumes it and runs one task first, on the web board and through the coordinator. Starts after PR #2961 merges; code reviews check the three fixes of plan review round 3 (tasks.md, M1 Acceptance)."
-    state: running
+    state: done
+  - id: M2
+    tasks: T043-T045
+    tier: full
+    deliverable: "Close-out fixes: the run-first dialog fits a short window (ui-review F1 to F3), and tests catch the three mutants that survived the TDD audit."
+    state: done
 tasks:
   - id: SPEC
     unit: Spec 2956
@@ -71,7 +83,7 @@ tasks:
     model: opus
     effort: default
     executes: self
-    state: running
+    state: done
     gates:
       - gate: core-tests
         status: run
@@ -103,6 +115,34 @@ tasks:
       - gate: container-runtime-and-kind
         status: excluded
         reason: no container runtime or cluster in this session; M1 has nothing that only a cluster shows (plan.md, Test strategy)
+  - id: M2
+    unit: "Milestone M2 2956"
+    model: opus
+    effort: medium
+    executes: self
+    state: done
+    gates:
+      - gate: client-tests
+        status: run
+        result: "2667 passed; 2 more timed out in features/review while cargo compiled beside them, and all 143 of features/review pass alone. Typecheck and lint clean"
+      - gate: playwright-chromium
+        status: run
+        result: "coordinator-hold 8 passed after the last fix; the new short-window test and the alignment check were red before the fix. coordinator-board and coordinator-workers 15 passed at 8123162"
+      - gate: orchestrator-board-tests
+        status: run
+        result: "120 passed on SQLite and PostgreSQL (filter board)"
+      - gate: mutants-T043-to-T045
+        status: run
+        result: "each of the three failed exactly its own new test and no other of the three; source restored"
+      - gate: fmt-and-clippy
+        status: run
+        result: "cargo fmt --check, and clippy -D warnings of micold-orchestrator with all targets: clean"
+      - gate: playwright-firefox-and-webkit
+        status: excluded
+        reason: "the two browsers are not installed in this session; the client-e2e job of CI runs them"
+      - gate: workspace-tests
+        status: excluded
+        reason: "CI runs them"
 decisions:
   - id: D1
     phase: spec
@@ -356,6 +396,18 @@ decisions:
     answer: "All 10 fixed, none declined, each with a test seen red. A Done unit counts as leaving only while the board stops it: it was the worker of a task that ended or of an attempt that was sent back (F4). The brief of a worker whose task was resumed before the link is typed only with a slot (F2). send_review is refused by the unit that works in its location (F1). The scenario all_pods_taken holds the wire shape only; the reckoning and the dialog have tests of their own (B F1)."
     by: agent-resolved
     evidence: "crates/micold-orchestrator/tests/orchestrator/board_sessions.rs, board.rs no_worker_that_runs_makes_room_for_a_pod; crates/micold-core/src/coordination/queue.rs a_first_task_without_host_room_does_not_hold_up_another; apps/client/tests/features/coordination/board.test.tsx"
+  - id: D43
+    phase: milestones
+    question: "Where does the run-first dialog scroll on a short window (ui-review F1)?"
+    answer: "All between title and buttons scrolls but the line that says whether it is enough and the errors, which stay in view. The dialog is at most the window less spacing.lg on each side."
+    by: agent-resolved
+    evidence: "contracts/client-api.md User interface, Narrow; R-STATE-3; e2e/coordinator-hold.spec.ts, on a short window the dialog keeps its title and buttons in view"
+  - id: D44
+    phase: milestones
+    question: "Code review round 2 of M2: below about 320 px of height a failed read leaves the list almost no room, and at 320x256 the banner and the action row overlap; the retry may be hidden (buttons paint over the banner). Fix now?"
+    answer: "No, graded MINOR and kept as a follow-up: it needs a failed read and a window shorter than the 390 px of the contract check; at 667x320 ui-review saw banner and buttons in view and 18 px of list. 320x256 is the reviewer's reckoning, not measured."
+    by: agent-resolved
+    evidence: "ui-review round 3; apps/client/src/features/coordination/RunFirstDialog.tsx"
 reviews:
   - review: Spec 2956
     round: 1
@@ -429,10 +481,47 @@ reviews:
     snapshot: "8d3097b3344833858ff9a22df454ccba3c77558d:fd0e58e85191a1d5a381e6171283616bfebb873e"
     head: fd0e58e85191a1d5a381e6171283616bfebb873e
     verdict: "CLEAN: F1 MINOR (link_unit stores no hold_note for a task resumed before its link), left as a follow-up"
+  - review: ui-review M1 2956
+    round: 1
+    scope: M1
+    snapshot: "b79454ba31b609200dc18488c4ce39db7b569030:cf8037a8b34da2b2f4592bb30a2cb28495dd4c4f"
+    head: cf8037a8b34da2b2f4592bb30a2cb28495dd4c4f
+    verdict: "CHANGES: F1 MAJOR (RunFirstDialog.tsx:74, the dialog is cut off on a short window), F2 and F3 MINOR; all open"
+  - review: Review A M2 2956
+    round: 1
+    scope: M2
+    snapshot: "27404fdadcc9931b4604b04a54924d70ea457bf3:8123162f7e8fa5051fcb4efb3f896713db3c97e9"
+    head: 8123162f7e8fa5051fcb4efb3f896713db3c97e9
+    verdict: "CHANGES: a failed read scrolled out of view, fixed in b8b3fe7 with a test seen red; the ledger named the old branch, fixed"
+  - review: Review A M2 2956
+    round: 2
+    scope: M2
+    snapshot: "db44ff8c2639b93a8cc79062c0df1857caafed7d:b8b3fe7a04027752da63157f3a5e0f717db8b832"
+    head: b8b3fe7a04027752da63157f3a5e0f717db8b832
+    verdict: "MINOR-ONLY: a failed read on a window under about 320 px high (D44, follow-up); the reviewer called it important"
+  - review: ui-review M2 2956
+    round: 3
+    scope: M2
+    snapshot: "db44ff8c2639b93a8cc79062c0df1857caafed7d:b8b3fe7a04027752da63157f3a5e0f717db8b832"
+    head: b8b3fe7a04027752da63157f3a5e0f717db8b832
+    verdict: "CLEAN: F1 to F3 closed (round 2, on 8123162; round 3, on the last fix); F4 MINOR (small scroll area on a short window) accepted"
+  - review: Review B M2 2956
+    round: 1
+    scope: M2
+    snapshot: "2b2b81a72fad09752d892461c590df8decc0f6d2:45e02b86adab8daee8976d25497bcc3154cb009c"
+    head: 45e02b86adab8daee8976d25497bcc3154cb009c
+    verdict: "CLEAN: F1 to F3 MINOR, documents only, all fixed in the close unit; F1 (D44 wording) also kept as a follow-up"
 declined: []
-handover: "Review round 1 of M1 is fixed; round 2 comes next (review-rounds.md). Pull request text: written by the unit outside the repository, see its report. Tests with PostgreSQL: initdb in a new directory under /tmp as user postgres with -A trust, set MICOLD_TEST_POSTGRES_URL. tests/hold_and_first.rs drives real workers. After a change of the wire types run scripts/dev/api-types.sh. CARGO_INCREMENTAL=0; the LSP tool is not available in this session."
+handover: None.
 escalation: None.
 followups:
+  - "TDD audit MED 5: no test asserts the audit entry task.first_removed (FR-024)"
+  - "TDD audit MED 6: no test reads a coordinator's briefing with a held or first task (FR-022)"
+  - "TDD audit MED 7: hold_and_first.rs uses fixed 12 s sleeps for 'nothing starts it'"
+  - "TDD audit MED 8: run-first E4 requires both kept_for_first and no_capacity to be seen, which depends on timing"
+  - "TDD audit 4: the behaviours are TEST_AFTER in history, so the verdict stays FAIL; not repairable afterwards"
+  - "D44: below about 320 px of window height, on a failed read of the run-first dialog, the banner and the action row overlap; the retry may be hidden (buttons paint over the banner)"
+  - "AppDialog has no height bound of its own: on a very short window (under about 320 px, or 400% zoom) a dialog can outgrow it, RunFirstDialog with a failed read among them. Bound it in AppDialog, for every dialog"
   - "Review round 2 F1 (MINOR): queue_store.rs link_unit stores no hold_note for a task resumed before its link; if stopped and the machine fills between tick and look, it keeps its slot with machine_wait instead of giving both back"
   - "#2968: free a held worker's pod and bring it back after its certificate expired (FR-028 to FR-030, FR-004 second sentence)"
   - "To check, read in the code and not tried: a provisioned daemon (also a coordinator's) that is stopped for longer than its certificate lives and started again is refused on its link, gets no token, and its instance is deleted when the bound to enrol passes (crates/micold-orchestrator/src/fleet/provisioning/crd.rs start_instance); with retention delete its volume goes too. Same cause as the open question on M2."

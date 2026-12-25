@@ -227,6 +227,13 @@ async fn what_cannot_be_read_is_unknown_and_never_nothing() {
     assert_eq!(holed.check().await, UnsavedWork::unknown(Why::GitFailed));
 }
 
+/// The paused clock leaps to the deadline while git still reads.
+#[tokio::test(start_paused = true)]
+async fn a_check_that_runs_out_of_time_is_unknown_and_never_nothing() {
+    let repo = Repo::new();
+    assert_eq!(repo.check().await, UnsavedWork::unknown(Why::TimedOut));
+}
+
 #[tokio::test]
 async fn the_check_changes_nothing_in_the_index_or_a_worktree() {
     let repo = Repo::new();

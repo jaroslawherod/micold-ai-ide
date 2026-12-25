@@ -40,7 +40,7 @@ use super::worker_pods::scrubbed;
 use crate::fleet::directory::{ApiError, LinkDirectory};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
-use crate::fleet::provisioning::{CoordinatorOwners, ProvisioningService};
+use crate::fleet::provisioning::{CoordinatorOwners, ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::config::OnUnlinked;
 use crate::trackers::tokens::TokenService;
 
@@ -460,7 +460,7 @@ impl Ports {
             return Ok(id);
         }
         let suffix = uuid::Uuid::new_v4().simple().to_string();
-        let id = format!("prov-{suffix}");
+        let id = format!("{PROVISIONED_ID_PREFIX}{suffix}");
         self.insert_row(NewInstance {
             id,
             name: format!("coordinator {} {}", record.name, &suffix[..8]),
