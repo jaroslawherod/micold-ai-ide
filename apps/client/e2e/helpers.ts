@@ -1,4 +1,6 @@
 // Shared steps of the Playwright specs (#1735, M4): sign in through the mock and drive its feed.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
 /** Opens the app and signs in with the mock's first provider; lands on the home route. */
@@ -80,4 +82,115 @@ type ProvisionMock = {
 /** Calls one of the mock's provisioning or role hooks (#1957; mock builds only). */
 export async function provisionMock<K extends keyof ProvisionMock>(page: Page, hook: K, ...args: Parameters<ProvisionMock[K]>): Promise<void> {
   await page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
+}
+
+/** Creates coordinator `name` over the mock's seeded project from the sidebar and lands on its page (#2778). */
+export async function createCoordinator(page: Page, name: string): Promise<void> {
+  await page.getByTestId("new-coordinator-action").click();
+  const dialog = page.getByTestId("new-coordinator-dialog");
+  await dialog.getByTestId("new-coordinator-name").locator("input").or(dialog.getByRole("textbox").first()).first().fill(name);
+  await dialog.getByRole("checkbox").first().click();
+  await dialog.getByTestId("new-coordinator-submit").click();
+  await expect(page.getByTestId("coordinator-page")).toBeVisible();
+  // The dialog's fade-out over the page would read as low contrast to axe.
+  await expect(dialog).toHaveCount(0);
+}
+
+/**
+ * Gives the mock's first coordinator (`coord-1`, the first one a fresh page creates) two children
+ * and a question waiting for the user (#2778 T053), so the children and Needs-you panes show rows.
+ */
+export async function seedChildren(page: Page): Promise<void> {
+  await page.getByTestId("coordinator-tab-children").click();
+  const child = (unit: string, state: string, extra: Record<string, unknown> = {}) => ({
+    kind: "upsert",
+    entity: {
+      type: "child",
+      value: {
+        unit,
+        coordinator: "coord-1",
+        session: `${unit}-s`,
+        project: "p1",
+        workspace: ["app"],
+        state,
+        last_activity: 1_700_000_000,
+        prs: [],
+        ready_to_close: false,
+        ...extra,
+      },
+    },
+  });
+  await pushChange(page, child("u1", "waiting_on_user", { question: "rq-1" }));
+  await pushChange(page, child("u2", "ready_for_review", { prs: [{ repository: "app", number: 41 }] }));
+  await pushChange(page, {
+    kind: "upsert",
+    entity: {
+      type: "question",
+      value: {
+        request_id: "rq-1",
+        coordinator: "coord-1",
+        asker_session: "u1-s",
+        asker_unit: "u1",
+        subject: "Base?",
+        body: "main or next",
+        options: ["main", "next"],
+        escalated: true,
+        status: "pending",
+        created_at: 1_700_000_000,
+      },
+    },
+  });
+  // The question is on the Needs-you tab; the children stay shown.
+  await page.getByTestId("coordinator-tab-inbox").click();
+  await expect(page.getByTestId("question-rq-1")).toBeVisible();
+  await page.getByTestId("coordinator-tab-children").click();
+  await expect(page.getByTestId("child-state-u1")).toBeVisible();
+}
+
+/** The registry identity of the mock's seeded project, which `createCoordinator` selects. */
+export const BOARD_PROJECT = "remote:github.com/acme-org/app";
+
+/** The test id of `phase`'s column on the board of the mock's project. */
+export const boardColumn = (phase: string): string => `board-${BOARD_PROJECT}-${phase}`;
+
+/** An item of the mock's first coordinator (`coord-1`) as the feed carries it (#2814). */
+export const boardTask = (id: string, phase: string, position: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  kind: "upsert",
+  entity: {
+    type: "task",
+    value: { id, coordinator: "coord-1", title: `task ${id}`, project: BOARD_PROJECT, phase, phase_since: 1_700_000_000, holds_slot: true, position, ...extra },
+  },
+});
+
+/** An open, green pull request of `unit` at `head` on the board's project (#2814 US4). */
+export const boardPr = (number: number, unit: string, head: string): Record<string, unknown> => ({
+  kind: "upsert",
+  entity: {
+    type: "pr",
+    value: { key: `${BOARD_PROJECT}/app#${number}`, coordinator: "coord-1", project: BOARD_PROJECT, repository: "app", number, state: "open", ci: "passing", review: "none", units: [unit], head: head.slice(0, 7), head_full: head },
+  },
+});
+
+/** Opens the reject dialog of a new item in REVIEW/SHIP: the one with every field (#2814 US4). */
+export async function openDecision(page: Page): Promise<void> {
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await pushChange(page, boardPr(90, "u-dlg", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"));
+  await pushChange(page, boardTask("dlg", "review_ship", 90, { unit: "u-dlg", waiting: { cause: "decision" } }));
+  await page.getByTestId("task-reject-dlg").click();
+  await expect(page.getByTestId("decision-dialog")).toBeVisible();
+}
+
+/**
+ * Gives the mock's first coordinator (`coord-1`) the board of the contract's scenario (#2814 FR-062):
+ * an item in every phase and ending, every mark and cause, IMPLEMENT over its limit and CI full. The same
+ * rows are checked against the orchestrator (`ws_board_contract.rs`).
+ */
+export async function seedBoard(page: Page): Promise<void> {
+  await page.getByTestId("coordinator-tab-kanban").click();
+  const scenarios = JSON.parse(readFileSync(join(__dirname, "../../../packages/protocol/tests/vectors/board-scenarios.json"), "utf8")) as { name: string; steps: { push?: Record<string, unknown>[] }[] }[];
+  const all = scenarios.find((s) => s.name.startsWith("the runtime pushes every phase"))!;
+  // The hook takes the client's own change: its row types are written with a hyphen (`wire.ts`).
+  const fill = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replaceAll('"project_board"', '"project-board"').replaceAll('"$coordinator"', '"coord-1"').replaceAll('"$project"', JSON.stringify(BOARD_PROJECT)));
+  for (const change of all.steps.flatMap((s) => s.push ?? [])) await pushChange(page, fill(change) as Record<string, unknown>);
+  await expect(page.getByTestId("task-t3")).toBeVisible();
 }

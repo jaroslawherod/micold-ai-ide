@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drift test for the session tool list (#2247, FR-005, FR-006): `scripts/image-binaries.list` rows
+# Drift test for the session tool list (#2247, FR-005, FR-006): `scripts/checks/image-binaries.list` rows
 # tagged `session` (`<binary> <image> session`) are the tools a session in the daemon image needs for
 # `scripts/autopilot/*.sh`. Forward: each tool of a fixed set (git gh jq python3 mise cargo uptime) that
 # a script mentions as a whole word on a non-comment line, and each name in preflight.sh's
@@ -101,10 +101,10 @@ expect() {
 }
 
 # --- the repository itself
-expect "the real list and the real scripts do not drift" ok "$ROOT/scripts/image-binaries.list" "$ROOT/scripts/autopilot"
+expect "the real list and the real scripts do not drift" ok "$ROOT/scripts/checks/image-binaries.list" "$ROOT/scripts/autopilot"
 
 # the uptime row and its hint name the session probe, not the deleted supervisor.sh load check (#2449)
-uptime_text="$(grep -E '^uptime |^[[:space:]]*uptime\) reason=' "$ROOT/scripts/image-binaries.list" "$ROOT/scripts/autopilot/preflight.sh")"
+uptime_text="$(grep -E '^uptime |^[[:space:]]*uptime\) reason=' "$ROOT/scripts/checks/image-binaries.list" "$ROOT/scripts/autopilot/preflight.sh")"
 if [ "$(printf '%s\n' "$uptime_text" | grep -c 'local-stack-session-probe.sh')" = 2 ] && ! grep -qF 'supervisor.sh' <<<"$uptime_text"; then
   ok "the uptime row and hint name the session probe, not supervisor.sh"
 else fail "the uptime row and hint name the session probe, not supervisor.sh: $uptime_text"; fi

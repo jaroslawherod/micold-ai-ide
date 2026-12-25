@@ -2,9 +2,9 @@
 //! jira-connection.md §1): off by default, a pre-feature file reads as off with nothing else
 //! changed, and an entry that no longer parses is dropped on read.
 
-use micold_core::jira::JiraConnection;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::LoadStatus;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::trackers::jira::JiraConnection;
+use micold_core::workspaces::store::LoadStatus;
 
 fn store(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
     JsonFileSettingsStore::at(dir.path().join("settings.json"))

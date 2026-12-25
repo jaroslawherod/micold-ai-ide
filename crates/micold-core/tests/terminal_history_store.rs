@@ -5,8 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::session::SessionId;
-use micold_core::terminal_history::{
+use micold_core::sessions::session::SessionId;
+use micold_core::sessions::terminal_history::{
     encode, history_dir, DamageReason, HistorySnapshot, HistoryStore, HistoryStyle, LoadOutcome,
     LogicalLine, SaveOutcome, SkipReason, StyleRun,
 };
@@ -169,7 +169,7 @@ fn a_file_over_the_size_cap_loads_as_too_large() {
     std::fs::create_dir_all(store.dir()).unwrap();
     let file = std::fs::File::create(store.dir().join(SESSION_FILE)).unwrap();
     // Sparse: a length, no content.
-    file.set_len(micold_core::terminal_history::MAX_FILE_BYTES + 1)
+    file.set_len(micold_core::sessions::terminal_history::MAX_FILE_BYTES + 1)
         .unwrap();
 
     assert_eq!(
@@ -781,8 +781,10 @@ fn sweep_of_a_directory_that_is_not_there_does_nothing() {
 
 mod events_kind {
     use super::*;
-    use micold_core::structured::{encode_events, parse_line, SequencedEvent, StructuredEvent};
-    use micold_core::terminal_history::EventsLoad;
+    use micold_core::sessions::structured::{
+        encode_events, parse_line, SequencedEvent, StructuredEvent,
+    };
+    use micold_core::sessions::terminal_history::EventsLoad;
 
     const EVENTS_FILE: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.events";
     const OTHER_EVENTS_FILE: &str = "ffff2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.events";
@@ -993,11 +995,11 @@ mod events_kind {
 
 mod queue_kind {
     use super::*;
-    use micold_core::structured::attachment::admit;
-    use micold_core::structured::{
+    use micold_core::sessions::structured::attachment::admit;
+    use micold_core::sessions::structured::{
         encode_queue, Message, MAX_QUEUE_FILE_BYTES, QUEUE_FORMAT_VERSION,
     };
-    use micold_core::terminal_history::{DamageReason, QueueLoad};
+    use micold_core::sessions::terminal_history::{DamageReason, QueueLoad};
 
     const QUEUE_FILE: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.queue";
 
@@ -1092,7 +1094,7 @@ mod queue_kind {
         std::fs::create_dir_all(store.dir()).unwrap();
         // Re-frame with a valid checksum, so only the picture is wrong.
         let body = bytes.len() - 32;
-        let checksum = micold_core::protocol::hashing::sha256(&bytes[..body]);
+        let checksum = micold_core::platform::protocol::hashing::sha256(&bytes[..body]);
         bytes[body..].copy_from_slice(&checksum);
         std::fs::write(store.dir().join(QUEUE_FILE), &bytes).unwrap();
         assert_eq!(

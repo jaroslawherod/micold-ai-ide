@@ -78,6 +78,23 @@ ok "the old AUTOPILOT_QUEUE_GATE hook is gone" "$(grep -l AUTOPILOT_QUEUE_GATE "
 ok "a missing ledger is refused" "$("$Q" list nope 2>&1)" "refused: no ledger at $tmp/nope.yml"
 ok "a bad option is refused" "$("$Q" add bot-t 20 --bogus x 2>&1)" "refused: unknown option --bogus"
 
+# resume-check (#2727): live rows except the resumed unit's own must be below the cap; no supervisor call
+R="$tmp/bot-r.yml"
+"$S" new bot-ledger bot=bot-r >"$R"
+sed -i 's/^cap: 3$/cap: 2/' "$R"
+for n in 41 42 43; do "$Q" add bot-r "$n" >/dev/null; done
+"$Q" pop bot-r --gate PASS >/dev/null; "$Q" pop bot-r --gate PASS >/dev/null
+ok "at the cap, the resumed unit's own live row does not count" "$("$Q" resume-check bot-r u41 2>&1; echo "rc=$?")" "ok
+rc=0"
+ok "at the cap, a new unit is refused with the numbers" "$("$Q" resume-check bot-r u43 2>&1)" "refused: cap-breach: 2 running, cap 2"
+ok "a refused resume exits 1" "$(rc "$Q" resume-check bot-r u43)" "1"
+ok "a refused resume is logged with its cause" "$(grep -c 'cap-breach: 2 running, cap 2' "$R" | sed 's/^[1-9].*/logged/')" "logged"
+ok "the ledger is still valid" "$("$S" validate bot-ledger "$R" | head -1)" "valid bot-ledger"
+sed -i 's/^cap: 2$/cap: 3/' "$R"
+ok "below the cap passes" "$("$Q" resume-check bot-r u43 2>&1; echo "rc=$?")" "ok
+rc=0"
+ok "resume-check without a unit is exit 2" "$(rc "$Q" resume-check bot-r)" "2"
+
 # concurrent writers lose nothing and leave no temp file
 "$S" new bot-ledger bot=bot-c >"$tmp/bot-c.yml"
 for i in 31 32 33 34 35 36; do "$Q" add bot-c "$i" >/dev/null & done; wait

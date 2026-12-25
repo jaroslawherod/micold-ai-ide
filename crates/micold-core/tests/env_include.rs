@@ -23,7 +23,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use micold_core::env_include::{
+use micold_core::workspaces::env_include::{
     snapshot_for, EnvIncludeOutcome, EnvIncludeResolver, FakeEnvIncludeResolver,
 };
 

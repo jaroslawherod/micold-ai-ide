@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The daemon listener in the micold chart (#2689, FR-011, FR-013, FR-015, SC-003, SC-004): off with
 # the provisioner; backend pod renders #1957's pod Role only; backend crd (the default) renders the
-# listener, its Role, the orchestrator's instance Role, the credential Secret and a DaemonTemplate,
-# and no pod Role; listener.enabled=false with backend crd is refused. Skips without helm.
+# listener, its Role (Deployments, pods read and deleted, never created: #2794), the orchestrator's instance Role, the
+# credential Secret and a DaemonTemplate, and no pod Role; listener.enabled=false with backend crd is refused. Skips without helm.
 
 set -uo pipefail
 
@@ -10,7 +10,7 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 # shellcheck source=lib/chart-render.sh
 . "$ROOT/scripts/tests/lib/chart-render.sh"
 
-ON=(-f "$CHART/ci/provisioner.yaml")
+ON=(-f "$ROOT/deploy/environments/e2e/provisioner.yaml")
 # The crd backend's templates need the daemon image (the orchestrator image has no shell).
 DIMG=(--set daemonTemplates.default.image=micold-daemon:ci)
 
@@ -39,12 +39,23 @@ if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
   check "instance Role verbs" "$c" 'verbs: \["create", "get", "list", "watch", "delete", "patch"\]'
   check "template Role verbs" "$c" 'verbs: \["get", "list"\]'
   check "lease read" "$c" 'verbs: \["get"\]'
-  check "listener pods verbs" "$c" 'verbs: \["get", "list", "watch", "create", "delete"\]'
+  check "listener claim verbs" "$c" 'verbs: \["get", "list", "watch", "create", "delete"\]'
+  # #2794: an instance is a Deployment; Kubernetes makes its pods, the listener never creates one
+  # (it deletes the bare pod of a #2689 instance).
+  grep -q 'verbs: \["get", "list", "watch", "create", "patch", "delete"\]' <<<"$(grep -A2 'resources: \["deployments"\]' "$c")" &&
+    ok "listener deployments verbs" || fail "listener deployments verbs"
+  grep -q 'verbs: \["get", "list", "watch", "delete"\]$' <<<"$(grep -A1 'resources: \["pods"\]' "$c")" &&
+    ok "listener pods: read and delete, no create" || fail "listener pods: read and delete, no create"
   check "listener secrets verbs" "$c" 'verbs: \["get", "list", "create", "update", "delete"\]'
   check "listener status verbs" "$c" 'verbs: \["get", "patch", "update"\]'
   check "listener lease verbs" "$c" 'verbs: \["get", "list", "watch", "create", "update"\]'
   check "a DaemonTemplate default" "$c" '^kind: DaemonTemplate$'
   check "the template runs the daemon image" "$c" 'image: "micold-daemon:ci"'
+  # #2794 M2: a template edit rolls out, one instance at a time by default; the listener watches
+  # templates for it.
+  check "the template's rolloutConcurrency" "$c" '^  rolloutConcurrency: 1$'
+  grep -q 'verbs: \["get", "list", "watch"\]' <<<"$(grep -A1 'resources: \["daemoninstances", "daemontemplates"\]' "$c")" &&
+    ok "listener watches templates" || fail "listener watches templates"
   check "the credential Secret" "$c" '^  name: micold-listener-credential$'
   [ "$(grep -c 'secretName: micold-listener-credential$' "$c")" = 2 ] && ok "credential mounted in both Deployments" || fail "credential mounted in both Deployments"
   for v in BACKEND CRD_TEMPLATE LISTENER_CREDENTIAL_FILE LISTENER_LEASE; do
@@ -68,6 +79,28 @@ if render townenv "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set 'd
   check "the template's own env wins" "$work/townenv.yaml" 'value: "template"'
 else
   fail "template own env renders ($(cat "$work/townenv.err"))"
+fi
+
+# #2794 M2: a new Micold version reaches instances through daemons.image: the template's image
+# renders from it when the template sets none, so `helm upgrade` edits the template.
+if render dimage "${ON[@]}" --set provisioner.backend=crd --set daemons.image=micold-daemon:next; then
+  check "the template's image follows daemons.image" "$work/dimage.yaml" 'image: "micold-daemon:next"'
+else
+  fail "daemons.image renders ($(cat "$work/dimage.err"))"
+fi
+
+# #2852: the three values A6, A8b and C6 install kind with: the template the orchestrator places on, its enrolment bound
+# and a template's cap.
+if render crdvals "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set provisioner.crd.template=keep \
+  --set provisioner.crd.enrolSeconds=30 --set daemonTemplates.default.maxInstances=2; then
+  v="$work/crdvals.yaml"
+  grep -q 'value: "keep"$' <<<"$(grep -A1 'name: MICOLD_PROVISION_CRD_TEMPLATE$' "$v")" &&
+    ok "the orchestrator gets provisioner.crd.template" || fail "the orchestrator gets provisioner.crd.template"
+  grep -q 'value: "30"$' <<<"$(grep -A1 'name: MICOLD_PROVISION_CRD_ENROL_SECS$' "$v")" &&
+    ok "the orchestrator gets provisioner.crd.enrolSeconds" || fail "the orchestrator gets provisioner.crd.enrolSeconds"
+  check "the template's maxInstances" "$v" '^  maxInstances: 2$'
+else
+  fail "crd values render ($(cat "$work/crdvals.err"))"
 fi
 
 rejects "an inherited reserved env name is refused" reservedenv 'must not set HOME' \
@@ -107,11 +140,11 @@ rejects "explicit enable on file state is refused" filestate 'needs state\.mode=
   "${ON[@]}" --set state.mode=file
 
 # T025: the listener shard's values: two templates, the keep one with retention keep.
-if render lisci -f "$CHART/ci/listener.yaml"; then
-  [ "$(grep -c '^kind: DaemonTemplate$' "$work/lisci.yaml")" = 2 ] && ok "ci/listener.yaml: two DaemonTemplates" || fail "ci/listener.yaml: two DaemonTemplates"
-  check "ci/listener.yaml: retention keep" "$work/lisci.yaml" 'retention: "keep"'
+if render lisci -f "$ROOT/deploy/environments/e2e/listener.yaml"; then
+  [ "$(grep -c '^kind: DaemonTemplate$' "$work/lisci.yaml")" = 2 ] && ok "deploy/environments/e2e/listener.yaml: two DaemonTemplates" || fail "deploy/environments/e2e/listener.yaml: two DaemonTemplates"
+  check "deploy/environments/e2e/listener.yaml: retention keep" "$work/lisci.yaml" 'retention: "keep"'
 else
-  fail "ci/listener.yaml renders ($(cat "$work/lisci.err"))"
+  fail "deploy/environments/e2e/listener.yaml renders ($(cat "$work/lisci.err"))"
 fi
 
 finish chart-listener

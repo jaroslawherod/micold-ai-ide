@@ -29,6 +29,9 @@ carries the C toolchain, `python3`, `gh` and the GUI dev libraries, so `mise run
 
 - Open an issue first for anything larger than a small fix, so the direction is agreed.
 - Keep a PR to one change, with tests; `mise run gate` must pass.
+- A fix ships with an end-to-end test. A real orchestrator with a real daemon over real sockets counts;
+  a kind test is needed only for a fault in Kubernetes behaviour, an image or the chart
+  ([which test a fix needs](docs/development/kube-e2e.md#which-test-a-fix-needs)).
 - Search the crates for an existing helper before adding a new one — duplication is budgeted
   (`mise run duplication`).
 - Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:` …);

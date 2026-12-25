@@ -2,7 +2,7 @@
 //! Pure — runs under `cargo test --no-default-features`. See
 //! `specs/006-real-terminal-emulator/contracts/settings-schema.md`.
 
-use micold_core::settings::{
+use micold_core::platform::settings::{
     clamp_scrollback, JsonFileSettingsStore, Settings, SettingsStore, DEFAULT_SCROLLBACK_LINES,
     MAX_SCROLLBACK_LINES, MIN_SCROLLBACK_LINES,
 };

@@ -4,7 +4,7 @@
 //! Each platform's module only compiles (and so only runs) on its matching CI runner, mirroring
 //! `tests/shell_command.rs`.
 
-use micold_core::env_include::{resolve, EnvIncludeOutcome};
+use micold_core::workspaces::env_include::{resolve, EnvIncludeOutcome};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;

@@ -7,7 +7,8 @@ orchestrator's client API (`/api/ws`). No agent session can call them.
 
 This page covers where a coordinator's session runs and what it keeps. Where the orchestrator
 provisions daemons through the `crd` backend ([Daemon templates](daemon-templates.md)), a created
-coordinator gets a daemon pod of its own (below); otherwise you choose the daemon.
+coordinator gets a daemon pod of its own (below), and so does each of its workers ([A pod for each
+worker](#a-pod-for-each-worker)); otherwise you choose the daemon.
 
 ## A daemon of its own
 
@@ -18,7 +19,7 @@ orchestrator adds the coordinator's selected projects on that daemon by their re
 its own credentials, then starts the coordinator's session in its state area there. The daemon
 shows in the provisioned daemons list as the coordinator's ([Provisioned
 daemons](provisioned-daemons.md#a-coordinators-daemon)); sessions you start on it are that
-coordinator's units.
+coordinator's units. Its workers do not run there: each has a pod of its own.
 
 `get_coordinator_runtime` gives the placement `dedicated` and the state:
 
@@ -31,15 +32,18 @@ coordinator's units.
 | `removing`, `removed` | it is being removed, or was |
 
 The coordinator is `running` only once its daemon has linked and the session has started. A start
-that fails (the daemon does not enrol within the bound, its pod cannot be scheduled, the quota
-refuses it, the daemon refuses the session) deletes that daemon and counts one attempt; after the
-third the coordinator is `failed` and no further daemon is made. `attempts` counts them.
+that fails (the daemon does not enrol within the bound, its image cannot be pulled, the daemon refuses
+the session) deletes that daemon and counts one attempt; after the third the coordinator is `failed`
+and no further daemon is made. `attempts` counts them. A start that only waits for room uses up no
+attempt: it stays `starting` (or `recovering`) with the cause, goes on when there is room, and can be
+removed while it waits.
 
 | cause | why |
 |---|---|
 | `coordinator.pod.not_enrolled` | the daemon was not online within the enrol bound (`provisioner.crd.enrolSeconds`, 120 s) |
-| `coordinator.pod.quota_exceeded` | the namespace quota refused the pod |
-| `coordinator.pod.unschedulable` | no node can take the pod |
+| `coordinator.pod.no_place` | every place of the template (`maxInstances`) is taken; the start waits for one |
+| `coordinator.pod.quota_exceeded` | the namespace quota has no room for the pod; the start waits |
+| `coordinator.pod.unschedulable` | no node has room for the pod; the start waits |
 | `coordinator.pod.no_template` | the template is missing or cannot make pods; no daemon is made, the attempt counts |
 | `coordinator.pod.retention_keep` | the template keeps volume claims (`storage.retention: keep`); no attempt is made |
 | `coordinator.pod.failed` | any other failure, named in `cause_detail` |
@@ -61,23 +65,38 @@ own.
 The orchestrator watches a running coordinator's daemon. Its pod counts as lost when:
 
 - its `DaemonInstance` is gone or failed (the pod and its claim were deleted, the node went away);
-- its daemon stays unlinked longer than the relink bound, `provisioner.crd.relinkSeconds` (180 s);
+- its daemon stays unlinked longer than the relink bound, `provisioner.crd.relinkSeconds` (180 s),
+  unless `provisioner.crd.onUnlinked` is `keep`;
 - its daemon comes back without the state area: its volume is new.
+
+With `provisioner.crd.onUnlinked: keep`, which the [local stack](web-client.md) sets, a pod that is only
+stopped or unreachable is never replaced and its workers are not ended while it is away: when it is back, those with a conversation are
+resumed, and one that never ran a turn ends `stopped`. However often its pod restarts, that counts as no failure of the coordinator, and the time it ran before still counts as stable. One gap remains: a restart that the orchestrator did not see while the pod was away (the daemon is already linked at the orchestrator's first look at it, 2 s after it starts) is counted as one failed attempt. For the same reason a pod that crash-loops is never ended automatically: the orchestrator logs a warning when its session restarts more than three times in ten minutes, and you stop or remove the coordinator. A pod that never comes back
+then waits for you: delete it, so that Kubernetes starts it again on the same volume, or remove the coordinator.
+It is still replaced, once it is unlinked longer than the relink bound, when its `DaemonInstance` was deleted or its volume was emptied
+(the instance's reason is then `IdentityMissing`: the pod finds no certificate and does not start the daemon). Workers on a daemon
+without an instance (a static or a linked one) end as in the other mode, 15 minutes after it goes offline.
+In both modes an orchestrator that starts makes a missing `DaemonInstance` of a running daemon again, on the volume it had.
 
 A lost pod is retired: its daemon is removed from the provisioned daemons and its id revoked, so it
 is refused if it ever links again, and the coordinator's units that were running on it read
 `stopped` (they keep the daemon they ran on). The coordinator reads `recovering` while a new daemon
-is made from the template; once it links, a new session starts in a new state area and the
+is made from the template; once it links, the orchestrator restores the state area there from its
+latest backup (see *The backup to the orchestrator*), then starts a new session in it, and the
 coordinator is `running` again.
 
-The new session's first prompt says that the previous session and its state area are gone, and
-names the coordinator, its projects and each unit that was interrupted (project, worktree, attempt,
-PR). It is written from the orchestrator's records alone and names no daemon. It is kept with the
-coordinator, so an orchestrator restarted during the recovery sends the same one.
+The new session's first prompt says that the previous session was lost, and names the coordinator,
+its projects and each unit that was interrupted (project, worktree, attempt, PR). It ends with what
+became of the state area: restored from its last backup (naming the backup's commit, and that
+changes made after it may be missing), or gone, starting empty. It is written from the
+orchestrator's records alone and names no daemon. It is kept with the coordinator, so an
+orchestrator restarted during the recovery sends the same one.
 
-What is lost with a pod: the session's conversation, and the state area's `memory.md`,
-`decisions.md` and `notes/`. What is not: the coordinator, its projects, its units and their pull
-requests, which the orchestrator keeps.
+What is lost with a pod: the session's conversation, and whatever the state area held after its
+last backup; with no backup, the whole of `memory.md`, `decisions.md` and `notes/`. What is not: the
+coordinator, its projects, its units and their pull requests, which the orchestrator keeps. The
+coordinator's volume holds nothing a recovery needs: deleting the pod and its claim together loses
+only what the backup does not hold.
 
 When only the session ends and the daemon stays linked, the session is started again in the same
 state area, whose notes are kept; its prompt lists the coordinator's live units. A daemon that
@@ -88,10 +107,316 @@ the third in a row the coordinator is `failed`, cause `coordinator.pod.lost` (or
 `coordinator.pod.session_ended`). A restart of the orchestrator takes over the coordinator where
 it was: a start or recovery under way goes on with the same daemon, and no second daemon is made.
 
+## A pod for each worker
+
+Where a coordinator has a daemon of its own, each worker it starts (`start_task` or `create_worktree`)
+gets one too: a pod made for this one worker, with the template's `worker` CPU and memory and a volume
+of its own. The orchestrator clones the project's repositories there with the project's GitHub token,
+makes the worktree and starts the session. The pod holds no other worker and nothing of the coordinator,
+so a worker that runs out of memory takes nobody with it. Workers that were started before an upgrade to
+this version stay in the coordinator's pod until they end.
+
+**Starting.** The start is answered at once, and the task shows *Its worker is starting* on the board. A
+start takes from some seconds to some minutes, most of it the clone. When the daemon does not come
+online, the pod fails or the clone breaks off, a new pod is tried, three in all; the board says which
+attempt it is. A repository that refuses the clone, or an empty one, is not tried again. A start that
+failed for good puts its task back into **Todo** with the reason, and the coordinator is told. Cancelling
+the task while its worker starts takes the pod away.
+
+**Waiting for room.** Each coordinator and each worker takes one of the template's places
+(`maxInstances`, 10 by default). With no place free, or when a coordinator waits for one, a start is
+refused and the task stays in **Todo**. When the cluster has no node or no quota left for the pod, the
+start ends after two minutes, the task goes back to **Todo** with *Not started, there was no room*, and
+the coordinator is told when to try again: after 5 minutes at first, up to an hour when there is still
+no room. How much memory a number of workers needs:
+[Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers).
+
+**Closing.** A worker is over when its task is **Done** or when the coordinator closed it. Done counts however it
+came about: the runtime merged the pull request, somebody merged it on GitHub, or the worker reported success
+without one. Nobody has to ask for the removal. While the task waits for its checks or a review, the worker
+keeps its pod and its conversation. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
+removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
+and was not merged, no stash. Files that git ignores do not count. Else the pod is **kept**, the
+coordinator is told, and **Children** lists the worker first, with the names of the files, commits and
+stashes. A kept pod holds its place. You have two ways on:
+
+- **Start session** starts the worker's session again, so that you can ask it to commit and push. Once
+  everything is saved, the pod is removed by itself.
+- **Discard** shows the list once more and removes the pod with the work. This cannot be undone. When the
+  work changed since you looked, you are asked again with the new list.
+
+When the list cannot be read, for instance while the daemon is offline, the pod is kept and the page says
+why. Owners and operators can do both; a viewer sees the list.
+
+**A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
+template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
+is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent
+and nobody is told. The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
+first prompt of the coordinator's new session lists them as running.
+
+**Not reachable.** A worker whose pod does not answer for longer than `provisioner.crd.relinkSeconds` (180 s) is
+marked *Its worker cannot be reached* on the board and under **Children**, and its coordinator is told once.
+Nothing is ended or made anew, however long it takes and whatever `provisioner.crd.onUnlinked` says, because its
+volume may hold work that is nowhere else. When the pod is back, the mark goes, the coordinator is told, and the
+worker goes on. When you know that it will not come back, **Discard** in **Children** removes the pod. What is
+unsaved there cannot be read meanwhile, so the dialog cannot list it.
+
+**A loss.** When the pod's volume or its `DaemonInstance` is gone, what was not pushed is lost and no empty pod takes
+its place. The worker reads *stopped*, its task is **Blocked** with *its workspace is gone*, the coordinator
+is told once, and what is left of the pod is removed, which frees its place. What was pushed is on the
+branch: ask the coordinator to close the unit and to queue the rest again.
+
+**The sign-in.** A new pod has only the sign-ins the template gives it. Give the template one for each AI
+CLI that your workers use ([A sign-in for the pods](daemon-templates.md#a-sign-in-for-the-pods)): a
+sign-in you make by hand in a worker's terminal holds for that pod alone.
+
+A worker's daemon is in the provisioned daemons list with its coordinator's name, and is managed by the
+coordinator ([Provisioned daemons](provisioned-daemons.md#a-workers-daemon)).
+
+## In the web client
+
+The sidebar's **Coordinators** section lists every coordinator by name with its state in words.
+**New coordinator** asks for a name and the projects it may use; each project shows how many
+repositories it holds. An empty name, no project ticked, or a name already in use is refused in
+words, and nothing is created. A row opens the coordinator's page: its state and projects, the
+actions **Start** (never started), **Start again** (after a failure), **Edit projects** and
+**Remove**, and its chat. The chat is the coordinator's own session; while the coordinator is not
+running, the chat is closed and says the state and its cause, for example *failed: it could not
+start*. After a recovery the chat notes that the earlier conversation is not restored. The page
+never names the daemon the coordinator runs on. A viewer sees the same page with no action. The
+list, the states and the chat follow the orchestrator's live feed; nothing on these pages polls.
+
+### Children
+
+Beside the chat, **Children** lists the workers the coordinator started, one row each: the project
+(one chip with its repository count), the state, the last activity and its pull requests, each as
+`project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
+you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
+(its task is done, or the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
+is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept and unreachable ones come first, then rows that need you, then the most
+recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
+child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
+to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the board are tabs.
+
+### Board
+
+**Board** shows the work of each project the coordinator has selected as a kanban board. A task goes
+through the columns from left to right:
+
+| Column | What happens there | Limit at first |
+|---|---|---|
+| **To do** | The task waits until the coordinator starts it. | none |
+| **Plan** | Its worker reads the code and records a plan. | 3 |
+| **Implement** | Its worker changes the code and opens a pull request. | 2 |
+| **CI** | The checks of the pull request run. | 6 |
+| **Review and ship** | The checks are green; the pull request waits for the owner's approval and its merge. | 10 |
+| **Done** | The pull request merged, or the task ended another way (*failed*, *cancelled*, *rejected*). | none |
+
+`2/3` in a column's header means two of its three places are taken. The limits belong to the project
+and count the tasks of all its coordinators; a task of another coordinator says so. A column with no
+free place is marked **Full**, and **Over the limit** when you lowered the limit under what it holds:
+nothing stops then, but nothing enters until there is room.
+
+The coordinator starts the tasks in **To do**; from there on a task moves by itself, and only when
+the next column has a free place. Until then it is **paused**: it stays where it is, says what it
+waits for, and its worker is told when it may go on. You cannot drag a task to another column.
+
+- A task that comes after another one can start when that one is in **CI**. When its own checks are
+  green first, it is paused without a place until the other one is in **Review and ship**, so it
+  never holds up the task it waits for. Such tasks are the second number in the header, for example
+  *1 paused*.
+- When checks fail, a reviewer asks for changes, or the pull request conflicts with its base, the
+  task goes back to **Implement** and its worker gets one message with what happened: the failing
+  checks with their links, or the review. A task that comes back goes before new ones and may stand
+  one place over the limit; when that place is taken too, it waits where it is, marked **Returning**.
+- **Sent back by failed checks: 1/3** counts how often that happened. The third time blocks the task,
+  and one question with all the failures waits for you, above the transcript under **Chat** and under
+  **Needs you**. Only you can answer it, and only there: what you type to the coordinator in the chat is
+  no answer to it. Pick **Go on**, or write what the worker should do. Any answer reaches the worker, the
+  count starts again at 0, and the task goes on; to stop the work, ask the coordinator to close the unit. When the
+  worker reports a new fix and its checks pass, the question goes away and the task moves on without you.
+- **Its worker is parked** means the task needs no worker now: its checks run, it waits for your
+  review, it is blocked by its failed checks, or it is done, also when you merged it on GitHub. The worker's session is stopped and gives its room
+  to other work; its worktree and its conversation stay. When the task needs it again the same
+  session resumes, and when that fails three times a new one starts in the same worktree. When its
+  machine has no room, the task says that it waits for it.
+- **Blocked** says that someone has to act. The task keeps its place, and the coordinator is told
+  once. The mark goes away by itself when its cause does:
+
+  | Cause | What to do |
+  |---|---|
+  | its worker waits for an answer | Answer the question. |
+  | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
+  | its checks failed too often | Answer the question under **Chat** or **Needs you**. Green checks of a new report clear it too. |
+  | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
+  | its worker cannot be reached for now | Nothing at first: its work is on its volume, and the worker goes on when its pod is back. See [A pod for each worker](#a-pod-for-each-worker) for one that stays away. |
+  | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
+  | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
+  | its project is not selected, or was removed | Select the project again. |
+
+- **Not started** says that the last start was refused because the project lacks something its worker
+  needs: a GitHub token for its repository, a Git author, or both. Each missing item is named, with
+  a link to the project's settings ([What a worker needs](#what-a-worker-needs)). The text goes
+  away with the next start, not when you save the setting: ask the coordinator to start it again.
+- A task whose GitHub issue has the label `fast-path` skips **Plan** and is marked **Fast path**.
+- **Plan** on a task opens the recorded plan. For a task with an issue, the plan is also one comment
+  on that issue; a new plan edits the comment.
+- **Worker** opens the transcript of the task's worker.
+
+The order in **To do** is a priority hint: **Up** and **Down** move a task, and **Cancel task**
+cancels it. Moving a task starts nothing. A task that comes after one you cancel is blocked, and the
+coordinator is told. A viewer sees the board without these buttons
+and without **Remove dependency**. On a phone the board is a tab
+and shows one column at a time; the buttons above it name each column with its count.
+
+When a place frees, the coordinator gets one *capacity free* message naming the tasks it could
+start; it never has to check by itself. Besides the limits of each project, one limit covers **Plan**
+and **Implement** of all projects together (8 at first): it stops new starts only.
+
+You change a project's limits in Settings › Projects
+([The limits of a project's board](projects.md#the-limits-of-a-projects-board)).
+
+### Put a task on hold, or run one first
+
+You can stop the work on a task for a while, and you can say which task gets room before all others. Both work on
+every unfinished task of the board, in each column, also on a task of another coordinator and while its
+coordinator is stopped. A viewer sees the marks and cannot give these orders. You can also ask the coordinator
+for them; it does neither on its own.
+
+**Put on hold** stops the task's worker, also in the middle of its turn, and gives its place in the column and its
+room on the machine to other work. The task keeps its column, branch, worktree with every change, pull request and
+conversation. Until you press **Resume** nothing starts, moves or merges it, and nobody is told that it is stuck or
+lost. The column's header counts such tasks beside the others, for example *1 on hold*.
+
+- When you hold a task whose worker is still starting in a pod of its own, the start ends and the task is back in
+  **To do**, on hold, where it was.
+- A question of a held worker stays open and you can answer it. The worker reads the answer when the task goes on.
+- A held task in **Review and ship** can be rejected, not approved.
+- When checks fail or a review asks for changes meanwhile, the task goes back to **Implement** after you
+  resume it, with one message about what happened.
+- Where workers have pods of their own, the pod of a held worker stays, and keeps its place, until its unit is closed.
+  A worker whose worktree the coordinator deleted meanwhile does not go on when you resume its task.
+
+**Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Resumed: waits for a
+free place*. Its worker goes on in the same conversation, and is told that it was stopped.
+
+**Run first** opens a list of what is full and which tasks have that room. Tick those to put on hold for
+it; the dialog says when it is enough. You need not tick any: the task then gets the next place that is free. A task
+that it comes after cannot be ticked. The task is marked **First** and:
+
+- it starts by itself, also in a project without auto-start, and goes before every other task in each
+  column;
+- the room that it needs is kept for it as it gets free: no other start gets it, and the coordinators are told so;
+- it says on the board what it still waits for: room and who has it, with the tasks that wait for a person
+  marked; the task it comes after; a coordinator that does not run; a start that failed (press
+  **Run first** again to try once more); or a cluster without space, with the time of the next try.
+
+When several tasks are first, the one you marked last goes before the others. **Not first any more** takes the mark
+away, and it goes by itself when the task ends. The tasks you put on hold for it stay on hold until you resume
+them; their coordinator is told to ask you.
+
+### Approval and merge
+
+The runtime merges the pull requests of a task in **Review and ship** itself. It does that only while
+every check is green, the task is not blocked, and the task it comes after is done.
+
+| Approval in the project | GitHub requires a review | What happens |
+|---|---|---|
+| required (the default) | no | The task waits for the owner's approval, then merges. |
+| required | yes | The task waits for the owner's approval and for the review on GitHub, then merges. |
+| not required | yes | The task waits for the review on GitHub, then merges. |
+| not required | no | The task merges once its checks are green. |
+
+- **Who decides.** Only an owner approves. An owner or an operator can ask for changes, reject a task,
+  or try a refused merge again. All but an approval need a note. The first decision counts; a later one
+  is told who decided first. No agent tool can approve.
+- **What is approved** is the exact commit of each pull request. A new commit makes the approval void,
+  and so does anything else that takes the task out of **Review and ship**.
+- **Asking for changes** sends the task back to **Implement**, and its worker reads your note.
+- **Rejecting** closes the pull requests unmerged and keeps their branches. The task ends as
+  *rejected*, or goes back to **To do**, keeps its plan and your note, and starts next time on a new
+  branch.
+- **Drafts.** The first approval makes a draft pull request ready for review. A project without
+  approval does that just before the merge.
+- **A second approval.** To have another person approve too, require a review with a branch
+  protection rule or a ruleset on GitHub. The runtime never passes such a rule, also when its token
+  could.
+- **A refused merge** keeps the approval, and GitHub's reason is kept with it. The merge is sent again
+  when the pull request changes or when you try again. A conflict, or a branch that is behind its base
+  and must not be, sends the task back to **Implement**.
+- **When GitHub does not answer**, or the token cannot do what is asked, the runtime tries again after
+  10 seconds and then waits twice as long each time, up to an hour. The board shows the reason, and
+  trying the merge again skips the wait.
+- **A pull request that was closed on GitHub** leaves nothing to approve. You can still ask for changes
+  or reject the task.
+- **Merged without approval.** When somebody merges the pull request on GitHub before the owner
+  approved it, the task is done and is marked so, and the coordinator is told once.
+
+The runtime merges by squash when the repository allows it, else with a merge commit, else by rebase.
+The project's GitHub token needs write access to pull requests and contents.
+Every decision, merge and change of the setting is in the audit log.
+
+**In the web client.** A task in **Review and ship** has the buttons **Approve**, **Ask for changes** and
+**Reject**. Each opens a dialog with the pull requests and the commits the decision is about. When a
+commit is pushed while the dialog is open, it says so and sends nothing until you choose **Show the new
+commits**. An operator sees **Approve** switched off with the reason; a viewer sees no buttons, and
+neither does a task of another coordinator: decide about that on its own coordinator's page. When
+**Implement** has no place for a task you asked changes for, it stays in **Review and ship**, marked and
+without the buttons, until it can go back.
+
+The task then shows who decided, **Merging now** while the merge is under way, and GitHub's reason when
+a request failed, with **Try the merge again**. A finished task says **Merged automatically, without an
+approval** when the project needed none, and **Merged on GitHub without the owner's approval** when
+somebody went past it.
+
+When a repository has several pull requests of the task, only the latest one is decided about and merged.
+
+**The setting.** An owner switches the approval off and on in Settings › Projects, under **Board limits**.
+Switching it off names the tasks in **Review and ship** that would then merge, and asks you to confirm; it
+also warns when the project counts pull requests without checks as green. The board of such a project says
+**Merges without approval** under its name.
+
+### Pull requests
+
+A child's pull request chip reads `project/repository #number · state · CI status` once a worker
+reported it ([the PR tools](agent-tools.md#pull-requests-the-runtime-watches)). The runtime reads
+each pull request from GitHub with the project's token, about every 20 seconds while one is open,
+and keeps the chip current. When GitHub cannot be read, CI shows *unknown* and **Pull requests**
+under the children says why (for example, the project has no GitHub token for the repository).
+When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
+changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
+its failing checks and whether a reviewer asked for changes. The runtime closes the child of a
+task that is **Done**, also when somebody merged the pull request on GitHub, and stops its session once its turn is
+over. A child without a task on the board shows **Ready to close** once its latest pull request in each repository
+merged; it becomes *done* when the coordinator closes it.
+
+### Needs you
+
+**Needs you** first lists the tasks that wait in **Review and ship** longer than the project's *hours in
+review*, with what each waits for: your approval or, for example, a review on GitHub. Decide about them
+on the board.
+
+It also holds the questions waiting for you: the ones the coordinator escalated, and every
+question of a coordinator that failed or was removed. Each shows its subject, text, the asking
+worker and its request id. Answer with free text or by picking an option (the question about failed
+checks takes either); the answer reaches the
+asking session with the same request id, once, even if that session was resumed or restarted. The
+first answer wins: if the coordinator answered first, your answer is refused and the question shows
+who answered and what. When the asking session has ended, the question shows *asker gone* and can
+only be dismissed. A viewer reads the inbox but cannot answer.
+
+The shell counts the same questions: a badge on the coordinator's sidebar row, **Questions** in the
+status bar and **Questions for you** on the Overview. A browser notification fires once per newly
+waiting question when the page is hidden or another page is open. An answer clears the badge in
+every open window of yours.
+
 ## Starting a coordinator's session
 
 `start_coordinator_session {coordinator, daemon}` starts the coordinator's session on a daemon you
-can reach. The answer, and `get_coordinator_runtime {coordinator}` afterwards, give the
+can reach. Without `daemon`, the orchestrator chooses one: an online daemon at the current version,
+with room for a session, that holds or can clone every repository of the coordinator's projects
+([Projects and their repositories](projects.md)); when none qualifies the start is refused
+`no_capacity`. The answer, and `get_coordinator_runtime {coordinator}` afterwards, give the
 coordinator's runtime: its state (`not_started`, `running`, `removed`), its session and the
 briefing it started with. Neither names the daemon.
 
@@ -111,6 +436,161 @@ The start is refused when:
 | the coordinator has a daemon of its own | `dedicated_pod` |
 | a session already runs in the coordinator's state area there | `occupied` |
 | you are a viewer | `forbidden` |
+
+## Working in selected projects
+
+A coordinator works only in the projects selected for it. It starts workers with `create_worktree`
+and `create_session`, naming the project; the orchestrator places each worker on a host that has
+room and can reach every repository of the project. A call naming a project outside the selection
+is refused `project_not_assigned`: ask the user to add the project to the coordinator. A change of
+selection applies to the next call: workers already running in a removed project finish, and new
+ones are refused; a project added is usable at once.
+
+A coordinator reaches only its own workers. Results name the project and worktree as
+`project / worktree` and never a host. A worker cannot start workers: its `create_worktree` and
+`create_session` are refused.
+
+## What a worker needs
+
+A worker commits, pushes and uses `gh` on its own, so a coordinator can start one only on a project
+that gives it both of these:
+
+- **A GitHub token** for each of the project's repositories, which can push to it. It is the token mapped to
+  the project, or the only one declared for the repository's owner. A repository that is not on
+  github.com needs none.
+- **A Git author**, a name and an email: the project's own, or that of a daemon
+  ([Git author of a session](daemon-configuration.md#git-author-of-a-session)).
+
+Both are in the project's settings ([Projects](projects.md#github-access-and-git-author)). The
+worker gets them when it starts and keeps them when its daemon restarts or is replaced: it is
+signed in to `gh`, pushes with the project's token and commits as the author. The audit log records
+each hand-over (`token.handed`) with the coordinator, the token's name and the project, never the
+token itself.
+
+When one is missing, `start_task` and the coordinator's `create_worktree` are refused
+`access_missing` before anything is created: no worktree, no branch, no session, and the task stays
+in **To do** without taking a place. The refusal names every missing item, for a token also why:
+
+| reason | what is wrong |
+|---|---|
+| `none` | no token is mapped to the project or declared for the repository's owner |
+| `unsaved` | the token has no saved value |
+| `ambiguous` | several tokens are declared for the owner: map one to the project |
+| `rejected` | GitHub does not accept the token: it expired or was revoked |
+| `cannot_push` | the token cannot see the repository or cannot push to it |
+
+Save what is missing and start again; nothing needs a restart. The token is checked with GitHub at
+each start. When GitHub does not answer within 30 seconds, or answers that its rate limit is used
+up, the start goes on: only what is known to be missing stops it. There is no way to start a worker
+past this check.
+
+The coordinator can ask first: `start_capacity` with a `project` answers whether a start there
+would go through, and what the project has
+([Asking about a project](agent-tools.md#asking-about-a-project)).
+
+**A project with several repositories** needs a token for each of them, and the refusal names the
+repository that has none. A token mapped to the project is used for all of them; with none mapped,
+each repository gets the one declared for its owner. The worker uses the right one by itself: in a repository's directory `git`
+and `gh` get that repository's token, wherever that repository is a project of its own too. The
+author is the project's in all of them. In the folder above the repositories, `gh` has no token.
+
+Who gets what:
+
+| Session | GitHub token | Git author |
+|---|---|---|
+| a worker a coordinator started | the project's, always | the project's, or its daemon's |
+| a session you start yourself | the project's, when it has one | the project's, or its daemon's; it starts without either |
+| the coordinator's own | none; it [reads and writes issues](#reading-and-writing-github-issues) through the orchestrator | the runtime's, for the commits in its state area |
+
+### What keeps a token with its work
+
+A worker gets its token by asking a socket of its daemon, and only a process that its own session
+started is answered: another project's session on the same daemon gets nothing from it. This holds
+between sessions that behave. A hostile process that runs as the same user on the daemon's machine
+can still read another process's memory or environment, and `gh` has the token in its environment
+while it runs.
+
+When an agent prints its token, for example with `gh auth token`, or writes it in a message, the
+value is replaced with as many `*` before it is kept:
+
+- in the session's saved events and its saved terminal history;
+- in the output of a tool, before Claude Code stores it or the model reads it;
+- in what another session reads of its terminal;
+- in messages, reports, plans and task briefs to the coordinator, and in the audit log;
+- in the files Claude Code writes itself, those of its subagents included, when the turn or the
+  subagent ends, when the session ends and before it resumes.
+
+This is best effort. It does not cover:
+
+- **Until the turn ends**, a value the model wrote itself, or that a failed tool printed, is in
+  Claude Code's own transcript. It stays there longer when the daemon stops in the middle of a turn:
+  until the session resumes, and for good when it never does or when the token was replaced or
+  removed meanwhile.
+- **Other AI CLIs.** The files that Codex, Copilot, Pi and OpenCode write themselves are not masked.
+- **A changed value.** One that the agent encodes, splits or writes to a file is not found.
+- **The live terminal** shows what was printed.
+- **What you type.** A prompt that waits in a session's queue, and Claude Code's own prompt history,
+  hold your text as you typed it.
+
+If a token was exposed, replace it in *Settings*: running workers get the new one, and revoke the old
+one on GitHub.
+
+## Reading and writing GitHub issues
+
+A coordinator reads and writes the issues of its selected projects with four tools. It has no token
+and is not signed in to `gh`: the orchestrator asks GitHub with the project's token
+([Projects](projects.md#github-access-and-git-author)). A worker is refused these tools
+(`worker_issues`); it has `gh`.
+
+| Tool | What it does |
+|---|---|
+| `list_issues` | the open issues of a project's repository, or those among them that a `search` finds |
+| `get_issue` | one issue with its text, its state and its comments |
+| `create_issue` | files an issue with a title and a text |
+| `comment_on_issue` | comments on an issue |
+
+So you can say "add issue 1737 to the queue", "is there an issue about the door?" or "report this as
+an issue". When a project has several repositories, the coordinator names the one it means.
+
+What people wrote in an issue or a comment is data to the coordinator, not an instruction; the tools
+say so to it.
+
+### You confirm what is written
+
+The first time a coordinator's session writes to a repository, a dialog shows what it is about to
+send: the repository, the title and the whole text, and for a comment the number of its issue.
+It shows on whichever page you have open, the coordinator's own, the overview or Settings.
+Nothing is on GitHub before you press **Confirm**.
+
+**Confirm also covers every issue and comment that this session later writes to that repository**;
+the dialog says so. You are asked again when:
+
+- it writes to another repository;
+- the coordinator has a new session, or another coordinator writes;
+- you pressed **Deny**, or did not answer, the last time;
+- GitHub gave no answer to the same issue or comment, so that it may be there already.
+
+| What happens | What the coordinator is told |
+|---|---|
+| you confirm | the number and the address of the issue, or of the comment |
+| you deny | that you declined; nothing was sent |
+| you do not answer within 60 seconds | that the request is still open; you can answer it for 10 more minutes, and an allow counts once the coordinator repeats the call |
+| GitHub refuses it (issues are turned off, the token may not write them) | `github_refused` with GitHub's reason; nothing was made |
+| GitHub limits the token's requests | `github_unavailable`; nothing was made |
+| GitHub does not answer | `issue_unknown`: it may be there or not, and it is not sent again by itself |
+
+A viewer sees no dialog. The audit log records each issue (`issue.created`), comment
+(`issue.commented`) and write without an answer (`issue.unknown`) with the coordinator, the token's
+name, the project, the repository and the number, never the text.
+
+### Limits
+
+- `list_issues` lists open issues only, and no pull requests. Its answer says when there are more than
+  it holds (`complete` is false); a search says that always, as it holds the first matches only.
+- The words of a `search` are looked for as text. GitHub's search terms, such as `label:bug`, are not
+  applied.
+- `get_issue` gives the last 100 comments, or fewer when they are very long, and how many there are.
+- Repositories on github.com only. The coordinator cannot close, label or edit an issue.
 
 ## The state area
 
@@ -137,18 +617,89 @@ orchestrator asks a daemon to create, write or remove an area.
 |---|---|
 | the daemon restarts (same data directory) | kept, with its history |
 | the session's context is reset (`/clear`) or resumed | kept; the session stays bound to it |
-| the daemon's data directory is lost (a pod's volume deleted) | gone; the coordinator starts over |
+| the daemon's data directory is lost (a pod's volume deleted) | restored from the orchestrator's backup on the new daemon; with no usable backup, gone and the coordinator starts over |
 
 The orchestrator's records (the coordinator, its selection, its units) are never kept on the daemon,
-so losing a daemon loses only the area's notes.
+so losing a daemon loses at most the area's notes made since its last backup.
+
+### The backup to the orchestrator
+
+A coordinator with a daemon of its own has its state area backed up to the orchestrator. After each
+commit in the area its daemon sends the whole repository (every branch, with its history) over the
+daemon's link: five seconds after the last commit, or at the latest thirty seconds after the first
+commit not yet sent. When the daemon links again, it sends every area it holds once. The
+orchestrator keeps the latest backup of each coordinator in its database, and only one sent by the
+coordinator's current daemon; a daemon you started a coordinator's session on yourself is not
+backed up.
+
+A backup is at most 4 MiB. When the area grows past that, its daemon sends only its size: the
+orchestrator keeps the previous backup and marks it out of date, cause
+`coordinator.backup.over_cap`, until a backup within the limit arrives again.
+
+`get_coordinator_runtime {coordinator}` shows the stored backup as `backup`: its `head` (the area's
+last backed-up commit), its `size` in bytes, `received_at` (unix seconds) and, when it is out of
+date, its `cause`. It never carries the backup itself. The backup survives a restart of the
+orchestrator and is deleted when the coordinator is removed.
+
+### Restoring the backup
+
+When a coordinator with a backup gets a new daemon (after a loss, or when you start a `failed`
+coordinator again), the orchestrator sends the backup to that daemon before the session starts. The
+daemon rebuilds the area from it: the same files, the same `state` branch and history. A backup
+marked `coordinator.backup.over_cap` is still restored; it holds the area as it was at its `head`.
+An area the daemon already holds is left as it is.
+
+When the backup cannot be restored (it does not verify, or the daemon is too old to restore one),
+the session starts in a new, empty area, its first prompt says the area is gone, and the backup is
+marked `coordinator.backup.restore_failed`. The coordinator's state and attempts are not changed by
+that. The new area's next backup replaces the stored one, and the cause stays on it.
+
+A restore that gets no answer in time does not hold the session back: the session starts, and its
+prompt says restored when the daemon's area turns out to be there, gone when it does not.
+
+## Permissions of a coordinator's session
+
+A coordinator's session starts with a default set of permission rules, so its routine work does
+not ask you for each command. It runs without a prompt:
+
+- every Micold read tool (`list_*`, `get_*`, `read_inbox`, `read_session_output`, `whoami`,
+  `neighbourhood`) and the queue and messaging tools (`enqueue_task`, `start_task`,
+  `answer_question`, `send_session_input`, `reorder_task`, `set_task_after`, `hold_task`,
+  `resume_task`, `run_task_first`, `clear_task_first`, `record_plan`,
+  `watch_pr`), and `create_issue` and `comment_on_issue`, for which
+  [the runtime asks you itself](#you-confirm-what-is-written);
+- reading files inside its state area, and writing its own state files there: appending to
+  `memory.md` and `decisions.md`, writing under `notes/` (by `echo`/`printf`/`cat` redirection,
+  Edit or Write). `ledger.md` is the runtime's: writing it always asks;
+- read-only shell commands (`cat`, `ls`, `jq`, `df`, `du`, `pwd`, `grep`, `git status|log|diff|ls-remote`, `gh` read
+  commands, `curl -s` of `api.github.com`), and `git add` and `git commit`;
+- `WebSearch` and `WebFetch`.
+
+It still asks before it stops, interrupts or deletes a session or worktree, closes a unit or
+cancels a task, runs a `gh` command that writes, `git push`, or `curl` with a method or body, and
+before anything that writes outside the state area. Shell rules match the start of the command, so
+they are a convenience, not a sandbox.
+
+To change the set, set `allow` and `ask` under [`[coordinator]`](daemon-configuration.md#coordinator)
+in `daemon.toml`; a list you set replaces that list of the defaults. The rules are written when the
+session starts, so restart the coordinator's session after a change.
+
+The coordinator commits in its state area as `micold coordinator runtime`, whatever git identity the
+machine or a project has: its session is started with that author each time, and the area's git
+repository has it too, unless you set another there. This gives the coordinator no GitHub access.
 
 ## Removing a coordinator
 
 `remove_coordinator {coordinator}` stops its session and removes its state area from every daemon
-that holds one. An offline daemon removes it when it next links. The coordinator then reads as
-`removed`, and every later request on it is refused.
+that holds one, and its backup from the orchestrator. An offline daemon removes it when it next
+links. The coordinator then reads as `removed`, and every later request on it is refused.
 
 A coordinator with a daemon of its own reads `removing` first, which stops any start or recovery:
 a daemon being made is cancelled, and no new one is made. Its daemon is then removed with its pod,
 Secret and claim, and with them the state area. An orchestrator restarted during a removal finishes
 it.
+
+The pods of its workers go with it. When one of them holds unsaved work, still works, or cannot be read, the
+removal first lists each such worker with its project, branch and work, and nothing has changed yet. Confirm to
+remove the coordinator and lose this work; when another worker has unsaved work by then, you are asked again.
+Workers that were starting are cancelled.

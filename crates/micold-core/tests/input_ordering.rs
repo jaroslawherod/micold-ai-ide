@@ -6,7 +6,7 @@
 //! [`InputReceiver`] are the two ends of it, and they must agree with no hidden coupling — a serial
 //! stamped by one is classified by the other exactly as the protocol says.
 
-use micold_core::input::{InputOutcome, InputReceiver, InputSeq};
+use micold_core::sessions::input::{InputOutcome, InputReceiver, InputSeq};
 
 #[test]
 fn the_client_serial_is_dense_and_monotonic() {

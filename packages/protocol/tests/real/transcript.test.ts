@@ -66,6 +66,24 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     ]);
   });
 
+  it("carries the model list and the resolved model on open and in a push (#1737)", async () => {
+    const { transport, lastId, events } = await opened();
+    transport.deliver({
+      id: lastId(),
+      type: "transcript_opened",
+      session: "s9",
+      entries: [],
+      models: [{ value: "default", display_name: "Default (recommended)" }, { value: "opus" }],
+      resolved_model: "claude-sonnet-5-5",
+    });
+    transport.deliver({ type: "transcript_models", session: "s9", models: [{ value: "haiku", description: "fast" }], resolved_model: "claude-sonnet-5-6" });
+    transport.deliver({ type: "transcript_models", session: "other", models: [{ value: "no" }] });
+    expect(events).toEqual([
+      { type: "opened", entries: [], models: [{ value: "default", displayName: "Default (recommended)" }, { value: "opus" }], resolvedModel: "claude-sonnet-5-5" },
+      { type: "models", models: [{ value: "haiku", description: "fast" }], resolvedModel: "claude-sonnet-5-6" },
+    ]);
+  });
+
   it("passes a refusal on with its reason", async () => {
     const { transport, lastId, events } = await opened();
     transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "not_authorized", message: "no" });

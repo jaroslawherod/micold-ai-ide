@@ -141,6 +141,8 @@
       },
       "name": "grouping and nesting with new rows",
       "snapshot": {
+        "children": [],
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -191,6 +193,8 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -209,6 +213,8 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -259,7 +265,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     },
     {
@@ -376,6 +383,8 @@
       },
       "name": "a daemon goes offline",
       "snapshot": {
+        "children": [],
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -426,6 +435,8 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -444,6 +455,8 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -494,7 +507,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     },
     {
@@ -677,6 +691,8 @@
       },
       "name": "a daemon goes offline and comes back",
       "snapshot": {
+        "children": [],
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -727,6 +743,8 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -745,6 +763,8 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -795,7 +815,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     },
     {
@@ -870,6 +891,8 @@
       },
       "name": "remove then upsert one key",
       "snapshot": {
+        "children": [],
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -920,6 +943,8 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -938,6 +963,8 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -988,9 +1015,10 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     }
   ],
-  "description": "FR-012 sidebar-order vectors, written by crates/micold-core/tests/client_api_vectors.rs (MICOLD_WRITE_VECTORS=1 or scripts/api-types.sh). Apply `changes` to `snapshot` in order; the row keys must equal `expected_keys` and each session's state and reachability `expected_sessions`."
+  "description": "FR-012 sidebar-order vectors, written by crates/micold-core/tests/client_api_vectors.rs (MICOLD_WRITE_VECTORS=1 or scripts/dev/api-types.sh). Apply `changes` to `snapshot` in order; the row keys must equal `expected_keys` and each session's state and reachability `expected_sessions`."
 }

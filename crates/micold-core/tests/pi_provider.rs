@@ -11,9 +11,9 @@
 
 mod support;
 
-use micold_core::provider::{AiCliProvider, PiProvider};
-use micold_core::session::AiCli;
-use micold_core::terminal::LaunchMode;
+use micold_core::sessions::provider::{AiCliProvider, PiProvider};
+use micold_core::sessions::session::AiCli;
+use micold_core::sessions::terminal::LaunchMode;
 use std::path::PathBuf;
 use support::{fixture_id, pi_home, FIXTURE_SESSION_A, FIXTURE_SESSION_B};
 use uuid::Uuid;
@@ -383,7 +383,7 @@ fn a_missing_conversation_has_no_label_and_does_not_fail() {
 
 #[test]
 fn activity_arrives_through_a_component_log_outside_the_session_store() {
-    use micold_core::provider::ActivitySource;
+    use micold_core::sessions::provider::ActivitySource;
 
     let cwd = PathBuf::from("/fixture/worktree");
     let id = fixture_id(FIXTURE_SESSION_A);

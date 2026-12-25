@@ -1,12 +1,12 @@
 //! Copilot's event log drives the same activity machine (feature 026, T054–T056, T058b — FR-018).
 //!
 //! The `Activity` state machine is **not changed by this feature**. What is new is a second source
-//! feeding it the events it already consumes: `micold-daemon/src/activity.rs::copilot_event` maps
+//! feeding it the events it already consumes: `micold-daemon/src/sessions/activity.rs::copilot_event` maps
 //! one line of a Copilot `events.jsonl` to an `ActivityEvent`, and everything downstream is feature
 //! 010's, unchanged.
 //!
 //! Second, not only: a Copilot session's event log joins the braille-spinner scan, which is shared
-//! and not provider-conditional (`micold-daemon/src/terminal.rs` reads every PTY session's OSC-0
+//! and not provider-conditional (`micold-daemon/src/sessions/terminal.rs` reads every PTY session's OSC-0
 //! title, whichever CLI wrote it). The two cannot contradict each other — `SpinnerObserved` only
 //! moves `Unknown -> Working` — and `micold-daemon/tests/activity_pipeline.rs` proves that end to
 //! end with both sources live on one session (T057). What is mapped here is one of the two.
@@ -17,8 +17,8 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::protocol::messages::ActivitySignal;
-use micold_daemon::activity::{copilot_event, Activity, ActivityEvent, HookKind};
+use micold_core::platform::protocol::messages::ActivitySignal;
+use micold_daemon::sessions::activity::{copilot_event, Activity, ActivityEvent, HookKind};
 
 /// The captured corpus, resolved from this crate's manifest.
 fn fixture(name: &str) -> String {
@@ -270,9 +270,9 @@ fn a_watch_is_opened_from_exactly_one_place_and_it_is_the_start_path() {
     // (`discover_external_sessions`) writes catalog records and touches none of it, so a project
     // holding hundreds of discovered sessions schedules no observation work at all (SC-006,
     // SC-009).
-    let state = daemon_source("state.rs");
-    let event_log = daemon_source("event_log.rs");
-    let server = daemon_source("server.rs");
+    let state = daemon_source("platform/state.rs");
+    let event_log = daemon_source("sessions/event_log.rs");
+    let server = daemon_source("platform/server.rs");
 
     let opens: usize = [&state, &server, &event_log]
         .iter()
@@ -310,7 +310,7 @@ fn this_applications_watch_path_schedules_no_timer_of_its_own() {
     // Explicitly **not** an assertion about the watch crate's internals. `notify` polls on its own
     // account where a platform offers no native change notification, and FR-019 as scoped permits
     // that — the rule is about what this application schedules.
-    let event_log = daemon_source("event_log.rs");
+    let event_log = daemon_source("sessions/event_log.rs");
     let code_only: String = event_log
         .lines()
         .filter(|line| {
@@ -352,7 +352,7 @@ fn this_applications_watch_path_schedules_no_timer_of_its_own() {
         "the crate's fallback interval is bounded rather than left at its default"
     );
     assert_eq!(
-        micold_daemon::event_log::FALLBACK_POLL,
+        micold_daemon::sessions::event_log::FALLBACK_POLL,
         std::time::Duration::from_millis(250)
     );
 }
@@ -369,9 +369,9 @@ fn a_quiet_session_costs_nothing_between_appends() {
 
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = std::sync::Arc::clone(&seen);
-    let _tail = micold_daemon::event_log::EventLogTail::open(
+    let _tail = micold_daemon::sessions::event_log::EventLogTail::open(
         log.clone(),
-        micold_daemon::activity::copilot_event,
+        micold_daemon::sessions::activity::copilot_event,
         move |event| {
             sink.lock().unwrap().push(event);
         },
@@ -393,8 +393,8 @@ use crate::attention;
 #[tokio::test]
 async fn a_long_copilot_turn_is_granted_as_long_task_finished() {
     use attention::{claims, connect, kinds, session_id, Service};
-    use micold_core::attention::NotificationKind;
-    use micold_core::session::AiCli;
+    use micold_core::sessions::attention::NotificationKind;
+    use micold_core::sessions::session::AiCli;
 
     let b = session_id(0xB);
     let service =
@@ -423,7 +423,7 @@ async fn a_long_copilot_turn_is_granted_as_long_task_finished() {
 #[tokio::test]
 async fn a_short_copilot_turn_is_not_granted() {
     use attention::{claims, connect, kinds, session_id, Service};
-    use micold_core::session::AiCli;
+    use micold_core::sessions::session::AiCli;
 
     let b = session_id(0xB);
     let service =

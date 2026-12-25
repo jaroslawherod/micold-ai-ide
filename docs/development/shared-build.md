@@ -1,8 +1,8 @@
 # The shared target directory and build lock
 
-`mise run` tasks go through `scripts/build-lock.sh`, which exports `CARGO_TARGET_DIR` to
+`mise run` tasks go through `scripts/dev/build-lock.sh`, which exports `CARGO_TARGET_DIR` to
 `target-shared/` beside the main checkout, so every worktree's `mise run` build compiles into that
-one directory. `scripts/build-lock.sh --print-target-dir` resolves the path.
+one directory. `scripts/dev/build-lock.sh --print-target-dir` resolves the path.
 
 ## A bare `cargo` does not share it
 
@@ -14,7 +14,7 @@ compiles into a `target-shared/` beside the **worktree**. Confirm which one appl
 of the `mise run` wrapper, not of the config, which is why `mise run sweep` sweeps each worktree's
 directory too. In an agent session, `scripts/bare-cargo-hook.sh` (a PreToolUse hook in
 `.claude/settings.json`) refuses a bare `cargo build|test|check|clippy|run|bench` and points at
-`mise run`; `scripts/build-lock.sh cargo ...` is the ad hoc form.
+`mise run`; `scripts/dev/build-lock.sh cargo ...` is the ad hoc form.
 
 ## Why one directory
 
@@ -27,12 +27,12 @@ private to skip the wait restores that pile-up.
 
 ## The build lock
 
-`scripts/build-lock.sh` also takes a lock in the shared git dir and names the holder while you
+`scripts/dev/build-lock.sh` also takes a lock in the shared git dir and names the holder while you
 wait. `MICOLD_NO_BUILD_LOCK=1` skips it for a one-off run; cargo's own lock still applies. The
 interactive tasks (such as `daemon`) skip it by design, since they stay in the foreground for as
 long as the process is open.
 
-`scripts/build-lock.sh` also raises its own `oom_score_adj` to 500 (never lowers a higher value), so the OOM killer
+`scripts/dev/build-lock.sh` also raises its own `oom_score_adj` to 500 (never lowers a higher value), so the OOM killer
 picks a build or test child before the daemon and the sessions; it is inherited by cargo and its children.
 It needs no privilege and is skipped silently when `/proc/self/oom_score_adj` is not writable.
 
@@ -47,15 +47,15 @@ filter) links every one of them, even when only one test changed. Measured 2026-
 `cargo test -p micold-client` (since removed) wrote ~39 GB in 14 minutes and pushed `/proc/pressure/io`'s `full`
 average to 50%. `cargo check --workspace` does not link at all, and `cargo test -p <crate>
 <test_name>` builds only the one binary whose tests match. Use `cargo check` (`mise run check`, or
-`scripts/build-lock.sh cargo check --workspace` ad hoc) while iterating, and narrow a test run to
+`scripts/dev/build-lock.sh cargo check --workspace` ad hoc) while iterating, and narrow a test run to
 the crate and test name you are working on (e.g. `mise run test-core`, or
-`scripts/build-lock.sh cargo test -p <crate> <test_name>`); reserve `cargo test --workspace` (`mise
+`scripts/dev/build-lock.sh cargo test -p <crate> <test_name>`); reserve `cargo test --workspace` (`mise
 run gate`, or `mise run test`) for before a push.
 
 `cargo nextest` was evaluated for `mise run test` (issue #1635): it ran `micold-core`'s 4656 tests
 in parallel in 40.6s with no failures. `mise run test` and `mise run gate` now run the workspace
 suite with it (issue #1649; `mise.toml`'s `github:nextest-rs/nextest` tool comment and
-`scripts/gate.sh` explain the pin and why doctests still run separately under plain `cargo test
+`scripts/dev/gate.sh` explain the pin and why doctests still run separately under plain `cargo test
 --doc`, which nextest does not run at all). The consolidation below (issue #1631) landed
 independently and first, so nextest already runs over the consolidated ~150 executables below, not
 the original 591 — adopting nextest is no longer gated on it. nextest's one-process-per-test
@@ -92,7 +92,7 @@ fails otherwise. CI's all-platform architecture-gate step runs the merged ones b
 
 ## Build memory: jobs, measured peaks and sizing
 
-`scripts/build-lock.sh` exports `CARGO_BUILD_JOBS` when it is unset (a value you set is never
+`scripts/dev/build-lock.sh` exports `CARGO_BUILD_JOBS` when it is unset (a value you set is never
 changed): `jobs = clamp(floor((limit - 1536) / 1024), 1, nproc)`, where `limit` is the cgroup (or host)
 memory in MiB read by `scripts/lib/memory.sh`, 1536 MiB is the daemon's reserve
 (`MICOLD_BUILD_RESERVE_MIB`) and 1024 MiB is the per-job figure (`MICOLD_BUILD_PER_JOB_MIB`). A 6 GiB
@@ -144,7 +144,7 @@ figure only approximates them. The 1536 MiB per-unit figure is an estimate that 
 This table is an estimate until the gate is measured. It assumes one gate peaks at about 5.5 GiB (extrapolated from the lower bound), the daemon reserve is 1.5 GiB and
 each other unit idles at about 1.5 GiB. The build lock lets one build run at a time, so the units
 that fit beside one running gate are `1 + floor((host - 7 GiB) / 1.5 GiB)`. `jobs` and `cap` are the
-formulas above (`micold_core::memory::cap`, the figure `start_capacity` reports), with 20 cores.
+formulas above (`micold_core::platform::memory::cap`, the figure `start_capacity` reports), with 20 cores.
 
 | Host memory | `CARGO_BUILD_JOBS` | `start_capacity` `cap` | Concurrent units beside one gate |
 |---|---|---|---|

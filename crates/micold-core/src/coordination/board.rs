@@ -1,0 +1,1829 @@
+//! The board (#2814): every task of a coordinator's queue is an item in one phase of its project,
+//! each phase has a limit, and these pure rules decide every move (research R1). The board service
+//! of the orchestrator reads the facts, calls [`observe`] and [`settle`] in one transaction and
+//! stores what changed. Nothing here starts an item on its own: that is [`start_check`], for the
+//! coordinator's `start_task` (FR-004).
+//!
+//! Counts come from [`Occupancy`] alone, so a refusal, an admission and the board agree.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+pub use super::kanban::Limits;
+use super::message::Outcome;
+use super::pr_monitor::{Ci, CiReason, PrState};
+
+/// A phase an unended item is in (FR-001), in board order.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    /// Waiting for `start_task`.
+    Todo,
+    /// The worker plans.
+    Plan,
+    /// The worker implements.
+    Implement,
+    /// The checks of its pull requests run.
+    Ci,
+    /// Green; waits for a review and its merge.
+    ReviewShip,
+}
+
+impl Phase {
+    /// Every phase, in board order.
+    pub const ALL: [Self; 5] = [
+        Self::Todo,
+        Self::Plan,
+        Self::Implement,
+        Self::Ci,
+        Self::ReviewShip,
+    ];
+
+    /// The stored text.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Todo => "todo",
+            Self::Plan => "plan",
+            Self::Implement => "implement",
+            Self::Ci => "ci",
+            Self::ReviewShip => "review_ship",
+        }
+    }
+
+    /// The phase `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.as_str() == text)
+    }
+
+    /// The name people and agents read.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Todo => "TODO",
+            Self::Plan => "PLAN",
+            Self::Implement => "IMPLEMENT",
+            Self::Ci => "CI",
+            Self::ReviewShip => "REVIEW/SHIP",
+        }
+    }
+}
+
+/// How an item ended (FR-001). It never changes again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Ending {
+    /// Merged, or done without a pull request.
+    Done,
+    /// Its worker failed, or it was closed without its work being merged.
+    Failed,
+    /// Cancelled before it started.
+    Cancelled,
+    /// Rejected in the review.
+    Rejected,
+}
+
+impl Ending {
+    /// Every ending.
+    pub const ALL: [Self; 4] = [Self::Done, Self::Failed, Self::Cancelled, Self::Rejected];
+
+    /// The stored text.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Rejected => "rejected",
+        }
+    }
+
+    /// The ending `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|e| e.as_str() == text)
+    }
+}
+
+/// Why an item moved or wants to (FR-005).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveCause {
+    /// `start_task`.
+    Started,
+    /// `start_task` on an item with the fast-path label.
+    FastPath,
+    /// Its start failed; it is back in TODO.
+    StartFailed,
+    /// The start of its worker found no room; it is back in TODO.
+    NoRoom,
+    /// It was cancelled while its worker started.
+    StartCancelled,
+    /// It was put on hold while its worker started; it is back in TODO, on hold (#2956 FR-031).
+    HeldAtStart,
+    /// Its plan is recorded.
+    Planned,
+    /// Its pull requests are reported.
+    Reported,
+    /// Its checks passed.
+    Green,
+    /// Every pull request of it was merged.
+    Merged,
+    /// Its worker reported success without a pull request.
+    DoneWithoutPr,
+    /// The coordinator closed its unit.
+    Closed,
+    /// Its worker's session ended.
+    SessionEnded,
+    /// The user or the coordinator cancelled it.
+    Cancelled,
+    /// Its coordinator was removed.
+    CoordinatorRemoved,
+    /// A check failed: a bounce (FR-035).
+    ChecksFailed,
+    /// A reviewer asked for changes.
+    ChangesRequested,
+    /// A pull request conflicts with its base.
+    Conflict,
+    /// Its plan proved wrong.
+    PlanInvalid,
+    /// A pull request in REVIEW/SHIP got a new commit.
+    NewHead,
+    /// A pull request is behind its base, and the repository requires it up to date.
+    Behind,
+    /// A user rejected it and sent it back to TODO.
+    RejectedToTodo,
+    /// A user rejected it.
+    Rejected,
+}
+
+impl MoveCause {
+    /// Every cause.
+    pub const ALL: [Self; 23] = [
+        Self::Started,
+        Self::FastPath,
+        Self::StartFailed,
+        Self::NoRoom,
+        Self::StartCancelled,
+        Self::HeldAtStart,
+        Self::Planned,
+        Self::Reported,
+        Self::Green,
+        Self::Merged,
+        Self::DoneWithoutPr,
+        Self::Closed,
+        Self::SessionEnded,
+        Self::Cancelled,
+        Self::CoordinatorRemoved,
+        Self::ChecksFailed,
+        Self::ChangesRequested,
+        Self::Conflict,
+        Self::PlanInvalid,
+        Self::NewHead,
+        Self::Behind,
+        Self::RejectedToTodo,
+        Self::Rejected,
+    ];
+
+    /// Whether the move it causes goes back: it goes first and may use the overflow (FR-014).
+    pub fn is_return(self) -> bool {
+        matches!(
+            self,
+            Self::ChecksFailed
+                | Self::ChangesRequested
+                | Self::Conflict
+                | Self::PlanInvalid
+                | Self::NewHead
+                | Self::Behind
+                | Self::RejectedToTodo
+        )
+    }
+
+    /// The stored text.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Started => "started",
+            Self::FastPath => "fast_path",
+            Self::StartFailed => "start_failed",
+            Self::NoRoom => "no_room",
+            Self::StartCancelled => "start_cancelled",
+            Self::HeldAtStart => "held_at_start",
+            Self::Planned => "planned",
+            Self::Reported => "reported",
+            Self::Green => "green",
+            Self::Merged => "merged",
+            Self::DoneWithoutPr => "done_without_pr",
+            Self::Closed => "closed",
+            Self::SessionEnded => "session_ended",
+            Self::Cancelled => "cancelled",
+            Self::CoordinatorRemoved => "coordinator_removed",
+            Self::ChecksFailed => "checks_failed",
+            Self::ChangesRequested => "changes_requested",
+            Self::Conflict => "conflict",
+            Self::PlanInvalid => "plan_invalid",
+            Self::NewHead => "new_head",
+            Self::Behind => "behind",
+            Self::RejectedToTodo => "rejected_to_todo",
+            Self::Rejected => "rejected",
+        }
+    }
+
+    /// The cause `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.as_str() == text)
+    }
+}
+
+/// Why an item is BLOCKED (FR-036). A mark, never a phase: the item keeps its phase and its slot.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockCause {
+    /// A question of its worker is unanswered.
+    Question,
+    /// The item it waits for ended without being done.
+    Dependency,
+    /// Its project left the coordinator's selection (TODO only).
+    ProjectUnselected,
+    /// Its project left the registry (TODO only).
+    ProjectRemoved,
+    /// Its checks failed as often as the project allows; a user answers (FR-035).
+    BounceLimit,
+    /// Its worker failed.
+    WorkerFailed,
+    /// Its worker was stopped.
+    WorkerStopped,
+    /// Its workspace is gone.
+    WorkspaceLost,
+    /// A pull request of it was closed unmerged.
+    PrClosed,
+    /// The daemon of its worker's own pod is away for longer than a restart takes (#2915 FR-034).
+    Unreachable,
+}
+
+impl BlockCause {
+    /// Every cause.
+    pub const ALL: [Self; 10] = [
+        Self::Question,
+        Self::Dependency,
+        Self::ProjectUnselected,
+        Self::ProjectRemoved,
+        Self::BounceLimit,
+        Self::WorkerFailed,
+        Self::WorkerStopped,
+        Self::WorkspaceLost,
+        Self::PrClosed,
+        Self::Unreachable,
+    ];
+
+    /// The stored text.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Question => "question",
+            Self::Dependency => "dependency",
+            Self::ProjectUnselected => "project_unselected",
+            Self::ProjectRemoved => "project_removed",
+            Self::BounceLimit => "bounce_limit",
+            Self::WorkerFailed => "worker_failed",
+            Self::WorkerStopped => "worker_stopped",
+            Self::WorkspaceLost => "workspace_lost",
+            Self::PrClosed => "pr_closed",
+            Self::Unreachable => "unreachable",
+        }
+    }
+
+    /// The cause `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.as_str() == text)
+    }
+}
+
+/// What an item that is not BLOCKED waits for, for display (FR-051). Derived, never stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "cause", rename_all = "snake_case")]
+pub enum WaitCause {
+    /// A free slot in `phase`.
+    Phase {
+        /// The phase it waits to enter.
+        phase: Phase,
+    },
+    /// Room on its machine for its worker to go on.
+    Machine,
+    /// Its checks run, or were not read since its report.
+    Checks,
+    /// Its pull request has no check.
+    NoChecks,
+    /// A check failed; its worker is told.
+    ChecksFailed,
+    /// GitHub could not be read.
+    GithubUnreadable {
+        /// Why.
+        reason: CiReason,
+    },
+    /// The item it comes after is not far enough.
+    Dependency,
+    /// The item it comes after is on hold, and not far enough.
+    OnHoldDependency,
+    /// The owner's approval.
+    Decision,
+    /// A review that GitHub requires.
+    GithubReview,
+    /// Another rule of GitHub, or a conflict it was returned for before.
+    GithubRule,
+    /// GitHub refused the merge: a user tries again, or the pull request changes.
+    MergeRefused,
+    /// Its pull request is a draft.
+    Draft,
+}
+
+/// The next phase an item is ready for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Want {
+    /// The phase.
+    pub to: Phase,
+    /// Why.
+    pub cause: MoveCause,
+    /// Since when, Unix seconds: the waiting order of FR-008.
+    pub since: i64,
+}
+
+/// Whether an item is counted in its phase, and why not (#2956 research R1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Slot {
+    /// It is counted.
+    #[default]
+    Taken,
+    /// It gave its slot up until the item it comes after is ready (FR-019).
+    Paused,
+    /// A person put it on hold.
+    OnHold,
+    /// It was resumed and waits for all the room it needs.
+    AfterHold {
+        /// Since when, Unix seconds.
+        since: i64,
+    },
+}
+
+/// The mark of an item that runs before all others (#2956 FR-015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FirstMark {
+    /// The higher one was marked later and goes first.
+    pub order: u64,
+}
+
+/// How the last start of an item in TODO stands (#2956 FR-016).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StartState {
+    /// It can be tried.
+    #[default]
+    Ready,
+    /// It failed: a person or the coordinator starts it, or marks it first again.
+    Failed,
+    /// The cluster had no space for its pod.
+    NoSpace {
+        /// When it is tried again, Unix seconds.
+        next_try: i64,
+    },
+}
+
+/// An unended item's place on the board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Open {
+    /// Its phase.
+    pub phase: Phase,
+    /// When it entered it, Unix seconds.
+    pub since: i64,
+    /// Whether it is counted in its phase.
+    pub slot: Slot,
+    /// The phase it is ready for and waits to enter.
+    pub want: Option<Want>,
+    /// Why it is BLOCKED; empty when it is not.
+    pub blocks: BTreeSet<BlockCause>,
+}
+
+impl Open {
+    /// Whether it is counted in its phase.
+    pub fn holds_slot(&self) -> bool {
+        self.slot == Slot::Taken
+    }
+
+    /// Whether a person put it on hold.
+    pub fn on_hold(&self) -> bool {
+        self.slot == Slot::OnHold
+    }
+}
+
+/// An item's state: an ended one has no pending move and no mark.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ItemState {
+    /// In a phase.
+    Open(Open),
+    /// Over.
+    Ended(Ending),
+}
+
+/// One task as the board's rules read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    /// The task's id.
+    pub id: String,
+    /// The coordinator whose queue it is in.
+    pub coordinator: String,
+    /// The project whose board it is on.
+    pub project: String,
+    /// The item it comes after.
+    pub after: Option<String>,
+    /// Its place in its queue, 0 first.
+    pub position: u32,
+    /// How often failed checks returned it since it was last green or a user answered (FR-035).
+    pub bounces: u32,
+    /// Whether it skips PLAN (FR-024).
+    pub fast_path: bool,
+    /// The mark that it runs before all others.
+    pub first: Option<FirstMark>,
+    /// How its last start stands.
+    pub start: StartState,
+    /// How its last report stands, as [`absorb`] saw it.
+    pub judged: Judged,
+    /// Its worker waits for room on its machine to go on.
+    pub machine_wait: bool,
+    /// Its state.
+    pub state: ItemState,
+}
+
+impl Item {
+    /// The item `id` with nothing but `state`: no dependency, no mark, at position 0.
+    pub fn new(id: &str, coordinator: &str, project: &str, state: ItemState) -> Self {
+        Self {
+            id: id.to_owned(),
+            coordinator: coordinator.to_owned(),
+            project: project.to_owned(),
+            after: None,
+            position: 0,
+            bounces: 0,
+            fast_path: false,
+            first: None,
+            start: StartState::Ready,
+            judged: Judged::Accepted,
+            machine_wait: false,
+            state,
+        }
+    }
+
+    /// Its place on the board; none when it ended.
+    pub fn open(&self) -> Option<&Open> {
+        match &self.state {
+            ItemState::Open(open) => Some(open),
+            ItemState::Ended(_) => None,
+        }
+    }
+
+    /// Its state while it has not ended, to change.
+    pub fn open_mut(&mut self) -> Option<&mut Open> {
+        match &mut self.state {
+            ItemState::Open(open) => Some(open),
+            ItemState::Ended(_) => None,
+        }
+    }
+
+    /// Its phase; none when it ended.
+    pub fn phase(&self) -> Option<Phase> {
+        self.open().map(|o| o.phase)
+    }
+
+    /// Puts it on hold: its slot is free and its first mark is gone. Whether anything changed; an
+    /// ended item and one that is on hold do not (#2956 FR-001, FR-003).
+    pub fn hold(&mut self) -> bool {
+        let Some(open) = self.open_mut().filter(|o| !o.on_hold()) else {
+            return false;
+        };
+        open.slot = Slot::OnHold;
+        self.first = None;
+        true
+    }
+
+    /// Takes the hold away: from `now` it waits for the room it needs; in TODO it needs none.
+    pub fn resume(&mut self, now: i64) -> bool {
+        let Some(open) = self.open_mut().filter(|o| o.on_hold()) else {
+            return false;
+        };
+        open.slot = match open.phase {
+            Phase::Todo => Slot::Taken,
+            _ => Slot::AfterHold { since: now },
+        };
+        true
+    }
+
+    /// Puts it in `phase` with a slot, without a pending move. One that is on hold stays on hold.
+    pub fn enter(&mut self, phase: Phase, now: i64) {
+        let blocks = self.open().map(|o| o.blocks.clone()).unwrap_or_default();
+        let on_hold = self.open().is_some_and(Open::on_hold);
+        self.judged = Judged::Accepted;
+        self.state = ItemState::Open(Open {
+            phase,
+            since: now,
+            slot: if on_hold { Slot::OnHold } else { Slot::Taken },
+            want: None,
+            blocks,
+        });
+    }
+}
+
+/// The items of one tenant and the limits of its projects. It holds the unended items and every
+/// ended one that an unended item comes after.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Board {
+    /// The items.
+    pub items: Vec<Item>,
+    /// The limits per project; a project that is not in it has the built-in ones.
+    pub limits: BTreeMap<String, Limits>,
+    /// The most items in PLAN and IMPLEMENT over all projects, for new starts (FR-015).
+    pub global_cap: u32,
+    /// The host room of the last look; none until the first one after a boot.
+    pub rooms: Option<Rooms>,
+}
+
+impl Board {
+    /// The item with `id`.
+    pub fn item(&self, id: &str) -> Option<&Item> {
+        self.items.iter().find(|i| i.id == id)
+    }
+
+    /// The limit of `phase` in `project`; none for TODO.
+    pub fn limit(&self, project: &str, phase: Phase) -> Option<u32> {
+        match self.limits.get(project) {
+            Some(limits) => limits.of(phase),
+            None => Limits::default().of(phase),
+        }
+    }
+}
+
+/// The slots held per project and phase: the one place that counts (FR-010).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Occupancy(BTreeMap<(String, Phase), u32>);
+
+impl Occupancy {
+    /// The counts of `board`: every unended item that holds a slot, waiting and BLOCKED ones too.
+    pub fn of(board: &Board) -> Self {
+        let mut counts = BTreeMap::new();
+        for item in &board.items {
+            if let Some(open) = item.open().filter(|o| o.holds_slot()) {
+                *counts
+                    .entry((item.project.clone(), open.phase))
+                    .or_insert(0) += 1;
+            }
+        }
+        Self(counts)
+    }
+
+    /// The slots held in `phase` of `project`.
+    pub fn count(&self, project: &str, phase: Phase) -> u32 {
+        self.0
+            .get(&(project.to_owned(), phase))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// The slots held in PLAN and IMPLEMENT over all projects: what the global cap bounds.
+    pub fn active(&self) -> u32 {
+        self.0
+            .iter()
+            .filter(|((_, phase), _)| matches!(phase, Phase::Plan | Phase::Implement))
+            .map(|(_, count)| count)
+            .sum()
+    }
+}
+
+/// What has no room (FR-013).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Full {
+    /// The phase the item would enter.
+    Phase {
+        /// The phase.
+        phase: Phase,
+        /// The slots held in it.
+        count: u32,
+        /// Its limit.
+        limit: u32,
+    },
+    /// PLAN and IMPLEMENT over all projects.
+    GlobalCap {
+        /// The slots held.
+        count: u32,
+        /// The cap.
+        limit: u32,
+    },
+}
+
+impl Full {
+    /// What a refusal says first: `PLAN is full (1/1)`. [`Full::read`] reads it back.
+    pub fn text(&self) -> String {
+        match self {
+            Self::Phase {
+                phase,
+                count,
+                limit,
+            } => format!("{} is full ({count}/{limit})", phase.label()),
+            Self::GlobalCap { count, limit } => {
+                format!("{ALL_PROJECTS} is full ({count}/{limit})")
+            }
+        }
+    }
+
+    /// What the refusal `message` starts with, if it is one of [`Full::text`]. The daemon answers
+    /// an agent with it: a refusal reaches the daemon as a code and a text, and a third field would
+    /// be unreadable for a daemon of another version.
+    pub fn read(message: &str) -> Option<Self> {
+        let (what, rest) = message.split_once(" is full (")?;
+        let (count, limit) = rest.split_once(')')?.0.split_once('/')?;
+        let (count, limit) = (count.parse().ok()?, limit.parse().ok()?);
+        if what == ALL_PROJECTS {
+            return Some(Self::GlobalCap { count, limit });
+        }
+        let phase = Phase::ALL.into_iter().find(|p| p.label() == what)?;
+        Some(Self::Phase {
+            phase,
+            count,
+            limit,
+        })
+    }
+
+    /// The `full` of a `no_capacity` for an agent (contracts/mcp-tools.md).
+    pub fn value(&self) -> serde_json::Value {
+        match self {
+            Self::Phase {
+                phase,
+                count,
+                limit,
+            } => serde_json::json!({ "phase": phase.as_str(), "count": count, "limit": limit }),
+            Self::GlobalCap { count, limit } => {
+                serde_json::json!({ "global_cap": true, "count": count, "limit": limit })
+            }
+        }
+    }
+}
+
+/// How a refusal names the global cap.
+const ALL_PROJECTS: &str = "The global cap over PLAN and IMPLEMENT of all projects";
+
+/// Why `start_task` refuses (FR-013, FR-017).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartRefusal {
+    /// No such task in this queue.
+    UnknownTask,
+    /// It already started.
+    TaskRunning,
+    /// It ended.
+    TaskFinished,
+    /// It is on hold (#2956 FR-006).
+    OnHold,
+    /// It is BLOCKED.
+    TaskBlocked,
+    /// It comes after the named task, which is not in CI yet.
+    TaskWaiting {
+        /// The task it comes after.
+        after: String,
+    },
+    /// Its project is outside the coordinator's selection.
+    ProjectNotAssigned {
+        /// The project.
+        project: String,
+    },
+    /// No free slot.
+    NoCapacity {
+        /// What is full.
+        full: Full,
+    },
+    /// A task that runs first keeps the room (#2956 FR-017).
+    KeptForFirst {
+        /// That task.
+        first: String,
+    },
+}
+
+impl StartRefusal {
+    /// The typed refusal code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::UnknownTask => "unknown_task",
+            Self::TaskRunning => "task_running",
+            Self::TaskFinished => "task_finished",
+            Self::OnHold => "on_hold",
+            Self::TaskBlocked => "task_blocked",
+            Self::TaskWaiting { .. } => "task_waiting",
+            Self::ProjectNotAssigned { .. } => "project_not_assigned",
+            Self::NoCapacity { .. } => "no_capacity",
+            Self::KeptForFirst { .. } => "kept_for_first",
+        }
+    }
+}
+
+/// Whether the item `after` names is far enough for a dependent to start: in CI, in REVIEW/SHIP or
+/// done (FR-017).
+fn startable_after(board: &Board, after: &str) -> bool {
+    board.item(after).is_some_and(|dep| match &dep.state {
+        ItemState::Open(open) => open.phase >= Phase::Ci,
+        ItemState::Ended(ending) => *ending == Ending::Done,
+    })
+}
+
+/// Whether the dependency of `item` is ready (FR-019): there is none, it is DONE, or it holds a
+/// slot in REVIEW/SHIP.
+pub fn ready(board: &Board, item: &Item) -> bool {
+    let Some(after) = &item.after else {
+        return true;
+    };
+    board.item(after).is_some_and(|dep| match &dep.state {
+        ItemState::Open(open) => open.phase == Phase::ReviewShip && open.holds_slot(),
+        ItemState::Ended(ending) => *ending == Ending::Done,
+    })
+}
+
+/// Whether `coordinator` may start `task` now into `target`, PLAN or IMPLEMENT for a fast-path item
+/// (FR-024). `selection` is its projects.
+pub fn start_check(
+    board: &Board,
+    coordinator: &str,
+    task: &str,
+    selection: &[String],
+    target: Phase,
+) -> Result<Phase, StartRefusal> {
+    if let Some(refused) = start_refusal(board, coordinator, task, selection, target) {
+        return Err(refused);
+    }
+    let kept = board
+        .item(task)
+        .and_then(|item| room::kept_from(board, item, target));
+    match kept {
+        Some(first) => Err(StartRefusal::KeptForFirst { first }),
+        None => Ok(target),
+    }
+}
+
+/// What [`start_check`] refuses but for the room a first task keeps; what is about room comes last.
+fn start_refusal(
+    board: &Board,
+    coordinator: &str,
+    task: &str,
+    selection: &[String],
+    target: Phase,
+) -> Option<StartRefusal> {
+    let barred = start_barred(board, coordinator, task, selection);
+    barred.or_else(|| {
+        let project = &board.item(task)?.project;
+        full_for(board, project, target).map(|full| StartRefusal::NoCapacity { full })
+    })
+}
+
+/// What [`start_refusal`] refuses whatever room there is.
+fn start_barred(
+    board: &Board,
+    coordinator: &str,
+    task: &str,
+    selection: &[String],
+) -> Option<StartRefusal> {
+    let Some(item) = board.item(task).filter(|i| i.coordinator == coordinator) else {
+        return Some(StartRefusal::UnknownTask);
+    };
+    let Some(open) = item.open() else {
+        return Some(StartRefusal::TaskFinished);
+    };
+    if open.phase != Phase::Todo {
+        return Some(StartRefusal::TaskRunning);
+    }
+    if open.on_hold() {
+        return Some(StartRefusal::OnHold);
+    }
+    if !open.blocks.is_empty() {
+        return Some(StartRefusal::TaskBlocked);
+    }
+    if let Some(after) = item.after.as_ref().filter(|a| !startable_after(board, a)) {
+        return Some(StartRefusal::TaskWaiting {
+            after: after.clone(),
+        });
+    }
+    if !selection.contains(&item.project) {
+        return Some(StartRefusal::ProjectNotAssigned {
+            project: item.project.clone(),
+        });
+    }
+    None
+}
+
+/// What has no free place for a start on `project` into `target`: the phase, else every project
+/// together. `None` when there is room.
+#[must_use]
+pub fn full_for(board: &Board, project: &str, target: Phase) -> Option<Full> {
+    let held = Occupancy::of(board);
+    let count = held.count(project, target);
+    if let Some(limit) = board.limit(project, target).filter(|l| count >= *l) {
+        return Some(Full::Phase {
+            phase: target,
+            count,
+            limit,
+        });
+    }
+    (held.active() >= board.global_cap).then(|| Full::GlobalCap {
+        count: held.active(),
+        limit: board.global_cap,
+    })
+}
+
+/// One pull request of an item, as last read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrFacts {
+    /// Its repository's label.
+    pub repository: String,
+    /// Its number.
+    pub number: u64,
+    /// Open, merged or closed.
+    pub state: PrState,
+    /// Its checks.
+    pub ci: Ci,
+    /// Why `ci` is unknown.
+    pub reason: Option<CiReason>,
+    /// When the read of these facts started, Unix milliseconds; 0 before the first.
+    pub facts_at: i64,
+    /// Its head commit.
+    pub head: String,
+    /// The start of its newest failed check, in a form that sorts by time; empty when none failed.
+    pub checks_key: String,
+    /// The latest review that asks for changes and still stands.
+    pub changes_review: Option<String>,
+    /// GitHub says that it conflicts with its base.
+    pub conflict: bool,
+    /// GitHub says that it is behind a base it has to be up to date with.
+    pub behind: bool,
+    /// It is a draft.
+    pub draft: bool,
+    /// GitHub waits for a review.
+    pub review_required: bool,
+    /// Another rule of GitHub blocks its merge; also true of every draft.
+    pub rule_blocks: bool,
+    /// GitHub has not said whether a rule blocks its merge.
+    pub rules_unknown: bool,
+    /// The head it was merged at.
+    pub merged_head: Option<String>,
+}
+
+impl PrFacts {
+    /// How [`Evidence`] names it.
+    pub fn key(&self) -> String {
+        format!("{}#{}", self.repository, self.number)
+    }
+
+    /// Everything GitHub's answer to a merge can depend on: a refused request is sent again only
+    /// when this changed (FR-044).
+    pub fn fingerprint(&self) -> String {
+        format!(
+            "{} {:?} {} conflict={} behind={} draft={} review={} rule={}",
+            self.head,
+            self.ci,
+            self.checks_key,
+            self.conflict,
+            self.behind,
+            self.draft,
+            self.review_required,
+            self.rule_blocks
+        )
+    }
+}
+
+/// What already returned an item, for one pull request, kept per kind (FR-018).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrEvidence {
+    /// The newest start of a failed check, per head.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub checks: BTreeMap<String, String>,
+    /// The reviews that asked for changes.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub reviews: BTreeSet<String>,
+    /// The heads that conflicted.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub conflicts: BTreeSet<String>,
+    /// The approvals whose merge a conflict or an old base refused.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub refused_merges: BTreeSet<String>,
+    /// The head it last entered REVIEW/SHIP with: another one is a new commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub green: Option<String>,
+    /// The head it was last reported with, when a read of it judged the report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported: Option<String>,
+}
+
+/// The `return_evidence` of an item, by [`PrFacts::key`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Evidence(pub BTreeMap<String, PrEvidence>);
+
+impl Evidence {
+    /// Adds `other`: an entry never replaces one of another kind; only `green` and `reported`
+    /// are overwritten.
+    pub fn add(&mut self, other: Self) {
+        for (pr, new) in other.0 {
+            let held = self.0.entry(pr).or_default();
+            held.checks.extend(new.checks);
+            held.reviews.extend(new.reviews);
+            held.conflicts.extend(new.conflicts);
+            held.refused_merges.extend(new.refused_merges);
+            if new.green.is_some() {
+                held.green = new.green;
+            }
+            if new.reported.is_some() {
+                held.reported = new.reported;
+            }
+        }
+    }
+
+    /// Whether something in it returned the item: `green` and `reported` did not.
+    pub fn returned(&self) -> bool {
+        self.0.values().any(|e| {
+            !(e.checks.is_empty()
+                && e.reviews.is_empty()
+                && e.conflicts.is_empty()
+                && e.refused_merges.is_empty())
+        })
+    }
+
+    fn of(&self, pr: &PrFacts) -> Option<&PrEvidence> {
+        self.0.get(&pr.key())
+    }
+
+    /// Whether these failed checks of `pr` already returned the item: same head, no newer run.
+    fn has_checks(&self, pr: &PrFacts) -> bool {
+        self.of(pr)
+            .and_then(|e| e.checks.get(&pr.head))
+            .is_some_and(|held| pr.checks_key <= *held)
+    }
+
+    /// Whether the head of `pr` changed since the report: failed checks of it that are known are of
+    /// a commit the branch went back to, and no report was refused for them.
+    fn reset_since_report(&self, pr: &PrFacts) -> bool {
+        self.of(pr)
+            .and_then(|e| e.reported.as_ref())
+            .is_some_and(|reported| *reported != pr.head)
+    }
+
+    fn has_review(&self, pr: &PrFacts, review: &str) -> bool {
+        self.of(pr).is_some_and(|e| e.reviews.contains(review))
+    }
+
+    fn has_conflict(&self, pr: &PrFacts) -> bool {
+        self.of(pr).is_some_and(|e| e.conflicts.contains(&pr.head))
+    }
+
+    /// Whether the approval `decision` already ended for a conflict or an old base of `pr`.
+    fn has_refused(&self, pr: &PrFacts, decision: &str) -> bool {
+        self.of(pr)
+            .is_some_and(|e| e.refused_merges.contains(decision))
+    }
+
+    fn new_head(&self, pr: &PrFacts) -> bool {
+        self.of(pr)
+            .and_then(|e| e.green.as_ref())
+            .is_some_and(|green| *green != pr.head)
+    }
+}
+
+/// Where the worker of an item is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Worker {
+    /// The item has none yet, or it runs.
+    #[default]
+    Running,
+    /// It failed.
+    Failed,
+    /// Its session was stopped, and not by the board, which parks it.
+    Stopped,
+    /// Its workspace is gone.
+    WorkspaceLost,
+    /// The coordinator closed its unit.
+    Closed,
+}
+
+/// What [`observe`] reads about one item.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// A plan is recorded.
+    pub plan: bool,
+    /// A question of its worker is unanswered.
+    pub open_question: bool,
+    /// When the worker or the coordinator last reported its pull requests, Unix milliseconds.
+    pub reported_at: Option<i64>,
+    /// Its pull requests.
+    pub prs: Vec<PrFacts>,
+    /// Its worker.
+    pub worker: Worker,
+    /// Its worker's pod is there and cannot be reached; what `worker` says still holds.
+    pub unreachable: bool,
+    /// It has no unit: when it is started, its worker starts, or was claimed and nothing more.
+    pub no_unit: bool,
+    /// The outcome of its worker's latest `done`.
+    pub done: Option<Outcome>,
+    /// Its plan was reported as wrong since it entered IMPLEMENT.
+    pub plan_invalid: bool,
+    /// What already returned it.
+    pub evidence: Evidence,
+    /// Its coordinator is gone.
+    pub coordinator_removed: bool,
+    /// Its project is outside its coordinator's selection.
+    pub project_unselected: bool,
+    /// Its project is gone from the registry.
+    pub project_removed: bool,
+    /// Its project merges without an approval of the owner (FR-049).
+    pub approval_off: bool,
+    /// What was decided about it, void and finished decisions too.
+    pub decisions: Vec<Decision>,
+}
+
+impl Facts {
+    /// The decision that holds; at most one does (FR-041).
+    pub fn decision(&self) -> Option<&Decision> {
+        self.decisions.iter().find(|d| d.open)
+    }
+
+    /// The decision that lets the runtime merge. Its own one counts only while the project needs no
+    /// approval: switched on, the owner decides (FR-049).
+    fn approval(&self) -> Option<&Decision> {
+        self.decision().filter(|d| {
+            d.kind == DecisionKind::Approve || d.kind == DecisionKind::Auto && self.approval_off
+        })
+    }
+
+    /// Whether a decision, void or not, holds the merge of `pr` at the head it was merged at
+    /// (FR-047).
+    fn merged_by_runtime(&self, pr: &PrFacts) -> bool {
+        let head = pr.merged_head.as_ref().unwrap_or(&pr.head);
+        self.decisions
+            .iter()
+            .filter_map(|d| d.entry(pr))
+            .any(|e| e.result == Some(PrResult::Merged) && e.head == *head)
+    }
+}
+
+/// What the checks of an item's pull requests say together (FR-018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checks {
+    /// Nothing is reported yet.
+    NotReported,
+    /// All passed, on facts read since the report.
+    Green,
+    /// Some run, or no read since the report is stored.
+    Pending,
+    /// A pull request has no check, and the project does not count that as green.
+    NoChecks,
+    /// One failed.
+    Failed,
+    /// GitHub could not be read.
+    Unreadable(CiReason),
+}
+
+/// The latest pull request of every repository that has one (FR-018).
+pub fn latest(prs: &[PrFacts]) -> Vec<&PrFacts> {
+    let mut latest: BTreeMap<&str, &PrFacts> = BTreeMap::new();
+    for pr in prs {
+        let newest = latest.entry(&pr.repository).or_insert(pr);
+        if pr.number > newest.number {
+            *newest = pr;
+        }
+    }
+    latest.into_values().collect()
+}
+
+/// What the checks of `facts` say. A failure wins over everything, then what is unknown.
+pub fn checks(facts: &Facts, limits: &Limits) -> Checks {
+    let Some(reported_at) = facts.reported_at else {
+        return Checks::NotReported;
+    };
+    let latest = latest(&facts.prs);
+    if latest.is_empty() {
+        return Checks::NotReported;
+    }
+    let one = |pr: &PrFacts| match (pr.state, pr.ci) {
+        (PrState::Merged, _) => Checks::Green,
+        // A pull request closed unmerged is no finished work; the coordinator closes the unit.
+        (PrState::Closed, _) => Checks::Pending,
+        (PrState::Open, Ci::Unknown) => {
+            Checks::Unreadable(pr.reason.unwrap_or(CiReason::Unavailable))
+        }
+        (PrState::Open, _) if pr.facts_at < reported_at => Checks::Pending,
+        (PrState::Open, Ci::Failing) => Checks::Failed,
+        (PrState::Open, Ci::Pending) => Checks::Pending,
+        (PrState::Open, Ci::None) if limits.no_checks_green => Checks::Green,
+        (PrState::Open, Ci::None) => Checks::NoChecks,
+        (PrState::Open, Ci::Passing) => Checks::Green,
+    };
+    let rank = |c: &Checks| match c {
+        Checks::Failed => 0,
+        Checks::Unreadable(_) => 1,
+        Checks::Pending => 2,
+        Checks::NoChecks => 3,
+        Checks::Green | Checks::NotReported => 4,
+    };
+    latest
+        .into_iter()
+        .map(one)
+        .min_by_key(rank)
+        .unwrap_or(Checks::NotReported)
+}
+
+/// What the facts of an item mean for it. Reading the same facts twice gives the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Observation {
+    /// It is over.
+    pub ending: Option<(Ending, MoveCause)>,
+    /// The phase it is ready for.
+    pub want: Option<(Phase, MoveCause)>,
+    /// Why it is BLOCKED.
+    pub blocks: BTreeSet<BlockCause>,
+    /// What its checks say.
+    pub checks: Checks,
+    /// They are green because each of its pull requests has a check that passed, or is merged: never
+    /// for a missing check, which may only not be there yet (BUG-2936).
+    pub passed: bool,
+    /// What `want` rests on; the caller adds it to [`Facts::evidence`] when the item moves.
+    pub evidence: Evidence,
+    /// Its pull requests are reported again, but the read that judges them is missing or shows the
+    /// failure that returned it. The worker is told, or waits; the item does not move.
+    pub judged: Judged,
+    /// The open approval is void: the item leaves REVIEW/SHIP, now or when there is room (FR-042).
+    pub void: Option<MoveCause>,
+}
+
+/// How a report of an item that returned stands (FR-018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Judged {
+    /// Nothing to judge, or something is new.
+    #[default]
+    Accepted,
+    /// No read since the report.
+    Unread,
+    /// Checks that already returned the item still fail.
+    StillFailed,
+}
+
+/// How a started item ends, if it does (the endings of FR-006). A pull request counts as unmerged
+/// until a read says that it is merged.
+fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
+    let succeeded = facts.done == Some(Outcome::Succeeded);
+    let by_outcome = if succeeded {
+        Ending::Done
+    } else {
+        Ending::Failed
+    };
+    if open.phase == Phase::Todo {
+        return facts
+            .coordinator_removed
+            .then_some((Ending::Cancelled, MoveCause::CoordinatorRemoved));
+    }
+    let latest = latest(&facts.prs);
+    // An older pull request still open holds the item back, unless the runtime merged the newer.
+    let all_merged = latest.iter().all(|pr| pr.state == PrState::Merged)
+        && (facts.prs.iter().all(|pr| pr.state != PrState::Open)
+            || latest.iter().all(|pr| facts.merged_by_runtime(pr)));
+    if !latest.is_empty() && all_merged {
+        return Some((Ending::Done, MoveCause::Merged));
+    }
+    if open.phase == Phase::ReviewShip
+        && facts
+            .decision()
+            .is_some_and(|d| d.kind == DecisionKind::RejectClose)
+    {
+        return Some((Ending::Rejected, MoveCause::Rejected));
+    }
+    if facts.coordinator_removed && facts.no_unit {
+        // Nothing worked on it yet, as in TODO.
+        return Some((Ending::Cancelled, MoveCause::CoordinatorRemoved));
+    }
+    if facts.coordinator_removed {
+        return Some((by_outcome, MoveCause::CoordinatorRemoved));
+    }
+    match facts.worker {
+        // An unmerged pull request makes a closed unit a failure, whatever its worker reported.
+        Worker::Closed if !latest.is_empty() => Some((Ending::Failed, MoveCause::Closed)),
+        Worker::Closed => Some((by_outcome, MoveCause::Closed)),
+        // A worker that failed or was stopped is a mark, no end; its success before that counts.
+        Worker::Running | Worker::Failed | Worker::Stopped | Worker::WorkspaceLost => {
+            (succeeded && latest.is_empty() && matches!(open.phase, Phase::Plan | Phase::Implement))
+                .then_some((Ending::Done, MoveCause::DoneWithoutPr))
+        }
+    }
+}
+
+/// Why `item` is BLOCKED (FR-036).
+fn blocks(board: &Board, item: &Item, open: &Open, facts: &Facts) -> BTreeSet<BlockCause> {
+    let started = open.phase != Phase::Todo;
+    let dependency_lost = item.after.as_ref().is_some_and(|after| {
+        board.item(after).is_none_or(
+            |dep| matches!(&dep.state, ItemState::Ended(ending) if *ending != Ending::Done),
+        )
+    });
+    [
+        (started && facts.open_question, BlockCause::Question),
+        (dependency_lost, BlockCause::Dependency),
+        (
+            !started && facts.project_removed,
+            BlockCause::ProjectRemoved,
+        ),
+        (
+            !started && facts.project_unselected && !facts.project_removed,
+            BlockCause::ProjectUnselected,
+        ),
+        // Set by the return that reaches the limit; it holds until the count is reset.
+        (
+            item.bounces > 0 && open.blocks.contains(&BlockCause::BounceLimit),
+            BlockCause::BounceLimit,
+        ),
+        (
+            started && facts.worker == Worker::Failed,
+            BlockCause::WorkerFailed,
+        ),
+        (
+            started && facts.worker == Worker::Stopped,
+            BlockCause::WorkerStopped,
+        ),
+        (
+            started && facts.worker == Worker::WorkspaceLost,
+            BlockCause::WorkspaceLost,
+        ),
+        (
+            started
+                && latest(&facts.prs)
+                    .iter()
+                    .any(|pr| pr.state == PrState::Closed),
+            BlockCause::PrClosed,
+        ),
+        (started && facts.unreachable, BlockCause::Unreachable),
+    ]
+    .into_iter()
+    .filter_map(|(holds, cause)| holds.then_some(cause))
+    .collect()
+}
+
+/// The latest pull requests of `facts` that are open and were read since the report.
+fn fresh(facts: &Facts) -> Vec<&PrFacts> {
+    let since = facts.reported_at.unwrap_or(0);
+    latest(&facts.prs)
+        .into_iter()
+        .filter(|pr| pr.state == PrState::Open && pr.facts_at >= since)
+        .collect()
+}
+
+/// The return of an item in CI or REVIEW/SHIP, with everything it rests on, so that nothing of it
+/// returns the item again (FR-018). A new commit in REVIEW/SHIP goes first: its checks and reviews
+/// are judged in CI.
+fn returning(phase: Phase, facts: &Facts) -> Option<(Phase, MoveCause, Evidence)> {
+    let prs = fresh(facts);
+    let approval = facts.approval().filter(|_| phase == Phase::ReviewShip);
+    let unseen =
+        |pr: &PrFacts| approval.is_some_and(|d| d.entry(pr).is_none_or(|e| e.head != pr.head));
+    if phase == Phase::ReviewShip
+        && prs
+            .iter()
+            .any(|pr| facts.evidence.new_head(pr) || unseen(pr))
+    {
+        return Some((Phase::Ci, MoveCause::NewHead, Evidence::default()));
+    }
+    let mut found = Evidence::default();
+    let mut first: Option<MoveCause> = None;
+    for pr in prs {
+        let mut new = PrEvidence::default();
+        let mut causes = Vec::new();
+        let known = facts.evidence.has_checks(pr) && !facts.evidence.reset_since_report(pr);
+        if pr.ci == Ci::Failing && !known {
+            new.checks.insert(pr.head.clone(), pr.checks_key.clone());
+            causes.push(MoveCause::ChecksFailed);
+        }
+        if let Some(review) = &pr.changes_review {
+            if !facts.evidence.has_review(pr, review) {
+                new.reviews.insert(review.clone());
+                causes.push(MoveCause::ChangesRequested);
+            }
+        }
+        // GitHub refuses the merge of either. A known one still ends each approval once (FR-044).
+        let known = approval.map_or_else(
+            || facts.evidence.has_conflict(pr),
+            |d| facts.evidence.has_refused(pr, &d.id),
+        );
+        let merges = phase == Phase::ReviewShip && (approval.is_some() || facts.approval_off);
+        let cause = if pr.conflict {
+            Some(MoveCause::Conflict)
+        } else {
+            (pr.behind && merges).then_some(MoveCause::Behind)
+        };
+        if let Some(cause) = cause.filter(|_| !known) {
+            new.conflicts.insert(pr.head.clone());
+            new.refused_merges.extend(approval.map(|d| d.id.clone()));
+            causes.push(cause);
+        }
+        if !causes.is_empty() {
+            found.0.insert(pr.key(), new);
+        }
+        // `MoveCause` lists them in this order: failed checks count as a bounce, so they win.
+        first = first.into_iter().chain(causes).min();
+    }
+    first.map(|cause| (Phase::Implement, cause, found))
+}
+
+/// How the report of an item in IMPLEMENT stands. Only one that returned before is judged; the
+/// first report goes to CI unread.
+fn judge(facts: &Facts) -> Judged {
+    let Some(reported_at) = facts.reported_at.filter(|_| facts.evidence.returned()) else {
+        return Judged::Accepted;
+    };
+    let unread = |pr: &&PrFacts| pr.state == PrState::Open && pr.facts_at < reported_at;
+    if latest(&facts.prs).iter().any(unread) {
+        return Judged::Unread;
+    }
+    let still = |pr: &&PrFacts| pr.ci == Ci::Failing && facts.evidence.has_checks(pr);
+    if fresh(facts).iter().any(still) {
+        return Judged::StillFailed;
+    }
+    Judged::Accepted
+}
+
+/// The heads of the fresh pull requests of `facts`, each as `entry` keeps it.
+fn heads(facts: &Facts, entry: impl Fn(String) -> PrEvidence) -> Evidence {
+    let prs = fresh(facts).into_iter();
+    Evidence(prs.map(|pr| (pr.key(), entry(pr.head.clone()))).collect())
+}
+
+/// The heads an item enters REVIEW/SHIP with.
+fn green_heads(facts: &Facts) -> Evidence {
+    heads(facts, |head| PrEvidence {
+        green: Some(head),
+        ..PrEvidence::default()
+    })
+}
+
+/// The heads an item enters CI with.
+fn reported_heads(facts: &Facts) -> Evidence {
+    heads(facts, |head| PrEvidence {
+        reported: Some(head),
+        ..PrEvidence::default()
+    })
+}
+
+/// What `facts` mean for `item` of `board` (FR-006, FR-018, FR-036); none for an ended item. It
+/// reads levels, not edges: a restart or a replayed event changes nothing.
+pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation> {
+    let open = item.open()?;
+    let built_in = Limits::default();
+    let limits = board.limits.get(&item.project).unwrap_or(&built_in);
+    let checks = checks(facts, limits);
+    let passed = checks == Checks::Green
+        && latest(&facts.prs)
+            .iter()
+            .all(|pr| pr.state == PrState::Merged || pr.ci == Ci::Passing);
+    let mut evidence = Evidence::default();
+    let mut judged = Judged::Accepted;
+    let decided = facts
+        .decision()
+        .filter(|_| open.phase == Phase::ReviewShip)
+        .map(|d| d.kind);
+    if facts.decision().is_some_and(|d| d.merging) {
+        // Whatever arrives now is stored and applies once the result of the merge is read.
+        return Some(Observation {
+            ending: None,
+            want: None,
+            blocks: blocks(board, item, open, facts),
+            checks,
+            passed,
+            evidence,
+            judged,
+            void: None,
+        });
+    }
+    let want = match open.phase {
+        _ if decided == Some(DecisionKind::Changes) => {
+            Some((Phase::Implement, MoveCause::ChangesRequested))
+        }
+        _ if decided == Some(DecisionKind::RejectTodo) => {
+            Some((Phase::Todo, MoveCause::RejectedToTodo))
+        }
+        Phase::Plan if facts.plan && !facts.open_question => {
+            Some((Phase::Implement, MoveCause::Planned))
+        }
+        Phase::Implement if facts.plan_invalid => Some((Phase::Plan, MoveCause::PlanInvalid)),
+        Phase::Implement if facts.reported_at.is_some() && !facts.prs.is_empty() => {
+            judged = judge(facts);
+            evidence = reported_heads(facts);
+            (judged == Judged::Accepted).then_some((Phase::Ci, MoveCause::Reported))
+        }
+        phase @ (Phase::Ci | Phase::ReviewShip) => {
+            if let Some((to, cause, found)) = returning(phase, facts) {
+                evidence = found;
+                Some((to, cause))
+            } else if phase == Phase::Ci && checks == Checks::Green {
+                evidence = green_heads(facts);
+                Some((Phase::ReviewShip, MoveCause::Green))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    // A held item is only looked at: nobody asked for its end, and its approval stands until it is
+    // resumed (#2956 FR-008, FR-010).
+    let held = open.on_hold();
+    let without_pr = |e: &(Ending, MoveCause)| e.1 == MoveCause::DoneWithoutPr;
+    let approval = facts.approval().filter(|_| !held);
+    Some(Observation {
+        ending: ending(open, facts).filter(|e| !(held && without_pr(e))),
+        want,
+        blocks: blocks(board, item, open, facts),
+        checks,
+        passed,
+        evidence,
+        judged,
+        void: approval.and(want).map(|(_, cause)| cause),
+    })
+}
+
+/// One change [`absorb`] or [`settle`] made to an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// It moved.
+    Moved {
+        /// The item.
+        item: String,
+        /// The phase it left.
+        from: Phase,
+        /// The phase it is in now.
+        to: Phase,
+        /// Why.
+        cause: MoveCause,
+    },
+    /// It ended.
+    Ended {
+        /// The item.
+        item: String,
+        /// The phase it left.
+        from: Phase,
+        /// How.
+        ending: Ending,
+        /// Why.
+        cause: MoveCause,
+    },
+    /// It gave up its slot for its dependency, or has one again (FR-019).
+    Slot {
+        /// The item.
+        item: String,
+        /// Whether it holds one now.
+        holds: bool,
+    },
+}
+
+/// Puts `seen` into the item `id`: its ending, its marks and the phase it waits for. The time since
+/// when it waits is kept while it waits for the same phase.
+pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Option<Change> {
+    let item = board.items.iter_mut().find(|i| i.id == id)?;
+    // In IMPLEMENT only a new report that the read made for it accepts, and only checks that passed:
+    // right after a push GitHub may have made none yet. The item goes to CI with it.
+    let reported = seen.want == Some((Phase::Ci, MoveCause::Reported));
+    let checked = matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip));
+    let held = item.open().is_some_and(Open::on_hold);
+    let green = !held && (checked && seen.checks == Checks::Green || reported && seen.passed);
+    if green {
+        item.bounces = 0;
+    }
+    item.judged = seen.judged;
+    let open = item.open_mut()?;
+    if let Some((ending, cause)) = seen.ending {
+        let from = open.phase;
+        item.state = ItemState::Ended(ending);
+        return Some(Change::Ended {
+            item: id.to_owned(),
+            from,
+            ending,
+            cause,
+        });
+    }
+    open.blocks.clone_from(&seen.blocks);
+    if green {
+        // `seen` was read before the count was reset.
+        open.blocks.remove(&BlockCause::BounceLimit);
+    }
+    open.want = seen.want.map(|(to, cause)| Want {
+        to,
+        cause,
+        since: open.want.filter(|w| w.to == to).map_or(now, |w| w.since),
+    });
+    None
+}
+
+/// Whether FR-019 pauses `item`: its own work is done, or it is in review, and the item it comes
+/// after is not ready.
+fn paused(board: &Board, item: &Item) -> bool {
+    item.open().is_some_and(|open| {
+        let waits_for_review =
+            open.phase == Phase::ReviewShip || open.want.is_some_and(|w| w.to == Phase::ReviewShip);
+        waits_for_review && !ready(board, item)
+    })
+}
+
+/// Takes the slot from every paused item. One item without a slot in REVIEW/SHIP is not ready for
+/// its own dependents, so this runs until nothing changes. A resumed item that waits only for the
+/// item it comes after is paused like the others.
+fn take_slots(board: &mut Board, changes: &mut Vec<Change>) {
+    let rests = |open: &Open| match open.slot {
+        Slot::Taken => true,
+        Slot::AfterHold { .. } => {
+            open.blocks.is_empty() && !open.want.is_some_and(|w| w.cause.is_return())
+        }
+        Slot::Paused | Slot::OnHold => false,
+    };
+    while let Some(at) = board
+        .items
+        .iter()
+        .position(|i| i.open().is_some_and(rests) && paused(board, i))
+    {
+        let item = &mut board.items[at];
+        let id = item.id.clone();
+        let Some(open) = item.open_mut() else {
+            return;
+        };
+        let held = open.holds_slot();
+        open.slot = Slot::Paused;
+        if held {
+            changes.push(Change::Slot {
+                item: id,
+                holds: false,
+            });
+        }
+    }
+}
+
+/// An item that waits, with what orders it (FR-008).
+struct Waiting {
+    at: usize,
+    coordinator: String,
+    position: u32,
+    since: i64,
+}
+
+/// The first of `waiting`: the best queue position of each coordinator, the longest waiting of
+/// these first.
+fn first(waiting: Vec<Waiting>) -> Option<usize> {
+    let mut best: BTreeMap<String, Waiting> = BTreeMap::new();
+    for w in waiting {
+        match best.get(&w.coordinator) {
+            Some(held) if held.position <= w.position => {}
+            _ => {
+                best.insert(w.coordinator.clone(), w);
+            }
+        }
+    }
+    best.into_values()
+        .min_by_key(|w| (w.since, w.position))
+        .map(|w| w.at)
+}
+
+/// Every item of `board` that `key` says waits, grouped by what it waits for.
+fn waiting<K: Ord>(
+    board: &Board,
+    key: impl Fn(&Item, &Open) -> Option<(K, i64)>,
+) -> BTreeMap<K, Vec<Waiting>> {
+    let mut groups: BTreeMap<K, Vec<Waiting>> = BTreeMap::new();
+    for (at, item) in board.items.iter().enumerate() {
+        let Some((group, since)) = item.open().and_then(|open| key(item, open)) else {
+            continue;
+        };
+        groups.entry(group).or_default().push(Waiting {
+            at,
+            coordinator: item.coordinator.clone(),
+            position: item.position,
+            since,
+        });
+    }
+    groups
+}
+
+/// The pending move of `item` when nothing but room holds it. A return passes a BLOCKED mark and a
+/// pause; a forward move does not, so nothing enters REVIEW/SHIP before its dependency is ready.
+fn movable(board: &Board, item: &Item, open: &Open) -> Option<Want> {
+    open.want
+        .filter(|w| w.cause.is_return() || (open.blocks.is_empty() && !paused(board, item)))
+}
+
+/// Applies the pending move of `item`. The failed checks that reach the project's limit mark it
+/// BLOCKED (FR-035).
+fn apply_to(item: &mut Item, limits: &Limits, now: i64) -> Option<Change> {
+    let (from, want) = item.open().and_then(|o| Some((o.phase, o.want?)))?;
+    item.enter(want.to, now);
+    if want.cause == MoveCause::ChecksFailed {
+        item.bounces += 1;
+        if item.bounces >= limits.max_ci_bounces {
+            if let Some(open) = item.open_mut() {
+                open.blocks.insert(BlockCause::BounceLimit);
+            }
+        }
+    }
+    Some(Change::Moved {
+        item: item.id.clone(),
+        from,
+        to: want.to,
+        cause: want.cause,
+    })
+}
+
+fn apply(board: &mut Board, at: usize, now: i64, changes: &mut Vec<Change>) {
+    let built_in = Limits::default();
+    let item = &mut board.items[at];
+    let limits = board.limits.get(&item.project).unwrap_or(&built_in);
+    changes.extend(apply_to(item, limits, now));
+}
+
+/// Carries out the first ask that fits and that no first task holds up (#2956 FR-013, FR-017).
+fn admit(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
+    let Some(ask) = room::admit(board) else {
+        return false;
+    };
+    let id = board.items[ask.at].id.clone();
+    match ask.step {
+        room::Step::Move => apply(board, ask.at, now, changes),
+        room::Step::Slot | room::Step::Elsewhere => {
+            if let Some(open) = board.items[ask.at].open_mut() {
+                open.slot = Slot::Taken;
+            }
+            changes.push(Change::Slot {
+                item: id.clone(),
+                holds: true,
+            });
+        }
+    }
+    let host = ask.need.kinds.iter().find_map(|kind| match kind {
+        Kind::Host(pools) => Some(pools),
+        _ => None,
+    });
+    if let (Some(pools), Some(rooms)) = (host, &mut board.rooms) {
+        rooms.give(&id, pools);
+    }
+    true
+}
+
+/// Extends `path` over `edges` (from, to) until it is closed.
+fn close_path(edges: &BTreeMap<(Phase, Phase), usize>, path: &mut Vec<Phase>) -> bool {
+    let (Some(&start), Some(&last)) = (path.first(), path.last()) else {
+        return false;
+    };
+    for &(_, to) in edges.keys().filter(|(from, _)| *from == last) {
+        if to == start {
+            return true;
+        }
+        if !path.contains(&to) {
+            path.push(to);
+            if close_path(edges, path) {
+                return true;
+            }
+            path.pop();
+        }
+    }
+    false
+}
+
+/// Moves together the slot holders of one project that wait only for each other (FR-009). Every
+/// phase keeps its count, so its bound does not matter.
+fn exchange(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
+    let waits = waiting(board, |item, open| {
+        movable(board, item, open)
+            .filter(|_| open.holds_slot())
+            .map(|w| ((item.project.clone(), open.phase, w.to), w.since))
+    });
+    let mut projects: BTreeMap<String, BTreeMap<(Phase, Phase), usize>> = BTreeMap::new();
+    for ((project, from, to), group) in waits {
+        if let Some(at) = first(group) {
+            projects.entry(project).or_default().insert((from, to), at);
+        }
+    }
+    for edges in projects.values() {
+        for start in Phase::ALL {
+            let mut path = vec![start];
+            if close_path(edges, &mut path) {
+                let next = path.iter().cycle().skip(1);
+                let chain: Vec<usize> = path
+                    .iter()
+                    .zip(next)
+                    .filter_map(|(from, to)| edges.get(&(*from, *to)).copied())
+                    .collect();
+                for at in chain {
+                    apply(board, at, now, changes);
+                }
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Gives room to the items that wait until none can have it, and says what changed, in order: tasks
+/// that run first, returns, items without a slot, forward moves (#2814 FR-008, #2956 FR-013), and
+/// when no phase has room the circles (FR-009). A forward move never puts a phase over its limit, a
+/// return never over its bound. It ends: each round gives one slot or makes moves, a move clears its
+/// want, and nothing in a round gives back what an ask took.
+pub fn settle(board: &mut Board, now: i64) -> Vec<Change> {
+    let mut changes = Vec::new();
+    loop {
+        take_slots(board, &mut changes);
+        if !admit(board, now, &mut changes) && !exchange(board, now, &mut changes) {
+            return changes;
+        }
+    }
+}
+
+/// What an item that is not BLOCKED waits for, as the board shows it; none when nothing outside
+/// its worker holds it.
+pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCause> {
+    let open = item.open()?;
+    if !open.blocks.is_empty() {
+        return None;
+    }
+    let dependency = || {
+        let after = item.after.as_ref().and_then(|a| board.item(a));
+        let held = after.and_then(Item::open).is_some_and(Open::on_hold);
+        if held {
+            WaitCause::OnHoldDependency
+        } else {
+            WaitCause::Dependency
+        }
+    };
+    if !open.on_hold() {
+        let returning = open.want.filter(|w| w.cause.is_return());
+        let resumed = matches!(open.slot, Slot::AfterHold { .. });
+        if returning.is_none()
+            && (paused(board, item) || open.slot == Slot::Paused && !ready(board, item))
+        {
+            return Some(dependency());
+        }
+        if resumed && room::waits_for_host(board, item) {
+            return Some(WaitCause::Machine);
+        }
+        if open.want.is_some() || !open.holds_slot() {
+            let phase = open.want.map_or(open.phase, |w| w.to);
+            return Some(WaitCause::Phase { phase });
+        }
+    }
+    match open.phase {
+        Phase::Todo => item
+            .after
+            .as_ref()
+            .is_some_and(|after| !startable_after(board, after))
+            .then(dependency),
+        Phase::ReviewShip if !open.on_hold() => None,
+        // In IMPLEMENT only an item that returned and is reported again waits for its checks. An
+        // item on hold shows what its checks say, wherever it is.
+        Phase::Ci | Phase::Implement | Phase::ReviewShip => match checks {
+            Checks::Pending => Some(WaitCause::Checks),
+            Checks::NoChecks => Some(WaitCause::NoChecks),
+            Checks::Failed => Some(WaitCause::ChecksFailed),
+            Checks::Unreadable(reason) => Some(WaitCause::GithubUnreadable { reason }),
+            Checks::Green | Checks::NotReported => None,
+        },
+        Phase::Plan => None,
+    }
+}
+
+/// Whether `item` needs a live worker session (FR-030): in PLAN and IMPLEMENT, unless its work
+/// there is done or judged, a user is asked about its failed checks, or its worker is lost.
+/// `judged` is what the last [`observe`] said of its report.
+pub fn wants_session(item: &Item, judged: Judged) -> bool {
+    let lost = [
+        BlockCause::BounceLimit,
+        BlockCause::WorkerFailed,
+        BlockCause::WorkerStopped,
+        BlockCause::WorkspaceLost,
+    ];
+    item.open().is_some_and(|open| {
+        matches!(open.phase, Phase::Plan | Phase::Implement)
+            && open.holds_slot()
+            && open.want.is_none()
+            && judged != Judged::Unread
+            && !lost.iter().any(|cause| open.blocks.contains(cause))
+    })
+}
+
+mod room;
+pub use room::{
+    comes_after, first_room, host_order, host_room, keepers, kept_pools, lacks, obstacle,
+    FirstRoom, FullKind, HostNeed, Kind, Lacks, Obstacle, Outside, Pool, PoolRoom, Rooms, Taker,
+};
+
+mod decision;
+pub use decision::{
+    gate, merged_without_approval, DecidedPr, Decision, DecisionKind, Gate, PrResult, Ready,
+    ReviewClock, Tries,
+};
+
+#[cfg(test)]
+mod approval;
+#[cfg(test)]
+mod holds;
+#[cfg(test)]
+mod returns;
+#[cfg(test)]
+mod tests;

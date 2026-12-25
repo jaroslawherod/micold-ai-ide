@@ -1,7 +1,7 @@
 //! T036 — session lifecycle transitions: start / running / select-neutral / close (FR-010/015/015a).
 //! T002 (010-root-dir-session) — SessionLocation replaces the bare worktree_dir string.
 
-use micold_core::session::{AiCli, Session, SessionLifecycle, SessionLocation};
+use micold_core::sessions::session::{AiCli, Session, SessionLifecycle, SessionLocation};
 
 #[test]
 fn new_session_starts() {
@@ -24,7 +24,7 @@ fn new_default_session_has_no_worktree_identity() {
 
 #[test]
 fn restored_default_session_is_idle_and_inactive() {
-    use micold_core::session::{SessionId, SessionLabel, TerminalMode};
+    use micold_core::sessions::session::{SessionId, SessionLabel, TerminalMode};
     let s = Session::restored(
         SessionId::new(),
         SessionLocation::Default,
@@ -50,7 +50,7 @@ fn mark_running_transitions_from_starting() {
 
 #[test]
 fn restored_session_is_idle_and_inactive() {
-    use micold_core::session::{SessionId, SessionLabel, TerminalMode};
+    use micold_core::sessions::session::{SessionId, SessionLabel, TerminalMode};
     let s = Session::restored(
         SessionId::new(),
         SessionLocation::Worktree("feat-x".to_string()),
@@ -64,7 +64,7 @@ fn restored_session_is_idle_and_inactive() {
 
 #[test]
 fn idle_session_can_start_again() {
-    use micold_core::session::{SessionId, SessionLabel, TerminalMode};
+    use micold_core::sessions::session::{SessionId, SessionLabel, TerminalMode};
     let mut s = Session::restored(
         SessionId::new(),
         SessionLocation::Worktree("feat-x".to_string()),
@@ -78,7 +78,7 @@ fn idle_session_can_start_again() {
 
 #[test]
 fn title_updates_label() {
-    use micold_core::session::SessionLabel;
+    use micold_core::sessions::session::SessionLabel;
     let mut s = Session::start_new(
         SessionLocation::Worktree("feat-x".to_string()),
         AiCli::ClaudeCode,

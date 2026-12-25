@@ -1,0 +1,164 @@
+// #2814 US1, US2, US5, US6 (T010): what a coordinator's board shows and offers, against the fake
+// backend that `packages/protocol/tests/mockBoardContract.test.ts` holds to the orchestrator's
+// answers: every column with `n/limit`, a full one in words, paused items as a second number, marks,
+// the moves of TODO by keyboard, the plan, a phone, a viewer, a second window, limits from Settings.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { boardColumn, boardTask, BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, seedBoard, signIn } from "./helpers";
+
+/** Signs in and creates the coordinator; `kanban` opens its Kanban tab (the page opens on Chat, #2890). */
+async function open(page: Page, kanban = true): Promise<void> {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page);
+  await createCoordinator(page, "board-c");
+  if (kanban) await page.getByTestId("coordinator-tab-kanban").click();
+}
+
+const count = (page: Page, phase: string) => page.getByTestId(`${boardColumn(phase)}-count`);
+const todo = (page: Page) => page.getByTestId(boardColumn("todo")).locator('[data-testid^="task-title-"]').allTextContents();
+
+test("every phase is a column with its count, limit and marks; every item names what it waits for", async ({ page }) => {
+  await open(page);
+  await expect(page.getByTestId(`board-${BOARD_PROJECT}-empty`)).toBeVisible();
+  await seedBoard(page);
+  await expect(count(page, "todo")).toHaveText("3");
+  await expect(count(page, "plan")).toHaveText("2/3");
+  await expect(count(page, "implement")).toHaveText("5/1");
+  await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Over the limit");
+  await expect(count(page, "ci")).toHaveText("6/6");
+  await expect(page.getByTestId(`${boardColumn("ci")}-mark`)).toContainText("Full");
+  await expect(page.getByTestId(`${boardColumn("ci")}-paused`)).toHaveText("1 paused");
+  await expect(count(page, "review_ship")).toHaveText("8/10");
+  await expect(page.getByTestId("task-wait-p1")).toContainText("Paused: waits for a free place in Implement");
+  await expect(page.getByTestId("task-wait-p8")).toContainText("Waits for: task p4, which is on hold");
+  await expect(page.getByTestId("task-wait-q0")).toContainText("Waits for the owner's approval");
+  await expect(page.getByTestId("task-wait-q1")).toContainText("Waits for a review on GitHub");
+  await expect(page.getByTestId("task-wait-q2")).toContainText("A rule on GitHub holds the merge");
+  await expect(page.getByTestId("task-wait-q3")).toContainText("GitHub refused the merge");
+  await expect(page.getByTestId("task-wait-q4")).toContainText("The pull request is still a draft");
+  await expect(page.getByTestId("task-block-p2-question")).toContainText("Blocked: its worker waits for an answer");
+  await expect(page.getByTestId("task-fast-path-p3")).toBeVisible();
+  await expect(page.getByTestId("task-issue-p3")).toHaveText("Issue a #7");
+  // The endings are folded away in Done until asked for.
+  await expect(page.getByTestId("task-e1")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show Done" }).click();
+  await expect(page.getByTestId("task-ending-e1")).toHaveText("Failed");
+  await expect(page.getByTestId("task-ending-e2")).toHaveText("Rejected");
+});
+
+test("an item moves from column to column by the feed, in every window", async ({ page, context }) => {
+  const other = await context.newPage();
+  for (const window of [page, other]) {
+    await open(window);
+    await pushChange(window, boardTask("a", "implement", 0));
+    await expect(page.getByTestId(boardColumn("implement")).getByTestId("task-a")).toBeVisible();
+  }
+  for (const window of [page, other]) {
+    await pushChange(window, boardTask("a", "ci", 0, { waiting: { cause: "checks" } }));
+    await expect(window.getByTestId(boardColumn("ci")).getByTestId("task-a")).toContainText("Waits for the checks");
+    await expect(count(window, "implement")).toHaveText("0/2");
+  }
+});
+
+test("the user reorders and cancels in TODO with the keyboard alone; nothing starts", async ({ page }) => {
+  await open(page);
+  for (const [at, id] of ["a", "b", "c"].entries()) await pushChange(page, boardTask(id, "todo", at));
+  await expect.poll(() => todo(page)).toEqual(["task a", "task b", "task c"]);
+  await expect(page.getByRole("button", { name: "Move task a up" })).toBeDisabled();
+  await page.getByRole("button", { name: "Move task a down" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => todo(page)).toEqual(["task b", "task a", "task c"]);
+  await page.getByRole("button", { name: "Cancel task c" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => todo(page)).toEqual(["task b", "task a"]);
+  await expect(count(page, "done")).toHaveText("1");
+  await expect(count(page, "plan")).toHaveText("0/3");
+});
+
+test("a start refused for the project's access says what is missing and where to set it (#2816)", async ({ page, context }) => {
+  await open(page);
+  const missing = [{ item: "token", repository: "app", reason: "cannot_push", names: ["org"] }, { item: "author" }];
+  await pushChange(page, boardTask("a", "todo", 0, { start_refusal: { project: "app", missing } }));
+  const refusal = page.getByTestId("task-refusal-a");
+  await expect(refusal).toContainText("Not started");
+  await expect(refusal).toContainText("app: the GitHub token org cannot push to it.");
+  await expect(refusal).toContainText("No Git author");
+  const result = await new AxeBuilder({ page }).include('[data-testid="task-refusal-a"]').withRules(["color-contrast", "link-name"]).analyze();
+  expect(result.violations.map((v) => v.id)).toEqual([]);
+  // The guide opens beside the board; its page is not needed here.
+  await context.route("https://jaroslawherod.github.io/**", (route) => route.fulfill({ body: "guide" }));
+  const guide = context.waitForEvent("page");
+  await refusal.getByRole("link", { name: "Set the Git author of a daemon" }).focus();
+  await page.keyboard.press("Enter");
+  expect((await guide).url()).toContain("#git-author-of-a-session");
+  await refusal.getByRole("link", { name: "Open the project's settings" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("settings-body-projects")).toBeVisible();
+  await page.goBack();
+  // The next start goes through: the item moves on and the reason is gone.
+  await pushChange(page, boardTask("a", "plan", 0));
+  await expect(page.getByTestId("task-a")).toBeVisible();
+  await expect(page.getByTestId("task-refusal-a")).toHaveCount(0);
+});
+
+test("on a phone one column shows at a time, behind a selector with the counts", async ({ page }) => {
+  await open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await seedBoard(page);
+  await expect(page.getByTestId(boardColumn("todo"))).toBeVisible();
+  await expect(page.getByTestId(boardColumn("ci"))).toHaveCount(0);
+  await page.getByRole("radio", { name: "CI 6/6" }).click();
+  await expect(page.getByTestId("task-p4")).toBeVisible();
+  await expect(page.getByTestId(boardColumn("todo"))).toHaveCount(0);
+  // Nothing sticks out of a phone.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const box = (await page.getByTestId(boardColumn("ci")).boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+});
+
+test("a viewer sees the board and no action", async ({ page }) => {
+  await open(page);
+  await seedBoard(page);
+  await expect(page.getByTestId("task-cancel-t1")).toBeVisible();
+  await provisionMock(page, "setRole", "viewer");
+  await expect(page.getByTestId("task-cancel-t1")).toHaveCount(0);
+  await expect(page.getByTestId("task-t1")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Move|Cancel) task/ })).toHaveCount(0);
+});
+
+test("a limit set in Settings holds on the board, and the default comes back", async ({ page }) => {
+  await open(page);
+  await pushChange(page, boardTask("a", "implement", 0));
+  await pushChange(page, boardTask("b", "implement", 1));
+  await page.getByRole("button", { name: "Back" }).click();
+  await openSettings(page, "projects");
+  const field = page.getByTestId(`kanban-implement-${BOARD_PROJECT}`);
+  await field.fill("0");
+  await expect(page.getByTestId(`kanban-save-${BOARD_PROJECT}`)).toBeDisabled();
+  await field.fill("1");
+  await page.getByTestId(`kanban-save-${BOARD_PROJECT}`).click();
+  await expect(page.getByTestId(`kanban-saved-${BOARD_PROJECT}`)).toBeVisible();
+  const result = await new AxeBuilder({ page })
+    .include(`[data-testid="project-group-kanban-${BOARD_PROJECT}"]`)
+    .withRules(["color-contrast", "button-name", "label", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
+    .analyze();
+  expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  await page.goBack();
+  await page.getByTestId("coordinator-row-board-c").click();
+  await expect(count(page, "implement")).toHaveText("2/1");
+  await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Over the limit");
+});
+
+test("Chat and Kanban are tabs at every width, and the page keeps the one chosen (#2890)", async ({ page }) => {
+  await open(page, false);
+  await expect(page.getByTestId("coordinator-chat")).toBeVisible();
+  await expect(page.getByTestId("coordinator-board")).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
+  await expect(page.getByTestId("coordinator-chat")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByTestId("coordinator-row-board-c").click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
+});

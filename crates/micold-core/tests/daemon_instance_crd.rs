@@ -5,10 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::daemon_instance::crd::{
+use micold_core::fleet::daemon_instance::crd::{
     instance_manifest, template_manifest, IMMUTABLE_RULE, PARENT_RULE,
 };
-use micold_core::daemon_instance::{DaemonInstanceSpec, Reason};
+use micold_core::fleet::daemon_instance::{DaemonInstanceSpec, Reason};
 use serde_json::{json, Value};
 
 fn chart_crd(file: &str) -> PathBuf {
@@ -216,11 +216,17 @@ fn no_reason_message_carries_a_token() {
 fn the_template_defaults_and_bounds_are_in_the_schema() {
     let spec = &template_manifest()["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
         ["properties"]["spec"];
-    assert_eq!(spec["properties"]["maxInstances"]["default"], 4);
+    assert_eq!(spec["properties"]["maxInstances"]["default"], 10);
     assert_eq!(spec["properties"]["maxInstances"]["minimum"], 1);
     let coordinator = &spec["properties"]["roles"]["properties"]["coordinator"]["properties"];
-    assert_eq!(coordinator["cpuMilli"]["minimum"], 50);
-    assert_eq!(coordinator["cpuMilli"]["maximum"], 64000);
+    assert_eq!(
+        coordinator["cpu"]["properties"]["requests"]["type"],
+        "string"
+    );
+    assert_eq!(
+        coordinator["memory"]["properties"]["limits"]["type"],
+        "string"
+    );
     assert_eq!(
         spec["properties"]["storage"]["properties"]["retention"]["enum"],
         json!(["delete", "keep"])

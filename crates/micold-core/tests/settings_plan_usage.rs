@@ -1,10 +1,10 @@
 //! The persisted plan-usage settings (feature 490, FR-001, FR-005; data-model *WarnPercent*,
 //! *Settings*). Modelled on `settings_long_task_threshold.rs`.
 
-use micold_core::plan_usage::{WarnPercent, DEFAULT_PLAN_USAGE_ENABLED};
-use micold_core::settings::{
+use micold_core::platform::settings::{
     clamp_plan_usage_warn_percent, JsonFileSettingsStore, Settings, SettingsStore,
 };
+use micold_core::sessions::plan_usage::{WarnPercent, DEFAULT_PLAN_USAGE_ENABLED};
 
 fn temp_store() -> (tempfile::TempDir, JsonFileSettingsStore) {
     let dir = tempfile::tempdir().unwrap();

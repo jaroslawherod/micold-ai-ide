@@ -19,9 +19,9 @@
 //! find it. That is a stronger statement than calling a getter would be: it fails if the derivation
 //! moves *in either direction*, and it keeps working when the helper is private.
 
-use micold_core::provider::{ActivitySource, AiCliProvider, ClaudeProvider};
-use micold_core::session::AiCli;
-use micold_core::terminal::LaunchMode;
+use micold_core::sessions::provider::{ActivitySource, AiCliProvider, ClaudeProvider};
+use micold_core::sessions::session::AiCli;
+use micold_core::sessions::terminal::LaunchMode;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -367,7 +367,7 @@ fn a_first_turn_past_the_read_bound_yields_no_label_even_with_a_later_prompt() {
     // Reading on to find it would cost the whole file, and the bound is what FR-014 asks for
     // (C2.4).
     let config = tempfile::tempdir().unwrap();
-    let padding = "x".repeat(micold_core::first_turn::LABEL_BUDGET_BYTES as usize);
+    let padding = "x".repeat(micold_core::sessions::first_turn::LABEL_BUDGET_BYTES as usize);
     let huge = format!(
         "{}\n",
         serde_json::json!({"type": "assistant", "message": {"role": "assistant", "content": padding}})
@@ -623,11 +623,11 @@ fn an_empty_name_in_any_record_kind_is_not_a_name() {
 // --- feature 488, M3 (T016): the minted-identity additions change nothing for the old providers ---
 
 mod minted_identity_seam {
-    use micold_core::provider::{AiCliProvider, ClaudeProvider};
-    use micold_core::provider::{
+    use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider};
+    use micold_core::sessions::provider::{
         ConversationIdentity, ConversationRef, CopilotProvider, FakeAiCliProvider, PiProvider,
     };
-    use micold_core::terminal::LaunchMode;
+    use micold_core::sessions::terminal::LaunchMode;
     use std::path::Path;
     use std::time::SystemTime;
     use uuid::Uuid;
@@ -761,7 +761,7 @@ fn recorded_events_read_only_the_tail_a_stream_can_hold() {
         .append(true)
         .open(&path)
         .unwrap();
-    let writes = micold_core::structured::MAX_EVENTS_FILE_BYTES / filler.len() as u64 + 2;
+    let writes = micold_core::sessions::structured::MAX_EVENTS_FILE_BYTES / filler.len() as u64 + 2;
     for _ in 0..writes {
         std::io::Write::write_all(&mut file, filler.as_bytes()).unwrap();
     }
@@ -772,7 +772,8 @@ fn recorded_events_read_only_the_tail_a_stream_can_hold() {
     .unwrap();
     drop(file);
     assert!(
-        std::fs::metadata(&path).unwrap().len() > micold_core::structured::MAX_EVENTS_FILE_BYTES
+        std::fs::metadata(&path).unwrap().len()
+            > micold_core::sessions::structured::MAX_EVENTS_FILE_BYTES
     );
     let events = ClaudeProvider.recorded_events(tmp.path(), Path::new("/repo/big"), id);
     assert_eq!(events.len(), 1, "{}", events.len());

@@ -1,0 +1,8 @@
+// The primitives kit (#2381 M3): screens build from these, not from Paper's components (guarded in M4).
+export { AppBanner, type AppBannerProps, type BannerTone } from "./AppBanner";
+export { AppButton, type AppButtonProps, type Emphasis } from "./AppButton";
+export { AppCard, type AppCardProps, type CardTone } from "./AppCard";
+export { AppDialog, type AppDialogProps } from "./AppDialog";
+export { AppListRow, type AppListRowProps } from "./AppListRow";
+export { AppText, type AppTextProps, type TextRole, type TextTone } from "./AppText";
+export { AppTextField, type AppTextFieldProps } from "./AppTextField";

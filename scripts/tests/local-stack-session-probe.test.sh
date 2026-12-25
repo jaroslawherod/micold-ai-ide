@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# scripts/local-stack-session-probe.sh's preflight (#2190) against a stub kubectl: the probe fails
+# scripts/local-stack/local-stack-session-probe.sh's preflight (#2190) against a stub kubectl: the probe fails
 # naming Claude Code when the daemon image lacks it, fails on an unwritable HOME, and runs the real
 # `claude --version` with the image's own PATH (never the fake's).
 #
 # #2199: then the flow against a stub kubectl and a stub /api/ws: a worktree, the REAL claude's own
 # screen ("Claude Code") in a session there before the stand-in CLI is planted, a scripted session in
 # the same worktree that pushes, and the assertions on the fake GitHub's record of the push (branch,
-# commit, token) and on the worktree (clean, ahead 0). #2126 M9: daemon-0 is restarted and, being stateless,
+# commit, token) and on the worktree (clean, ahead 0). #2126 M9: the daemon is restarted and, being stateless,
 # has lost the structured session; the project is added again. BUG-2222: a session an agent starts over the daemon's MCP
 # tools, whose issue read must carry it. The probe stops there (MICOLD_PROBE_STOP_AFTER).
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-PROBE="$ROOT/scripts/local-stack-session-probe.sh"
+PROBE="$ROOT/scripts/local-stack/local-stack-session-probe.sh"
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }
@@ -32,10 +32,10 @@ creds() { printf 'gh=%s\nstatus=%s\ngit=%s\nauthor=%s\n' "$1" "$3" "$2" "$4"; }
 MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"branch":"fix/7_slow-start","directory":"fix-7_slow-start","session":"m1"}}}'
 MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":"Bearer '"$T"'"}]'
 case "$*" in
-  # BUG-2222: the structured session's own gh and git credential, before the restart ("no" = no) and
-  # from the resumed CLI ("yes" = no); STUB_RESUMED_GH / STUB_RESUMED_GIT replace the resumed ones.
-  *"-- bash -c"*stream-json*'"yes" = no'*) creds "${STUB_RESUMED_GH-$T}" "${STUB_RESUMED_GIT-$T}" "${STUB_RESUMED_STATUS-$S}" "${STUB_RESUMED_AUTHOR-$A}" ;;
-  *"-- bash -c"*stream-json*) creds "$T" "$T" "$S" "$A" ;;
+  # #2816: the probe's lines run inside a session.
+  *"session_runner.py install") cat >/dev/null; echo "${STUB_RUNNER-installed}" ;;
+  # BUG-2222: the structured session's own gh and git credential.
+  *"session_runner.py run directory */.claude/worktrees/issue-probe-"*) creds "$T" "$T" "$S" "$A" ;;
   # BUG-2222: the agent's MCP create_worktree from issue #7 and the session it started (s2 is the
   # agent); STUB_MCP_* replace the tool's reply, the fake GitHub's log and the session's credentials.
   *"grep -h -F 's2.json'"*) echo /data/mcp/s2.json ;;
@@ -45,7 +45,7 @@ case "$*" in
     if [ -e "$STUB_LOG.requests" ]; then printf '%s\n' "${STUB_MCP_REQUESTS-$MCP_REQUESTS}"
     else : >"$STUB_LOG.requests"; printf '%s\n' "${STUB_MCP_REQUESTS_BEFORE-[]}"; fi ;;
   # #2255: the MCP-made session's credentials, then its own commit and push (STUB_MCP_COMMIT / _PUSH).
-  *"-- bash -c"*MICOLD_*)
+  *"session_runner.py run directory "*fix-7_slow-start*)
     creds "${STUB_MCP_GH-$T}" "${STUB_MCP_GIT-$T}" "${STUB_MCP_STATUS-$S}" "${STUB_MCP_AUTHOR-$A}"
     printf 'commit=%s\npush=%s\n' "${STUB_MCP_COMMIT-$A|$A}" "${STUB_MCP_PUSH-ok}" ;;
   *" claude --version"*) [ -z "${STUB_NO_CLAUDE:-}" ] && echo "2.1.337 (Claude Code)" || { echo 'exec: "claude": executable file not found in $PATH' >&2; exit 1; } ;;
@@ -53,7 +53,7 @@ case "$*" in
   *"-- uptime") [ -z "${STUB_NO_UPTIME:-}" ] && echo " 10:00:00 up 1 day, load average: 0.00" || { echo 'exec: "uptime": executable file not found in $PATH' >&2; exit 1; } ;;
   *"-- jq --version") [ -z "${STUB_NO_JQ:-}" ] && echo "jq-1.6" || { echo 'exec: "jq": executable file not found in $PATH' >&2; exit 1; } ;;
   *"-- mise --version") [ -z "${STUB_NO_MISE:-}" ] && echo "2026.10.19 linux-x64" || { echo 'exec: "mise": executable file not found in $PATH' >&2; exit 1; } ;;
-  # #2247: the preflight is copied into daemon-0 (tar on stdin) and run there; STUB_PREFLIGHT_MISSING
+  # #2247: the preflight is copied into the daemon (tar on stdin) and run there; STUB_PREFLIGHT_MISSING
   # names a tool its output reports missing. Identity and gh lines may remain, as in the real image.
   *"tar -xC /tmp/preflight"*) cat >/dev/null ;;
   *"preflight.sh"*)
@@ -70,7 +70,7 @@ case "$*" in
   *"git status --porcelain"*) printf '%s' "${STUB_STATUS:-}" ;;
   *"git rev-list --count"*) echo "${STUB_AHEAD:-0}" ;;
   *"rm -f /tmp/fake-bin/claude"*) ;;
-  # BUG-2216: daemon-0's restart count, and the restart itself, which adds one.
+  # BUG-2216: the daemon's restart count, and the restart itself, which adds one.
   *"get pod"*"restartCount"*) cat "$STUB_LOG.restarts" 2>/dev/null || echo 0 ;;
   *"-c kill 1") echo $(( $(cat "$STUB_LOG.restarts" 2>/dev/null || echo 0) + 1 )) >"$STUB_LOG.restarts" ;;
   *) echo "stub kubectl: unexpected $*" >&2; exit 42 ;;
@@ -131,8 +131,8 @@ srv.on("upgrade", (req, sock) => {
     const reply = (o) => send({ id: r.id, ...o });
     if ((r.type === "list_providers" || r.type === "add_project") && process.env.STUB_LOG) appendFileSync(`${process.env.STUB_LOG}.daemons`, `${r.type} ${r.daemon}\n`);
     switch (r.type) {
-      // #2317: two online daemons, local-1 listed first; the probe works on local-0 (daemon-0's).
-      case "list_daemons": return reply({ type: "daemons", rows: [{ id: "local-1", name: "local-1", status: "online" }, { id: "local-0", name: "local-0", status: "online" }] });
+      // #2317: two online daemons, local-other listed first; the probe works on local-prov (the daemon's).
+      case "list_daemons": return reply({ type: "daemons", rows: [{ id: "local-other", name: "local-other", status: "online" }, { id: "local-prov", name: "local-prov", status: "online" }] });
       case "list_providers": return reply({ type: "providers", rows: ["claude_code"] });
       case "add_github_token": return reply({ type: "github_token_list", tokens: [] });
       case "update_project": return reply({ type: "project_registry", projects: [] });
@@ -146,9 +146,9 @@ srv.on("upgrade", (req, sock) => {
         if (r.kind?.provider === "codex") return reply({ type: "session_created", session: "cx1" });
         return reply({ type: "session_created", session: `s${++sessions}` });
       case "open_transcript": {
-        // #2126 M9: daemon-0 is stateless, so its restart took the structured session with it
-        // (STUB_KEPT_SESSION=1: a daemon that still knows it).
-        if (r.session === "st1" && !process.env.STUB_KEPT_SESSION && process.env.STUB_LOG && existsSync(`${process.env.STUB_LOG}.restarts`))
+        // #2309: the daemon restores the structured session from its record after a restart
+        // (STUB_LOST_SESSION=1: a daemon that lost it).
+        if (r.session === "st1" && process.env.STUB_LOST_SESSION && process.env.STUB_LOG && existsSync(`${process.env.STUB_LOG}.restarts`))
           return reply({ type: "error", code: "not_found", message: "no session st1" });
         const entry = { seq: 2, role: "assistant", kind: "text", text: "Not logged in · Please run /login", truncated: false };
         return reply({ type: "transcript_opened", session: r.session, entries: [process.env.STUB_NO_SIGN_IN ? entry : { ...entry, sign_in_needed: true }] });
@@ -178,7 +178,7 @@ port() { node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=
 GOOD_HEAD=0123456789abcdef0123456789abcdef01234567
 GOOD_PUSH="[{\"repo\":\"octo/repo\",\"ref\":\"refs/heads/probe-pushed\",\"commit\":\"$GOOD_HEAD\",\"token\":\"fake-good-probe-push-token\"},{\"repo\":\"octo/repo\",\"ref\":\"refs/heads/probe-mcp-pushed\",\"commit\":\"$GOOD_HEAD\",\"token\":\"fake-good-probe-push-token\"}]"
 REAL=$'\e[1mWelcome to Claude\e[1C Code v2.1.337\e[0m\r\nLet\'s get started.\r\n'
-export MICOLD_LOCAL_LINK_CMD='echo stub-link'
+export MICOLD_LOCAL_LINK_CMD='echo stub-link' MICOLD_PROBE_POD=micold-probe1 MICOLD_PROBE_DAEMON=local-prov
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null; rm -rf "$tmp"' EXIT
 # flow <name> <expected stderr text, or "ok"> VAR=value...: one probe run against a fresh stub API.
@@ -202,36 +202,36 @@ if run STUB_NO_CLAUDE=1; then fail "passed without Claude Code"
 elif grep -q "Claude Code (claude) is not installed in the daemon image" "$tmp/o"; then pass "names the missing Claude Code"; else fail "no claude: $(cat "$tmp/o")"; fi
 
 if run STUB_RO_HOME=1; then fail "passed with a read-only HOME"
-elif grep -q "HOME is not writable in daemon-0" "$tmp/o"; then pass "names the unwritable HOME"; else fail "ro home: $(cat "$tmp/o")"; fi
+elif grep -q "HOME is not writable in local-prov" "$tmp/o"; then pass "names the unwritable HOME"; else fail "ro home: $(cat "$tmp/o")"; fi
 
-# #2247: the preflight runs in daemon-0, and a `missing tool` line in its output fails the probe naming it;
+# #2247: the preflight runs in the daemon, and a `missing tool` line in its output fails the probe naming it;
 # other lines (identity, gh auth) may remain.
 : >"$tmp/log"
-if run STUB_PREFLIGHT_MISSING=jq; then fail "passed with a missing-tool line from the preflight in daemon-0"
-elif grep -q "preflight.sh in daemon-0 reports a missing tool: .*missing tool jq" "$tmp/o"; then pass "a missing-tool line from the preflight fails the probe (#2247)"
+if run STUB_PREFLIGHT_MISSING=jq; then fail "passed with a missing-tool line from the preflight in the daemon"
+elif grep -q "preflight.sh in local-prov reports a missing tool: .*missing tool jq" "$tmp/o"; then pass "a missing-tool line from the preflight fails the probe (#2247)"
 else fail "preflight missing tool: $(cat "$tmp/o")"; fi
 
-# #2247: the session tools of the autopilot are in daemon-0's image: uptime, jq and mise each run, and a
+# #2247: the session tools of the autopilot are in the daemon's image: uptime, jq and mise each run, and a
 # missing one fails the probe naming it.
 for pair in uptime:UPTIME jq:JQ mise:MISE; do
   tool="${pair%%:*}"; var="STUB_NO_${pair##*:}"
   : >"$tmp/log"
   if run "$var=1"; then fail "passed without $tool"
-  elif grep -q "$tool is not usable in the daemon image of daemon-0" "$tmp/o"; then pass "names the missing $tool (#2247)"; else fail "no $tool: $(cat "$tmp/o")"; fi
+  elif grep -q "$tool is not usable in the daemon image of local-prov" "$tmp/o"; then pass "names the missing $tool (#2247)"; else fail "no $tool: $(cat "$tmp/o")"; fi
 done
 
 : >"$tmp/log"
 flow "a worktree, the real claude's screen, then a commit and a push the fake GitHub received" ok
-# #2317 FR-005: with local-1 listed first, the probe asks for providers and adds the project on local-0,
-# the daemon of the daemon-0 container it execs into.
-if grep -q "^list_providers local-0$" "$tmp/log.daemons" && grep -q "^add_project local-0$" "$tmp/log.daemons" && ! grep -qv " local-0$" "$tmp/log.daemons"; then
-  pass "works on local-0 when local-1 is listed first"; else fail "daemon picked: $(cat "$tmp/log.daemons" 2>&1)"; fi
+# #2317 FR-005: with local-other listed first, the probe asks for providers and adds the project on local-prov,
+# the daemon of the pod it execs into.
+if grep -q "^list_providers local-prov$" "$tmp/log.daemons" && grep -q "^add_project local-prov$" "$tmp/log.daemons" && ! grep -qv " local-prov$" "$tmp/log.daemons"; then
+  pass "works on local-prov when local-other is listed first"; else fail "daemon picked: $(cat "$tmp/log.daemons" 2>&1)"; fi
 if grep -q "env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version" "$tmp/log" && ! grep "claude --version" "$tmp/log" | grep -q fake-bin; then
   pass "runs the real claude on the image's PATH"; else fail "version check: $(cat "$tmp/log")"; fi
 if grep -q -- "-- uptime$" "$tmp/log" && grep -q -- "-- jq --version$" "$tmp/log" && grep -q -- "-- mise --version$" "$tmp/log"; then
-  pass "runs uptime, jq --version and mise --version in daemon-0 (#2247)"; else fail "session tools: $(cat "$tmp/log")"; fi
+  pass "runs uptime, jq --version and mise --version in the daemon (#2247)"; else fail "session tools: $(cat "$tmp/log")"; fi
 if grep -q -- "tar -xC /tmp/preflight" "$tmp/log" && grep -q -- "-- bash .*/scripts/autopilot/preflight.sh$" "$tmp/log"; then
-  pass "copies the preflight into daemon-0 and runs it there, identity and gh lines tolerated (#2247)"; else fail "preflight run: $(cat "$tmp/log")"; fi
+  pass "copies the preflight into the daemon and runs it there, identity and gh lines tolerated (#2247)"; else fail "preflight run: $(cat "$tmp/log")"; fi
 rm_at="$(grep -n 'rm -f /tmp/fake-bin/claude' "$tmp/log" | head -n 1 | cut -d: -f1)"; plant_at="$(grep -n '^planted$' "$tmp/log" | head -n 1 | cut -d: -f1)"
 if [ -n "$rm_at" ] && [ -n "$plant_at" ] && [ "$rm_at" -lt "$plant_at" ]; then
   pass "clears a leftover stand-in first and plants the stand-in only after the real claude's session"
@@ -242,7 +242,7 @@ grep -q "worktree .* created on probe-work" "$tmp/o" && grep -q 'the real claude
 flow "fails naming the refused sign-in when the link is not redeemed (#1733)" "sign-in refused: POST http://127.0.0.1:" STUB_LINK_REFUSED=1
 flow "fails when a signed-out answer lacks sign_in_needed (#2205)" "the signed-out answer lacks sign_in_needed" STUB_NO_SIGN_IN=1
 flow "fails when a failed start carries no reason (#2205)" "a failed start carries no reason naming Codex" STUB_NO_START_FAILURE=1
-flow "fails when a daemon still knows the session after its restart (#2126 M9)" "a stateless daemon still knew the session after its restart" STUB_KEPT_SESSION=1
+flow "fails when a daemon lost the session after its restart (#2309)" "the session to come back after the restart did not happen" STUB_LOST_SESSION=1
 flow "fails when an agent's MCP create_worktree fails (BUG-2222)" "the MCP create_worktree failed" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":true,"structuredContent":{"error":{"message":"Couldn'"'"'t read issues: you'"'"'re not signed in to GitHub"}}}}'
 flow "fails when the worktree is not named from issue #7 (BUG-2222)" "the worktree from issue #7 is on" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"branch":"fix/7","directory":"fix-7"}}}'
 flow "fails when the issue was not read with the project's token (BUG-2222)" "the issue was not read from GitHub with the project's token" STUB_MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":""}]'
@@ -256,7 +256,7 @@ flow "fails when an agent-made session's git commit fails (#2255)" "in a session
 flow "fails when an agent-made session's git push fails (#2255)" "in a session an agent started over MCP, git push failed" STUB_MCP_PUSH="failed: could not read Username"
 flow "fails when the fake GitHub received no push from the agent-made session (#2255)" "the fake GitHub received no push of probe-mcp-pushed" STUB_PUSHES="${GOOD_PUSH%,\{*}]"
 flow "fails when the agent-made session's push carried another token (#2255)" "the MCP-started session's push reached the fake GitHub as" STUB_PUSHES="${GOOD_PUSH%fake-good-probe-push-token\"\}]}fake-good-other\"}]"
-grep -q "pod/micold-daemon-0 -c daemon -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 and finds the session gone (#2126 M9)" || fail "restart: $(cat "$tmp/log")"
+grep -q "pod/micold-probe1 -c daemon -- sh -eu -c kill 1" "$tmp/log" && pass "restarts the daemon and finds the session restored (#2309)" || fail "restart: $(cat "$tmp/log")"
 flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
 flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'
 flow "fails when the session's push fails" "the push from the session failed" STUB_PUSH_TEXT=$'fake-claude: push failed\r\n'

@@ -5,9 +5,9 @@
 // GitHub off) and a reading with nothing to read stop the refresh until the worktrees change.
 import { useEffect, useState } from "react";
 import { ApiError, type Project, type ReviewReading } from "@micold/protocol";
-import { useApi } from "../../api/ApiProvider";
+import { useApi } from "../../platform/api/ApiProvider";
 import type { MessageId } from "../../i18n/catalog";
-import { errorKeyOf } from "../session/errors";
+import { errorKeyOf } from "../../platform/api/errors";
 
 /** How often a shown project's review status is read again. */
 export const REVIEW_REFRESH_MS = 3 * 60_000;

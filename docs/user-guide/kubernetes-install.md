@@ -82,12 +82,39 @@ enrollment reply carries no link address.
 
 ### Daemons in pods of their own
 
-`daemons.mode=pod` (the default) runs the daemons as a StatefulSet `<release>-daemon` instead of sidecars: each pod
-has its own volume, the name `local-<ordinal>`, and dials `<release>-orchestrator-link` over mTLS.
-It needs `link.enabled`, `orchestrator.enroll.enabled`, `daemons.image` and a Secret
-(`daemons.enroll.tokenSecret`) with one enrollment token per pod, keys `token-0`, `token-1`, and the
-CA fingerprint in `daemons.enroll.caSha256`. The pod enrolls on its first start only. Deleting a
-pod leaves the others and the orchestrator running. `pod` is the default; `daemons.mode=sidecar` still selects the sidecars, until a later release removes them.
+The chart runs no fixed daemons. Each daemon is a pod the orchestrator provisions when you add it
+(see [Daemon templates](daemon-templates.md) and [Kubernetes daemons](kubernetes-daemons.md)): it
+has its own volume and dials `<release>-orchestrator-link` over mTLS. Provisioning needs
+`link.enabled`, `orchestrator.enroll.enabled` and `daemons.image` (a shell and git), or an `image`
+on every template. The values `daemons.mode`, `count`, `storage`, `enroll`, `demo`, `resources`,
+`seedImage`, `startGateMode`, `startGateMaxLoad` and `envByIndex` are gone; an upgrade that still
+sets one fails the values check.
+
+### Room for coordinators and workers
+
+A coordinator has one pod, and each of its workers one more
+([A pod for each worker](coordinators.md#a-pod-for-each-worker)). The chart's template gives them these limits, which are
+also what they request (a coordinator may use more CPU than that while its node has it free):
+
+| Pod | CPU | Memory | Volume |
+|---|---|---|---|
+| a coordinator | 1 | 2 GiB | 5 GiB |
+| a worker | 4 | 6 GiB | 5 GiB |
+
+| Workers at once, one coordinator | CPU | Memory |
+|---|---|---|
+| 1 | 5 | 8 GiB |
+| 3 | 13 | 20 GiB |
+| 6 | 25 | 38 GiB |
+| 9 (the default 10 places) | 37 | 56 GiB |
+
+The room must be there per node: a worker needs one node with 4 CPU and 6 GiB free. When there is less, starts wait and
+the board says so; nothing fails. For a smaller cluster lower `daemonTemplates.default.roles.worker`, or
+`daemonTemplates.default.maxInstances` to the number of pods that fit. A worker that builds large projects may need more
+memory: raise the limit, not the number. A `ResourceQuota` of the sessions namespace must cover the same sum, and the volumes.
+
+The Kanban limits of a project ([Board](coordinators.md#board)) say how many tasks may run at once; keep them at or below the
+workers that fit.
 
 ### Daemons you run yourself
 

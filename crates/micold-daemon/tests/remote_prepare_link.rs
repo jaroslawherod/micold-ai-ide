@@ -4,14 +4,14 @@
 //!
 //! Driven through `remote::prepare_link_at` on a temporary directory: the command itself resolves
 //! the pinned `/tmp/micold-<uid>`, and removing a live `orchestrator.sock` there would cut the link
-//! of a daemon on the machine running the suite. The `ssh_real_link` suite runs the command.
+//! of a daemon on the machine running the suite. Nothing runs the command end to end since the real-sshd suite went.
 
 // unix-only: `prepare-link` serves Unix remotes only (feature 489); the tests bind a Unix socket and read Unix modes.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
 
-use micold_daemon::remote::{prepare_link_at, prepare_link_command, prepare_link_report};
+use micold_daemon::fleet::remote::{prepare_link_at, prepare_link_command, prepare_link_report};
 
 fn mode(path: &std::path::Path) -> u32 {
     std::fs::symlink_metadata(path)
@@ -69,7 +69,7 @@ fn a_directory_with_a_loose_mode_is_refused_naming_it_and_nothing_is_removed() {
 
 #[test]
 fn the_command_takes_no_argument() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_micold-daemon-host"))
         .args(["remote", "prepare-link", "--extra"])
         .output()
         .unwrap();

@@ -15,18 +15,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::config_load::LoadedFile;
-use micold_daemon::config_watch::ConfigRuntime;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::config_load::LoadedFile;
+use micold_daemon::platform::config_watch::ConfigRuntime;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 /// `PATH` is process-global; this binary runs one test, so there is nothing else to race with.
@@ -96,7 +96,7 @@ fn catalog_with_ai_cli_session(
     // the `PATH` that yields replaces the one the test set, so a machine with a real `claude`
     // launched it instead of the stand-in.
     {
-        use micold_core::settings::{Settings, SettingsStore};
+        use micold_core::platform::settings::{Settings, SettingsStore};
         JsonFileSettingsStore::at(store_dir.join("settings.json"))
             .save(&Settings {
                 env_include_enabled: false,
@@ -141,7 +141,8 @@ fn configured_args_and_env_add_to_the_clis_own_launch_and_the_api_key_never_reac
         "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"codex\"\nargs = [\"--extra-flag\"]\napi_key_file = \"{}\"\nenv = {{ FOO = \"bar\" }}\n",
         key_file.display(),
     );
-    let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
+    let config =
+        micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
         path: PathBuf::from("test.toml"),
         config,
@@ -219,7 +220,8 @@ fn configured_token_file_reaches_claude_code_as_oauth_token_without_the_expiry_l
         "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\ntoken_file = \"{}\"\n",
         token_file.display(),
     );
-    let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
+    let config =
+        micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
         path: PathBuf::from("test.toml"),
         config,
@@ -286,7 +288,8 @@ fn a_disabled_cli_refuses_the_start_with_its_own_reason_not_not_on_path() {
     let state = DaemonState::new(catalog);
 
     let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"codex\"\nenabled = false\n";
-    let config = micold_core::daemon_config::parse(text, "test.toml").expect("a valid config");
+    let config =
+        micold_core::platform::daemon_config::parse(text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
         path: PathBuf::from("test.toml"),
         config,
@@ -343,7 +346,8 @@ fn a_configured_model_is_claude_codes_default_launch_model() {
     let state = DaemonState::new(catalog);
 
     let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\nmodel = \"opus\"\n";
-    let config = micold_core::daemon_config::parse(text, "test.toml").expect("a valid config");
+    let config =
+        micold_core::platform::daemon_config::parse(text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
         path: PathBuf::from("test.toml"),
         config,
@@ -414,7 +418,8 @@ fn a_delivered_claude_sign_in_seeds_claude_json_without_the_api_key() {
         "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\nsign_in_file = \"{}\"\n",
         sign_in.display(),
     );
-    let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
+    let config =
+        micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
         path: PathBuf::from("test.toml"),
         config,

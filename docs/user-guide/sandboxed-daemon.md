@@ -259,7 +259,7 @@ container's own log after the runtime's message, which is where a denied file sh
 
 A third runtime is a contained change, and deliberately so. In order:
 
-1. Add a `RuntimeKind` variant and a `crates/micold-core/src/sandbox/dialect/<name>.rs` beside the
+1. Add a `RuntimeKind` variant and a `crates/micold-core/src/fleet/sandbox/dialect/<name>.rs` beside the
    existing two.
 2. Declare its baseline capabilities, its probe commands, and the wording it uses for "not running"
    and "not permitted" — those phrase lists are per-runtime data, not a branch in the classifier.

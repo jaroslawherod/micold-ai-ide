@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { ClientPermissionMode, ProvisionedSummary, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { ChildRow, ClientPermissionMode, PrRow, TaskRow, CoordinatorView, ProjectBoard, ProjectRepositories, ProvisionedSummary, QuestionRow, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -40,6 +40,8 @@ export interface Project {
   clone?: ProjectClone;
   /** Its identity on the daemon, the key of the orchestrator's registry (#2277, FR-007); absent from an older orchestrator. */
   identity?: string;
+  /** The coordinator whose state area it is (#2778 D18): its own session's project, never shown in the project tree or Settings (#2460 FR-018); absent for a user project. */
+  coordinator?: string;
 }
 /** A worktree. */
 export interface Location {
@@ -68,6 +70,8 @@ export interface Session {
   effort?: string;
   /** Its model choice (#2344); absent for the CLI's default. */
   model?: string;
+  /** The AI CLI a structured session runs, by the id `listProviders` uses (#1737); absent for a terminal session. */
+  provider?: string;
   /** Its permission mode (#2206); absent for a terminal session. */
   permissionMode?: PermissionMode;
   /** The CLI fell back from Auto to Default when it launched (#2206 FR-009); absent means not. */
@@ -127,6 +131,20 @@ export interface Snapshot {
   sessions: Session[];
   /** Provisioned daemons (#1957); absent from an orchestrator that offers none. */
   provisioned?: ProvisionedSummary[];
+  /** Coordinators but `implicit`, by name (#2778, FR-001); never a daemon. */
+  coordinators?: CoordinatorView[];
+  /** Each registry project's repositories, keyed by identity (#2778, SC-014). */
+  projectRepositories?: ProjectRepositories[];
+  /** What holds on each registry project's board, keyed by `project` (#2814 FR-012); its items are `tasks`. */
+  projectBoards?: ProjectBoard[];
+  /** The coordinators' questions, oldest first, keyed by `request_id` (#2778 M3, FR-032). */
+  questions?: QuestionRow[];
+  /** The coordinators' children, keyed by `unit` (#2778 M4, FR-020); the client sorts them (`child.ts`). */
+  children?: ChildRow[];
+  /** The coordinators' queued tasks, each queue in position order, keyed by `id` (#2778 M5, FR-064). */
+  tasks?: TaskRow[];
+  /** The coordinators' PR monitors, keyed by `key` (`<project>/<repository>#<number>`; #2778 M6, FR-071). Read only. */
+  prs?: PrRow[];
 }
 
 export type Entity =
@@ -134,14 +152,28 @@ export type Entity =
   | { type: "project"; value: Project }
   | { type: "location"; value: Location }
   | { type: "session"; value: Session }
-  | { type: "provisioned"; value: ProvisionedSummary };
+  | { type: "provisioned"; value: ProvisionedSummary }
+  | { type: "coordinator"; value: CoordinatorView }
+  | { type: "project-repositories"; value: ProjectRepositories }
+  | { type: "project-board"; value: ProjectBoard }
+  | { type: "question"; value: QuestionRow }
+  | { type: "child"; value: ChildRow }
+  | { type: "task"; value: TaskRow }
+  | { type: "pr"; value: PrRow };
 
 export type EntityRef =
   | { type: "daemon"; id: DaemonId }
   | { type: "project"; id: ProjectId }
   | { type: "location"; id: LocationId }
   | { type: "session"; id: SessionId }
-  | { type: "provisioned"; id: string };
+  | { type: "provisioned"; id: string }
+  | { type: "coordinator"; id: string }
+  | { type: "project-repositories"; id: string }
+  | { type: "project-board"; id: string }
+  | { type: "question"; id: string }
+  | { type: "child"; id: string }
+  | { type: "task"; id: string }
+  | { type: "pr"; id: string };
 
 export type Change =
   | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }

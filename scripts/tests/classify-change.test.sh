@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives `scripts/classify-change.sh` over crafted diffs (feature 023).
+# Drives `scripts/ci/classify-change.sh` over crafted diffs (feature 023).
 #
 # Every case builds its own throwaway repository in a temp dir and deletes it afterwards, so the
 # suite touches nothing real and cases cannot leak into one another. The `.gitattributes` under
@@ -13,7 +13,7 @@
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-CLASSIFY="$ROOT/scripts/classify-change.sh"
+CLASSIFY="$ROOT/scripts/ci/classify-change.sh"
 ATTRS="$ROOT/.gitattributes"
 
 failures=0
@@ -219,8 +219,8 @@ pkg_case "workspace Cargo.toml"             true  Cargo.toml
 pkg_case "Cargo.lock"                       true  Cargo.lock
 pkg_case "release.yml"                      true  .github/workflows/release.yml
 pkg_case "LICENSE"                          true  LICENSE
-pkg_case "remote-daemon-bundle.sh"          true  scripts/remote-daemon-bundle.sh
-pkg_case "build-lock.sh"                    true  scripts/build-lock.sh
+pkg_case "remote-daemon-bundle.sh"          true  scripts/dev/remote-daemon-bundle.sh
+pkg_case "build-lock.sh"                    true  scripts/dev/build-lock.sh
 pkg_case "rust-toolchain.toml"              true  rust-toolchain.toml
 pkg_case ".cargo/config.toml"               true  .cargo/config.toml
 pkg_case "Rust source only"                 false crates/micold-core/src/a.rs
@@ -259,7 +259,7 @@ dr_case "daemon source"                  true  crates/micold-daemon/src/a.rs
 dr_case "daemon test"                    true  crates/micold-daemon/tests/sandbox_real_x.rs
 dr_case "daemon Cargo.toml"              true  crates/micold-daemon/Cargo.toml
 dr_case "core source"                    true  crates/micold-core/src/a.rs
-dr_case "core sandbox source"            true  crates/micold-core/src/sandbox/mod.rs
+dr_case "core sandbox source"            true  crates/micold-core/src/fleet/sandbox/mod.rs
 dr_case "core test"                      true  crates/micold-core/tests/sandbox_real_x.rs
 dr_case "workspace Cargo.toml"           true  Cargo.toml
 dr_case "Cargo.lock"                     true  Cargo.lock
@@ -306,10 +306,10 @@ kube_case() { # <name> <want> <path>
 }
 kube_case "chart template"               true  deploy/helm/micold/templates/deployment.yaml
 kube_case "chart values"                 true  deploy/helm/micold/values.yaml
-kube_case "orchestrator Dockerfile"      true  Dockerfile.orchestrator
-kube_case "kind harness"                 true  scripts/e2e-kind.sh
-kube_case "pinned kube tools"            true  scripts/install-kube-tools.sh
-kube_case "chart check"                  true  scripts/chart-check.sh
+kube_case "orchestrator Dockerfile"      true  packaging/orchestrator/Dockerfile
+kube_case "kind harness"                 true  scripts/e2e/e2e-kind.sh
+kube_case "pinned kube tools"            true  scripts/dev/install-kube-tools.sh
+kube_case "chart check"                  true  scripts/checks/chart-check.sh
 kube_case "chart conformance test"       true  scripts/tests/chart-conformance.test.sh
 kube_case "e2e crate source"             true  crates/micold-e2e/src/lib.rs
 kube_case "e2e crate test"               true  crates/micold-e2e/tests/link/main.rs
@@ -323,18 +323,19 @@ kube_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md
 kube_case "member manifest"              true  crates/micold-e2e/Cargo.toml
 kube_case "ci.yml itself"                true  .github/workflows/ci.yml
 # The local kind stack (#2071): every PR touching its chart, scripts or their tests runs the local shard of kube-prod-e2e.
-kube_case "local chart values"           true  deploy/helm/micold/ci/overlays/local.yaml
+kube_case "local chart values"           true  deploy/environments/local/micold.yaml
+kube_case "helmfile"                     true  deploy/helmfile.yaml.gotmpl
+kube_case "helmfile hook"                true  deploy/hooks/crds.sh
+kube_case "test fake"                    true  deploy/e2e/fake-idp/values.yaml
 kube_case "kind node config"             true  deploy/kind/local.yaml
-kube_case "local-stack entry"            true  scripts/local-stack.sh
-kube_case "local-stack kind mode"        true  scripts/local-stack-kind.sh
-kube_case "local-stack local shard"      true  scripts/e2e-kind-local.sh
-kube_case "e2e inventory registry"       true  scripts/e2e-inventory.txt
-kube_case "e2e daemons-online helper"    true  scripts/e2e-daemons-online.mjs
-kube_case "local-stack probe"            true  scripts/local-stack-probe.sh
-kube_case "local-stack session probe"    true  scripts/local-stack-session-probe.sh
+kube_case "local-stack entry"            true  scripts/local-stack/local-stack.sh
+kube_case "local-stack kind mode"        true  scripts/local-stack/local-stack-kind.sh
+kube_case "local-stack local shard"      true  scripts/e2e/e2e-kind-local.sh
+kube_case "e2e inventory registry"       true  scripts/e2e/e2e-inventory.txt
+kube_case "local-stack probe"            true  scripts/local-stack/local-stack-probe.sh
+kube_case "local-stack session probe"    true  scripts/local-stack/local-stack-session-probe.sh
 kube_case "chart-local test"             true  scripts/tests/chart-local.test.sh
 kube_case "local-stack kind test"        true  scripts/tests/local-stack-kind.test.sh
-kube_case "local-stack test"             true  scripts/tests/local-stack.test.sh
 kube_case "local-stack tools test"       true  scripts/tests/local-stack-tools.test.sh
 kube_case "local-stack docs test"        true  scripts/tests/local-stack-docs.test.sh
 kube_case "client UI source"             false crates/micold-client/src/ui/a.rs
@@ -428,7 +429,7 @@ rust_case "script"                       true  scripts/anything.sh
 rust_case "ci/flakes.yaml (triage data, #2716)" true ci/flakes.yaml
 rust_case "shell suite"                  true  scripts/tests/anything.test.sh
 rust_case "chart"                        true  deploy/helm/micold/values.yaml
-rust_case "Dockerfile"                   true  Dockerfile.web
+rust_case "Dockerfile"                   true  packaging/web/Dockerfile
 rust_case "packaging image"              true  packaging/basic/Containerfile
 rust_case "protocol package"             true  packages/protocol/src/index.ts
 rust_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md

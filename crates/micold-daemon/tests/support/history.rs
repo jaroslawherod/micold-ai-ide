@@ -11,15 +11,15 @@ use std::time::{Duration, Instant};
 #[path = "stand_in_build.rs"]
 pub mod stand_in_build;
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{AiCli, Session, SessionId, SessionLocation, TerminalMode};
-use micold_core::settings::FakeSettingsStore;
-use micold_core::store::FakeProjectStore;
-use micold_core::terminal_history::{HistorySnapshot, HistoryStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::history::capture;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::FakeSettingsStore;
+use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLocation, TerminalMode};
+use micold_core::sessions::terminal_history::{HistorySnapshot, HistoryStore};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::FakeProjectStore;
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::history::capture;
 
 pub const SEPARATOR: &str = "session restarted at";
 
@@ -146,7 +146,7 @@ pub fn fake_cli() {
         std::env::set_var("SHELL", "/bin/sh");
         assert!(AiCli::ClaudeCode
             .provider()
-            .is_available(&micold_core::provider::process_path()));
+            .is_available(&micold_core::sessions::provider::process_path()));
         dir
     });
 }
@@ -183,7 +183,7 @@ fn catalog_in(
     // A fixture session is not running: `Session::start_new` says `Starting`, which counts as live
     // beside its siblings (feature 776, FR-013).
     for session in &mut sessions {
-        session.lifecycle = micold_core::session::SessionLifecycle::Idle;
+        session.lifecycle = micold_core::sessions::session::SessionLifecycle::Idle;
     }
     let workspace = Workspace {
         projects: vec![Project::new(

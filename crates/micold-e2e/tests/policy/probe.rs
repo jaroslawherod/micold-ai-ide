@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use micold_e2e::cluster::Cluster;
+use micold_e2e::fleet::cluster::Cluster;
 
 /// A small image with `nc -z -w` and `httpd`; the cluster pulls it (the job has network).
 const IMAGE: &str = "docker.io/library/busybox:1.37.0";

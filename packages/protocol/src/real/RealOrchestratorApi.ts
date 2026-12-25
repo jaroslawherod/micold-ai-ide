@@ -8,6 +8,17 @@ import {
   callerRoleOf,
   type ApiErrorCode,
   type BranchRow,
+  type ChildRow,
+  type CoordinatorRemoveResult,
+  type WorkerDiscardResult,
+  type TaskPlan,
+  type DecidedHead, type TaskDecision, type TaskRow, type FirstRoom,
+  type PrRow,
+  type CoordinatorRow,
+  type QuestionAnswer,
+  type QuestionRow,
+  type CoordinatorView,
+  type ProjectWarning,
   type PendingConfirmation,
   type ChangeList,
   type PrChangeList,
@@ -84,6 +95,7 @@ import {
   type SetupEvent,
   type SetupHandle,
   type SetupRun,
+  type ReportedModel,
   type TranscriptEvent,
   type TranscriptHandle,
   type Transport,
@@ -320,13 +332,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.rows;
   }
 
-  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode } = {}): Promise<SessionId> {
+  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode; model?: string } = {}): Promise<SessionId> {
     const body = { type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind };
     const prompt = options.prompt?.trim() ? { prompt: options.prompt } : {};
     const mode = options.permissionMode ? { permission_mode: options.permissionMode } : {};
+    const model = options.model ? { model: options.model } : {};
     // Absent `structured` lets the daemon decide: structured for Claude Code (#2225 FR-003).
     const structured = options.structured === undefined ? {} : { structured: options.structured };
-    const reply = await this.request({ ...body, ...structured, ...prompt, ...mode });
+    const reply = await this.request({ ...body, ...structured, ...prompt, ...mode, ...model });
     if (reply.type !== "session_created") throw new ApiError("internal");
     return sessionId(reply.session);
   }
@@ -634,7 +647,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   async removeProvisionedDaemon(daemon: string, confirm?: boolean): Promise<ProvisionRemoveResult> {
     const reply = await this.request({ type: "remove_provisioned_daemon", daemon, ...(confirm !== undefined ? { confirm } : {}) });
     if (reply.type === "removed") return { outcome: "removed", leftovers: reply.leftovers };
-    if (reply.type === "confirmation_required") return { outcome: "confirmation_required", willDelete: reply.will_delete ?? [] };
+    if (reply.type === "confirmation_required") return { outcome: "confirmation_required", willDelete: reply.will_delete ?? [], ...(reply.unsaved ? { unsaved: reply.unsaved } : {}) };
     throw new ApiError("internal");
   }
 
@@ -1032,6 +1045,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.jira !== undefined) wire.jira = jiraToWire(patch.jira);
     if (patch.defaultPrompt !== undefined) wire.default_prompt = patch.defaultPrompt;
     if (patch.tracker !== undefined) wire.tracker = patch.tracker;
+    if (patch.kanban !== undefined) wire.kanban = patch.kanban;
+    if (patch.requireApproval !== undefined) wire.require_approval = patch.requireApproval;
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
@@ -1048,6 +1063,169 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]> {
     return this.registry({ type: "delete_project", project, remove_credentials: [...removeCredentials] });
+  }
+
+  async addProjectRepository(project: string, url: string, defaultBranch?: string): Promise<RegistryProjectEntry[]> {
+    return this.registry({ type: "add_project_repository", project, url, ...(defaultBranch ? { default_branch: defaultBranch } : {}) });
+  }
+
+  async removeProjectRepository(project: string, repository: string): Promise<RegistryProjectEntry[]> {
+    return this.registry({ type: "remove_project_repository", project, repository });
+  }
+
+  async setProjectHarness(project: string, repository: string): Promise<RegistryProjectEntry[]> {
+    return this.registry({ type: "set_project_harness", project, repository });
+  }
+
+  async listProjectWarnings(project: string): Promise<ProjectWarning[]> {
+    const reply = await this.request({ type: "list_project_warnings", project });
+    if (reply.type !== "project_warnings") throw new ApiError("internal");
+    return reply.warnings;
+  }
+
+  async listCoordinators(): Promise<CoordinatorView[]> {
+    const reply = await this.request({ type: "list_coordinators" });
+    if (reply.type !== "coordinators") throw new ApiError("internal");
+    return reply.coordinators;
+  }
+
+  async createCoordinator(name: string, projects: string[]): Promise<CoordinatorRow> {
+    return this.coordinatorRow({ type: "create_coordinator", name, projects: [...projects] });
+  }
+
+  async setCoordinatorProjects(coordinator: string, projects: string[]): Promise<CoordinatorRow> {
+    return this.coordinatorRow({ type: "set_coordinator_projects", coordinator, projects: [...projects] });
+  }
+
+  async startCoordinatorSession(coordinator: string, daemon?: string): Promise<void> {
+    return this.coordinatorRuntime({ type: "start_coordinator_session", coordinator, ...(daemon ? { daemon } : {}) });
+  }
+
+  async startCoordinator(coordinator: string): Promise<void> {
+    return this.coordinatorRuntime({ type: "start_coordinator", coordinator });
+  }
+
+  async removeCoordinator(coordinator: string, acceptLoss: string[] = []): Promise<CoordinatorRemoveResult> {
+    const reply = await this.request({ type: "remove_coordinator", coordinator, accept_loss: acceptLoss });
+    if (reply.type === "coordinator_runtime") return { outcome: "removed" };
+    if (reply.type === "loss_confirmation") return { outcome: "loss", workers: reply.workers };
+    throw new ApiError("internal");
+  }
+
+  async discardWorkerPod(unit: string, seen: string): Promise<WorkerDiscardResult> {
+    const reply = await this.request({ type: "discard_worker_pod", unit, seen });
+    if (reply.type === "ok") return { outcome: "discarded" };
+    if (reply.type === "loss_confirmation") return { outcome: "loss", workers: reply.workers };
+    throw new ApiError("internal");
+  }
+
+  async startWorkerSession(unit: string): Promise<void> {
+    const reply = await this.request({ type: "start_worker_session", unit });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async listChildren(coordinator: string): Promise<ChildRow[]> {
+    const out: ChildRow[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const reply = await this.request({ type: "list_children", coordinator, ...(cursor ? { cursor } : {}) });
+      if (reply.type !== "children") throw new ApiError("internal");
+      out.push(...reply.children);
+      if (!reply.next) return out;
+      cursor = reply.next;
+    }
+  }
+
+  async listQueue(coordinator: string): Promise<TaskRow[]> {
+    const reply = await this.request({ type: "list_queue", coordinator });
+    if (reply.type !== "queue") throw new ApiError("internal");
+    return reply.tasks;
+  }
+
+  async listPrs(coordinator: string): Promise<PrRow[]> {
+    const reply = await this.request({ type: "list_prs", coordinator });
+    if (reply.type !== "prs") throw new ApiError("internal");
+    return reply.prs;
+  }
+
+  async getTaskPlan(task: string): Promise<TaskPlan> {
+    const reply = await this.request({ type: "get_task_plan", task });
+    if (reply.type !== "task_plan") throw new ApiError("internal");
+    return { body: reply.body, recordedAt: reply.recorded_at };
+  }
+
+  async reorderQueueTask(task: string, position: number): Promise<TaskRow> {
+    return this.taskRow({ type: "reorder_queue_task", task, position });
+  }
+
+  async cancelQueueTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "cancel_queue_task", task });
+  }
+
+  async holdTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "hold_task", task });
+  }
+
+  async resumeTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "resume_task", task });
+  }
+
+  async getFirstRoom(task: string): Promise<FirstRoom> {
+    const reply = await this.request({ type: "get_first_room", task });
+    if (reply.type !== "first_room") throw new ApiError("internal");
+    return reply.room;
+  }
+
+  async runTaskFirst(task: string, hold: string[]): Promise<TaskRow> {
+    return this.taskRow({ type: "run_task_first", task, hold });
+  }
+
+  async clearTaskFirst(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "clear_task_first", task });
+  }
+
+  async removeTaskDependency(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "remove_task_dependency", task });
+  }
+
+  async decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow> {
+    return this.taskRow({ type: "decide_task", task, decision, heads, ...(note === undefined ? {} : { note }) });
+  }
+
+  async retryMerge(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "retry_merge", task });
+  }
+
+  private async taskRow(ask: Record<string, unknown>): Promise<TaskRow> {
+    const reply = await this.request(ask);
+    if (reply.type !== "task") throw new ApiError("internal");
+    return reply.task;
+  }
+
+  async answerQuestion(requestId: string, answer: QuestionAnswer): Promise<QuestionRow> {
+    return this.questionRow({ type: "answer_question", request_id: requestId, ...answer });
+  }
+
+  async dismissQuestion(requestId: string): Promise<QuestionRow> {
+    return this.questionRow({ type: "dismiss_question", request_id: requestId });
+  }
+
+  private async questionRow(ask: Record<string, unknown>): Promise<QuestionRow> {
+    const reply = await this.request(ask);
+    if (reply.type !== "question") throw new ApiError("internal");
+    return reply.question;
+  }
+
+  private async coordinatorRow(ask: Record<string, unknown>): Promise<CoordinatorRow> {
+    const reply = await this.request(ask);
+    if (reply.type !== "coordinator") throw new ApiError("internal");
+    return reply.coordinator;
+  }
+
+  /** A runtime request: its answer is the built runtime view, which can name a pod, so it is dropped; the feed carries the daemon-free state (#2778, FR-007). */
+  private async coordinatorRuntime(ask: Record<string, unknown>): Promise<void> {
+    const reply = await this.request(ask);
+    if (reply.type !== "coordinator_runtime") throw new ApiError("internal");
   }
 
   private async registry(ask: Record<string, unknown>): Promise<RegistryProjectEntry[]> {
@@ -1227,9 +1405,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
         if (typeof message.id === "number" && this.transcripts.get(message.session) !== opener) return;
         const current = this.transcripts.get(message.session);
         if (current) current.raw = message.raw ?? false;
-        this.toTranscript(message.session, message.prompts?.length ? { type: "opened", entries: message.entries, prompts: message.prompts } : { type: "opened", entries: message.entries });
+        this.toTranscript(message.session, {
+          type: "opened",
+          entries: message.entries,
+          ...(message.prompts?.length ? { prompts: message.prompts } : {}),
+          ...(message.models?.length ? { models: message.models.map(reportedModel) } : {}),
+          ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}),
+        });
         return;
       }
+      case "transcript_models":
+        if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
+        this.toTranscript(message.session, { type: "models", models: (message.models ?? []).map(reportedModel), ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}) });
+        return;
       case "transcript_entries":
         if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "entries", entries: message.entries });
@@ -1263,8 +1451,22 @@ export class RealOrchestratorApi implements OrchestratorApi {
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
             retained: c.retained ?? false,
+            ...(c.target_dir != null ? { targetDir: c.target_dir } : {}),
+            ...(c.parent != null
+              ? { parent: c.parent.kind === "worktree" ? { kind: "worktree" as const, name: c.parent.name, dirName: c.parent.dir_name } : { kind: "project_root" as const } }
+              : {}),
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
+            ...(c.issue != null
+              ? {
+                  issue: {
+                    repository: c.issue.repository,
+                    title: c.issue.title,
+                    body: c.issue.body,
+                    ...(c.issue.number != null ? { number: c.issue.number } : {}),
+                  },
+                }
+              : {}),
           })),
         );
         return;
@@ -1528,6 +1730,7 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
     tracker: row.tracker ?? null,
     jiraTokenSaved: row.jira_token_saved ?? false,
     placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
+    repositories: (row.repositories ?? []).map((r) => ({ id: r.id, label: r.label, url: r.url ?? null, defaultBranch: r.default_branch ?? null, harness: r.harness })),
   };
 }
 
@@ -1600,4 +1803,9 @@ function startupScriptFromWire(reply: Wire.ServerMessage): DaemonStartupScript {
     out.script = script;
   }
   return out;
+}
+
+/** A listed model as the client holds it (#1737). */
+function reportedModel(m: { value: string; display_name?: string | null; description?: string | null }): ReportedModel {
+  return { value: m.value, ...(m.display_name ? { displayName: m.display_name } : {}), ...(m.description ? { description: m.description } : {}) };
 }

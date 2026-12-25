@@ -92,61 +92,6 @@ hostPath:
 {{- end -}}
 
 {{/*
-Where daemon <i>'s directory (daemon.toml, catalog, clones) is inside its containers. On the
-persistent claim it is `daemon-<i>` under the whole data volume mounted at /var/lib/micold-daemons,
-created by the seed init container (a subPath mount would be root-owned and unwritable by UID 65532).
-Otherwise a volume of its own at /var/lib/micold-daemon.
-*/}}
-{{- define "micold.daemonDir" -}}
-{{- if include "micold.persistent" (index . 0) -}}{{ printf "/var/lib/micold-daemons/daemon-%d" (int (index . 1)) }}{{- else -}}/var/lib/micold-daemon{{- end -}}
-{{- end -}}
-
-{{/* The volumeMount of daemon <i>'s directory, for its seed init container and its sidecar. */}}
-{{- define "micold.daemonMount" -}}
-{{- if include "micold.persistent" (index . 0) -}}
-- name: data
-  mountPath: /var/lib/micold-daemons
-{{- else -}}
-- name: daemon-{{ index . 1 }}
-  mountPath: /var/lib/micold-daemon
-{{- end -}}
-{{- end -}}
-
-{{/*
-#2456: how the daemons run. `pod` (the default, #2492) runs each in a StatefulSet pod of its own, dialling the link Service over mTLS; `sidecar` puts `daemons.count` of them in the orchestrator
-pod beside its socket. The number of sidecars: 0 in `pod` mode.
-*/}}
-{{- define "micold.sidecarCount" -}}
-{{- if eq .Values.daemons.mode "pod" -}}0{{- else -}}{{ .Values.daemons.count }}{{- end -}}
-{{- end -}}
-
-{{/* Fails the render when `daemons.mode` is not usable. Included by the daemon StatefulSet. */}}
-{{- define "micold.daemonPodChecks" -}}
-{{- if not (has .Values.daemons.mode (list "sidecar" "pod")) -}}
-{{- fail (printf "daemons.mode=%s is not supported: use sidecar or pod" .Values.daemons.mode) -}}
-{{- end -}}
-{{- if eq .Values.daemons.mode "pod" -}}
-{{- if gt (int .Values.daemons.count) 0 -}}
-{{- if not .Values.link.enabled -}}
-{{- fail "daemons.mode=pod needs link.enabled=true: the daemon pods dial the orchestrator's link Service over mTLS" -}}
-{{- end -}}
-{{- if not .Values.orchestrator.enroll.enabled -}}
-{{- fail "daemons.mode=pod needs orchestrator.enroll.enabled=true: the daemon pods get their client certificate from the enrollment listener" -}}
-{{- end -}}
-{{- if not .Values.daemons.enroll.tokenSecret -}}
-{{- fail "daemons.mode=pod needs daemons.enroll.tokenSecret: a Secret with one enrollment token per daemon, key token-<ordinal>" -}}
-{{- end -}}
-{{- if not .Values.daemons.enroll.caSha256 -}}
-{{- fail "daemons.mode=pod needs daemons.enroll.caSha256: the SHA-256 of the orchestrator CA certificate the daemons pin" -}}
-{{- end -}}
-{{- if not .Values.daemons.image -}}
-{{- fail "daemons.mode=pod needs daemons.image: the enroll init container needs a shell, which the orchestrator image does not have (Dockerfile.orchestrator --target daemon)" -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 The pod security context every component uses (US1-1). Not a value: it cannot be weakened, except
 by the test-only seeded breakage `testing.breakage=user` (root), which the e2e suite must catch.
 */}}
@@ -185,15 +130,19 @@ capabilities:
 {{/*
 Whether the orchestrator gets a daemon.toml (`--config`): for state.mode=postgres ([database]), an
 [auth] table (#1733 M2, or a signing key file, #1740), the link listener (#1740 [link_listener]) or
-a [limits] value other than the built-in default (#1742; the defaults need no file). Non-empty text
-means yes.
+a [limits] (#1742) or [kanban] (#2814) value other than the built-in default (the defaults need no
+file). Non-empty text means yes.
 */}}
 {{- define "micold.orchestratorConfig" -}}
 {{- $rate := dig "limits" "sessionRequestsPerSecond" 20 .Values.orchestrator | toString -}}
 {{- $burst := dig "limits" "sessionRequestBurst" 100 .Values.orchestrator | toString -}}
 {{- $upgrades := dig "limits" "upgradesPerMinute" 60 .Values.orchestrator | toString -}}
 {{- $linkBytes := dig "limits" "linkBytesPerSecond" 33554432 .Values.orchestrator | int64 | toString -}}
-{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled (ne $rate "20") (ne $burst "100") (ne $upgrades "60") (ne $linkBytes "33554432") -}}yes{{- end -}}
+{{- $k := .Values.orchestrator.kanban | default dict -}}
+{{- $l := $k.limits | default dict -}}
+{{- $r := $k.rules | default dict -}}
+{{- $kanban := printf "%d %d %d %d %d %d %d %d %s %t" (dig "globalCap" 8 $k | int) (dig "plan" 3 $l | int) (dig "implement" 2 $l | int) (dig "ci" 6 $l | int) (dig "reviewShip" 10 $l | int) (dig "maxCiBounces" 3 $r | int) (dig "returnOverflow" 1 $r | int) (dig "reviewReminderHours" 24 $r | int) (dig "fastPathLabel" "fast-path" $r) (dig "noChecksGreen" false $r) -}}
+{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled (ne $rate "20") (ne $burst "100") (ne $upgrades "60") (ne $linkBytes "33554432") (ne $kanban "8 3 2 6 10 3 1 24 fast-path false") -}}yes{{- end -}}
 {{- end }}
 
 {{/*
@@ -340,7 +289,7 @@ provisioner.backend=crd needs orchestrator.ca.secret or listener.caSecret: the l
 {{- else if not .Values.daemons.image -}}
 {{- range $name, $t := .Values.daemonTemplates -}}
 {{- if not $t.image -}}
-provisioner.backend=crd needs daemons.image or daemonTemplates.{{ $name }}.image: the daemon pod's enroll step and the daemon need a shell and git, which the orchestrator image does not have (Dockerfile.orchestrator --target daemon)
+provisioner.backend=crd needs daemons.image or daemonTemplates.{{ $name }}.image: the daemon pod's enroll step and the daemon need a shell and git, which the orchestrator image does not have (packaging/orchestrator/Dockerfile --target daemon)
 {{- break -}}
 {{- end -}}
 {{- end -}}
@@ -387,3 +336,15 @@ fails the render on the first unmet one; false is off (SC-004). An unknown backe
 {{- define "micold.provisionAdvertiseUrl" -}}
 {{- default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl -}}
 {{- end }}
+
+{{/* BUG-2925: what orchestrator.api.nodePort and web.service.nodePort do not go with. */}}
+{{- define "micold.nodePortChecks" -}}
+{{- $api := .Values.orchestrator.api -}}
+{{- if $api.nodePort -}}
+{{- if not $api.enabled -}}{{- fail "orchestrator.api.nodePort needs orchestrator.api.enabled" -}}{{- end -}}
+{{- if $api.bindAll -}}{{- fail "orchestrator.api.nodePort does not go with orchestrator.api.bindAll: the API is already on every pod address" -}}{{- end -}}
+{{- end -}}
+{{- if and .Values.networkPolicy.enabled (or $api.nodePort (and .Values.web.enabled .Values.web.service.nodePort)) -}}
+{{- fail "orchestrator.api.nodePort and web.service.nodePort do not go with networkPolicy.enabled: the policies do not admit the node's traffic" -}}
+{{- end -}}
+{{- end -}}

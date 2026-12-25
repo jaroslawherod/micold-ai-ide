@@ -5,15 +5,31 @@ import type { Change, Snapshot } from "./types";
 /** A row's identity: `daemon/project/location` for a location, `.../session` for a session. */
 export type RowKey = string;
 
-type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned">;
+type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators" | "projectRepositories" | "projectBoards" | "questions" | "children" | "tasks" | "prs">;
 type ListName = keyof Lists;
 
-const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned", ListName> = {
+const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator" | "project-repositories" | "project-board" | "question" | "child" | "task" | "pr", ListName> = {
   daemon: "daemons",
   project: "projects",
   location: "locations",
   session: "sessions",
   provisioned: "provisioned",
+  coordinator: "coordinators",
+  "project-repositories": "projectRepositories",
+  "project-board": "projectBoards",
+  question: "questions",
+  child: "children",
+  task: "tasks",
+  pr: "prs",
+};
+
+/** A row's key in its list: `request_id` for a question (#2778 M3), `unit` for a child (M4), `key` for a PR (M6), `project` for a project's board (#2814), else `id`. */
+export const keyOf = (row: object): string => {
+  const r = row as { id?: string; request_id?: string; unit?: string; key?: string; number?: number; project?: string };
+  if (r.request_id !== undefined) return r.request_id;
+  if (r.key !== undefined && r.number !== undefined && r.id === undefined) return r.key;
+  if (r.unit !== undefined && r.id === undefined) return r.unit;
+  return r.id ?? r.project ?? "";
 };
 
 function patch<T extends { id: string }>(list: T[], id: string, edit: (old: T) => T): T[] {
@@ -35,13 +51,13 @@ function applyOne(snap: Snapshot, change: Change): Snapshot {
       return next;
     case "upsert": {
       const name = LIST[change.entity.type];
-      const list = (snap[name] ?? []) as { id: string }[];
+      const list = (snap[name] ?? []) as object[];
       const value = change.entity.value;
-      const at = list.findIndex((x) => x.id === value.id);
+      const at = list.findIndex((x) => keyOf(x) === keyOf(value));
       const out = [...list];
       if (at >= 0) out[at] = value;
       else {
-        const after = list.findIndex((x) => x.id === change.afterKey);
+        const after = list.findIndex((x) => keyOf(x) === change.afterKey);
         out.splice(after >= 0 ? after + 1 : list.length, 0, value);
       }
       (next as unknown as Record<ListName, unknown>)[name] = out;
@@ -50,7 +66,7 @@ function applyOne(snap: Snapshot, change: Change): Snapshot {
     case "remove": {
       const name = LIST[change.entity.type];
       const id = change.entity.id;
-      (next as unknown as Record<ListName, unknown>)[name] = ((snap[name] ?? []) as { id: string }[]).filter((x) => x.id !== id);
+      (next as unknown as Record<ListName, unknown>)[name] = ((snap[name] ?? []) as object[]).filter((x) => keyOf(x) !== id);
       return next;
     }
   }
@@ -67,6 +83,15 @@ export function applyChanges(snap: Snapshot, changes: readonly Change[]): Snapsh
     .reduce((acc, c) => (c.seq > acc.seq ? applyOne(acc, c) : acc), snap);
 }
 
+/**
+ * The projects the user owns: a coordinator's state area is left out (#2460 FR-018). It stays in the
+ * snapshot so the coordinator's page finds its session (#2778 D18), but no project tree, list or
+ * Settings shows it.
+ */
+export function userProjects<P extends { coordinator?: string }>(projects: readonly P[]): P[] {
+  return projects.filter((p) => !p.coordinator);
+}
+
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
   for (const item of items) out.set(key(item), [...(out.get(key(item)) ?? []), item]);
@@ -79,7 +104,7 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, 
  * absent are not displayed and get no key. The client's sidebar tree follows the same order.
  */
 export function rowKeys(snap: Snapshot): RowKey[] {
-  const projectsOf = groupBy(snap.projects, (p) => p.daemonId);
+  const projectsOf = groupBy(userProjects(snap.projects), (p) => p.daemonId);
   const locationsOf = groupBy(snap.locations, (l) => l.projectId);
   const sessionsOf = groupBy(snap.sessions, (s) => s.locationId);
   const keys: RowKey[] = [];

@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::json;
 
 use crate::relay::{binding_files, default_location, session_environments, start_session, Ending};
@@ -22,7 +22,7 @@ const REPLACED: &str = "fake-good-initech-replaced-5555555555";
 const URL: &str = "https://github.com/initech/core";
 
 /// Declares a token for `initech` and returns the token list.
-fn add(ws: &mut micold_e2e::ws::Ws, name: &str, value: &str) -> serde_json::Value {
+fn add(ws: &mut micold_e2e::platform::ws::Ws, name: &str, value: &str) -> serde_json::Value {
     ok(
         ws.ask(json!({"type":"add_github_token","name":name,"value":value,"owner":"initech"}))
             .expect("add_github_token"),

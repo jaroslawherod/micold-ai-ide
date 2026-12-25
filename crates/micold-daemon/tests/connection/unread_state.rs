@@ -9,11 +9,11 @@
 //! per simulated window, all sharing one `DaemonState` on a real `JsonFileStore`.
 
 use futures_util::SinkExt;
-use micold_core::depth::{Depth, Standing};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg};
-use micold_core::session::{AiCli, SessionId};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg};
+use micold_core::sessions::session::{AiCli, SessionId};
+use micold_core::workspaces::depth::{Depth, Standing};
+use micold_daemon::platform::state::DaemonState;
 
 use crate::attention;
 use attention::{
@@ -33,7 +33,7 @@ impl Service {
                 "",
                 AiCli::ClaudeCode,
                 Some(false),
-                micold_core::occupancy::Additional::No,
+                micold_core::sessions::occupancy::Additional::No,
                 Standing::worker(Depth(0)),
             )
             .expect("the session is created");
@@ -384,7 +384,11 @@ async fn stopping_the_service_writes_an_unsaved_event_and_a_read() {
     assert!(!service.unread(a), "precondition: a was read");
     assert!(service.unread(b), "precondition: b is unread");
 
-    micold_daemon::server::unwind(&service.state, micold_daemon::idle::StopReason::Requested).await;
+    micold_daemon::platform::server::unwind(
+        &service.state,
+        micold_daemon::platform::idle::StopReason::Requested,
+    )
+    .await;
 
     let stored = state_on(service.store.path()).catalog_snapshot();
     assert!(

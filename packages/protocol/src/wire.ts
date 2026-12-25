@@ -21,7 +21,7 @@ import {
 const status = (s: Wire.DaemonStatus): DaemonStatus => (s === "needs_update" ? "needs-update" : s);
 
 const daemon = (d: Wire.Daemon): Daemon => ({ id: daemonId(d.id), name: d.name, status: status(d.status) });
-const project = (p: Wire.Project): Project => ({ id: projectId(p.id), daemonId: daemonId(p.daemon_id), name: p.name, ...(p.clone ? { clone: p.clone } : {}), ...(p.identity ? { identity: p.identity } : {}) });
+const project = (p: Wire.Project): Project => ({ id: projectId(p.id), daemonId: daemonId(p.daemon_id), name: p.name, ...(p.clone ? { clone: p.clone } : {}), ...(p.identity ? { identity: p.identity } : {}), ...(p.coordinator ? { coordinator: p.coordinator } : {}) });
 const location = (l: Wire.Location): Location => ({
   id: locationId(l.id),
   projectId: projectId(l.project_id),
@@ -41,6 +41,7 @@ const session = (s: Wire.Session): Session => ({
   ...(s.display_name ? { displayName: s.display_name } : {}),
   ...(s.effort ? { effort: s.effort } : {}),
   ...(s.model ? { model: s.model } : {}),
+  ...(s.provider ? { provider: s.provider } : {}),
   ...(s.permission_mode ? { permissionMode: s.permission_mode } : {}),
   ...(s.auto_unavailable ? { autoUnavailable: true } : {}),
   ...(s.lost_to_oom ? { lostToOom: true } : {}),
@@ -64,6 +65,20 @@ function entity(e: Wire.Entity): Entity {
       return { type: "session", value: session(e.value) };
     case "provisioned":
       return { type: "provisioned", value: e.value };
+    case "coordinator":
+      return { type: "coordinator", value: e.value };
+    case "project_repositories":
+      return { type: "project-repositories", value: e.value };
+    case "project_board":
+      return { type: "project-board", value: e.value };
+    case "question":
+      return { type: "question", value: e.value };
+    case "child":
+      return { type: "child", value: e.value };
+    case "task":
+      return { type: "task", value: e.value };
+    case "pr":
+      return { type: "pr", value: e.value };
   }
 }
 
@@ -79,6 +94,20 @@ function entityRef(e: Wire.EntityRef): EntityRef {
       return { type: "session", id: sessionId(e.id) };
     case "provisioned":
       return { type: "provisioned", id: e.id };
+    case "coordinator":
+      return { type: "coordinator", id: e.id };
+    case "project_repositories":
+      return { type: "project-repositories", id: e.id };
+    case "project_board":
+      return { type: "project-board", id: e.id };
+    case "question":
+      return { type: "question", id: e.id };
+    case "child":
+      return { type: "child", id: e.id };
+    case "task":
+      return { type: "task", id: e.id };
+    case "pr":
+      return { type: "pr", id: e.id };
   }
 }
 
@@ -91,6 +120,13 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     locations: s.locations.map(location),
     sessions: s.sessions.map(session),
     ...(s.provisioned?.length ? { provisioned: s.provisioned } : {}),
+    ...(s.coordinators?.length ? { coordinators: s.coordinators } : {}),
+    ...(s.project_repositories?.length ? { projectRepositories: s.project_repositories } : {}),
+    ...(s.project_boards?.length ? { projectBoards: s.project_boards } : {}),
+    ...(s.questions?.length ? { questions: s.questions } : {}),
+    ...(s.children?.length ? { children: s.children } : {}),
+    ...(s.tasks?.length ? { tasks: s.tasks } : {}),
+    ...(s.prs?.length ? { prs: s.prs } : {}),
   };
 }
 

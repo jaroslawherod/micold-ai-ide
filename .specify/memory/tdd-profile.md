@@ -6,32 +6,32 @@ stacks:
   rust:
     cwd: . # workspace root; every command below is run from here
     runner: cargo test (libtest)
-    single: 'scripts/build-lock.sh cargo test --test {file} {name} -- --exact'
-    file: scripts/build-lock.sh cargo test --test {file}
-    suite: scripts/build-lock.sh cargo test --workspace # `mise run test`, matches CI
-    fast_subset: scripts/build-lock.sh cargo test -p micold-core --all-targets # `mise run test-core`
+    single: 'scripts/dev/build-lock.sh cargo test --test {file} {name} -- --exact'
+    file: scripts/dev/build-lock.sh cargo test --test {file}
+    suite: scripts/dev/build-lock.sh cargo test --workspace # `mise run test`, matches CI
+    fast_subset: scripts/dev/build-lock.sh cargo test -p micold-core --all-targets # `mise run test-core`
     watch: null # no cargo-watch, no bacon
-    coverage: 'mise run coverage-diff' # cargo-llvm-cov nextest on core + daemon, then scripts/diff-coverage.py on the changed lines (#1931); `BASE=<ref>` overrides origin/main
-    mutation: 'mise run mutants-diff' # cargo mutants --in-diff on the branch diff, scoped by scripts/guardrails-scope.conf (#1931); minutes, opt-in
-    acceptance: 'scripts/build-lock.sh cargo test -p micold-core --features sandbox-real-runtime sandbox_real_ -- --test-threads=1'
+    coverage: 'mise run coverage-diff' # cargo-llvm-cov nextest on core + daemon, then scripts/ci/diff-coverage.py on the changed lines (#1931); `BASE=<ref>` overrides origin/main
+    mutation: 'mise run mutants-diff' # cargo mutants --in-diff on the branch diff, scoped by scripts/ci/guardrails-scope.conf (#1931); minutes, opt-in
+    acceptance: 'scripts/dev/build-lock.sh cargo test -p micold-core --features sandbox-real-runtime sandbox_real_ -- --test-threads=1'
     property: null # no proptest, no quickcheck in Cargo.lock
     approval: homegrown env-gated snapshots (UPDATE_LAYOUT_SNAPSHOT, UPDATE_STYLE_SNAPSHOT)
     contract: null
     test_glob: "crates/*/tests/*.rs" # plus `#[cfg(test)] mod` blocks inside crates/*/src/**.rs
     exemplar: # one per test kind, each opened and confirmed
-      unit_src: crates/micold-core/src/git.rs # `#[cfg(test)] mod failure_message_tests`, line 409
+      unit_src: crates/micold-core/src/workspaces/git.rs # `#[cfg(test)] mod failure_message_tests`, line 409
       unit: crates/micold-core/tests/workspace_lookup.rs
-      acceptance: crates/micold-daemon/tests/sandbox_real_session_start.rs
+      acceptance: crates/micold-core/tests/sandbox_real_basic_image.rs
     helpers: # reuse these instead of hand-rolling doubles or scaffolding
       - crates/micold-core/tests/support/mod.rs
       - crates/micold-daemon/tests/support/mod.rs
-      - crates/micold-core/src/fs_scan.rs # FakeFolderScanner
-      - crates/micold-core/src/git.rs # FakeGit*
-      - crates/micold-core/src/store.rs # Fake store
-      - crates/micold-core/src/terminal.rs # Fake terminal
-      - crates/micold-core/src/provider.rs
-      - crates/micold-core/src/settings.rs
-      - crates/micold-core/src/env_include.rs
+      - crates/micold-core/src/workspaces/fs_scan.rs # FakeFolderScanner
+      - crates/micold-core/src/workspaces/git.rs # FakeGit*
+      - crates/micold-core/src/workspaces/store.rs # Fake store
+      - crates/micold-core/src/sessions/terminal.rs # Fake terminal
+      - crates/micold-core/src/sessions/provider.rs
+      - crates/micold-core/src/platform/settings.rs
+      - crates/micold-core/src/workspaces/env_include.rs
 verified: [single, file, suite, fast_subset, acceptance]
 suite_baseline: green # 5071 passed, 0 failed, 9 ignored, 429 binaries
 suite_seconds: 343
@@ -48,7 +48,7 @@ all — see "Missing capabilities" below for what that costs.
 
 - **Two test kinds, two places.** Pure-logic unit tests live in a
   `#[cfg(test)] mod …` block at the bottom of the source file they cover (76 source
-  files carry one; `crates/micold-core/src/git.rs:409` is the exemplar).
+  files carry one; `crates/micold-core/src/workspaces/git.rs:409` is the exemplar).
   Cross-module and behavioural tests are integration tests, one file per concern
   under `crates/<crate>/tests/` (81 in core, 122 in client, 55 in daemon);
   `crates/micold-core/tests/workspace_lookup.rs` is the exemplar.
@@ -56,7 +56,7 @@ all — see "Missing capabilities" below for what that costs.
   hand. There is no `expect`-style library and no custom matcher registry. Every
   assertion carries a message explaining the *rule*, not the values.
 - **Doubles are hand-written `Fake*` types that ship in `micold-core/src`**, not
-  behind `#[cfg(test)]` — deliberately, so all three crates' tests can depend on
+  behind `#[cfg(test)]` — deliberately, so all the crates' tests can depend on
   them. Use `FakeFolderScanner`, the fake git/store/terminal/provider/settings/
   os-theme/env-include types listed under `helpers`. Never hand-roll a new fake
   when one of these exists; feature 021 T048 already collapsed a set of duplicates
@@ -73,7 +73,7 @@ all — see "Missing capabilities" below for what that costs.
 - **Acceptance tests run against the real container runtime**, are named
   `sandbox_real_*`, and are gated behind the `sandbox-real-runtime` feature so the
   default suite needs no runtime installed. Exemplar:
-  `crates/micold-daemon/tests/sandbox_real_session_start.rs`.
+  `crates/micold-core/tests/sandbox_real_basic_image.rs`.
 - **Snapshots are homegrown, not `insta`.** The gates compare against committed
   fixtures and print their own regeneration command; regeneration is opt-in via
   `UPDATE_LAYOUT_SNAPSHOT=1` / `UPDATE_STYLE_SNAPSHOT=1`. Regenerating rewrites
@@ -82,7 +82,7 @@ all — see "Missing capabilities" below for what that costs.
 ## Notes and constraints
 
 - **Most integration test files are modules of one `main` target per crate (#1631).** Run one with
-  `scripts/build-lock.sh cargo test -p <crate> --test main <file>::<name> -- --exact`, a whole file with
+  `scripts/dev/build-lock.sh cargo test -p <crate> --test main <file>::<name> -- --exact`, a whole file with
   `… --test main <file>::`. The files listed as `[[test]]` in the crate's `Cargo.toml` (process-global
   state, budgets, real runtimes) keep their own target, so `--test {file}` below still applies to them.
 - **The single-test command silently false-greens without the `{name}` guard.**
@@ -99,7 +99,7 @@ all — see "Missing capabilities" below for what that costs.
   (884 tests, 83 binaries) and is the right inner-loop command; run the full suite
   at the end of a cycle, not inside it. Both counts were observed at `cdc473ab`.
 - **One build at a time, shared across worktrees.** All commands above go through
-  `scripts/build-lock.sh`, which exports a single `CARGO_TARGET_DIR` shared by
+  `scripts/dev/build-lock.sh`, which exports a single `CARGO_TARGET_DIR` shared by
   every worktree and serialises builds. Expect to block behind another checkout's
   build; do not repoint `CARGO_TARGET_DIR` to skip the wait. A bare `cargo`
   bypasses the sharing and grows a second target dir.
@@ -108,17 +108,8 @@ all — see "Missing capabilities" below for what that costs.
   `failed to write … .fingerprint/…: No such file or directory` is a full disk,
   not a test failure. `mise run sweep` with `SWEEP_ARGS='--maxsize 50GB'`
   reclaims; at zero bytes free, delete `target-shared/debug/incremental` first.
-- **The acceptance suite needs a freshly built image.** `mise run test-sandbox`
-  expects `micold-daemon:dev` built from the *current* working tree
-  (`mise run image`). Against a stale image the handshake tests fail with
-  `BuildMismatch { client_build: "real-test-client", daemon_build: "micold-daemon
-  0.11.0" }` — that is the FR-022a/BUG-002 build-skew refusal working correctly,
-  not a regression. Rebuilding that image replaces a Docker tag shared with every
-  other worktree, so treat it as a shared mutation and rebuild deliberately.
-- **The daemon half of the acceptance suite is `--release`**
-  (`cargo test --release -p micold-daemon --features sandbox-real-runtime
-  sandbox_real_ --no-fail-fast -- --test-threads=1`) and was **not** run here; it
-  is a separate release build of the whole workspace.
+- **The acceptance suite needs a freshly built image.** `mise run test-sandbox` starts from
+  `micold-basic:dev`, built from the current tree with `mise run image`.
 - **The two ignored tests** in the full suite are doctests:
   `crates/micold-client/src/ui/material/form_field.rs:78` and
   `crates/micold-client/src/ui/material/ripple.rs:133`.
@@ -133,7 +124,7 @@ all — see "Missing capabilities" below for what that costs.
   outside the repo is Docker containers, and only under the
   `sandbox-real-runtime` feature. The acceptance run observed here created and
   cleaned up its containers (41 before, 41 after).
-- **No area is without a runner.** All three crates have tests.
+- **No area is without a runner.** Every crate has tests.
 
 ## Missing capabilities
 
@@ -152,7 +143,7 @@ unchecked. None of these were installed — adding one is a separate decision.
 ## Additions from feature 030 (Windows installer)
 
 - **Unit tests in `src/`** run with `--lib` instead of `--test`:
-  `scripts/build-lock.sh cargo test -p {crate} --lib {module}::tests::{name} -- --exact`, for example
+  `scripts/dev/build-lock.sh cargo test -p {crate} --lib {module}::tests::{name} -- --exact`, for example
   `-p micold-core --lib spawn::tests::daemon_binary_resolution`. Verified to print `running 1 test`.
 - **Guard tests** are text scans of repo files (workflows, packaging manifests, docs, sources) in
   `crates/micold-core/tests/<rule_as_sentence>.rs`, located from `env!("CARGO_MANIFEST_DIR")`, with

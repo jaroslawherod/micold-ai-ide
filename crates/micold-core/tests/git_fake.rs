@@ -1,6 +1,6 @@
 //! T005 — the `Git` boundary exercised via the in-memory `FakeGit`.
 
-use micold_core::git::{FakeGit, Git};
+use micold_core::workspaces::git::{FakeGit, Git};
 use std::path::{Path, PathBuf};
 
 fn repo() -> PathBuf {
@@ -157,7 +157,7 @@ fn submodule_update_reports_primed_progress_lines_in_order() {
 // (contracts/git-trait-branches.md).
 // =======================================================================================
 
-use micold_core::worktree::{parse_branch_refs, BranchOrigin};
+use micold_core::workspaces::worktree::{parse_branch_refs, BranchOrigin};
 
 #[test]
 fn list_branch_refs_renders_local_and_remote_refs_in_gits_format() {

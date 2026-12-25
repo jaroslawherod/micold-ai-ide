@@ -1,4 +1,5 @@
 {{- include "micold.stateMode" . -}}
+{{- include "micold.nodePortChecks" . -}}
 {{- /*
 The orchestrator. One replica, recreated rather than rolled: two pods would both own the registry
 file on the volume. Fixed paths (FR-019): data /var/lib/micold, socket /run/micold/orchestrator.sock
@@ -60,43 +61,8 @@ spec:
       {{- end }}
       securityContext:
         {{- include "micold.podSecurityContext" . | nindent 8 }}
-      {{- if or .Values.testing.corruptRegistry.enabled .Values.orchestrator.ca.secret (gt (int (include "micold.sidecarCount" .)) 0) }}
+      {{- if or .Values.testing.corruptRegistry.enabled .Values.orchestrator.ca.secret }}
       initContainers:
-      {{- end }}
-      {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
-        # FR-021: seed daemon-{{ $i }}'s catalog (files/seed-catalog.sh needs sh and git).
-        {{- $ddir := include "micold.daemonDir" (list $ $i) }}
-        - name: seed-{{ $i }}
-          image: {{ $.Values.daemons.seedImage | quote }}
-          imagePullPolicy: IfNotPresent
-          command: ["sh", "/seed/seed-catalog.sh", {{ $ddir | quote }}]
-          env:
-            - name: HOME
-              value: /tmp
-            {{- if and $.Values.daemons.demo (eq $i 0) }}
-            - name: SEED_DEMO
-              value: "1"
-            {{- end }}
-            - name: SEED_NAME
-              value: {{ printf "local-%d" $i | quote }}
-            - name: SEED_KIND
-              value: kubernetes
-            - name: SEED_LISTEN
-              value: none
-            {{- with $.Values.daemons.startGateMode }}
-            - name: SEED_START_GATE_MODE
-              value: {{ . | quote }}
-            {{- end }}
-            - name: SEED_ORCHESTRATOR_SOCKET
-              value: /run/micold/orchestrator.sock
-          securityContext:
-            {{- include "micold.containerSecurityContext" $ | nindent 12 }}
-          volumeMounts:
-            {{- include "micold.daemonMount" (list $ $i) | nindent 12 }}
-            - name: seed
-              mountPath: /seed
-            - name: tmp
-              mountPath: /tmp
       {{- end }}
       {{- if .Values.testing.corruptRegistry.enabled }}
         # US3-4: plant an invalid registry so the orchestrator must refuse to start. Test-only.
@@ -167,7 +133,8 @@ spec:
             # Every pod address (#1733 M2): allowed only with a sign-in provider (FR-016).
             - --api-addr=0.0.0.0:{{ .Values.orchestrator.api.port }}
             {{- else }}
-            # The client API on the pod's loopback (no TLS until #1733): reached by port-forward.
+            # The client API on the pod's loopback (no TLS until #1733): reached by port-forward, or
+            # through the api-relay container (orchestrator.api.nodePort).
             - --api-addr=127.0.0.1:{{ .Values.orchestrator.api.port }}
             {{- end }}
             {{- end }}
@@ -252,6 +219,8 @@ spec:
               value: {{ .Values.provisioner.crd.enrolSeconds | default 120 | quote }}
             - name: MICOLD_COORDINATOR_RELINK_SECS
               value: {{ .Values.provisioner.crd.relinkSeconds | default 180 | quote }}
+            - name: MICOLD_COORDINATOR_ON_UNLINKED
+              value: {{ .Values.provisioner.crd.onUnlinked | default "replace" | quote }}
             - name: MICOLD_PROVISION_LISTENER_CREDENTIAL_FILE
               value: /etc/micold/listener/credential
             - name: MICOLD_PROVISION_LISTENER_LEASE
@@ -305,42 +274,21 @@ spec:
               mountPath: /etc/micold/link-tls
               readOnly: true
             {{- end }}
-        {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
-        # FR-021 (#1732 M5): a seeded daemon dialling the orchestrator's socket on the shared
-        # /run/micold (the link is a local socket, so the daemons live in the orchestrator's pod).
-        - name: daemon-{{ $i }}
-          image: {{ default (include "micold.image" (list $ $.Values.image)) $.Values.daemons.image | quote }}
-          imagePullPolicy: {{ $.Values.image.pullPolicy }}
-          command: ["/micold-daemon", "--config", {{ printf "%s/daemon.toml" (include "micold.daemonDir" (list $ $i)) | quote }}]
-          env:
-            # #2082: log to stderr so `kubectl logs` shows it, not to a file inside the pod.
-            - name: MICOLD_LOG_STDERR
-              value: "1"
-            # #2190: the container has no passwd entry for UID 65532 and a read-only root, so
-            # without a HOME on the data volume Claude Code has no writable `~/.claude`
-            # (files/seed-catalog.sh creates the directory).
-            - name: HOME
-              value: {{ printf "%s/home" (include "micold.daemonDir" (list $ $i)) | quote }}
-            {{- with $.Values.daemons.env }}
-            {{- toYaml . | nindent 12 }}
-            {{- end }}
-            {{- with (get $.Values.daemons.envByIndex (toString $i)) }}
-            {{- toYaml . | nindent 12 }}
-            {{- end }}
+        {{- if .Values.orchestrator.api.nodePort }}
+        # BUG-2925: carries the published port to the API on the pod's loopback. It reads nothing of
+        # what it carries; the API checks every request's token.
+        - name: api-relay
+          image: {{ include "micold.image" (list . .Values.image) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/micold-daemon", "relay"]
+          args:
+            - --listen=0.0.0.0:{{ .Values.orchestrator.api.relayPort }}
+            - --to=127.0.0.1:{{ .Values.orchestrator.api.port }}
+          ports:
+            - name: relay
+              containerPort: {{ .Values.orchestrator.api.relayPort }}
           securityContext:
-            {{- include "micold.containerSecurityContext" $ | nindent 12 }}
-          {{- with $.Values.daemons.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
-          volumeMounts:
-            {{- include "micold.daemonMount" (list $ $i) | nindent 12 }}
-            - name: run
-              mountPath: /run/micold
-            # Its own /tmp: the daemon's endpoint socket lives there, so two sidecars sharing one
-            # would see "another daemon already owns the endpoint" and exit (#2126 M7).
-            - name: tmp-daemon-{{ $i }}
-              mountPath: /tmp
+            {{- include "micold.containerSecurityContext" . | nindent 12 }}
         {{- end }}
         {{- if .Values.testDaemon.enabled }}
         # FR-011: the test daemon. The same image, so no second image to build; it only idles, and
@@ -371,10 +319,6 @@ spec:
           emptyDir: {}
         - name: tmp
           emptyDir: {}
-        {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
-        - name: tmp-daemon-{{ $i }}
-          emptyDir: {}
-        {{- end }}
         {{- if include "micold.crdBackend" . }}
         - name: listener-credential
           secret:
@@ -421,20 +365,4 @@ spec:
             items:
               - key: {{ include "micold.databaseSecretKey" . }}
                 path: url
-        {{- end }}
-        {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
-        {{- /* On the persistent claim the daemon's directory is a subdirectory of the data volume. */}}
-        {{- if not (include "micold.persistent" $) }}
-        - name: daemon-{{ $i }}
-          {{- if $.Values.hostData.path }}
-          {{- include "micold.hostData" (list $ (printf "daemon-%d" $i)) | nindent 10 }}
-          {{- else }}
-          emptyDir: {}
-          {{- end }}
-        {{- end }}
-        {{- end }}
-        {{- if gt (int (include "micold.sidecarCount" .)) 0 }}
-        - name: seed
-          configMap:
-            name: {{ include "micold.fullname" . }}-seed
         {{- end }}

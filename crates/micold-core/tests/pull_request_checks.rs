@@ -4,7 +4,7 @@
 //! Failed beats not finished beats finished; no checks at all is its own answer; a state name this
 //! version does not know counts as not finished (FR-008).
 
-use micold_core::pull_request::{reduce_checks, CheckCounts, CheckStatus};
+use micold_core::review::pull_request::{reduce_checks, CheckCounts, CheckStatus};
 
 #[derive(Clone, Copy, Debug)]
 enum List {

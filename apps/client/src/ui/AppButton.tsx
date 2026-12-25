@@ -1,0 +1,77 @@
+// The kit's button (#2381 M3, R-BTN-1/2): four emphases, `shape.medium`, `labelLarge`. Built on Paper's
+// TouchableRipple (state layers, focus ring) rather than its Button, which drops the selected state
+// a chip needs. One primary per view and the destructive rules are documented in the rules doc.
+import React from "react";
+import { View } from "react-native";
+import { ActivityIndicator, Text, TouchableRipple, useTheme } from "react-native-paper";
+import { sansFamilyForWeight } from "../platform/fonts";
+import { shape, spacing, typeScale } from "../theme/tokens.generated";
+import { AppIcon } from "./AppIcon";
+
+export type Emphasis = "primary" | "tonal" | "text" | "destructive";
+
+export interface AppButtonProps {
+  label: string;
+  onPress(): void;
+  emphasis?: Emphasis;
+  icon?: string;
+  disabled?: boolean;
+  loading?: boolean;
+  /** The sidebar's slim button: a smaller target, same look. */
+  compact?: boolean;
+  /** Chip use: sets the selected accessibility state. */
+  selected?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+}
+
+/** Touch target (R-DENS-1): 40 px, 30 px compact (the tree's rows). */
+export const BUTTON_HEIGHT = 40;
+export const BUTTON_HEIGHT_COMPACT = 30;
+const ICON_SIZE = 20;
+
+export function AppButton({ label, onPress, emphasis = "text", icon, disabled = false, loading = false, compact = false, selected, testID, accessibilityLabel }: AppButtonProps) {
+  const { colors } = useTheme();
+  const inert = disabled || loading;
+  const [fill, ink] = {
+    primary: [colors.primary, colors.onPrimary],
+    tonal: [colors.secondaryContainer, colors.onSecondaryContainer],
+    destructive: [colors.error, colors.onError],
+    text: ["transparent", colors.primary],
+  }[emphasis];
+  const filled = emphasis !== "text";
+  const height = compact ? BUTTON_HEIGHT_COMPACT : BUTTON_HEIGHT;
+  return (
+    <TouchableRipple
+      onPress={inert ? undefined : onPress}
+      disabled={inert}
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: inert, selected, busy: loading }}
+      rippleColor={ink}
+      style={{
+        minHeight: height,
+        borderRadius: shape.medium,
+        justifyContent: "center",
+        backgroundColor: disabled ? (filled ? colors.surfaceDisabled : "transparent") : fill,
+        borderWidth: selected && !filled ? 1 : 0,
+        borderColor: colors.primary,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs, paddingHorizontal: compact ? spacing.xs : spacing.sm }}>
+        {loading ? <ActivityIndicator size={16} color={ink} /> : icon ? <AppIcon name={icon} size={ICON_SIZE} color={disabled ? colors.onSurfaceDisabled : ink} /> : null}
+        <Text
+          style={{
+            color: disabled ? colors.onSurfaceDisabled : ink,
+            fontFamily: sansFamilyForWeight(typeScale.labelLarge.weight),
+            fontSize: typeScale.labelLarge.size,
+            lineHeight: typeScale.labelLarge.lineHeight,
+          }}
+        >
+          {label}
+        </Text>
+      </View>
+    </TouchableRipple>
+  );
+}

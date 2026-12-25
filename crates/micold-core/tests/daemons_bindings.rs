@@ -4,14 +4,14 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use micold_core::daemons::{Binding, DaemonId, DaemonRegistry, DaemonRuntime};
-use micold_core::kube_settings::KubeSettings;
-use micold_core::project::{Availability, Project};
-use micold_core::session::AiCli;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_core::worktree::{explain_directory_taken_on, BlockReason};
+use micold_core::fleet::daemons::{Binding, DaemonId, DaemonRegistry, DaemonRuntime};
+use micold_core::fleet::kube_settings::KubeSettings;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_core::workspaces::worktree::{explain_directory_taken_on, BlockReason};
 use tempfile::tempdir;
 
 const PROJECT: &str = "/a/one";
@@ -267,7 +267,7 @@ fn a_directory_clash_names_the_daemon() {
 fn a_remote_project_is_bound_to_its_own_daemon_whatever_is_stored_or_defaulted() {
     let (r, id) = one_daemon();
     let other = DaemonId(id.0 + 100);
-    let project = micold_core::ssh::RemoteLocation::new(id, "/srv/r")
+    let project = micold_core::fleet::ssh::RemoteLocation::new(id, "/srv/r")
         .unwrap()
         .identity();
     assert_eq!(
@@ -275,7 +275,7 @@ fn a_remote_project_is_bound_to_its_own_daemon_whatever_is_stored_or_defaulted()
         Binding::Bound(id),
         "a discovered worktree never falls to the legacy default"
     );
-    let gone = micold_core::ssh::RemoteLocation::new(other, "/srv/r")
+    let gone = micold_core::fleet::ssh::RemoteLocation::new(other, "/srv/r")
         .unwrap()
         .identity();
     assert_eq!(

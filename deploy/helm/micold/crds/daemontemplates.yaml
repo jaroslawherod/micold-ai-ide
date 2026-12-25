@@ -93,7 +93,7 @@
                     "type": "string"
                   },
                   "maxInstances": {
-                    "default": 4,
+                    "default": 10,
                     "description": "The most instances that may use the template at once.",
                     "format": "uint32",
                     "minimum": 1,
@@ -105,46 +105,92 @@
                       "coordinator": {
                         "description": "A coordinator's pod.",
                         "properties": {
-                          "cpuMilli": {
-                            "description": "Processor request, millicpus (50 to 64000).",
-                            "format": "uint32",
-                            "maximum": 64000,
-                            "minimum": 50,
-                            "type": "integer"
+                          "cpu": {
+                            "description": "Processor, millicpus 50 to 64000 (`500m`, `2`, `0.5`).",
+                            "properties": {
+                              "limits": {
+                                "description": "The limit; empty means the request.",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "requests": {
+                                "description": "The request, a Kubernetes quantity.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "requests"
+                            ],
+                            "type": "object"
                           },
-                          "memoryBytes": {
-                            "description": "Memory request, bytes (at least 64 MiB).",
-                            "format": "uint64",
-                            "minimum": 67108864,
-                            "type": "integer"
+                          "memory": {
+                            "description": "Memory, at least 64 MiB (`8Gi`, `512Mi`, bytes).",
+                            "properties": {
+                              "limits": {
+                                "description": "The limit; empty means the request.",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "requests": {
+                                "description": "The request, a Kubernetes quantity.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "requests"
+                            ],
+                            "type": "object"
                           }
                         },
                         "required": [
-                          "cpuMilli",
-                          "memoryBytes"
+                          "cpu",
+                          "memory"
                         ],
                         "type": "object"
                       },
                       "worker": {
                         "description": "A worker's share; unused for pods in this version.",
                         "properties": {
-                          "cpuMilli": {
-                            "description": "Processor request, millicpus (50 to 64000).",
-                            "format": "uint32",
-                            "maximum": 64000,
-                            "minimum": 50,
-                            "type": "integer"
+                          "cpu": {
+                            "description": "Processor, millicpus 50 to 64000 (`500m`, `2`, `0.5`).",
+                            "properties": {
+                              "limits": {
+                                "description": "The limit; empty means the request.",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "requests": {
+                                "description": "The request, a Kubernetes quantity.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "requests"
+                            ],
+                            "type": "object"
                           },
-                          "memoryBytes": {
-                            "description": "Memory request, bytes (at least 64 MiB).",
-                            "format": "uint64",
-                            "minimum": 67108864,
-                            "type": "integer"
+                          "memory": {
+                            "description": "Memory, at least 64 MiB (`8Gi`, `512Mi`, bytes).",
+                            "properties": {
+                              "limits": {
+                                "description": "The limit; empty means the request.",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "requests": {
+                                "description": "The request, a Kubernetes quantity.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "requests"
+                            ],
+                            "type": "object"
                           }
                         },
                         "required": [
-                          "cpuMilli",
-                          "memoryBytes"
+                          "cpu",
+                          "memory"
                         ],
                         "type": "object"
                       }
@@ -154,6 +200,12 @@
                       "worker"
                     ],
                     "type": "object"
+                  },
+                  "rolloutConcurrency": {
+                    "description": "How many instances of the template roll out a template change at once (#2794).",
+                    "format": "uint32",
+                    "minimum": 1,
+                    "type": "integer"
                   },
                   "storage": {
                     "description": "The volume.",

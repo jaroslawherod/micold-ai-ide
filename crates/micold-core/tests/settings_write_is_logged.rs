@@ -10,8 +10,8 @@
 //! Asserted here, in the library, for the reason `attach_log_line` is: a diagnostic nothing tests
 //! is a diagnostic that quietly stops being written, which is the failure this task exists to fix.
 
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::LoadStatus;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::workspaces::store::LoadStatus;
 
 #[test]
 fn a_normal_write_records_the_writer_the_process_and_a_loaded_base() {

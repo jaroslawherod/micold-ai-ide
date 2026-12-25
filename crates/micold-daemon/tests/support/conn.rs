@@ -8,24 +8,26 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::attention::NotificationKinds;
-use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::protocol::codec::{ClientCodec, Frame};
-use micold_core::protocol::messages::OperationResult;
-use micold_core::protocol::messages::{ClientInstance, ClientMsg, DaemonMsg, DaemonSettings};
-use micold_core::protocol::version::{
+use micold_core::platform::mcp::policy::CrossSessionAccess;
+use micold_core::platform::protocol::codec::{ClientCodec, Frame};
+use micold_core::platform::protocol::messages::OperationResult;
+use micold_core::platform::protocol::messages::{
+    ClientInstance, ClientMsg, DaemonMsg, DaemonSettings,
+};
+use micold_core::platform::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
 };
-use micold_core::session::AiCli;
-use micold_core::settings::{
+use micold_core::platform::settings::{
     DiffLayout, JiraBaseUrlChange, JiraConnectionChange, JsonFileSettingsStore, Settings,
     SettingsStore,
 };
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::server::Origin;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::attention::NotificationKinds;
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::server::Origin;
+use micold_daemon::platform::state::DaemonState;
 use tokio_util::codec::Framed;
 
 /// The fields of a `ClientMsg::SettingsSet` other than `req`; `None` leaves a setting as it is.
@@ -46,9 +48,9 @@ pub struct SettingsPatch {
     pub pr_status_enabled: Option<bool>,
     pub worktree_guard_enabled: Option<bool>,
     pub jira_enabled: Option<bool>,
-    pub jira_connection: Option<micold_core::settings::JiraConnectionChange>,
+    pub jira_connection: Option<micold_core::platform::settings::JiraConnectionChange>,
     pub github_issues_enabled: Option<bool>,
-    pub jira_base_url: Option<micold_core::settings::JiraBaseUrlChange>,
+    pub jira_base_url: Option<micold_core::platform::settings::JiraBaseUrlChange>,
     pub desktop_notifications: Option<bool>,
     pub notification_kinds: Option<NotificationKinds>,
     pub long_task_threshold_secs: Option<u64>,
@@ -138,7 +140,7 @@ async fn handshake_from(
     origin: Origin,
 ) -> (Client, DaemonMsg) {
     let (server_io, client_io) = tokio::io::duplex(1024 * 1024);
-    tokio::spawn(micold_daemon::server::serve_connection_from(
+    tokio::spawn(micold_daemon::platform::server::serve_connection_from(
         Arc::clone(state),
         server_io,
         origin,

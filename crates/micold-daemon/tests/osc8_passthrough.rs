@@ -12,9 +12,9 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
-use micold_core::session::SessionId;
-use micold_daemon::framer::Framer;
-use micold_daemon::supervisor::PtySession;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::sessions::framer::Framer;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 /// Set on the re-executed child: print the link instead of testing.

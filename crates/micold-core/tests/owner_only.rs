@@ -7,7 +7,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use micold_core::owner_only;
+use micold_core::platform::owner_only;
 
 use crate::file_security;
 

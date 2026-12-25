@@ -1,11 +1,11 @@
 //! Contract tests for the persisted long-task threshold (feature 613, D4 = B: FR-025, FR-026,
 //! US2.13, data-model "Long-task threshold", contract C6). Modelled on `settings_env_include.rs`.
 
-use micold_core::attention::LONG_TASK_THRESHOLD;
-use micold_core::settings::{
+use micold_core::platform::settings::{
     clamp_long_task_threshold, JsonFileSettingsStore, Settings, SettingsStore,
     MAX_LONG_TASK_THRESHOLD_SECS, MIN_LONG_TASK_THRESHOLD_SECS,
 };
+use micold_core::sessions::attention::LONG_TASK_THRESHOLD;
 
 fn temp_store() -> (tempfile::TempDir, JsonFileSettingsStore) {
     let dir = tempfile::tempdir().unwrap();

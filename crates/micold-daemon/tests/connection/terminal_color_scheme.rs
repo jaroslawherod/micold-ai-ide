@@ -18,19 +18,19 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
 use futures_util::{SinkExt, StreamExt};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::{AiCli, Session, SessionId, SessionLocation, TerminalMode};
-use micold_core::settings::FakeSettingsStore;
-use micold_core::store::FakeProjectStore;
-use micold_core::terminal::LaunchMode;
-use micold_core::theme::ColorScheme;
-use micold_core::tokens::terminal_defaults;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::settings::FakeSettingsStore;
+use micold_core::platform::theme::ColorScheme;
+use micold_core::platform::tokens::terminal_defaults;
+use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLocation, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::FakeProjectStore;
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::PtySession;
 
 /// Send `scheme` and wait until the daemon has handled it: the message is never acknowledged, so a
 /// `Ping` sent after it is answered only once it has been read.

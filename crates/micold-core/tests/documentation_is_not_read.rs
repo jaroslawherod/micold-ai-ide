@@ -44,22 +44,35 @@ const ALLOWED: &[(&str, &str, &str)] = &[
          repository's README.",
     ),
     (
-        "crates/micold-e2e/src/fake_github.rs",
+        "crates/micold-e2e/src/trackers/fake_github.rs",
         "README.md",
         "A filename the fake GitHub writes into the seed repository it serves, not this \
          repository's README.",
     ),
     (
-        "crates/micold-core/src/sandbox/agent_guide.rs",
+        "crates/micold-core/src/fleet/sandbox/agent_guide.rs",
         "CLAUDE.md",
         "Claude Code's user-level instruction file in a sandbox home (`~/.claude/CLAUDE.md`), joined \
          to a home path the daemon is given; never this repository's CLAUDE.md (#1439 FR-019).",
     ),
     (
-        "crates/micold-core/src/daemon_config/ai_cli.rs",
+        "crates/micold-core/src/platform/daemon_config/ai_cli.rs",
         "CLAUDE.md",
         "A file name in Claude Code's own config directory that the daemon links into the isolated \
          one (`~/.claude/CLAUDE.md`); never this repository's CLAUDE.md (#1532).",
+    ),
+    (
+        "crates/micold-daemon/src/workspaces/workspace_root.rs",
+        "CLAUDE.md",
+        "The harness's instruction file, copied into a workspace root the daemon lays out (and \
+         written into a temporary directory by its tests); never this repository's CLAUDE.md \
+         (#2778 FR-090).",
+    ),
+    (
+        "crates/micold-daemon/tests/one_session_per_worktree.rs",
+        "CLAUDE.md",
+        "A file the test writes into a temporary harness worktree and reads back from the \
+         workspace root it provisions; never this repository's CLAUDE.md (#2778 FR-090).",
     ),
 ];
 

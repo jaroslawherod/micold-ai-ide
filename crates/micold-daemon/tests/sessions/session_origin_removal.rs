@@ -1,18 +1,18 @@
 //! Feature 551 (FR-012, FR-018, US2 scenario 3): deleting an origin leaves its children where they
 //! are, marked removed, and says so in the same step through `SessionChanged`.
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::path::{Path, PathBuf};
 
-use micold_core::occupancy::Additional;
-use micold_core::origin::OriginStatus;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::{DaemonMsg, SessionSummary};
-use micold_core::session::{AiCli, SessionId};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
+use micold_core::platform::protocol::messages::{DaemonMsg, SessionSummary};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::origin::OriginStatus;
+use micold_core::sessions::session::{AiCli, SessionId};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
 
 const WT: &str = "feat-x";
 

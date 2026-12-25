@@ -4,7 +4,7 @@
 //! cross-repository nodes are ignored, and a state this version does not know is unreadable
 //! (FR-004, FR-005, FR-002, FR-003).
 
-use micold_core::pull_request::{
+use micold_core::review::pull_request::{
     select_pull_request, CheckCounts, CheckStatus, PrNode, PrState, PullRequestStatus, ReviewState,
     Unreadable,
 };
@@ -273,7 +273,7 @@ fn review_decisions_map_and_unknown_text_is_none() {
 
 // ---- feature 1123 K3: the card's first row is the sidebar's pull request ----
 
-use micold_core::pull_request::parse_status;
+use micold_core::review::pull_request::parse_status;
 
 /// A `pr` fragment node of `state` (`OPEN`, `DRAFT` for an open draft, `MERGED`, `CLOSED`).
 fn pr_json(number: u64, state: &str, created_at: &str, fork: bool) -> serde_json::Value {

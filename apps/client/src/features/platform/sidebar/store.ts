@@ -1,0 +1,152 @@
+// The client's copy of the orchestrator snapshot (FR-010, FR-011, FR-013; data-model.md "Row
+// identity and order"). Changes from the feed update row values in place; nothing here sorts, so a
+// row keeps its index for as long as it exists.
+import { createStore, type StoreApi } from "zustand/vanilla";
+import {
+  applyChanges,
+  userProjects,
+  type Api,
+  type ConnectionState,
+  type Daemon,
+  type DaemonStatus,
+  type Location,
+  type Project,
+  type RowKey,
+  type Session,
+  type Snapshot,
+} from "@micold/protocol";
+import { worktreesInOrder, type SessionTreeRow, type WorktreeTreeRow } from "./tree";
+
+export interface SnapshotState {
+  snapshot: Snapshot | null;
+  connection: ConnectionState;
+  /** The first snapshot could not be loaded. */
+  failed: boolean;
+  /** Client time of the last snapshot or change applied: the age of the "last known" data. */
+  updatedAt: number | null;
+  /** Load the snapshot and follow the feed; returns the stop function. */
+  start(): () => void;
+}
+
+export function createSnapshotStore(api: Api, now: () => number = Date.now): StoreApi<SnapshotState> {
+  const { orchestrator } = api;
+  return createStore<SnapshotState>()((set, get) => ({
+    snapshot: null,
+    connection: orchestrator.connection.get(),
+    failed: false,
+    updatedAt: null,
+    start() {
+      let stopped = false;
+      let unsubscribeFeed = () => {};
+      // Load the first snapshot and follow the feed from it; again when the connection comes up
+      // while there is still nothing to show (the orchestrator was down at open, US1 scenario 4).
+      const load = () => {
+        orchestrator.getSnapshot().then(
+          (first) => {
+            if (stopped || get().snapshot) return;
+            set({ snapshot: first, failed: false, updatedAt: now() });
+            unsubscribeFeed = orchestrator.subscribe(first.seq, (batch) => {
+              const current = get().snapshot;
+              if (current) set({ snapshot: applyChanges(current, batch), updatedAt: now() });
+            });
+          },
+          () => {
+            if (!stopped) set({ failed: true });
+          },
+        );
+      };
+      const unsubscribeConnection = orchestrator.connection.subscribe((connection) => {
+        set({ connection });
+        if (connection.kind === "connected" && !get().snapshot) load();
+      });
+      // A snapshot the orchestrator sent in place of a resume it could not serve replaces ours.
+      const unsubscribeSnapshot = orchestrator.onSnapshot((next) => {
+        if (!stopped) set({ snapshot: next, failed: false, updatedAt: now() });
+      });
+      load();
+      return () => {
+        stopped = true;
+        unsubscribeFeed();
+        unsubscribeSnapshot();
+        unsubscribeConnection();
+      };
+    },
+  }));
+}
+
+/** Row key to index, in the tree's order (2174 FR-018): a worktree, its sessions, then the worktrees under it. */
+export function orderIndex(snapshot: Snapshot): Map<RowKey, number> {
+  const keys = worktreesInOrder(snapshot).flatMap((w) => [w.row.key, ...w.sessions.map((s) => s.key)]);
+  return new Map(keys.map((key, i) => [key, i]));
+}
+
+const models = new WeakMap<WorktreeTreeRow, LocationRowModel>();
+
+/** A tree's worktree row as the row model its actions take (memoised per row, so callbacks see one object). */
+export function locationModel(row: WorktreeTreeRow): LocationRowModel {
+  const cached = models.get(row);
+  if (cached) return cached;
+  const sessions = row.children.filter((c): c is SessionTreeRow => c.kind === "session").map((c) => ({ key: c.key, session: c.session }));
+  const model: LocationRowModel = { key: row.key, location: row.location, project: row.project, sessions };
+  models.set(row, model);
+  return model;
+}
+
+/** A daemon's rows are stale while it is offline or the orchestrator connection is not up (FR-013). */
+export function isStale(status: DaemonStatus, connection: ConnectionState): boolean {
+  return status === "offline" || connection.kind !== "connected";
+}
+
+export interface SessionRowModel {
+  key: RowKey;
+  session: Session;
+}
+export interface LocationRowModel {
+  key: RowKey;
+  location: Location;
+  project: Project;
+  sessions: SessionRowModel[];
+}
+export interface ProjectGroup {
+  key: RowKey;
+  project: Project;
+  locations: LocationRowModel[];
+}
+export interface DaemonGroup {
+  key: RowKey;
+  daemon: Daemon;
+  projects: ProjectGroup[];
+}
+
+const trees = new WeakMap<Snapshot, DaemonGroup[]>();
+
+/** Daemons, their projects, worktrees and sessions, each in snapshot order (memoised per snapshot). */
+export function sidebarTree(snapshot: Snapshot): DaemonGroup[] {
+  const cached = trees.get(snapshot);
+  if (cached) return cached;
+  const daemons = new Map<string, DaemonGroup>();
+  for (const daemon of snapshot.daemons) daemons.set(daemon.id, { key: daemon.id, daemon, projects: [] });
+  const projects = new Map<string, ProjectGroup>();
+  for (const project of userProjects(snapshot.projects)) {
+    const parent = daemons.get(project.daemonId);
+    if (!parent) continue;
+    const group: ProjectGroup = { key: `${parent.key}/${project.id}`, project, locations: [] };
+    parent.projects.push(group);
+    projects.set(project.id, group);
+  }
+  const locations = new Map<string, LocationRowModel>();
+  for (const location of snapshot.locations) {
+    const parent = projects.get(location.projectId);
+    if (!parent) continue;
+    const row: LocationRowModel = { key: `${parent.key}/${location.id}`, location, project: parent.project, sessions: [] };
+    parent.locations.push(row);
+    locations.set(location.id, row);
+  }
+  for (const session of snapshot.sessions) {
+    const parent = locations.get(session.locationId);
+    if (parent) parent.sessions.push({ key: `${parent.key}/${session.id}`, session });
+  }
+  const tree = [...daemons.values()];
+  trees.set(snapshot, tree);
+  return tree;
+}

@@ -17,7 +17,7 @@ When: the chore flow starts. The scope is the issue's text. No spec, plan or tas
    It does not: stop and return `DONE` with `NEXT: bug` (behaviour is broken), `NEXT: bugfix` (a
    spec is wrong) or `NEXT: feature` (new behaviour), and what you found. No PR.
 3. **Red first**, on `origin/main`:
-   - A flaky test: make it fail on demand (run it in a loop under `scripts/build-lock.sh`, with
+   - A flaky test: make it fail on demand (run it in a loop under `scripts/dev/build-lock.sh`, with
      `--test-threads=1` or a shorter timeout) and note the failure rate. It never fails: escalate
      (category 5) with what you tried. An issue labelled `area:flaky-test` is a hunt: follow
      [flake-hunt.md](flake-hunt.md) (`scripts/flake-hunt.sh`) instead.
@@ -25,7 +25,7 @@ When: the chore flow starts. The scope is the issue's text. No spec, plan or tas
    - Docs-only (the set in [../flows/cost.md](../flows/cost.md)): no test, no TDD artifact.
    - Config only: no test.
 4. **Do it.** The red command now passes (a flaky test: the same number of runs, zero failures).
-5. **Checks.** *Docs-only:* run `scripts/check-doc-set-complete.sh origin/main HEAD` and fix what it
+5. **Checks.** *Docs-only:* run `scripts/checks/check-doc-set-complete.sh origin/main HEAD` and fix what it
    names; no review round, no prose review. Then check the flow against the real diff
    ([../rules/unit.md](../rules/unit.md), *Check the flow*): a path outside the docs set, or a docs
    path a script or test reads, ends the docs-only chore (a script or CI change stays a chore; changed

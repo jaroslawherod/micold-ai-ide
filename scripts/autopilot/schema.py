@@ -703,7 +703,13 @@ def main(argv):
                 return 2
             load(args[0])
             try:
-                errs = validate(args[0], parse(read_doc(args[1])))
+                text = read_doc(args[1])
+                # a JSON document (.autopilot/unit-state.json) is read as JSON, anything else as the YAML subset
+                try:
+                    doc = json.loads(text) if text.lstrip().startswith("{") else parse(text)
+                except ValueError as e:
+                    raise YamlError(str(e))
+                errs = validate(args[0], doc)
             except YamlError as e:
                 errs = ["invalid document: %s" % e]
             print("\n".join(errs) if errs else "valid " + args[0])

@@ -79,7 +79,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value === \"micold-core\" || @.name.value === \"micold-daemon\" || @.name.value === \"micold-client\")].version"
+          "jsonpath": "$.package[?(@.name.value === \"micold-core\" || @.name.value === \"micold-daemon\" || @.name.value === \"micold-orchestrator\" || @.name.value === \"micold-e2e\")].version"
         }
       ]
     }

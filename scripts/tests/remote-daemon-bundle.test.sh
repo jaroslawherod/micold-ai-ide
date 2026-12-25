@@ -6,7 +6,7 @@
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/remote-daemon-bundle.sh"
+SCRIPT="$ROOT/scripts/dev/remote-daemon-bundle.sh"
 failures=0
 
 ok() { printf 'ok    %s\n' "$1"; }
@@ -45,9 +45,11 @@ mise_toml="$(cat "$ROOT/mise.toml")"
 body="$(awk '$0 == "[tasks.remote-daemons]" {on=1; next} on && /^\[/ {exit} on' <<<"$mise_toml")"
 expect_has "the remote-daemons task runs the bundle script into target/remote-daemon" "$body" "remote-daemon-bundle.sh --out target/remote-daemon"
 
-ci="$(cat "$ROOT/.github/workflows/ci.yml")"
-body="$(awk '$0 == "  linux-daemons:" {on=1; next} on && /^  [a-z-]+:$/ {exit} on' <<<"$ci")"
-expect_has "ci.yml builds the Linux daemons once" "$body" "remote-daemon-bundle.sh"
+# #2826: CI no longer builds the bundle (no test read its artifact, and containers are the supported runtime).
+cases=$((${cases:-0} + 1))
+if grep -q 'remote-daemon-bundle.sh' "$ROOT/.github/workflows/ci.yml"; then
+  printf 'FAIL  ci.yml still builds the Linux daemons bundle\n'; failures=$((failures + 1))
+else printf 'ok    ci.yml does not build the Linux daemons bundle (#2826)\n'; fi
 
 if [ "$failures" -gt 0 ]; then
   printf '\n%d failure(s)\n' "$failures"

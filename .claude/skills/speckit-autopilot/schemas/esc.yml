@@ -1,5 +1,5 @@
 kind: esc
-about: The bot's escalation to the owner, written in the bot's own session. Plain YAML text, never through AskUserQuestion while #2487 is open.
+about: The bot's escalation to the owner, written in the bot's own session. Shown to the owner as an AskUserQuestion form (owner rule, 2026-12-18).
 fields:
   msg: {type: "const:ESC", example: ESC}
   unit: {type: string, example: u2484}

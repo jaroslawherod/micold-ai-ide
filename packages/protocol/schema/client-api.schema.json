@@ -9,6 +9,27 @@
     }
   ],
   "definitions": {
+    "AccessRefusal": {
+      "description": "Why a start on a project was refused: everything it misses. [`decide`] never makes an empty one.",
+      "properties": {
+        "missing": {
+          "description": "What is missing; at least one item.",
+          "items": {
+            "$ref": "#/definitions/MissingItem"
+          },
+          "type": "array"
+        },
+        "project": {
+          "description": "The project as the coordinator reads it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "missing"
+      ],
+      "type": "object"
+    },
     "AgentRow": {
       "description": "One subagent run of a session (#2061 M3d).",
       "properties": {
@@ -74,6 +95,168 @@
           "type": "object"
         }
       ]
+    },
+    "Answerer": {
+      "description": "Who answered a question (#2778 M3).",
+      "properties": {
+        "kind": {
+          "description": "`coordinator` or `user`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The user's name; absent for the coordinator.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "BlockCause": {
+      "description": "Why an item is BLOCKED (FR-036). A mark, never a phase: the item keeps its phase and its slot.",
+      "oneOf": [
+        {
+          "const": "question",
+          "description": "A question of its worker is unanswered.",
+          "type": "string"
+        },
+        {
+          "const": "dependency",
+          "description": "The item it waits for ended without being done.",
+          "type": "string"
+        },
+        {
+          "const": "project_unselected",
+          "description": "Its project left the coordinator's selection (TODO only).",
+          "type": "string"
+        },
+        {
+          "const": "project_removed",
+          "description": "Its project left the registry (TODO only).",
+          "type": "string"
+        },
+        {
+          "const": "bounce_limit",
+          "description": "Its checks failed as often as the project allows; a user answers (FR-035).",
+          "type": "string"
+        },
+        {
+          "const": "worker_failed",
+          "description": "Its worker failed.",
+          "type": "string"
+        },
+        {
+          "const": "worker_stopped",
+          "description": "Its worker was stopped.",
+          "type": "string"
+        },
+        {
+          "const": "workspace_lost",
+          "description": "Its workspace is gone.",
+          "type": "string"
+        },
+        {
+          "const": "pr_closed",
+          "description": "A pull request of it was closed unmerged.",
+          "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "The daemon of its worker's own pod is away for longer than a restart takes (#2915 FR-034).",
+          "type": "string"
+        }
+      ]
+    },
+    "BoardLimits": {
+      "description": "The limits of the phases of a project (#2814 FR-011).",
+      "properties": {
+        "ci": {
+          "description": "CI.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "implement": {
+          "description": "IMPLEMENT.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "plan": {
+          "description": "PLAN.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "review_ship": {
+          "description": "REVIEW/SHIP.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "plan",
+        "implement",
+        "ci",
+        "review_ship"
+      ],
+      "type": "object"
+    },
+    "BoardRules": {
+      "description": "The rules of a project's board (#2814 FR-011).",
+      "properties": {
+        "auto_start": {
+          "description": "Whether the daemon starts the next queued task by itself when the board has room (#2910).",
+          "type": "boolean"
+        },
+        "fast_path_label": {
+          "description": "The issue label that skips PLAN.",
+          "type": "string"
+        },
+        "max_ci_bounces": {
+          "description": "Failed checks before the user is asked.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_waiting_in_plan": {
+          "description": "Items of the project waiting in PLAN for IMPLEMENT before auto-start stops.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "no_checks_green": {
+          "description": "Whether a pull request without checks counts as green.",
+          "type": "boolean"
+        },
+        "return_overflow": {
+          "description": "Places above the limit of IMPLEMENT for items that come back.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "review_reminder_hours": {
+          "description": "Hours in REVIEW/SHIP before the user is reminded.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max_ci_bounces",
+        "return_overflow",
+        "review_reminder_hours",
+        "fast_path_label",
+        "no_checks_green",
+        "auto_start",
+        "max_waiting_in_plan"
+      ],
+      "type": "object"
     },
     "Branch": {
       "description": "One branch a worktree can be created on (#2061 M4a).",
@@ -436,6 +619,205 @@
         }
       ]
     },
+    "ChildPr": {
+      "description": "A pull request of a child: its repository's label and number (#2778 M4, FR-020).",
+      "properties": {
+        "number": {
+          "description": "The pull request number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repository": {
+          "description": "The repository's label within the child's project.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "number"
+      ],
+      "type": "object"
+    },
+    "ChildRow": {
+      "description": "A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.",
+      "properties": {
+        "coordinator": {
+          "description": "The coordinator that started it.",
+          "type": "string"
+        },
+        "last_activity": {
+          "description": "Unix seconds of its latest message, or 0.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "pod": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WorkerPodView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its pod, when it has one of its own (#2915)."
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "prs": {
+          "description": "Its pull requests, one per repository where known.",
+          "items": {
+            "$ref": "#/definitions/ChildPr"
+          },
+          "type": "array"
+        },
+        "question": {
+          "description": "The request id of its pending question, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ready_to_close": {
+          "description": "The unit may be closed (FR-076, M6); false before.",
+          "type": "boolean"
+        },
+        "session": {
+          "description": "The session the unit runs as, once started.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ChildState"
+            }
+          ],
+          "description": "Its state (FR-025)."
+        },
+        "unit": {
+          "description": "The unit's id.",
+          "type": "string"
+        },
+        "workspace": {
+          "description": "The repositories' labels, in label order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "unit",
+        "coordinator",
+        "project",
+        "workspace",
+        "state",
+        "last_activity",
+        "prs",
+        "ready_to_close"
+      ],
+      "type": "object"
+    },
+    "ChildState": {
+      "description": "The six states of a child (FR-025).",
+      "oneOf": [
+        {
+          "const": "working",
+          "description": "Running with nothing for the user.",
+          "type": "string"
+        },
+        {
+          "const": "waiting_on_user",
+          "description": "An escalated question is open, or the session waits at a permission prompt.",
+          "type": "string"
+        },
+        {
+          "const": "ready_for_review",
+          "description": "Reported done with a pull request; the unit is not closed yet.",
+          "type": "string"
+        },
+        {
+          "const": "done",
+          "description": "Closed by the coordinator (or by its removal).",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "The unit failed, or reported a failed outcome.",
+          "type": "string"
+        },
+        {
+          "const": "stopped",
+          "description": "The unit was stopped.",
+          "type": "string"
+        }
+      ]
+    },
+    "CiReason": {
+      "description": "Why a PR could not be read (FR-078): a class, never a secret or a token name.",
+      "oneOf": [
+        {
+          "const": "no_token",
+          "description": "The project has no token for the repository.",
+          "type": "string"
+        },
+        {
+          "const": "no_access",
+          "description": "GitHub answered 403 or 404.",
+          "type": "string"
+        },
+        {
+          "const": "token_refused",
+          "description": "GitHub refused the token (401).",
+          "type": "string"
+        },
+        {
+          "const": "rate_limited",
+          "description": "GitHub's request limit.",
+          "type": "string"
+        },
+        {
+          "const": "unavailable",
+          "description": "No answer, or one that cannot be understood.",
+          "type": "string"
+        }
+      ]
+    },
+    "CiState": {
+      "description": "A pull request's CI (FR-071, FR-078).",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No check at all.",
+          "type": "string"
+        },
+        {
+          "const": "pending",
+          "description": "No failure, at least one check running.",
+          "type": "string"
+        },
+        {
+          "const": "passing",
+          "description": "Every check finished without a failure.",
+          "type": "string"
+        },
+        {
+          "const": "failing",
+          "description": "At least one check failed.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "GitHub could not be read; the record's reason says why.",
+          "type": "string"
+        }
+      ]
+    },
     "ClaudeMethod": {
       "description": "How Claude Code is signed in.",
       "oneOf": [
@@ -671,7 +1053,7 @@
       ]
     },
     "ClientPermissionMode": {
-      "description": "How a structured session asks before Claude uses a tool (#2206): the wire's\n[`PermissionMode`](crate::session::PermissionMode) as the client API names it.",
+      "description": "How a structured session asks before Claude uses a tool (#2206): the wire's\n[`PermissionMode`](crate::sessions::session::PermissionMode) as the client API names it.",
       "oneOf": [
         {
           "const": "auto",
@@ -1276,6 +1658,13 @@
               "description": "The location's id.",
               "type": "string"
             },
+            "model": {
+              "description": "The structured Claude Code session's model, stored before its first launch so the first\nprompt runs on it (#1737 M2); absent is the CLI's default. A name `ModelName::parse`\nrefuses is `invalid_model`; present with a terminal or non-Claude create is\n`not_structured`, and for a daemon older than `MODEL_AT_CREATE_PROTOCOL_VERSION`\n`daemon_outdated`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "permission_mode": {
               "anyOf": [
                 {
@@ -1285,7 +1674,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The structured session's permission mode (#2206, FR-001); absent creates it in Default\n(from M2 of #2206, in Auto for a structured Claude session). Present with a terminal\nor non-Claude create is refused `not_structured` with the sentence of\n[`ModeRefusal::NotStructured`](crate::session::ModeRefusal); `auto` for a daemon\nwithout `permission-auto/1` is refused `daemon_needs_upgrade`."
+              "description": "The structured session's permission mode (#2206, FR-001); absent creates it in Default\n(from M2 of #2206, in Auto for a structured Claude session). Present with a terminal\nor non-Claude create is refused `not_structured` with the sentence of\n[`ModeRefusal::NotStructured`](crate::sessions::session::ModeRefusal); `auto` for a daemon\nwithout `permission-auto/1` is refused `daemon_needs_upgrade`."
             },
             "project": {
               "description": "The project's id.",
@@ -3044,6 +3433,492 @@
           "type": "object"
         },
         {
+          "description": "Every coordinator of the tenant but `implicit`, with its runtime and no daemon; answered\n`coordinators` (#2778, FR-001, FR-007).",
+          "properties": {
+            "type": {
+              "const": "list_coordinators",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Add a repository to a registry project; answered `project_registry` (#2778, FR-083). As\n`update_project`; refused `invalid_repository_url`, `duplicate_repository`,\n`repository_in_use` or `unknown_project`. Clones nothing.",
+          "properties": {
+            "default_branch": {
+              "description": "Its default branch; absent: the repository's own.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "add_project_repository",
+              "type": "string"
+            },
+            "url": {
+              "description": "The repository URL.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project",
+            "url"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a repository from a registry project; answered `project_registry` (#2778, FR-084).\nRefused `unknown_repository`, `last_repository`, `harness_repository` or `unknown_project`.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "repository": {
+              "description": "The repository's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_project_repository",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Make a repository the project's harness; answered `project_registry` (#2778, FR-097).\nRefused `unknown_repository` or `unknown_project`.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "repository": {
+              "description": "The repository's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_project_harness",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A project's settings warnings, newest first; answered `project_warnings` (#2778, FR-095).\nEmpty until workspaces record them. Refused `unknown_project`.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "list_project_warnings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The coordinators' questions, oldest first; answered `questions` (#2778 M3, FR-032).\nRefused `not_found` for an unknown coordinator.",
+          "properties": {
+            "coordinator": {
+              "description": "Only this coordinator's; absent: every coordinator's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/QuestionStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only questions in this status; absent: all."
+            },
+            "type": {
+              "const": "list_questions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator's children, one row per unit it started (#2778 M4, FR-020); answered\n`children`, at most [`CHILDREN_PAGE`] rows, `next` the cursor of the following page.\nRefused `not_found` for an unknown coordinator.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "cursor": {
+              "description": "The `next` of the previous page.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "list_children",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator's queue in position order (#2778 M5, FR-064); answered `queue`. Refused\n`not_found` for an unknown coordinator.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "list_queue",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Move a task in TODO to `position` (#2778 M5, FR-065); starts nothing.\nAnswered `task`; refused `not_found`, `task_running` or `task_finished`. A position past\nthe end means last.",
+          "properties": {
+            "position": {
+              "description": "Its new position, 0 first.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "reorder_queue_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task",
+            "position"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Cancel a task in TODO (#2778 M5, FR-065); answered `task`. Refused\n`not_found`, `task_running` or `task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "cancel_queue_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Put a task on hold (#2956 FR-001): its worker is stopped and its slot is free until a user\nresumes it; answered `task`. A held task stays as it is. Refused `not_found` or\n`task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "hold_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Take the hold of a task away (#2956 FR-011): it goes on once the room it needs is free;\nanswered `task`. One that is not on hold stays as it is. Refused `not_found` or\n`task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "resume_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Run a task before all others (#2956 FR-015, FR-019), and put the tasks of `hold` on hold to make\nroom for it, in one step; answered `task`. A task on hold is resumed with it, and an id of `hold`\nthat is over or unknown is passed over. Refused `not_found`, `task_finished`, `held_dependency`\nwhen it comes after one of `hold`, or `invalid_argument` for itself in `hold` or over 200 ids.",
+          "properties": {
+            "hold": {
+              "description": "The ids of the tasks to put on hold.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "run_task_first",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task",
+            "hold"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Take the mark of a task that runs first away (#2956 FR-015); answered `task`. One without the\nmark stays as it is. Refused `not_found` or `task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "clear_task_first",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What room a task lacks to run first, and which tasks have it (#2956 FR-019); answered\n`first_room`. Refused `not_found` or `task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_first_room",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Take away the task that a task BLOCKED by it comes after (#2814, FR-053); answered `task`.\nRefused `not_found` or `not_blocked`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_task_dependency",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Decide about an item in REVIEW/SHIP (#2814 FR-041); answered `task`. `approve` is for the\nowner, the rest for whoever may write. Refused `forbidden`, `not_found`, `not_in_review`,\n`heads_changed` for other commits than it is at, `already_decided` naming who decided what,\n`note_required` for all but `approve`, or `too_large` over 16 KiB of note.",
+          "properties": {
+            "decision": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TaskDecision"
+                }
+              ],
+              "description": "What."
+            },
+            "heads": {
+              "description": "The pull requests and commits the user saw.",
+              "items": {
+                "$ref": "#/definitions/DecidedHead"
+              },
+              "type": "array"
+            },
+            "note": {
+              "description": "What the user wrote.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "decide_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task",
+            "decision",
+            "heads"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Try the merge again that GitHub refused (#2814 FR-044); answered `task`. Refused\n`not_found` or `not_approved`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "retry_merge",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The recorded plan of a task (#2814, FR-021); answered `task_plan`. Refused `not_found` for\nan unknown task and for one without a plan.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_task_plan",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator's PR monitors (#2778 M6, FR-071, FR-079); answered `prs`. Read only: the\nclient never writes to GitHub. Refused `not_found` for an unknown coordinator.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "list_prs",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Answer a question as the user (#2778 M3, FR-033): the first answer wins. Exactly one of\n`text` and `option`; answered `question`. Refused `not_found`, `already_answered`,\n`question_closed`, `too_large` or `invalid_answer`.",
+          "properties": {
+            "option": {
+              "description": "One of the question's options.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "request_id": {
+              "description": "The question's request id.",
+              "type": "string"
+            },
+            "text": {
+              "description": "A free-text answer.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "answer_question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Dismiss an `asker gone` question (#2778 M3, FR-036); answered `question`. Refused\n`not_found` or `question_closed`.",
+          "properties": {
+            "request_id": {
+              "description": "The question's request id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request_id"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Change one registry project, adding it when its identity is new; answered\n`project_registry` (#2126 M4, FR-005). Owner only (FR-004).",
           "properties": {
             "patch": {
@@ -3192,8 +4067,11 @@
               "type": "string"
             },
             "daemon": {
-              "description": "The daemon to start it on.",
-              "type": "string"
+              "description": "The daemon to start it on; absent: the orchestrator chooses one (#2778, R5), refused\n`no_capacity` when none is eligible.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "type": {
               "const": "start_coordinator_session",
@@ -3202,8 +4080,7 @@
           },
           "required": [
             "type",
-            "coordinator",
-            "daemon"
+            "coordinator"
           ],
           "type": "object"
         },
@@ -3226,8 +4103,18 @@
           "type": "object"
         },
         {
-          "description": "Remove a coordinator: stop its session and remove its state areas, now on an online daemon\nand when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.\nEvery later request on it is refused `removed`. User-only.",
+          "description": "Remove a coordinator: stop its session and remove its state areas, now on an online daemon\nand when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.\nEvery later request on it is refused `removed`. User-only. Where its workers have pods of\ntheir own (#2915), `loss_confirmation` when one would lose work that `accept_loss` does not\nname; without the field, as an older client asks, refused `unsaved_work`.",
           "properties": {
+            "accept_loss": {
+              "description": "The units whose loss the user confirmed; an empty list asks what would be lost.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "coordinator": {
               "description": "The coordinator's id.",
               "type": "string"
@@ -3240,6 +4127,47 @@
           "required": [
             "type",
             "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Release the kept pod of a closed worker with what is unsaved in it (#2915 FR-019); answered\n`ok`, or `loss_confirmation` when `seen` does not name what is unsaved now. User-only;\nrefused `not_kept`.",
+          "properties": {
+            "seen": {
+              "default": "",
+              "description": "The `digest` of the `loss_confirmation` the user confirmed; empty to ask for one.",
+              "type": "string"
+            },
+            "type": {
+              "const": "discard_worker_pod",
+              "type": "string"
+            },
+            "unit": {
+              "description": "The unit's id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "unit"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Start the session of a worker again, in a kept pod too (#2915 FR-019); answered `ok`.\nUser-only.",
+          "properties": {
+            "type": {
+              "const": "start_worker_session",
+              "type": "string"
+            },
+            "unit": {
+              "description": "The unit's id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "unit"
           ],
           "type": "object"
         },
@@ -3686,6 +4614,62 @@
           "const": "send_input",
           "description": "`send_session_input`.",
           "type": "string"
+        },
+        {
+          "const": "create_issue",
+          "description": "`create_issue` (#2816).",
+          "type": "string"
+        },
+        {
+          "const": "comment_on_issue",
+          "description": "`comment_on_issue` (#2816).",
+          "type": "string"
+        },
+        {
+          "const": "adopt_worktree",
+          "description": "`adopt_worktree`.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConfirmationParent": {
+      "description": "The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so\nno worktree named `default` is taken for it.",
+      "oneOf": [
+        {
+          "description": "The project folder.",
+          "properties": {
+            "kind": {
+              "const": "project_root",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A worktree.",
+          "properties": {
+            "dir_name": {
+              "description": "Its directory name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "worktree",
+              "type": "string"
+            },
+            "name": {
+              "description": "Its display name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "dir_name"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -3707,6 +4691,13 @@
             }
           ],
           "description": "What."
+        },
+        "model": {
+          "description": "The name Claude Code refused, on a `model_refused` entry (#1737 M2).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "parent_tool_use_id": {
           "description": "The agent tool call whose subagent run produced this entry; absent for the main agent\n(#2061 M6c3c, the spawn tree).",
@@ -3789,6 +4780,94 @@
       ],
       "type": "string"
     },
+    "CoordinatorBackupView": {
+      "description": "A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).",
+      "properties": {
+        "cause": {
+          "description": "Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head": {
+          "description": "The `state` commit the backup holds.",
+          "type": "string"
+        },
+        "received_at": {
+          "description": "When the stored bundle arrived, unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "size": {
+          "description": "The stored bundle's size in bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "head",
+        "size",
+        "received_at"
+      ],
+      "type": "object"
+    },
+    "CoordinatorCause": {
+      "description": "Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause\nstrings*); the raw `coordinator.pod.*` key never reaches a client.",
+      "oneOf": [
+        {
+          "const": "start_failed",
+          "description": "It could not start.",
+          "type": "string"
+        },
+        {
+          "const": "lost",
+          "description": "It was lost and is recovering.",
+          "type": "string"
+        },
+        {
+          "const": "waiting",
+          "description": "Its start is waiting.",
+          "type": "string"
+        },
+        {
+          "const": "no_place",
+          "description": "It waits: every place for a daemon is taken (#2915 FR-015).",
+          "type": "string"
+        },
+        {
+          "const": "no_node",
+          "description": "It waits: no node of the cluster has room for its pod.",
+          "type": "string"
+        },
+        {
+          "const": "quota",
+          "description": "It waits: the quota of the cluster is used up.",
+          "type": "string"
+        },
+        {
+          "const": "owned",
+          "description": "It runs under another owner.",
+          "type": "string"
+        },
+        {
+          "const": "session_ended",
+          "description": "Its session ended.",
+          "type": "string"
+        },
+        {
+          "const": "unavailable",
+          "description": "It cannot start right now.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "A key this build does not know.",
+          "type": "string"
+        }
+      ]
+    },
     "CoordinatorRow": {
       "description": "A coordinator as a client sees it (#2451, contracts/coordinator-api.md).",
       "properties": {
@@ -3815,6 +4894,44 @@
       ],
       "type": "object"
     },
+    "CoordinatorRuntime": {
+      "description": "A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built\n[`CoordinatorRuntimeView`] without `cause_detail`, `placement` or `backup`, which can name a\ndaemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.",
+      "properties": {
+        "attempts": {
+          "description": "Failed attempts in the current series.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CoordinatorCause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it is not running, when it says."
+        },
+        "session": {
+          "description": "Its session's id, when one is up.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "`not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "attempts"
+      ],
+      "type": "object"
+    },
     "CoordinatorRuntimeView": {
       "description": "A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon\nand no instance, so no answer names where the coordinator runs (SC-006).",
       "properties": {
@@ -3823,6 +4940,17 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "backup": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CoordinatorBackupView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never\nthe bundle's bytes."
         },
         "briefing": {
           "description": "The first prompt of its last started session.",
@@ -3875,6 +5003,41 @@
         "placement",
         "state",
         "attempts"
+      ],
+      "type": "object"
+    },
+    "CoordinatorView": {
+      "description": "A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no\ndaemon.",
+      "properties": {
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "projects": {
+          "description": "The projects it may use, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "runtime": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorRuntime"
+            }
+          ],
+          "description": "Its runtime, daemon-free."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "projects",
+        "runtime"
       ],
       "type": "object"
     },
@@ -4111,6 +5274,61 @@
         }
       ]
     },
+    "DecidedHead": {
+      "description": "A pull request at the commit the user saw.",
+      "properties": {
+        "head": {
+          "description": "The whole commit.",
+          "type": "string"
+        },
+        "number": {
+          "description": "Its number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repository": {
+          "description": "The repository's label within the project.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "number",
+        "head"
+      ],
+      "type": "object"
+    },
+    "DecisionKind": {
+      "description": "What was decided about an item in REVIEW/SHIP.",
+      "oneOf": [
+        {
+          "const": "approve",
+          "description": "The owner approved it.",
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "The runtime's own, in a project that requires no approval (FR-049).",
+          "type": "string"
+        },
+        {
+          "const": "changes",
+          "description": "A user asked for changes.",
+          "type": "string"
+        },
+        {
+          "const": "reject_close",
+          "description": "Rejected, and over.",
+          "type": "string"
+        },
+        {
+          "const": "reject_todo",
+          "description": "Rejected, and back to TODO.",
+          "type": "string"
+        }
+      ]
+    },
     "DiffLine": {
       "description": "One line of a hunk, without its line ending (#2098).",
       "properties": {
@@ -4311,6 +5529,125 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "description": "A coordinator (#2778, FR-001).",
+          "properties": {
+            "type": {
+              "const": "coordinator",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/CoordinatorView"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A registry project's repositories (#2778, SC-014).",
+          "properties": {
+            "type": {
+              "const": "project_repositories",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/ProjectRepositories"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator's question (#2778 M3).",
+          "properties": {
+            "type": {
+              "const": "question",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/QuestionRow"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator's child (#2778 M4).",
+          "properties": {
+            "type": {
+              "const": "child",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/ChildRow"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator's queued task (#2778 M5).",
+          "properties": {
+            "type": {
+              "const": "task",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/TaskRow"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A monitored pull request (#2778 M6).",
+          "properties": {
+            "type": {
+              "const": "pr",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/PrRow"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The board of a registry project (#2814).",
+          "properties": {
+            "type": {
+              "const": "project_board",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/ProjectBoard"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -4401,6 +5738,125 @@
             "id"
           ],
           "type": "object"
+        },
+        {
+          "description": "A coordinator, by id (#2778).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A registry project's repositories, by the project's identity (#2778).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "project_repositories",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A question, by request id (#2778 M3).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A child, by unit id (#2778 M4).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "child",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A queued task, by id (#2778 M5).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A monitored pull request, by `<project>/<repository>#<number>` (#2778 M6).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "pr",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The board of a registry project, by its identity (#2814).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "project_board",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -4435,6 +5891,16 @@
         {
           "const": "raw",
           "description": "A line the CLI wrote that no other entry shows, as written; only with `raw` (#2061 T266).",
+          "type": "string"
+        },
+        {
+          "const": "model_changed",
+          "description": "The model answering from here on; `text` is the model Claude Code resolved (#1737 M2).",
+          "type": "string"
+        },
+        {
+          "const": "model_refused",
+          "description": "A model change Claude Code refused; `text` is its reason, `model` the name refused\n(#1737 M2).",
           "type": "string"
         }
       ]
@@ -4558,6 +6024,26 @@
           "type": "string"
         }
       ]
+    },
+    "FailingCheck": {
+      "description": "A failing check of a pull request (#2814).",
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its page, when GitHub gives one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
     },
     "FailureRecord": {
       "description": "The last failed attempt, as stored and shown.",
@@ -4702,6 +6188,244 @@
           "type": "object"
         }
       ]
+    },
+    "FileState": {
+      "description": "The state of an unsaved file.",
+      "oneOf": [
+        {
+          "const": "changed",
+          "description": "Tracked, and not as committed.",
+          "type": "string"
+        },
+        {
+          "const": "untracked",
+          "description": "Not tracked, and not ignored.",
+          "type": "string"
+        }
+      ]
+    },
+    "FirstLacks": {
+      "description": "What a task that runs first waits for (#2956 FR-018).",
+      "oneOf": [
+        {
+          "description": "Room, which is kept for it as it gets free.",
+          "properties": {
+            "cause": {
+              "const": "room",
+              "type": "string"
+            },
+            "full": {
+              "description": "The kinds of room without a free place.",
+              "items": {
+                "$ref": "#/definitions/FullRoom"
+              },
+              "type": "array"
+            },
+            "takers": {
+              "description": "The tasks that have it.",
+              "items": {
+                "$ref": "#/definitions/Taker"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "cause",
+            "full",
+            "takers"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The task it comes after.",
+          "properties": {
+            "cause": {
+              "const": "dependency",
+              "type": "string"
+            },
+            "on_hold": {
+              "description": "That one is on hold.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "cause",
+            "on_hold"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It is BLOCKED.",
+          "properties": {
+            "cause": {
+              "const": "blocked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its coordinator does not run.",
+          "properties": {
+            "cause": {
+              "const": "coordinator_stopped",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its last start failed; started by hand or marked again it is tried again.",
+          "properties": {
+            "cause": {
+              "const": "start_failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The cluster had no space for its worker's pod.",
+          "properties": {
+            "cause": {
+              "const": "no_space",
+              "type": "string"
+            },
+            "next_try": {
+              "description": "When it is tried again, Unix seconds.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cause",
+            "next_try"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator that waits gets the next pod.",
+          "properties": {
+            "cause": {
+              "const": "coordinator_first",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its worker's machine does not answer.",
+          "properties": {
+            "cause": {
+              "const": "unreachable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FirstRoom": {
+      "description": "The room a task lacks to run first (#2956 FR-019).",
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The task it comes after, while it waits for it."
+        },
+        "full": {
+          "description": "The kinds without a free place; empty when there is room.",
+          "items": {
+            "$ref": "#/definitions/FullRoom"
+          },
+          "type": "array"
+        },
+        "takers": {
+          "description": "Every task with a place of one of them.",
+          "items": {
+            "$ref": "#/definitions/Taker"
+          },
+          "type": "array"
+        },
+        "task": {
+          "description": "The chosen task.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "full",
+        "takers"
+      ],
+      "type": "object"
+    },
+    "FullRoom": {
+      "description": "A kind of room without a free place (#2956 FR-019).",
+      "properties": {
+        "count": {
+          "description": "The places that are taken.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limit": {
+          "description": "The most there may be, where that is known.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outside": {
+          "description": "What has places and is no task on the board.",
+          "items": {
+            "$ref": "#/definitions/Outside"
+          },
+          "type": "array"
+        },
+        "room": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RoomKind"
+            }
+          ],
+          "description": "The kind."
+        },
+        "short": {
+          "description": "How many places have to be given back.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "room",
+        "count",
+        "short"
+      ],
+      "type": "object"
     },
     "GitIdentity": {
       "description": "A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.",
@@ -4977,6 +6701,38 @@
       ],
       "type": "object"
     },
+    "IssuePrompt": {
+      "description": "What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).",
+      "properties": {
+        "body": {
+          "description": "The issue's or the comment's text.",
+          "type": "string"
+        },
+        "number": {
+          "description": "The issue a comment is for; absent for a new issue.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repository": {
+          "description": "`owner/name`.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The issue's title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "title",
+        "body"
+      ],
+      "type": "object"
+    },
     "IssueStatus": {
       "description": "The issue a worktree's directory names (#2061 M4c1).",
       "properties": {
@@ -4998,7 +6754,7 @@
       "type": "object"
     },
     "JiraLink": {
-      "description": "A project's Jira connection as the registry and the wire carry it (#2126 M8): the three parts of\na [`JiraConnection`](crate::jira::JiraConnection), never a token.",
+      "description": "A project's Jira connection as the registry and the wire carry it (#2126 M8): the three parts of\na [`JiraConnection`](crate::trackers::jira::JiraConnection), never a token.",
       "properties": {
         "email": {
           "description": "The account the Jira token belongs to.",
@@ -5068,6 +6824,91 @@
         "updated_at",
         "author"
       ],
+      "type": "object"
+    },
+    "KanbanOverride": {
+      "additionalProperties": false,
+      "description": "A project's own values (FR-012): a missing field is the default. It has no global cap.",
+      "properties": {
+        "limits": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PhaseLimitsOverride"
+            }
+          ],
+          "default": {},
+          "description": "The project's own limits."
+        },
+        "rules": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/KanbanRulesOverride"
+            }
+          ],
+          "default": {},
+          "description": "The project's own rules."
+        }
+      },
+      "type": "object"
+    },
+    "KanbanRulesOverride": {
+      "additionalProperties": false,
+      "description": "Rules as written: each optional, unchecked.",
+      "properties": {
+        "auto_start": {
+          "description": "Whether queued tasks start by themselves when the board has room.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "fast_path_label": {
+          "description": "The fast-path label, 1 to 50 characters.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_ci_bounces": {
+          "description": "Failed checks before a user is asked, 1 to 20.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_waiting_in_plan": {
+          "description": "Items waiting in PLAN for IMPLEMENT before auto-start stops, 1 to 100.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "no_checks_green": {
+          "description": "Whether no checks count as green.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "return_overflow": {
+          "description": "Returning items over the limit of IMPLEMENT, 0 to 10.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "review_reminder_hours": {
+          "description": "Hours before a reminder, 1 to 720.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "KindSettings": {
@@ -5278,6 +7119,24 @@
         }
       ]
     },
+    "LossCommit": {
+      "description": "One unpushed commit in a [`LossSummary`].",
+      "properties": {
+        "short_hash": {
+          "description": "Abbreviated hash.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "First line of the message.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "short_hash",
+        "subject"
+      ],
+      "type": "object"
+    },
     "MemoryEvents": {
       "description": "The cumulative `memory.events` counters of a cgroup.",
       "properties": {
@@ -5374,6 +7233,58 @@
       ],
       "type": "object"
     },
+    "MissingItem": {
+      "description": "One thing a refused start misses. It names no daemon and no value.",
+      "oneOf": [
+        {
+          "description": "A repository has no usable GitHub token.",
+          "properties": {
+            "item": {
+              "const": "token",
+              "type": "string"
+            },
+            "names": {
+              "description": "The names of the tokens it is about.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "reason": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TokenReason"
+                }
+              ],
+              "description": "Why."
+            },
+            "repository": {
+              "description": "The repository's label.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "item",
+            "repository",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Neither the project nor a daemon that could take the work has a git author.",
+          "properties": {
+            "item": {
+              "const": "author",
+              "type": "string"
+            }
+          },
+          "required": [
+            "item"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "NewSessionKind": {
       "description": "What a new session runs (#2061): a login shell, or an AI CLI by its provider id.",
       "oneOf": [
@@ -5397,6 +7308,72 @@
         }
       ]
     },
+    "OrderedBy": {
+      "description": "Who put a task on hold, or made it run first.",
+      "oneOf": [
+        {
+          "description": "A user.",
+          "properties": {
+            "kind": {
+              "const": "user",
+              "type": "string"
+            },
+            "name": {
+              "description": "The name shown.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The task's coordinator, on the user's word.",
+          "properties": {
+            "kind": {
+              "const": "coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Outside": {
+      "description": "What has host room and is not on the board (FR-018).",
+      "oneOf": [
+        {
+          "const": "user_sessions",
+          "description": "Sessions a user started.",
+          "type": "string"
+        },
+        {
+          "const": "coordinators",
+          "description": "Coordinators.",
+          "type": "string"
+        },
+        {
+          "const": "other_workers",
+          "description": "Workers without a queued task.",
+          "type": "string"
+        },
+        {
+          "const": "kept_pods",
+          "description": "Pods kept for the unsaved work of closed units, or for a worker whose task is on hold.",
+          "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "What a held or ended task still has on a machine that cannot be reached.",
+          "type": "string"
+        }
+      ]
+    },
     "PendingConfirmation": {
       "description": "An agent's request waiting for the user's answer (#2284).",
       "properties": {
@@ -5416,6 +7393,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "issue": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IssuePrompt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is written to GitHub, for `create_issue` and `comment_on_issue` (#2816). An allow also\ncovers what the same session later writes to this repository's issues."
+        },
         "operation": {
           "allOf": [
             {
@@ -5423,6 +7411,17 @@
             }
           ],
           "description": "What the agent asks to do."
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfirmationParent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For an adoption: the parent the worktree gets."
         },
         "requester": {
           "description": "The asking session's label.",
@@ -5438,8 +7437,15 @@
           "type": "boolean"
         },
         "target": {
-          "description": "The worktree's display name, or the session's label.",
+          "description": "The worktree's display name, the session's label, or the repository.",
           "type": "string"
+        },
+        "target_dir": {
+          "description": "For an adoption: the directory name of the worktree `target` names.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "unpushed_commits": {
           "description": "For a worktree delete: commits on no remote-tracking branch that would be lost.",
@@ -5691,6 +7697,75 @@
         }
       ]
     },
+    "Phase": {
+      "description": "A phase an unended item is in (FR-001), in board order.",
+      "oneOf": [
+        {
+          "const": "todo",
+          "description": "Waiting for `start_task`.",
+          "type": "string"
+        },
+        {
+          "const": "plan",
+          "description": "The worker plans.",
+          "type": "string"
+        },
+        {
+          "const": "implement",
+          "description": "The worker implements.",
+          "type": "string"
+        },
+        {
+          "const": "ci",
+          "description": "The checks of its pull requests run.",
+          "type": "string"
+        },
+        {
+          "const": "review_ship",
+          "description": "Green; waits for a review and its merge.",
+          "type": "string"
+        }
+      ]
+    },
+    "PhaseLimitsOverride": {
+      "additionalProperties": false,
+      "description": "Per-phase limits as written: each optional, unchecked.",
+      "properties": {
+        "ci": {
+          "description": "The limit of CI, 1 to 100.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "implement": {
+          "description": "The limit of IMPLEMENT, 1 to 100.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "plan": {
+          "description": "The limit of PLAN, 1 to 100.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "review_ship": {
+          "description": "The limit of REVIEW/SHIP, 1 to 100.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Placement": {
       "description": "A daemon that may run a project's work, and the project's path there (data-model.md).",
       "properties": {
@@ -5840,6 +7915,168 @@
       ],
       "type": "object"
     },
+    "PrReview": {
+      "description": "A pull request's review decision (FR-071).",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No decision.",
+          "type": "string"
+        },
+        {
+          "const": "approved",
+          "description": "Approved.",
+          "type": "string"
+        },
+        {
+          "const": "changes_requested",
+          "description": "Changes were requested.",
+          "type": "string"
+        }
+      ]
+    },
+    "PrRow": {
+      "description": "A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`\n(`<project>/<repository>#<number>`); no token, no daemon. Read only.",
+      "properties": {
+        "checks": {
+          "description": "The same checks with their pages.",
+          "items": {
+            "$ref": "#/definitions/FailingCheck"
+          },
+          "type": "array"
+        },
+        "ci": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CiState"
+            }
+          ],
+          "description": "The CI of its head."
+        },
+        "ci_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CiReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why `ci` is unknown."
+        },
+        "coordinator": {
+          "description": "The coordinator that watches it.",
+          "type": "string"
+        },
+        "ended": {
+          "default": false,
+          "description": "The monitor ended (merged, closed, or its units done, FR-075).",
+          "type": "boolean"
+        },
+        "failing_checks": {
+          "default": [],
+          "description": "The failing checks' names when `ci` is failing.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "head": {
+          "description": "The head commit, short.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head_full": {
+          "description": "The whole head commit: the one a decision names (#2814 FR-042).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "`<project>/<repository>#<number>`.",
+          "type": "string"
+        },
+        "number": {
+          "description": "The pull request number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "repository": {
+          "description": "The repository's label within the project.",
+          "type": "string"
+        },
+        "review": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PrReview"
+            }
+          ],
+          "description": "The review decision."
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PrState"
+            }
+          ],
+          "description": "Open, merged or closed."
+        },
+        "units": {
+          "default": [],
+          "description": "The units it is linked to.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "url": {
+          "description": "The PR's GitHub page, once read (FR-079).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "coordinator",
+        "project",
+        "repository",
+        "number",
+        "state",
+        "ci",
+        "review"
+      ],
+      "type": "object"
+    },
+    "PrState": {
+      "description": "A pull request's state (FR-071).",
+      "oneOf": [
+        {
+          "const": "open",
+          "description": "Open, draft or not.",
+          "type": "string"
+        },
+        {
+          "const": "merged",
+          "description": "Merged.",
+          "type": "string"
+        },
+        {
+          "const": "closed",
+          "description": "Closed without merging.",
+          "type": "string"
+        }
+      ]
+    },
     "Project": {
       "description": "A project on a daemon.",
       "properties": {
@@ -5853,6 +8090,13 @@
             }
           ],
           "description": "Its clone by URL while not ready; absent once ready or for a project added by path (#2081)."
+        },
+        "coordinator": {
+          "description": "The coordinator whose state area this project is (#2778 D18, #2460 FR-018): its own\nsession reaches the client, which never shows the project in its project tree or Settings.\nAbsent for a user project.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "daemon_id": {
           "description": "The daemon holding it.",
@@ -5875,6 +8119,58 @@
         "id",
         "daemon_id",
         "name"
+      ],
+      "type": "object"
+    },
+    "ProjectBoard": {
+      "description": "The board of a registry project (#2814 FR-012, FR-054): what holds in it now. Keyed by\n`project`. The items are the `Task` rows; nothing here counts them.",
+      "properties": {
+        "global_cap": {
+          "description": "The most items in PLAN and IMPLEMENT over all projects.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limits": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BoardLimits"
+            }
+          ],
+          "description": "The limits."
+        },
+        "own": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/KanbanOverride"
+            }
+          ],
+          "description": "What the project sets itself; a missing value is the install's default."
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "require_approval": {
+          "description": "Whether a merge needs the owner's approval (FR-049).",
+          "type": "boolean"
+        },
+        "rules": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BoardRules"
+            }
+          ],
+          "description": "The rules."
+        }
+      },
+      "required": [
+        "project",
+        "limits",
+        "rules",
+        "own",
+        "global_cap",
+        "require_approval"
       ],
       "type": "object"
     },
@@ -5951,6 +8247,17 @@
           ],
           "description": "The Jira settings, replacing the old ones (#2126 M8, FR-026). Once stored, every placement\ndaemon applies them on its next order, so `{}` (both parts unset) makes each remove its own\nJira settings for the project; leave the field out to keep what is stored (review A F1, F6).\nA part the daemon would refuse is refused `refused` and nothing is saved."
         },
+        "kanban": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/KanbanOverride"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The project's own limits and rules of its board, replacing the old ones whole (#2814,\nFR-012); `{}` returns to the defaults. A value out of its range is refused\n`invalid_kanban` naming the field, and nothing is saved."
+        },
         "placements": {
           "description": "Every placement, replacing the old ones.",
           "items": {
@@ -5965,6 +8272,13 @@
           "description": "The repository URL.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "require_approval": {
+          "description": "Whether an item of the project is merged only after the owner approved it (#2814 FR-049).\nOwner only: from anybody else the whole patch is refused `forbidden`.",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -5987,6 +8301,27 @@
           "description": "The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored\nwith `origin` `user` and no notice whatever is sent; refused `refused` with the reason\n`invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or\n`other_host`, and nothing is saved."
         }
       },
+      "type": "object"
+    },
+    "ProjectRepositories": {
+      "description": "A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by\nthe project's identity, so a repository change in one window reaches every other.",
+      "properties": {
+        "id": {
+          "description": "The project's identity in the registry.",
+          "type": "string"
+        },
+        "repositories": {
+          "description": "Its repositories in the order they were added; exactly one is the harness.",
+          "items": {
+            "$ref": "#/definitions/RepositoryView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "repositories"
+      ],
       "type": "object"
     },
     "ProjectTracker": {
@@ -6038,6 +8373,34 @@
         "kind",
         "github",
         "origin"
+      ],
+      "type": "object"
+    },
+    "ProjectWarning": {
+      "description": "A project settings warning (#2778, FR-095): a skill clash, a file that did not parse or an\nignored item. Names repositories by label, never a daemon or a path outside the workspace.",
+      "properties": {
+        "args": {
+          "description": "The repository labels, skill or file names it concerns.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "description": "`skill_clash`, `unparsed_file` or `ignored_item`.",
+          "type": "string"
+        },
+        "last_seen": {
+          "description": "When a workspace last produced it, in Unix seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "args",
+        "last_seen"
       ],
       "type": "object"
     },
@@ -6226,6 +8589,21 @@
       ],
       "type": "object"
     },
+    "ProvisionedRole": {
+      "description": "For whom a daemon was made (#2915).",
+      "oneOf": [
+        {
+          "const": "coordinator",
+          "description": "For a coordinator.",
+          "type": "string"
+        },
+        {
+          "const": "worker",
+          "description": "For one worker of a coordinator.",
+          "type": "string"
+        }
+      ]
+    },
     "ProvisionedSummary": {
       "description": "A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).",
       "properties": {
@@ -6277,6 +8655,17 @@
         "name": {
           "description": "Its name.",
           "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProvisionedRole"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For whom of `coordinator` it was made (#2915): `coordinator` for itself, `worker` for one of\nits workers. Absent for a daemon that an owner added."
         },
         "state": {
           "description": "The state's name, as `ProvisionState` serializes it.",
@@ -6421,6 +8810,136 @@
         }
       ]
     },
+    "QuestionRow": {
+      "description": "A worker's question to its coordinator as the client sees it (#2778 M3, FR-032): keyed by\n`request_id`; the asker is a session id the client joins to the snapshot (D5).",
+      "properties": {
+        "answer": {
+          "description": "The answer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answered_by": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Answerer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who answered."
+        },
+        "asker_session": {
+          "description": "The asking worker's session.",
+          "type": "string"
+        },
+        "asker_unit": {
+          "description": "The asking worker's unit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "description": "The detail.",
+          "type": "string"
+        },
+        "coordinator": {
+          "description": "The coordinator it was asked of.",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "escalated": {
+          "description": "The coordinator escalated it to the user.",
+          "type": "boolean"
+        },
+        "options": {
+          "description": "The answers to pick from; empty: free text. A `user_only` question takes free text beside them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "request_id": {
+          "description": "The question's request id.",
+          "type": "string"
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/QuestionStatus"
+            }
+          ],
+          "description": "Its status."
+        },
+        "subject": {
+          "description": "One line.",
+          "type": "string"
+        },
+        "user_only": {
+          "description": "Only the user answers it: the runtime asked, not a worker (#2936). Left out when false.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "request_id",
+        "coordinator",
+        "asker_session",
+        "subject",
+        "body",
+        "options",
+        "created_at",
+        "escalated",
+        "status"
+      ],
+      "type": "object"
+    },
+    "QuestionStatus": {
+      "description": "A question's status as the user sees it.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "Open.",
+          "type": "string"
+        },
+        {
+          "const": "answered",
+          "description": "Answered (by the coordinator or a user).",
+          "type": "string"
+        },
+        {
+          "const": "asker_gone",
+          "description": "The asker's session ended before an answer.",
+          "type": "string"
+        },
+        {
+          "const": "dismissed",
+          "description": "An `asker gone` question was dismissed.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReadState": {
+      "description": "Whether the work could be read.",
+      "oneOf": [
+        {
+          "const": "read",
+          "description": "Everything was read.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "It could not be told, which is never \"nothing unsaved\".",
+          "type": "string"
+        }
+      ]
+    },
     "RegistryProject": {
       "description": "One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).",
       "properties": {
@@ -6494,6 +9013,14 @@
           },
           "type": "array"
         },
+        "repositories": {
+          "default": [],
+          "description": "Its repositories in the order they were added; exactly one is the harness (#2778,\nFR-080). Empty from an orchestrator that predates it.",
+          "items": {
+            "$ref": "#/definitions/RepositoryView"
+          },
+          "type": "array"
+        },
         "repository_url": {
           "description": "The repository URL to clone.",
           "type": [
@@ -6536,6 +9063,128 @@
         "name",
         "token_choice",
         "placements"
+      ],
+      "type": "object"
+    },
+    "ReportedModelRow": {
+      "description": "One model the agent reported it accepts. No effort support: the effort chip has its own.",
+      "properties": {
+        "description": {
+          "description": "What it is, when the agent said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "description": "Its name for a person, when the agent gave one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "What `set_model` takes (`default`, `sonnet`, ...).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
+    "RepositoryUnsaved": {
+      "description": "What is unsaved in one repository.",
+      "properties": {
+        "commits": {
+          "description": "The newest [`COMMITS`] commits that are on no remote.",
+          "items": {
+            "$ref": "#/definitions/LossCommit"
+          },
+          "type": "array"
+        },
+        "commits_total": {
+          "description": "How many there are.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "description": "The first [`FILES`] changed or untracked files of all its worktrees.",
+          "items": {
+            "$ref": "#/definitions/UnsavedFile"
+          },
+          "type": "array"
+        },
+        "files_total": {
+          "description": "How many there are.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "label": {
+          "description": "The repository's label in the project.",
+          "type": "string"
+        },
+        "stashes": {
+          "description": "The newest [`STASHES`] stashes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stashes_total": {
+          "description": "How many there are.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "label",
+        "files",
+        "files_total",
+        "commits",
+        "commits_total",
+        "stashes",
+        "stashes_total"
+      ],
+      "type": "object"
+    },
+    "RepositoryView": {
+      "description": "One repository of a registry project (#2778, FR-080).",
+      "properties": {
+        "default_branch": {
+          "description": "Its default branch; absent: the repository's own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harness": {
+          "description": "It is the project's harness (FR-090).",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Its id within the project.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its label, unique in the project.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its URL; absent for a migrated project that had none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "harness"
       ],
       "type": "object"
     },
@@ -6954,6 +9603,77 @@
         }
       ]
     },
+    "RoomKind": {
+      "description": "A kind of room (#2956).",
+      "oneOf": [
+        {
+          "description": "The places of a phase of a project.",
+          "properties": {
+            "kind": {
+              "const": "phase",
+              "type": "string"
+            },
+            "phase": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Phase"
+                }
+              ],
+              "description": "The phase."
+            },
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "project",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The places in PLAN and IMPLEMENT over all projects.",
+          "properties": {
+            "kind": {
+              "const": "all_projects",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The sessions of a machine.",
+          "properties": {
+            "kind": {
+              "const": "machine",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The places for pods of workers.",
+          "properties": {
+            "kind": {
+              "const": "pods",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "SecretText": {
       "description": "A secret a client hands the daemon to store (a Jira API token, #2061 M5c2), in a wrapper whose\n`Debug` does not print it, for the reason [`PresentedToken`] gives. `#[serde(transparent)]`:\nencoded as the `String` it holds.",
       "type": "string"
@@ -7256,6 +9976,17 @@
               "const": "confirmation_required",
               "type": "string"
             },
+            "unsaved": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/UnsavedWork"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What a removal would lose of a worker's work (#2915): only for a worker's daemon that\nbelongs to no worker."
+            },
             "will_delete": {
               "default": [],
               "description": "What a removal would delete.",
@@ -7267,6 +9998,27 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What a `remove_coordinator` or a `discard_worker_pod` would lose (#2915): nothing was done.",
+          "properties": {
+            "type": {
+              "const": "loss_confirmation",
+              "type": "string"
+            },
+            "workers": {
+              "description": "Each worker with unsaved work, with work that cannot be read, or in a turn.",
+              "items": {
+                "$ref": "#/definitions/WorkerLoss"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "workers"
           ],
           "type": "object"
         },
@@ -7793,6 +10545,13 @@
               },
               "type": "array"
             },
+            "models": {
+              "description": "The models the agent reported it accepts, when it has (#1737 FR-002); absent means\nthe client offers its fixed shortcuts.",
+              "items": {
+                "$ref": "#/definitions/ReportedModelRow"
+              },
+              "type": "array"
+            },
             "prompts": {
               "description": "Its permission prompts pending now, oldest first (#2061 M3c).",
               "items": {
@@ -7803,6 +10562,13 @@
             "raw": {
               "description": "Whether it shows raw entries (#2061 T266): absent from an orchestrator that does not\nknow `raw`, whose pushes then carry none either.",
               "type": "boolean"
+            },
+            "resolved_model": {
+              "description": "The full id of the model the session runs now, as the agent reported it (#1737\nFR-015); absent before it has.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "session": {
               "description": "The session.",
@@ -7884,6 +10650,42 @@
             "session",
             "seq",
             "commands"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session's model list or resolved model changed, unsolicited: the whole new state\n(#1737).",
+          "properties": {
+            "models": {
+              "description": "The models the agent reported it accepts.",
+              "items": {
+                "$ref": "#/definitions/ReportedModelRow"
+              },
+              "type": "array"
+            },
+            "raw": {
+              "description": "The `raw` of the open whose relay sent it, as on `transcript_entries`.",
+              "type": "boolean"
+            },
+            "resolved_model": {
+              "description": "The full id of the model the session runs now.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "transcript_models",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session"
           ],
           "type": "object"
         },
@@ -8474,6 +11276,234 @@
           "type": "object"
         },
         {
+          "description": "The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit`, by\nname.",
+          "properties": {
+            "coordinators": {
+              "description": "The coordinators.",
+              "items": {
+                "$ref": "#/definitions/CoordinatorView"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "coordinators",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinators"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_project_warnings` (#2778, FR-095), newest first.",
+          "properties": {
+            "type": {
+              "const": "project_warnings",
+              "type": "string"
+            },
+            "warnings": {
+              "description": "The warnings.",
+              "items": {
+                "$ref": "#/definitions/ProjectWarning"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "warnings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_questions` (#2778 M3), oldest first.",
+          "properties": {
+            "questions": {
+              "description": "The questions.",
+              "items": {
+                "$ref": "#/definitions/QuestionRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "questions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "questions"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_children` (#2778 M4).",
+          "properties": {
+            "children": {
+              "description": "The children of this page.",
+              "items": {
+                "$ref": "#/definitions/ChildRow"
+              },
+              "type": "array"
+            },
+            "next": {
+              "description": "The cursor of the next page; absent on the last.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "children",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_queue` (#2778 M5), in position order.",
+          "properties": {
+            "tasks": {
+              "description": "The tasks.",
+              "items": {
+                "$ref": "#/definitions/TaskRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "queue",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tasks"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `reorder_queue_task`, `cancel_queue_task` (#2778 M5) and `remove_task_dependency`.",
+          "properties": {
+            "task": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TaskRow"
+                }
+              ],
+              "description": "The task as stored now."
+            },
+            "type": {
+              "const": "task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_first_room` (#2956).",
+          "properties": {
+            "room": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/FirstRoom"
+                }
+              ],
+              "description": "What the task lacks."
+            },
+            "type": {
+              "const": "first_room",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "room"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_task_plan` (#2814).",
+          "properties": {
+            "body": {
+              "description": "The plan, Markdown.",
+              "type": "string"
+            },
+            "recorded_at": {
+              "description": "When it was recorded, Unix seconds.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "task_plan",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task",
+            "body",
+            "recorded_at"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_prs` (#2778 M6), in registration order.",
+          "properties": {
+            "prs": {
+              "description": "The monitors.",
+              "items": {
+                "$ref": "#/definitions/PrRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "prs",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "prs"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `answer_question` and `dismiss_question` (#2778 M3).",
+          "properties": {
+            "question": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QuestionRow"
+                }
+              ],
+              "description": "The question as stored now."
+            },
+            "type": {
+              "const": "question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "question"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `start_coordinator_session`, `remove_coordinator` and\n`get_coordinator_runtime` (#2460).",
           "properties": {
             "runtime": {
@@ -9035,6 +12065,13 @@
           ],
           "description": "The permission mode of a structured session (#2206); absent for a terminal session."
         },
+        "provider": {
+          "description": "The AI CLI a structured session runs, by the id `list_providers` uses (`claude_code`);\nabsent for a terminal session and for rows without it (#1737 M2).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "reachable": {
           "description": "False while its daemon is offline (FR-014a).",
           "type": "boolean"
@@ -9352,6 +12389,22 @@
     "Snapshot": {
       "description": "Everything the client shows, in the orchestrator's stable order (FR-012).",
       "properties": {
+        "children": {
+          "default": [],
+          "description": "The coordinators' children (#2778 M4, FR-020).",
+          "items": {
+            "$ref": "#/definitions/ChildRow"
+          },
+          "type": "array"
+        },
+        "coordinators": {
+          "default": [],
+          "description": "Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.",
+          "items": {
+            "$ref": "#/definitions/CoordinatorView"
+          },
+          "type": "array"
+        },
         "daemons": {
           "description": "Daemons.",
           "items": {
@@ -9372,6 +12425,22 @@
           },
           "type": "array"
         },
+        "project_boards": {
+          "default": [],
+          "description": "The boards of the registry's projects (#2814).",
+          "items": {
+            "$ref": "#/definitions/ProjectBoard"
+          },
+          "type": "array"
+        },
+        "project_repositories": {
+          "default": [],
+          "description": "Each registry project's repositories, by identity (#2778, SC-014).",
+          "items": {
+            "$ref": "#/definitions/ProjectRepositories"
+          },
+          "type": "array"
+        },
         "projects": {
           "description": "Projects.",
           "items": {
@@ -9387,6 +12456,22 @@
           },
           "type": "array"
         },
+        "prs": {
+          "default": [],
+          "description": "The coordinators' PR monitors (#2778 M6, FR-071).",
+          "items": {
+            "$ref": "#/definitions/PrRow"
+          },
+          "type": "array"
+        },
+        "questions": {
+          "default": [],
+          "description": "The coordinators' questions, oldest first (#2778 M3, FR-032).",
+          "items": {
+            "$ref": "#/definitions/QuestionRow"
+          },
+          "type": "array"
+        },
         "seq": {
           "description": "The last change this snapshot includes.",
           "format": "uint64",
@@ -9399,6 +12484,14 @@
             "$ref": "#/definitions/Session"
           },
           "type": "array"
+        },
+        "tasks": {
+          "default": [],
+          "description": "The coordinators' queued tasks, each queue in position order (#2778 M5, FR-064).",
+          "items": {
+            "$ref": "#/definitions/TaskRow"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -9408,6 +12501,26 @@
         "projects",
         "locations",
         "sessions"
+      ],
+      "type": "object"
+    },
+    "StartEnd": {
+      "description": "How the last start of a task ended without a worker (#2915 FR-010, FR-013).",
+      "properties": {
+        "cause": {
+          "description": "Why, an i18n key (`worker.pod.*`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "no_room": {
+          "description": "The cluster had no room, which is no failure.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "no_room"
       ],
       "type": "object"
     },
@@ -9751,6 +12864,577 @@
         }
       ]
     },
+    "Taker": {
+      "description": "A task with a place of a full kind of room (#2956 FR-019).",
+      "properties": {
+        "busy": {
+          "description": "Its worker's session runs.",
+          "type": "boolean"
+        },
+        "coordinator": {
+          "description": "Its coordinator's id.",
+          "type": "string"
+        },
+        "first": {
+          "description": "It is marked first itself: a hold takes the mark away.",
+          "type": "boolean"
+        },
+        "frees": {
+          "description": "The kinds, as indices into `full`, that a hold of it gives a place of.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "needs_person": {
+          "description": "It goes on only when a person does something: answers, decides, repairs.",
+          "type": "boolean"
+        },
+        "phase": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TaskPhase"
+            }
+          ],
+          "description": "Its phase."
+        },
+        "pickable": {
+          "description": "Whether it can be put on hold for the chosen task, which may come after it.",
+          "type": "boolean"
+        },
+        "project": {
+          "description": "Its project's identity.",
+          "type": "string"
+        },
+        "task": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "title",
+        "project",
+        "coordinator",
+        "phase",
+        "frees",
+        "pickable"
+      ],
+      "type": "object"
+    },
+    "TaskBlock": {
+      "description": "Why a task is BLOCKED (#2814 FR-036).",
+      "properties": {
+        "cause": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BlockCause"
+            }
+          ],
+          "description": "The cause."
+        },
+        "detail": {
+          "description": "More on it, when there is more.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cause"
+      ],
+      "type": "object"
+    },
+    "TaskDecision": {
+      "description": "What a user decides about an item in REVIEW/SHIP (#2814 FR-041).",
+      "oneOf": [
+        {
+          "const": "approve",
+          "description": "Merge it at these commits.",
+          "type": "string"
+        },
+        {
+          "const": "request_changes",
+          "description": "Back to its worker with the note.",
+          "type": "string"
+        },
+        {
+          "const": "reject_close",
+          "description": "Close its pull requests and end it.",
+          "type": "string"
+        },
+        {
+          "const": "reject_todo",
+          "description": "Close its pull requests and start it over.",
+          "type": "string"
+        }
+      ]
+    },
+    "TaskDecisionRow": {
+      "description": "The decision of a [`TaskRow`].",
+      "properties": {
+        "at": {
+          "description": "When, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "by": {
+          "description": "The user's name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Why it could not be carried out yet, in GitHub's words or as a reason code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DecisionKind"
+            }
+          ],
+          "description": "What was decided; `auto` is the runtime's own, in a project without approval."
+        },
+        "merging": {
+          "description": "A merge request is under way.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "at",
+        "merging"
+      ],
+      "type": "object"
+    },
+    "TaskFirst": {
+      "description": "The mark of a [`TaskRow`] that runs first (#2956 FR-025).",
+      "properties": {
+        "by": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/OrderedBy"
+            }
+          ],
+          "description": "Who gave it."
+        },
+        "lacks": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FirstLacks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it does not go on, or start, yet."
+        },
+        "place": {
+          "description": "Its order among the first tasks, 1 goes first.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "since": {
+          "description": "Since when, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "place",
+        "since",
+        "by"
+      ],
+      "type": "object"
+    },
+    "TaskHold": {
+      "description": "The hold of a [`TaskRow`] (#2956 FR-006).",
+      "properties": {
+        "by": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/OrderedBy"
+            }
+          ],
+          "description": "Who gave it."
+        },
+        "for_task": {
+          "description": "The task that was run first with it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "description": "Since when, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "stopping": {
+          "description": "Its worker could not be stopped yet.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "since",
+        "by"
+      ],
+      "type": "object"
+    },
+    "TaskIssue": {
+      "description": "The GitHub issue a task works on (#2814 FR-020).",
+      "properties": {
+        "number": {
+          "description": "The issue's number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repository": {
+          "description": "The repository's label.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "repository",
+        "number"
+      ],
+      "type": "object"
+    },
+    "TaskName": {
+      "description": "A task as another one names it.",
+      "properties": {
+        "on_hold": {
+          "description": "It is on hold.",
+          "type": "boolean"
+        },
+        "task": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "title"
+      ],
+      "type": "object"
+    },
+    "TaskPhase": {
+      "description": "Where a task is on its project's board (#2814 FR-001): a phase, or how it ended.",
+      "oneOf": [
+        {
+          "const": "todo",
+          "description": "Waits for the coordinator's `start_task`.",
+          "type": "string"
+        },
+        {
+          "const": "plan",
+          "description": "Its worker plans.",
+          "type": "string"
+        },
+        {
+          "const": "implement",
+          "description": "Its worker implements.",
+          "type": "string"
+        },
+        {
+          "const": "ci",
+          "description": "The checks of its pull requests run.",
+          "type": "string"
+        },
+        {
+          "const": "review_ship",
+          "description": "Green; waits for a review and its merge.",
+          "type": "string"
+        },
+        {
+          "const": "done",
+          "description": "Merged, or done without a pull request.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Its worker failed or stopped, or it was closed without its work being merged.",
+          "type": "string"
+        },
+        {
+          "const": "cancelled",
+          "description": "Cancelled by the coordinator or the user before it started.",
+          "type": "string"
+        },
+        {
+          "const": "rejected",
+          "description": "Rejected in the review.",
+          "type": "string"
+        }
+      ]
+    },
+    "TaskPlanRow": {
+      "description": "The recorded plan of a task (#2814 FR-021); its text is read with `get_task_plan`.",
+      "properties": {
+        "post_error": {
+          "description": "The class of the last failed post (a reason of `PrRow.reason`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "posted": {
+          "description": "Whether the latest plan is on the issue.",
+          "type": "boolean"
+        },
+        "recorded_at": {
+          "description": "When, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "recorded_at",
+        "posted"
+      ],
+      "type": "object"
+    },
+    "TaskRow": {
+      "description": "A coordinator's task as the client sees it (#2778 M5, FR-064; #2814): an item of its project's\nboard, keyed by `id`; no brief, no daemon.",
+      "properties": {
+        "after": {
+          "description": "The task it waits for.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blocks": {
+          "description": "Why it is BLOCKED; empty when it is not.",
+          "items": {
+            "$ref": "#/definitions/TaskBlock"
+          },
+          "type": "array"
+        },
+        "bounces": {
+          "description": "How often its checks sent it back since the user last answered.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "coordinator": {
+          "description": "The coordinator whose queue holds it.",
+          "type": "string"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskDecisionRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The decision about it that holds, or the last one that was carried out."
+        },
+        "fast_path": {
+          "description": "It skipped PLAN.",
+          "type": "boolean"
+        },
+        "first": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskFirst"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It runs before the tasks without this mark (#2956)."
+        },
+        "hold": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskHold"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It is on hold until a user resumes it (#2956)."
+        },
+        "holds_slot": {
+          "description": "Whether it is counted in its phase; false while it is paused for the task it comes after.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "The task's id.",
+          "type": "string"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskIssue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The issue it works on."
+        },
+        "merged_without_approval": {
+          "description": "It was merged on GitHub past the approval its project requires (FR-047).",
+          "type": "boolean"
+        },
+        "parked": {
+          "description": "Its worker is stopped until the item needs it again.",
+          "type": "boolean"
+        },
+        "phase": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TaskPhase"
+            }
+          ],
+          "description": "Its phase, or how it ended."
+        },
+        "phase_since": {
+          "description": "Since when, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskPlanRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its recorded plan."
+        },
+        "pod": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WorkerPodView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its worker's pod, when it has one of its own (#2915)."
+        },
+        "position": {
+          "description": "Its place in the queue, 0 first (a priority hint).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "returning": {
+          "description": "It comes back to an earlier phase and waits for room there.",
+          "type": "boolean"
+        },
+        "review_overdue": {
+          "description": "It waits in REVIEW/SHIP longer than its project allows (FR-046).",
+          "type": "boolean"
+        },
+        "session": {
+          "description": "Its worker's session.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start_cause": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StartEnd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How its last start ended, while it waits in TODO after one without a worker (#2915)."
+        },
+        "start_refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AccessRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the project missed when its last start was refused (#2816); absent when it was not, and\nonce it starts."
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "The unit its start created.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "waiting": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WaitCause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What it waits for; absent when nothing outside its worker holds it."
+        },
+        "waits_since": {
+          "description": "It was resumed and waits for room since then, Unix seconds (#2956); `waiting` says for which.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "coordinator",
+        "title",
+        "project",
+        "phase",
+        "phase_since",
+        "holds_slot",
+        "position"
+      ],
+      "type": "object"
+    },
     "TerminalPosition": {
       "description": "A position in a terminal session's output: the epoch of its process and a byte offset (#2061).",
       "properties": {
@@ -9804,6 +13488,36 @@
         {
           "const": "cli",
           "description": "Marked terminal-only by the session's Claude Code.",
+          "type": "string"
+        }
+      ]
+    },
+    "TokenReason": {
+      "description": "Why a repository has no usable token.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No token is chosen for it.",
+          "type": "string"
+        },
+        {
+          "const": "unsaved",
+          "description": "The chosen token has no saved value.",
+          "type": "string"
+        },
+        {
+          "const": "ambiguous",
+          "description": "Several tokens match the owner and none is chosen.",
+          "type": "string"
+        },
+        {
+          "const": "rejected",
+          "description": "GitHub does not accept the token.",
+          "type": "string"
+        },
+        {
+          "const": "cannot_push",
+          "description": "GitHub accepts the token, and it may not push to the repository.",
           "type": "string"
         }
       ]
@@ -9888,6 +13602,64 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "UnsavedFile": {
+      "description": "One unsaved file.",
+      "properties": {
+        "path": {
+          "description": "Its path in its worktree.",
+          "type": "string"
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FileState"
+            }
+          ],
+          "description": "What is unsaved about it."
+        }
+      },
+      "required": [
+        "path",
+        "state"
+      ],
+      "type": "object"
+    },
+    "UnsavedWork": {
+      "description": "The unsaved work of one worker.",
+      "properties": {
+        "read": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ReadState"
+            }
+          ],
+          "description": "Whether it could be read."
+        },
+        "repositories": {
+          "description": "The repositories that have unsaved work; none when it could not be read.",
+          "items": {
+            "$ref": "#/definitions/RepositoryUnsaved"
+          },
+          "type": "array"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Why"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it could not; `None` when it was read."
+        }
+      },
+      "required": [
+        "read",
+        "repositories"
+      ],
       "type": "object"
     },
     "UpstreamAuthSpec": {
@@ -10009,6 +13781,355 @@
         "role",
         "created_at",
         "identities"
+      ],
+      "type": "object"
+    },
+    "WaitCause": {
+      "description": "What an item that is not BLOCKED waits for, for display (FR-051). Derived, never stored.",
+      "oneOf": [
+        {
+          "description": "A free slot in `phase`.",
+          "properties": {
+            "cause": {
+              "const": "phase",
+              "type": "string"
+            },
+            "phase": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Phase"
+                }
+              ],
+              "description": "The phase it waits to enter."
+            }
+          },
+          "required": [
+            "cause",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Room on its machine for its worker to go on.",
+          "properties": {
+            "cause": {
+              "const": "machine",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its checks run, or were not read since its report.",
+          "properties": {
+            "cause": {
+              "const": "checks",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its pull request has no check.",
+          "properties": {
+            "cause": {
+              "const": "no_checks",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A check failed; its worker is told.",
+          "properties": {
+            "cause": {
+              "const": "checks_failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "GitHub could not be read.",
+          "properties": {
+            "cause": {
+              "const": "github_unreadable",
+              "type": "string"
+            },
+            "reason": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CiReason"
+                }
+              ],
+              "description": "Why."
+            }
+          },
+          "required": [
+            "cause",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The item it comes after is not far enough.",
+          "properties": {
+            "cause": {
+              "const": "dependency",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The item it comes after is on hold, and not far enough.",
+          "properties": {
+            "cause": {
+              "const": "on_hold_dependency",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The owner's approval.",
+          "properties": {
+            "cause": {
+              "const": "decision",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A review that GitHub requires.",
+          "properties": {
+            "cause": {
+              "const": "github_review",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Another rule of GitHub, or a conflict it was returned for before.",
+          "properties": {
+            "cause": {
+              "const": "github_rule",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "GitHub refused the merge: a user tries again, or the pull request changes.",
+          "properties": {
+            "cause": {
+              "const": "merge_refused",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its pull request is a draft.",
+          "properties": {
+            "cause": {
+              "const": "draft",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Why": {
+      "description": "Why unsaved work could not be read.",
+      "oneOf": [
+        {
+          "const": "offline",
+          "description": "Its daemon is not connected.",
+          "type": "string"
+        },
+        {
+          "const": "not_supported",
+          "description": "Its daemon is too old to be asked.",
+          "type": "string"
+        },
+        {
+          "const": "timed_out",
+          "description": "There was no answer in time.",
+          "type": "string"
+        },
+        {
+          "const": "git_failed",
+          "description": "Git failed, or a repository is not there.",
+          "type": "string"
+        }
+      ]
+    },
+    "WorkerLoss": {
+      "description": "A worker that would lose work (#2915, contracts/client-api.md).",
+      "properties": {
+        "branch": {
+          "description": "Its branch.",
+          "type": "string"
+        },
+        "digest": {
+          "description": "Names `unsaved`, for `discard_worker_pod`.",
+          "type": "string"
+        },
+        "in_turn": {
+          "description": "Its session is in a turn, which would be cut off.",
+          "type": "boolean"
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "The unit's id.",
+          "type": "string"
+        },
+        "unsaved": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UnsavedWork"
+            }
+          ],
+          "description": "What is unsaved."
+        }
+      },
+      "required": [
+        "unit",
+        "project",
+        "branch",
+        "in_turn",
+        "unsaved",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "WorkerPodState": {
+      "description": "How far a worker's pod is (#2915).",
+      "oneOf": [
+        {
+          "const": "starting",
+          "description": "Its worker does not run yet.",
+          "type": "string"
+        },
+        {
+          "const": "running",
+          "description": "Its worker runs, or its unit is not over.",
+          "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "Its worker cannot be reached; its unit is not over, and nothing of it is deleted.",
+          "type": "string"
+        },
+        {
+          "const": "checking",
+          "description": "Its unit is over; its last turn ends and its work is checked.",
+          "type": "string"
+        },
+        {
+          "const": "kept",
+          "description": "Its unit is over and something in it is unsaved.",
+          "type": "string"
+        },
+        {
+          "const": "releasing",
+          "description": "It is being deleted.",
+          "type": "string"
+        }
+      ]
+    },
+    "WorkerPodView": {
+      "description": "The pod of a worker as the client sees it (#2915 FR-027): never which daemon it is.",
+      "properties": {
+        "attempt": {
+          "description": "Which attempt of the start this is, from the second on.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "can_discard": {
+          "description": "`discard_worker_pod` may release it, for a user who may change a coordinator.",
+          "type": "boolean"
+        },
+        "cause": {
+          "description": "Why it waits or what failed last, an i18n key (`worker.pod.*`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause_detail": {
+          "description": "More of `cause`, in the cluster's words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/WorkerPodState"
+            }
+          ],
+          "description": "How far it is."
+        },
+        "unsaved": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/UnsavedWork"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is unsaved in a kept pod."
+        }
+      },
+      "required": [
+        "state"
       ],
       "type": "object"
     }

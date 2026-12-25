@@ -3,11 +3,11 @@
 //!
 //! Every derivation is pure, so the provider is testable without the CLI installed.
 
-use micold_core::provider::{
+use micold_core::sessions::provider::{
     ActivitySource, AiCliProvider, FolderTrust, InputReadiness, OpenCodeProvider, ToolServerSupport,
 };
-use micold_core::session::AiCli;
-use micold_core::terminal::LaunchMode;
+use micold_core::sessions::session::AiCli;
+use micold_core::sessions::terminal::LaunchMode;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -130,10 +130,10 @@ fn closing_a_session_leaves_a_marker_outside_the_cli_store() {
 #[cfg(unix)]
 mod resume {
     use super::id;
-    use micold_core::provider::{
+    use micold_core::sessions::provider::{
         sole_candidate, AiCliProvider, ConversationIdentity, ConversationRef, OpenCodeProvider,
     };
-    use micold_core::terminal::LaunchMode;
+    use micold_core::sessions::terminal::LaunchMode;
     use std::ffi::OsString;
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
