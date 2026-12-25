@@ -306,7 +306,9 @@ BUG-2995 (FR-037): a restart is no return, so nothing above resumes a worker tha
 a turn is open and, when the session's next process starts, `interrupted_at`; the next turn clears it. The orchestrator reads
 it from the session summary, stores one `worker_interrupted` event for the coordinator, keyed by unit and time, and parks its
 pointer in the outbox. `list_queue` answers `worker` from the board, the snapshot of the daemons and the rows of the worker
-pods; the briefing of a new coordinator session names the interrupted units. Design and files:
+pods; the briefing of a new coordinator session names the interrupted units. FR-038 uses the same path: `observe`, which reads every
+live unit's summary every 5 seconds, also stores `worker_idle` and `worker_waiting`; the exit watch stores `worker_unreachable` and
+`worker_back` for shared daemons; and every pointer that is made is typed or parked. Design and files:
 [bugs/BUG-2995.md](bugs/BUG-2995.md).
 
 ### The approval gate (M3, R7)
@@ -441,6 +443,7 @@ dependents can already keep their dependency out.
 | FR-034 | the poller of `pr_watch.rs` | built |
 | FR-035 | `bounces`, `failure_log`, the user-only question | M2 |
 | FR-036 | `task_blocks`: question, dependency, project; every other cause | M1; M2 |
+| FR-038, SC-013 (BUG-2995) | `worker_idle`, `worker_waiting` from `observe`; `deliver_or_park` for every pointer; the exit watch for shared daemons | M6 |
 | FR-037, SC-012 (BUG-2995) | `in_turn`, `interrupted_at` of the stored session, `worker_interrupted` from `observe`, `worker` of `list_queue` | M6 |
 | FR-040 to 043 | `DecideTask`, `authz::may_approve`, `task_decisions`, claim, hold and outcome in `merge_gate.rs` | M3 |
 | FR-044, 045 | merge refusal classes, GitHub's rules, `RetryMerge`; close and `attempt` | M3 |

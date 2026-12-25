@@ -2,7 +2,7 @@
 flow: bugfix
 issue: 2995
 slug: worker-status
-input: "#2995 A coordinator sees each worker's status and is told to resume work a restart cut off"
+input: "#2995 A coordinator sees each worker's status and is notified of changes and problems it must react to"
 labels:
   - "bug"
   - "flow:bugfix"
@@ -13,13 +13,13 @@ supervised: false
 worktree_branch: claude/project-thread-tdnb7t
 started: 2026-12-25
 phase: bugfix
-next_step: review of the bug patch (rubrics/bug.md), then milestone M6
+next_step: "review of the widened bug patch (prompt in /tmp/scratch-2995/review-prompt.txt), then milestone M6"
 prs: []
 milestones:
   - id: M6
-    tasks: T065-T074
+    tasks: T065-T077
     tier: full
-    deliverable: list_queue shows what each worker does now, and a worker that a restart cut off in a turn is marked interrupted and told to its coordinator once
+    deliverable: list_queue shows what each worker does now, and a worker that a restart cut off in a turn is marked interrupted and told once; every change of a worker that needs a reaction wakes its coordinator
     state: queued
 tasks:
   - id: Bugfix 2995
@@ -32,9 +32,12 @@ tasks:
       - gate: reproduction on 58684171c (cargo test -p micold-orchestrator --test orchestrator repro_2995)
         status: run
         result: "red as reported: resumed once, in no turn, no event, no field about the worker in list_queue"
+      - gate: "reproduction of the widened scope on 58684171c (cargo test -p micold-orchestrator --lib repro_2995)"
+        status: run
+        result: "both red: a dropped supervision pointer silences the next event; an idle worker is not told"
       - gate: speckit-bugfix-verify
         status: run
-        result: "traceable, nothing falsely ticked; seven warnings on wording and coverage, all fixed"
+        result: "traceable, nothing falsely ticked; seven warnings on wording and coverage, all fixed; run again on the widened patch: four faults and three warnings, all fixed"
 decisions:
   - id: D1
     phase: bugfix
@@ -57,9 +60,15 @@ decisions:
   - id: D4
     phase: bugfix
     question: Is this a feature?
-    answer: "No: SC-007 already wants every item that does not move to say why, and the issue is flow:bugfix; ten tasks, not more"
+    answer: "No: SC-007 already wants every item that does not move to say why, and the issue is flow:bugfix. Widened by the user on 2026-12-25 to thirteen tasks, above the limit of ten: still one mechanism (event, pointer, outbox) in one PR, and the user asked to stay in bugfix if that holds"
     by: agent-resolved
     evidence: "tasks/bugfix.md step 5"
+  - id: D5
+    phase: bugfix
+    question: Which changes of a worker wake the coordinator, and by what?
+    answer: "Those of FR-038, each by the stored event whose pointer is typed or parked; new events only for idle, waiting and interrupted; 30 seconds of settling"
+    by: agent-resolved
+    evidence: "bugs/BUG-2995.md, table What exists today; issue #2995 Scope, widened 2026-12-25"
 reviews: []
 declined: []
 handover: None.

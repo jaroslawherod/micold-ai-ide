@@ -32,9 +32,13 @@ no tool takes a phase to move to (FR-007).
 | `item_blocked` | coordinator | task and cause; replaces `task_blocked`, for every phase | M2 |
 | `bounce_question_closed` | coordinator | task and `request_id` of the bounce question, closed without an answer: green checks, or the item is over (BUG-2936) | bugfix |
 | `worker_interrupted` | coordinator | task, `ref`, cause and `next`: the worker is back, but a restart cut off its turn; send it on (BUG-2995) | bugfix |
+| `worker_idle` | coordinator | task, `ref`, cause and `next`: the worker ended its turn, its item is unfinished and it has no question open; read its last output, then answer or send it on (BUG-2995) | bugfix |
+| `worker_waiting` | coordinator | task (or `null`), `ref`, cause and `next`: the worker stands at a permission prompt or a question for the user; read what it asks and tell the user (BUG-2995) | bugfix |
+| `worker_unreachable`, `worker_back` | coordinator | as in #2915, now also for a worker on a daemon that holds several (BUG-2995) | bugfix |
+| `escalated` | coordinator | only for a worker without an open item; one with an item is told by `item_blocked`, cause `worker_failed` (BUG-2995) | bugfix |
 | `review_waiting` | coordinator | task and time in REVIEW/SHIP, once per stay | M3 |
 | `item_decided` | coordinator | decision (`auto` when the project needs no approval), note, outcome of the merge | M3 |
 | `merged_without_approval` | coordinator | task and PR | M3 |
 
 The `ci_failed` and `review_changes` copies to the worker of an item stop in M2: `returned` replaces them. The
-coordinator's copies stay. Units without a task keep every event of #2778.
+coordinator's copies stay. Every event to a coordinator wakes it, but `compacted`, which is only stored (BUG-2995). Units without a task keep every event of #2778.

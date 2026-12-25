@@ -140,8 +140,10 @@ An ended item has no `want` and no blocks by construction. `WaitCause` is derive
 | an approval is void on a new head and on every move out of REVIEW/SHIP; its results stay | `db/board.rs` |
 | a merged PR is "without approval" when no decision, void or not, has `merged` for that PR and head, no claim is open, and the project requires an approval | `observe` |
 | `review_reminded_at` is cleared on entering REVIEW/SHIP | `db/board.rs` |
-| a session's `in_turn` (stored by its daemon) is set when a turn begins, and when its process ends or its record is loaded with an agent run still running; it is cleared when the turn ends and by a switch between terminal and structured. A process that starts while it is set, also a respawn after a crash, turns it into `interrupted_at`, unless that is set; a new turn, a requested stop and a clean exit clear `interrupted_at` (BUG-2995) | daemon catalog |
-| one `worker_interrupted` for each unit and `interrupted_at` (BUG-2995) | `unit_supervision.rs` |
+| a session's `in_turn` (stored by its daemon) is set when a turn begins, and when its process ends or its record is loaded with an agent run still running; it is cleared when the turn ends and by a switch between terminal and structured. A process that starts while it is set, also a respawn after a crash, turns it into `interrupted_at`, unless that is set; a new turn and a clean exit clear `interrupted_at`; a requested stop turns it back into `in_turn`, so the next start marks and tells it anew (BUG-2995) | daemon catalog |
+| one `worker_interrupted` for each unit and `interrupted_at`; one `worker_idle` or `worker_waiting` for each unit and `last_activity_at`, which may read a second earlier or later (BUG-2995) | `unit_supervision.rs` |
+| `worker_unreachable` for a worker on a shared daemon only when the last of `worker_unreachable` and `worker_back` about the unit is not `worker_unreachable`; `worker_back` only when it is (BUG-2995) | `messages.rs` |
+| a pointer that was made is typed or parked, never dropped: while one is outstanding no other is made for its reader (BUG-2995) | every caller of `deliver_pointers`, `UnitSupervisor::observe` |
 
 ## Configuration
 
