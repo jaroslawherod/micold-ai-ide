@@ -22,14 +22,16 @@ work, and the daemon should hold only what the web client and the agent tools ne
 - **Sender**: product code that creates and sends a message. Code that only recognises a received message is not a sender,
   and neither is a test.
 - **Allow list**: the short list of messages that are kept although nothing sends them, each with a reason.
-- **Settings file**: the `settings.json` a daemon keeps in its data directory.
+- **Settings file**: the `settings.json` a daemon that is not stateless keeps in its data directory.
+- **Stateless daemon**: a daemon whose data was moved to its orchestrator, so that it keeps no settings file.
 - **Removed setting**: a setting named in FR-004, FR-005 or FR-006.
 - **Needs you flag**: the mark the web client puts on a session that waits for the user and is not in view.
 
 ## Background: what exists today (verified in the tree, main 7017fed)
 
 - The orchestrator is the only product client. Of the 131 messages a daemon link can carry towards a daemon, 41 are never sent
-  by any product code, and one more (`OrchList`) is only answered by the orchestrator, never sent.
+  by any product code, and two more (`OrchList`, `Goodbye`) are only recognised by the orchestrator, never sent. In the other
+  direction four messages have no sender: `SessionTitleChanged`, `SessionBell`, `SessionExited` and `PeerHidden`.
 - The web client changes ten settings of a daemon: pull requests, GitHub issues, Jira, worktree guard, notifications, saving
   terminal history, the default first prompt, and the three of the environment include. The issue label mapping, and a project's
   Jira connection and Jira base URL, are set by messages or fields of their own. No product client can change any other setting.
@@ -39,6 +41,11 @@ work, and the daemon should hold only what the web client and the agent tools ne
 - The *Needs you* flag depends on what a web user has open. The orchestrator relays that by a message of its own, which stays.
 - The setup command of a project is held by the orchestrator and sent with each run. The copy in the settings file is not read.
 - An orchestrator links daemons of its own protocol version and older ones down to a fixed minimum. It refuses a newer daemon.
+- Not every daemon keeps a settings file. A daemon whose data was moved to its orchestrator is *stateless*: when it starts under
+  an orchestrator it deletes its `settings.json` and runs on defaults plus what the orchestrator sends it. Only a daemon that has
+  not completed that move keeps, and starts on, a settings file.
+- A daemon that saves its settings keeps the top-level keys of the file that it does not know. Without more, a removed setting
+  would stay in the file for ever.
 
 ## Clarifications
 
@@ -50,8 +57,10 @@ settings were never changed from a desktop window behaves as before.
 
 - Q: Which value does each setting that still has an effect get? → A: the table in FR-006.
 - Q: Does a fixed value widen what agents may do on a daemon whose file says otherwise? → A: Yes, in one case. A file with
-  cross-session access "Off" or "Confirm each send" is read as "Auto" from now on. Accepted: only the desktop application
-  could write that value, it is gone, and the daemons that remain are made by the orchestrator, which never offered it.
+  cross-session access "Off" or "Confirm each send" is "Auto" from now on. So is a file with a value the daemon does not
+  recognise, for example one edited by hand, which reads as "Off" today. Accepted: only the desktop application or a hand edit
+  could write such a value, and the orchestrator never offered it. The owner confirmed on 2026-12-25 that agents' access to other
+  sessions is always "Auto".
   Agents still reach only the worktrees their session can see. The release notes say so (FR-017).
 - Q: Does the long-task time become a fixed value too? → A: No, it goes. With desktop notifications gone it has no effect.
 - Q: Does the line that names the default agent stay in the web client? → A: Yes. It is information, not a control, and it
@@ -60,6 +69,10 @@ settings were never changed from a desktop window behaves as before.
   "stored settings nothing reads".
 - Q: Does anything of #2492 go here? → A: The clone message goes: the review ties it to the retired runtimes, they are gone,
   and it still exists. The stored daemon registry keys and the refusal of retired keys stay untouched.
+- Q: What happens to the removed keys in an existing settings file? → A: The daemon's first save drops all of them. Until then
+  the file is left as it is. Keys the daemon does not know, and the keys #2492 owns, are kept as today.
+- Q: `Goodbye` has no sender either. In or out? → A: It stays on the allow list with `OrchList`: a direct client ends its session
+  with it, and the route for direct clients is not in this change.
 - Q: How many pull requests? → A: One, with design and code (owner's wish).
 
 ## User Scenarios & Testing *(mandatory)*
@@ -89,8 +102,8 @@ for the user while the page is hidden and see the browser notification.
 
 ### User Story 2 - An existing daemon keeps running (Priority: P1)
 
-An operator upgrades. A daemon starts on the settings file it wrote before the change. It keeps the settings that remain and
-ignores the rest. Nobody edits a file.
+An operator upgrades. A daemon that keeps a settings file starts on the file it wrote before the change. It keeps the settings
+that remain and ignores the rest. A stateless daemon starts as before. Nobody edits a file.
 
 **Why this priority**: a daemon that does not start, or that loses its settings, costs the user their work environment.
 
@@ -107,7 +120,9 @@ other than its default, and read its settings through the orchestrator.
    the change and all other remaining settings are kept.
 4. **Given** a file in which a removed setting holds a value of the wrong type, **When** the daemon starts, **Then** it starts
    and the remaining settings are kept.
-5. **Given** an orchestrator of this version and a daemon of the version before it, **When** the daemon links, **Then** the user
+5. **Given** scenario 3, **When** the daemon has saved the change, **Then** its settings file holds no removed setting, and still
+   holds every key the daemon does not know and the keys #2492 owns.
+6. **Given** an orchestrator of this version and a daemon of the version before it, **When** the daemon links, **Then** the user
    can open its sessions, read its settings and change each remaining one.
 
 ---
@@ -160,12 +175,15 @@ weakened.
 
 - **No settings file, or an empty one**: the daemon starts with the defaults, as before.
 - **A file that still holds a retired runtime key** (#2492): refused with the same message as before. This change adds no refusal.
-- **Going back to the previous version**: that version starts on a file written by this one and reads removed settings as its
-  defaults.
+- **Going back to the previous version**: that version starts on the file. When this version has saved it, the removed settings
+  read as their defaults; when it never saved, they still have their old values.
+- **A stateless daemon**: it has no settings file, so it starts on the defaults, with the fixed values of FR-006, plus what the
+  orchestrator sends.
 - **A settings page loaded before the upgrade**: a flip of its Notifications switch changes nothing and breaks nothing; after a
   reload the switch is gone.
-- **An older daemon with a removed setting at another value**: it keeps acting on its own stored value until it is upgraded. The
-  link and its other settings work.
+- **An older daemon with a removed setting at another value**: it keeps acting on its own stored value until it is upgraded. It
+  may report another default agent, plan usage off or another warning percentage; the orchestrator keeps showing and using what
+  the daemon reports. The link and its other settings work.
 - **A daemon receives a removed message** (from something that is not a product client): it is treated as any unknown message is
   today. No other session or link is affected.
 - **Two users change different settings of one daemon at the same time**: both changes are kept, as before.
@@ -205,8 +223,9 @@ weakened.
   | Claude plan usage read and shown | on |
   | Plan usage warning | at 80 percent |
 
-- **FR-007**: A daemon MUST start on a settings file written before this change, keep every setting of FR-003, and ignore every
-  removed setting whatever its value or type. It MUST NOT need a migration step.
+- **FR-007**: A daemon that keeps a settings file MUST start on one written before this change, keep every setting of FR-003, and
+  ignore every removed setting whatever its value or type. It MUST NOT need a migration step. Its first save MUST drop every
+  removed setting from the file and keep the keys it does not know and those #2492 owns. A stateless daemon MUST start as before.
 
 **Messages**
 
@@ -220,8 +239,9 @@ weakened.
     `SessionSwitchKind`, `ProjectRename`, `BranchPreflight`, `RemoteList`, `MergedBranchCheck`, `AttachDiscover`, `AttachApply`,
     `WorktreeInclude`, `WorktreeExclude`, `WorktreeRefresh`, `RunGroupCreate`, `RunGroupPick`, `RunGroupDismiss`.
 - **FR-009**: These messages MUST stay, on the allow list, each with its reason: `TurnInterrupt`, `QueueEdit`, `QueueRemove`,
-  `QueueTake`, `QueueRelease` and `PermissionInput` (the web client gets their screens in #3001), and `OrchList` (the
-  orchestrator's own list request, part of its route for direct clients, which is not in this change). `LinkPong` stays and needs
+  `QueueTake`, `QueueRelease` and `PermissionInput` (the web client gets their screens in #3001), and `OrchList` and
+  `Goodbye` (a direct client's list request and its end of session, parts of the route for direct clients, which is not in this
+  change). `LinkPong` stays and needs
   no entry: the daemon sends it.
 - **FR-010**: A message from a daemon that nothing sends once FR-005 and FR-008 are done MUST be removed too: the answers to removed
   messages, the notices meant for desktop windows, and messages that already had no sender. An exception is one that a daemon of
@@ -241,13 +261,15 @@ weakened.
 - **FR-015**: Daemon tests that watched a session by removed messages MUST check the same behaviour by the messages the
   orchestrator uses. A test may be deleted only when the behaviour it checks is removed by this spec.
 - **FR-016**: An end-to-end test MUST start a real daemon on a settings file as the version before this change wrote it, and check
-  scenarios 1 to 3 of User Story 2 through the orchestrator.
+  scenarios 1 to 3 and 5 of User Story 2 through the orchestrator. That daemon MUST NOT have moved its data to the orchestrator,
+  or it would delete the file at start.
 
 **Documentation**
 
 - **FR-017**: The user guide and the daemon documentation MUST NOT describe a removed setting as something the user can change, and
   MUST state the fixed values a user can notice. No message on screen or in a tool's answer may send the user to a removed
-  setting. The release notes MUST list the removed switch and the fixed values, and name the cross-session case.
+  setting. The release notes MUST list the removed switch and the fixed values, and name the
+  cross-session case, an unrecognised or hand-edited value included.
 
 ### Key Entities
 
@@ -260,9 +282,9 @@ weakened.
 ### Measurable Outcomes
 
 - **SC-001**: Every control a user can change in a daemon's settings has an effect: 0 without one (today 1).
-- **SC-002**: 100% of the daemons that started before the upgrade start after it on their own settings file, with every remaining
-  setting unchanged and no manual step.
-- **SC-003**: The number of daemon messages without a sender falls from 42 to at most 7 in the direction of the daemon, and each of
+- **SC-002**: 100% of the daemons that started before the upgrade start after it with no manual step, and each one that keeps a
+  settings file has every remaining setting unchanged.
+- **SC-003**: The number of daemon messages without a sender falls from 43 to at most 8 in the direction of the daemon, and each of
   those has a written reason.
 - **SC-004**: A message added without a sender is refused on its pull request every time, with its name in the output.
 - **SC-005**: All existing end-to-end tests for terminals, session restarts and agent tools pass with no expectation changed.
@@ -271,7 +293,7 @@ weakened.
 
 - Screens for stopping a turn, the message queue and a permission request's whole input: #3001. Their code stays.
 - The runtime settings and code of #2492: the stored daemon registry keys and the refusal of retired keys.
-- The orchestrator's route for direct clients, `OrchList` included.
+- The orchestrator's route for direct clients, `OrchList` and `Goodbye` included.
 - Daemon messages that are sent but that the orchestrator does not act on, unless FR-010 removes them.
 - New controls, in the web client or the orchestrator, for any fixed value.
 
