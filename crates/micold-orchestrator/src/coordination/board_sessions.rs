@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
 use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState, Phase};
+use micold_core::coordination::coordinator::SessionPicks;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::WorkerState;
 use micold_core::platform::client_api::messages::{
@@ -806,12 +807,19 @@ fn replace(
             let provider = crate::fleet::directory::provider_id(
                 micold_core::sessions::session::AiCli::ClaudeCode,
             );
+            // The new session starts on what the replaced one was on (#2811, FR-004).
+            let picks = session
+                .map(|s| SessionPicks::stored(s.model.clone(), s.effort.clone()))
+                .unwrap_or_default();
             let made = env.handle.block_on(env.directory.create_session(
                 &h.unit.daemon,
                 &location.project_id,
                 &location.id,
                 &NewSessionKind::Provider(provider),
-                CreateOptions::default(),
+                CreateOptions {
+                    picks: Some(&picks),
+                    ..CreateOptions::default()
+                },
             ));
             match made {
                 Ok(id) => id,

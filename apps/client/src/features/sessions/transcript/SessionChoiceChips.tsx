@@ -117,7 +117,6 @@ export function ModeChip({ daemon, sessionId, mode, autoUnavailable, enabled }: 
   );
 }
 
-const DEFAULT_MODEL = "default";
 /** The menu value of "Other model…"; no model name can equal it (it starts with `-`). */
 const OTHER_MODEL = "-other";
 

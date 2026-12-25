@@ -46,6 +46,8 @@ export function NewCoordinatorDialog({
   const [choices, setChoices] = useState<CoordinatorChoicesWire>(
     () => editing?.choices ?? {},
   );
+  // Whether the user toggled a project: an edit of the model alone leaves the selection be.
+  const [touched, setTouched] = useState(false);
   const [local, setLocal] = useState<MessageId | null>(null);
   const { busy, failure, run } = useRequest();
   useEffect(() => {
@@ -66,17 +68,20 @@ export function NewCoordinatorDialog({
       current = false;
     };
   }, [orchestrator]);
-  const toggle = (identity: string) =>
+  const toggle = (identity: string) => (
+    setTouched(true),
     setTicked((old) => {
       const next = new Set(old);
       if (!next.delete(identity)) next.add(identity);
       return next;
-    });
+    })
+  );
   const submit = () => {
     if (busy) return;
     if (!editing && name.trim() === "")
       return setLocal("coordinator.form.emptyName");
-    if (ticked.size === 0) return setLocal("coordinator.form.noProject");
+    if (ticked.size === 0 && (!editing || touched || !picksChanged(editing)))
+      return setLocal("coordinator.form.noProject");
     setLocal(null);
     const selection = [...ticked].sort();
     run(() => (editing ? save(editing, selection) : create(selection)), onDone);
@@ -85,10 +90,12 @@ export function NewCoordinatorDialog({
     CHOICES.some((k) => choices[k])
       ? orchestrator.createCoordinator(name.trim(), selection, choices)
       : orchestrator.createCoordinator(name.trim(), selection);
+  const picksChanged = (of: CoordinatorView) =>
+    CHOICES.some((k) => (choices[k] ?? null) !== (of.choices?.[k] ?? null));
   // Only what changed is sent; a save that changed nothing sends the projects, as before (#2811).
   const save = async (of: CoordinatorView, selection: string[]) => {
-    const picked = CHOICES.some((k) => (choices[k] ?? null) !== (of.choices?.[k] ?? null));
-    const moved = selection.join("\n") !== of.projects.join("\n");
+    const picked = picksChanged(of);
+    const moved = touched && selection.join("\n") !== of.projects.join("\n");
     const projected = moved || !picked ? await orchestrator.setCoordinatorProjects(of.id, selection) : null;
     return picked ? orchestrator.setCoordinatorChoices(of.id, choices) : projected!;
   };
@@ -120,7 +127,7 @@ export function NewCoordinatorDialog({
           </Button>
           <Button
             onPress={submit}
-            disabled={busy || none}
+            disabled={busy || (none && !editing)}
             testID="new-coordinator-submit"
           >
             {editing ? t("settings.save") : t("coordinator.form.create")}
