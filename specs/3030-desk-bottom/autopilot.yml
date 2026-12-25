@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
 phase: plan
-next_step: "Plan unit: write plan.md and the design artifacts from the clarified spec"
+next_step: "Run the plan review (prompt in /tmp/scratch-3030/plan-review-prompt.txt), act on it, then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -34,6 +34,16 @@ tasks:
       - gate: speckit-clarify
         status: run
         result: "2 rounds, no open doubt; no question for the user"
+  - id: plan
+    unit: Plan 3030
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: ui-design
+        status: run
+        result: "rule anchors and primitives in plan.md#design-rules-used; no deviation beyond the approved design"
 decisions:
   - id: D1
     phase: spec
@@ -59,6 +69,18 @@ decisions:
     answer: "Yes, a small mark following the counts the menu shows (other coordinators' rows and All sessions); nothing else in the header"
     by: agent-resolved
     evidence: "issue #3030 acceptance: what waits can still be seen, also on a phone; spec.md#clarifications"
+  - id: D5
+    phase: plan
+    question: How high may the plan usage under the list get (FR-008)
+    answer: "At most 96 px and at most 15 % of the window's height, then it scrolls; the connection and daemon count stay outside it"
+    by: agent-resolved
+    evidence: "specs/3030-desk-bottom/research.md R5"
+  - id: D6
+    phase: plan
+    question: How many milestones
+    answer: "One (M1), one PR"
+    by: agent-resolved
+    evidence: "ledger D2; plan.md#milestones"
 reviews:
   - review: Review spec
     round: 1
@@ -66,6 +88,12 @@ reviews:
     snapshot: "7eef5f6f71105b83f39d83c65a7ba7138bb449da:6ea9e3ea4c0de659d83499ebf54c721609f611ab"
     head: 6ea9e3ea4c0de659d83499ebf54c721609f611ab
     verdict: "CLEAN (3 MINOR: SC-004 sizes, FR-008 low window, collapsed mark by touch; all folded into spec.md in the clarify unit)"
+  - review: Review plan
+    round: 1
+    scope: design
+    snapshot: "790d87ffc165630d7b6c7142fdc7e0d59c93e25b:87ed4d65633684ab11e5295f58bbea15d0333a0a"
+    head: 87ed4d65633684ab11e5295f58bbea15d0333a0a
+    verdict: "pending: to be dispatched by the orchestrator"
 declined: []
 handover: None.
 escalation: None.
