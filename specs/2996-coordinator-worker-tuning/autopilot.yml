@@ -305,6 +305,12 @@ reviews:
     snapshot: "e289ec2954b0a975369ef0f732f14f1411e86a78:f6a8dc59be4f6988a5eff754ced8a142a81ed699"
     head: f6a8dc59be4f6988a5eff754ced8a142a81ed699
     verdict: "CLEAN: 3 MINOR (m1 lastTermination.reason, m2 others_rolling, m3 step 3), all fixed, prose only"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "68ca7551279941635c74e1a4fad88923b40c7e60:e777fcad410cb5a60d076f24a38725595127bfd8"
+    head: e777fcad410cb5a60d076f24a38725595127bfd8
+    verdict: pending
 declined: []
 handover: "Tasks unit: tasks.md (97 tasks, 13 milestones) written and speckit-analyze findings (2 CRITICAL, 2 HIGH, 8 MEDIUM) fixed; checklist requirements.md all ticked. Next: fresh tasks review, fix, record the verdict, local docs check, design PR (Refs #2996)."
 escalation: None.
