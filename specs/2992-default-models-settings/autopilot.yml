@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-en96qp
 started: 2026-12-25
 phase: tasks
-next_step: tasks review by the orchestrator, then milestone M1 (design and code in one PR)
+next_step: M1 in a fresh thread; design and code ship in one PR
 prs: []
 milestones:
   - id: M1
@@ -174,7 +174,13 @@ reviews:
     snapshot: "0b80378e228ab37f2727fe99fd832180dd1de90c:e38a99214620c711a50fecee19ec63db73a2a35b"
     head: e38a99214620c711a50fecee19ec63db73a2a35b
     verdict: "CLEAN (round 1: 3 MAJOR; round 2: 1 MAJOR fixed by dropping the chip gate)"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "9b91a8ad3dca48bd240188f5ca809f245746153a:159de3e7c8763644d4b752b329fe6f2f0a0bf89e"
+    head: 159de3e7c8763644d4b752b329fe6f2f0a0bf89e
+    verdict: "CLEAN (3 MINOR noted in tasks.md)"
 declined: []
-handover: "Tasks cut (T001-T032, M1) and analyzed. No design PR: design and code ship together. Next: tasks review, then M1 by the brief in tasks.md, Milestones (run speckit-tdd-plan before speckit-implement)."
+handover: "Design complete and reviewed. Next: M1 (tasks.md brief; run speckit-tdd-plan before speckit-implement) on branch claude/project-thread-en96qp work, one PR titled with #2992. PR 2990 desk dependency: plan D8."
 escalation: None.
 followups: []
