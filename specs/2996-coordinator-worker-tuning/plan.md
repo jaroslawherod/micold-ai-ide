@@ -197,7 +197,7 @@ A delivery is one pull request that collects its milestones. The tasks unit spli
 | M12 Additions | instructions, skills, hooks with their guard, MCP servers, `not_in_effect` | daemon tests | M11 |
 | M13 Client, docs, proof | texts and diffs of the new settings, docs, e2e | e2e on kind, Playwright | M12 |
 
-M1 to M9 are built and reviewed on the branch while #2995 is open. The provisional answer (FR-020) must be settled before the design PR.
+M1 to M9 are built and reviewed on the branch while #2995 is open. FR-020 is provisional (ledger D12, D13); another answer changes one function (R10).
 
 ## Risks
 
