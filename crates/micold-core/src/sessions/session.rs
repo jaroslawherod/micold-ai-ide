@@ -584,6 +584,14 @@ pub struct Session {
     /// (#2383, FR-011). Persisted; cleared when the session next ends normally or the user
     /// dismisses it.
     pub lost_to_oom: bool,
+    /// A turn of this session is open (BUG-2995): a prompt began it and nothing ended it yet, or
+    /// an agent run of it was running when its process went. Persisted; what a process that is
+    /// replaced leaves set is a turn it cut off.
+    pub in_turn: bool,
+    /// When a new process of this session found the turn of the one before it still open, in Unix
+    /// seconds (BUG-2995). Persisted; the first cut of a spell, until the next turn begins or the
+    /// process ends cleanly.
+    pub interrupted_at: Option<i64>,
     /// The location whose task this session's task was shared from, when an agent's session
     /// started it there (BUG-2222, BUG-2626). Persisted, so a resume after a daemon restart shares
     /// from the same place; never on the wire.
@@ -649,6 +657,8 @@ impl Session {
             was_running: false,
             resume_attempts: 0,
             lost_to_oom: false,
+            in_turn: false,
+            interrupted_at: None,
             task_from: None,
             standing: None,
         }
@@ -710,6 +720,8 @@ impl Session {
             was_running: false,
             resume_attempts: 0,
             lost_to_oom: false,
+            in_turn: false,
+            interrupted_at: None,
             task_from: None,
             standing: None,
         }
@@ -866,6 +878,52 @@ impl Session {
             self.resume_attempts = 0;
         }
         before != (self.was_running, self.resume_attempts, self.lost_to_oom)
+    }
+
+    /// Note that a turn began (`open`) or ended (BUG-2995). A turn that begins ends the mark of
+    /// the one that was cut off. Returns whether a field changed.
+    pub fn note_turn(&mut self, open: bool) -> bool {
+        let before = (self.in_turn, self.interrupted_at);
+        self.in_turn = open;
+        if open {
+            self.interrupted_at = None;
+        }
+        before != (self.in_turn, self.interrupted_at)
+    }
+
+    /// The process is gone, so no stop report of its agent runs can arrive (feature 552, FR-005):
+    /// they are stopped. One that was running counts as an open turn (BUG-2995).
+    pub fn stop_agent_runs(&mut self) {
+        self.in_turn |= crate::sessions::agent_run::stop_running(&mut self.agents);
+    }
+
+    /// The process ended cleanly: nothing of its turn is left to take up (BUG-2995). Returns
+    /// whether a field changed.
+    pub fn end_turn_cleanly(&mut self) -> bool {
+        let before = (self.in_turn, self.interrupted_at);
+        self.in_turn = false;
+        self.interrupted_at = None;
+        before != (false, None)
+    }
+
+    /// The process was stopped on request (BUG-2995): its open turn stays open, and one that was
+    /// marked as cut off is open again, so the next start marks it anew. Returns whether a field
+    /// changed.
+    pub fn stop_turn(&mut self) -> bool {
+        let before = (self.in_turn, self.interrupted_at);
+        self.in_turn |= self.interrupted_at.take().is_some();
+        before != (self.in_turn, self.interrupted_at)
+    }
+
+    /// A new process of this session is up at `now` (Unix seconds): a turn that is still open was
+    /// cut off with the process before it (BUG-2995). A second cut keeps the first time. Returns
+    /// whether a field changed.
+    pub fn process_started(&mut self, now: i64) -> bool {
+        if !std::mem::take(&mut self.in_turn) {
+            return false;
+        }
+        self.interrupted_at.get_or_insert(now);
+        true
     }
 
     /// The process is up: `Starting`/`Restarting` → `Running` (resets the crash-loop counter).

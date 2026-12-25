@@ -521,6 +521,8 @@ mod tests {
             main: false,
             paused_on_user: false,
             hook_activity: None,
+            interrupted_at: None,
+            state_since: None,
         }
     }
 

@@ -162,7 +162,7 @@ fn unclosed<'a>(
 }
 
 /// Where the snapshot shows a session.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Seen {
     /// Its process runs; `idle` when it is in no turn.
     Live { idle: bool },
@@ -174,7 +174,7 @@ pub(super) enum Seen {
     Unknown,
 }
 
-fn seen(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) -> Seen {
+pub(super) fn seen(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) -> Seen {
     let online = |d: &micold_core::platform::client_api::messages::Daemon| {
         d.id == unit.daemon && d.status == DaemonStatus::Online
     };

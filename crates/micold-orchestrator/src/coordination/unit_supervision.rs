@@ -11,30 +11,157 @@
 //! An exit the unit did not cause (a rollout, a template image patch rolling every instance,
 //! #2819) is [`LadderCause::Rollout`]: it spends no attempt, so a rolled unit is not failed by it.
 //! A failure keeps its cause in the `escalated` event.
+//!
+//! [`UnitSupervisor::observe`] also tells of a worker that a restart cut off in its turn, that ended
+//! its turn with its item unfinished, or that stands at a prompt (#2995 FR-037, FR-038), each once it
+//! lasted [`SETTLE_SECS`]. The pointer of what it tells is parked in the outbox, which types it.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use micold_core::coordination::message::{MessageKind, NewMessage, RUNTIME_SENDER};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::platform::protocol::messages::{ActivitySignal, SessionSummary, WireLifecycle};
+use micold_core::platform::protocol::messages::{
+    ActivitySignal, CoordinatorCallError, SessionSummary, WireLifecycle,
+};
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::messages::{store_event_for, MessageEnv};
+use super::messages::{asks, event, pointer_again, store_event_for, store_quiet, MessageEnv};
+use super::outbox::Outbox;
 use micold_core::coordination::unit_ladder::{
     assess, check_reset, ladder_step, refuse_restart_while_alive, stable, ActivityReport,
     ActivityVerdict, Ladder, LadderCause, LadderStep, ResetFacts, BREAKER, STUCK_AFTER_SECS,
 };
+use micold_core::sessions::agent_run::AgentRunState;
+use serde_json::json;
+
+/// The event type of a compaction: it asks for no reaction, so it wakes nobody (#2995 FR-038).
+pub const COMPACTED_EVENT: &str = "compacted";
+/// The event type of a worker that a restart cut off in its turn (#2995 FR-037).
+pub const INTERRUPTED_EVENT: &str = "worker_interrupted";
+/// The event type of a worker that ended its turn while its item needs it (#2995 FR-038).
+pub const IDLE_EVENT: &str = "worker_idle";
+/// The event type of a worker that stands at a prompt for the user (#2995 FR-038).
+pub const WAITING_EVENT: &str = "worker_waiting";
+
+/// How long a worker stays cut off, idle or at a prompt, with nothing sent to it, before its
+/// coordinator is told, in seconds.
+const SETTLE_SECS: i64 = 30;
+
+/// What the event about a unit says of it beside what happened.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct About {
+    /// `project / worktree`, as the coordinator reads it.
+    pub reference: String,
+    /// Its open item.
+    pub task: Option<String>,
+    /// Whether that item is in PLAN or IMPLEMENT and waits for nothing but its worker.
+    pub needs_worker: bool,
+}
+
+/// Where [`UnitSupervisor::observe`] looks a unit up, and leaves the pointers it makes.
+pub struct Telling<'a> {
+    /// Types the pointers.
+    pub outbox: &'a Outbox,
+    /// The unit's item; `None` when the board cannot be read. Asked only when there is something to
+    /// tell.
+    pub about: &'a dyn Fn(&StoredUnit) -> Option<About>,
+}
+
+/// What a coordinator is to do about `event_type`.
+fn next_of(event_type: &str) -> &'static str {
+    match event_type {
+        "stuck" => {
+            "read its last output with read_session_output, then send it on with send_session_input; it is \
+             started again when it stays silent"
+        }
+        "context_full" => {
+            "let it finish its step, then have it record what is done and left, and compact or go on \
+             in a new session"
+        }
+        "escalated" => {
+            "it is not started again by itself: look at what it pushed, then close its unit with \
+             close_unit or start its work again"
+        }
+        INTERRUPTED_EVENT => {
+            "send it on with send_session_input: its last turn was cut off; list_queue shows whether \
+             it still is"
+        }
+        IDLE_EVENT => {
+            "read its last output, then answer it or send it on with send_session_input"
+        }
+        WAITING_EVENT => {
+            "read what it asks in its session and tell the user, who answers it there"
+        }
+        _ => "nothing",
+    }
+}
+
+/// A state of a worker that its coordinator is told of when it lasts.
+struct Spell {
+    event_type: &'static str,
+    /// When it began, Unix seconds: with the unit and the kind, what it is told under.
+    began: i64,
+}
+
+impl Spell {
+    /// The spell of the running session `summary`. One cut off is not told as idle too.
+    fn of(summary: &SessionSummary) -> Option<Self> {
+        let of = |event_type, began| Self { event_type, began };
+        if let Some(at) = summary.interrupted_at {
+            return Some(of(INTERRUPTED_EVENT, at));
+        }
+        // A daemon that does not say since when is not told of.
+        let since = summary.state_since?;
+        if summary.paused_on_user {
+            return Some(of(WAITING_EVENT, since));
+        }
+        let idle = summary.activity == ActivitySignal::AwaitingInput && !runs_an_agent(summary);
+        idle.then(|| of(IDLE_EVENT, since))
+    }
+
+    fn event(&self, unit: &str) -> UnitEvent {
+        let (kind, subject, cause) = match self.event_type {
+            INTERRUPTED_EVENT => (
+                "interrupted",
+                "a worker was cut off in its turn",
+                "a restart ended its turn: it is back with its conversation, and does nothing",
+            ),
+            WAITING_EVENT => (
+                "waiting",
+                "a worker waits for the user",
+                "it stands at a permission prompt or a question for the user",
+            ),
+            _ => (
+                "idle",
+                "a worker ended its turn with its task unfinished",
+                "it does nothing, and has no question open",
+            ),
+        };
+        UnitEvent {
+            event_type: self.event_type,
+            request_id: format!("{unit}:{kind}:{}", self.began),
+            subject: subject.to_owned(),
+            body: cause.to_owned(),
+        }
+    }
+}
+
+fn runs_an_agent(summary: &SessionSummary) -> bool {
+    let running = |state| matches!(state, AgentRunState::Running);
+    summary.agents.iter().any(|run| running(run.state))
+}
 
 /// A runtime event for the coordinator's inbox, to store with `messages::store_event`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitEvent {
-    /// `escalated`, `stuck` or `context_full`.
+    /// `escalated`, `stuck`, `context_full`, `compacted`, or the event of a spell.
     pub event_type: &'static str,
     /// The transition key, so a replay stores nothing twice.
     pub request_id: String,
     /// One line.
     pub subject: String,
-    /// The detail, naming the cause.
+    /// The cause.
     pub body: String,
 }
 
@@ -92,6 +219,12 @@ struct Row {
     exited_while_parked: bool,
     /// Unix seconds of the last unpark; activity before it does not count as silence.
     unparked_at: Option<i64>,
+    /// Unix seconds when an agent run of it was last seen running.
+    agent_ran_at: Option<i64>,
+    /// The key of the spell last seen, and when it was seen first: the clock of a daemon may be ahead.
+    spell_seen: Option<(String, i64)>,
+    /// The key of the spell last told, so that the store is asked once.
+    spell_told: Option<String>,
 }
 
 /// The ladder rows of the units this orchestrator supervises.
@@ -263,7 +396,7 @@ impl UnitSupervisor {
         row.compactions_told = count;
         row.context_full_sent = false;
         Some(UnitEvent {
-            event_type: "compacted",
+            event_type: COMPACTED_EVENT,
             request_id: format!("{unit}:compacted:{}:{count}", row.generation),
             subject: format!("{unit} compacted its context and went on"),
             body: format!("the worker's CLI compacted its context ({count} so far this run)"),
@@ -278,9 +411,13 @@ impl UnitSupervisor {
     /// The daemon already owns the crash counter and the resume (and backoff), so a `Resume` is not
     /// acted on here, and `KillAndResume` has no kill channel to the daemon yet. `context_tokens`
     /// is the daemon's structured usage report, so a nearly full context raises `context_full`.
+    ///
+    /// What is told goes into the inbox of the unit's coordinator, and its pointer into
+    /// `telling.outbox` (#2995 FR-038).
     pub fn observe(
         &self,
         env: &MessageEnv<'_>,
+        telling: &Telling<'_>,
         daemon: &str,
         summary: &SessionSummary,
     ) -> UnitAction {
@@ -339,26 +476,104 @@ impl UnitSupervisor {
             },
             _ => UnitAction::None,
         };
-        let coordinator = unit.record.coordinator.to_string();
-        match &action {
-            UnitAction::Fail(e) | UnitAction::Emit(e) => {
-                if matches!(action, UnitAction::Fail(_)) {
-                    let _ = env.units.set_state(&unit.record.id, UnitState::Failed);
-                }
-                let _ = store_event_for(
-                    env,
-                    &coordinator,
-                    None,
-                    Some(&key),
-                    &e.request_id,
-                    e.event_type,
-                    &e.subject,
-                    &e.body,
-                );
+        if let UnitAction::Fail(e) | UnitAction::Emit(e) = &action {
+            // A unit that stays `running` in the store has no mark, so its event tells of it.
+            let failed = matches!(action, UnitAction::Fail(_))
+                && match env.units.set_state(&unit.record.id, UnitState::Failed) {
+                    Ok(()) => true,
+                    Err(error) => {
+                        tracing::warn!(unit = %key, "a failed worker was not stored as failed: {error}");
+                        false
+                    }
+                };
+            let about = (telling.about)(unit);
+            // The mark of its item tells of a failed worker that has one: `item_blocked`.
+            if failed && about.as_ref().is_some_and(|a| a.task.is_some()) {
+                return action;
             }
-            _ => {}
+            let about = about.unwrap_or_else(|| About {
+                reference: format!("{} / {}", unit.record.project, unit.record.worktree),
+                ..About::default()
+            });
+            let _ = tell(env, telling.outbox, unit, e, &about);
+            return action;
+        }
+        if action == UnitAction::None && summary.lifecycle == WireLifecycle::Running {
+            if let Some(event) = self.spell(env, telling, unit, summary) {
+                return UnitAction::Emit(event);
+            }
         }
         action
+    }
+
+    /// Tells of the state that the running `unit` is in, when it lasted [`SETTLE_SECS`], nothing was
+    /// sent to the worker in that time, and it was not told before. The board and the messages are read
+    /// only then.
+    fn spell(
+        &self,
+        env: &MessageEnv<'_>,
+        telling: &Telling<'_>,
+        unit: &StoredUnit,
+        summary: &SessionSummary,
+    ) -> Option<UnitEvent> {
+        let key = unit.record.id.as_str();
+        let spell = Spell::of(summary);
+        let event = {
+            let mut rows = self.rows();
+            let row = rows.entry(key.to_owned()).or_default();
+            if runs_an_agent(summary) {
+                row.agent_ran_at = Some(env.now);
+            }
+            let spell = spell?;
+            let event = spell.event(key);
+            let seen = match &row.spell_seen {
+                Some((id, at)) if *id == event.request_id => *at,
+                _ => env.now,
+            };
+            row.spell_seen = Some((event.request_id.clone(), seen));
+            let began = spell.began.min(seen);
+            let since = [Some(began), row.agent_ran_at, row.unparked_at];
+            let since = since.into_iter().flatten().max().unwrap_or(began);
+            if env.now.saturating_sub(since) < SETTLE_SECS
+                || row.spell_told.as_ref() == Some(&event.request_id)
+            {
+                return None;
+            }
+            event
+        };
+        let idle = event.event_type == IDLE_EVENT;
+        let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
+        // One told by an earlier process, with other words perhaps, or whose pointer could not be made.
+        let earlier = all
+            .iter()
+            .find(|(m, _)| is_event(&m.message, &event.request_id));
+        if let Some(earlier) = earlier {
+            telling
+                .outbox
+                .park(env.now, pointer_again(env, earlier).ok()?);
+            self.spell_told(key, &event);
+            return Some(event);
+        }
+        let session = unit.session_id.as_deref();
+        let sent_now = all.iter().any(|(m, _)| {
+            m.message.to_session.as_deref() == session
+                && env.now.saturating_sub(m.created_at) < SETTLE_SECS
+        });
+        if sent_now || (idle && asks(&all, key)) {
+            return None;
+        }
+        let about = (telling.about)(unit)?;
+        if idle && !about.needs_worker {
+            return None;
+        }
+        tell(env, telling.outbox, unit, &event, &about).ok()?;
+        self.spell_told(key, &event);
+        Some(event)
+    }
+
+    fn spell_told(&self, unit: &str, event: &UnitEvent) {
+        let mut rows = self.rows();
+        rows.entry(unit.to_owned()).or_default().spell_told = Some(event.request_id.clone());
     }
 
     /// Count the daemon's exits not yet on the ladder: `attempts` of them (all up to the breaker
@@ -393,6 +608,55 @@ impl UnitSupervisor {
     }
 }
 
+/// Stores `e` about `unit` and parks its pointer, but for one that asks for no reaction.
+fn tell(
+    env: &MessageEnv<'_>,
+    outbox: &Outbox,
+    unit: &StoredUnit,
+    e: &UnitEvent,
+    about: &About,
+) -> Result<(), CoordinatorCallError> {
+    let (coordinator, id) = (unit.record.coordinator.as_str(), unit.record.id.as_str());
+    let body = json!({
+        "task": about.task,
+        "ref": about.reference,
+        "cause": e.body,
+        "next": next_of(e.event_type),
+    })
+    .to_string();
+    if e.event_type == COMPACTED_EVENT {
+        let quiet = event(
+            coordinator,
+            None,
+            Some(id),
+            &e.request_id,
+            e.event_type,
+            &e.subject,
+            &body,
+        );
+        return store_quiet(env, quiet);
+    }
+    let (_, pointer) = store_event_for(
+        env,
+        coordinator,
+        None,
+        Some(id),
+        &e.request_id,
+        e.event_type,
+        &e.subject,
+        &body,
+    )?;
+    outbox.park(env.now, pointer);
+    Ok(())
+}
+
+/// Whether `message` is the runtime's event under `request_id`.
+fn is_event(message: &NewMessage, request_id: &str) -> bool {
+    message.kind == MessageKind::Event
+        && message.from_session == RUNTIME_SENDER
+        && message.request_id == request_id
+}
+
 fn is_live_unit_of(unit: &StoredUnit, daemon: &str, session: &str) -> bool {
     unit.record.state == UnitState::Running
         && unit.daemon == daemon
@@ -405,7 +669,7 @@ fn escalated(unit: &str, ladder: &Ladder) -> UnitEvent {
         event_type: "escalated",
         request_id: format!("{unit}:escalated"),
         subject: format!("{unit} failed after {} failures", ladder.failures),
-        body: format!("cause: {cause}"),
+        body: cause.to_owned(),
     }
 }
 
@@ -562,14 +826,17 @@ mod tests {
         use micold_core::fleet::store::UnitStore;
         use micold_core::sessions::session::{SessionId, SessionLabel};
 
-        struct Rig {
-            messages: MemoryMessageStore,
-            units: MemoryUnitStore,
-            sup: UnitSupervisor,
+        pub(super) struct Rig {
+            pub(super) messages: MemoryMessageStore,
+            pub(super) units: MemoryUnitStore,
+            pub(super) sup: UnitSupervisor,
             id: SessionId,
+            pub(super) outbox: Outbox,
+            /// What the board says of the unit; `None`: it cannot be read.
+            pub(super) about: Option<About>,
         }
 
-        fn rig() -> Rig {
+        pub(super) fn rig() -> Rig {
             let units = MemoryUnitStore::default();
             let id = SessionId(uuid::Uuid::new_v4());
             let new = NewUnit::new("p", "w", "d1")
@@ -581,10 +848,53 @@ mod tests {
                 units,
                 sup: UnitSupervisor::new(BREAKER, 60),
                 id,
+                outbox: Outbox::default(),
+                about: Some(About::default()),
             }
         }
 
         impl Rig {
+            fn see(&self, env: &MessageEnv<'_>, daemon: &str, s: &SessionSummary) -> UnitAction {
+                let telling = Telling {
+                    outbox: &self.outbox,
+                    about: &|_| self.about.clone(),
+                };
+                self.sup.observe(env, &telling, daemon, s)
+            }
+
+            /// The session as `of` changes it, seen at `now`.
+            pub(super) fn seen(&self, now: i64, of: impl Fn(&mut SessionSummary)) -> UnitAction {
+                let env = MessageEnv {
+                    messages: &self.messages,
+                    units: &self.units,
+                    now,
+                };
+                self.seen_in(&env, of)
+            }
+
+            /// [`Self::seen`] over the stores and at the time of `env`.
+            pub(super) fn seen_in(
+                &self,
+                env: &MessageEnv<'_>,
+                of: impl Fn(&mut SessionSummary),
+            ) -> UnitAction {
+                let mut s = summary(self.id, SessionLabel::Pending);
+                s.last_activity_at = Some(env.now);
+                of(&mut s);
+                self.see(env, "d1", &s)
+            }
+
+            /// The types of the events, with the coordinator's inbox taken as read.
+            pub(super) fn told(&self) -> Vec<String> {
+                let all = self.messages.list_all().unwrap();
+                let events = all.into_iter().map(|(m, _)| m.message.event_type.unwrap());
+                events.collect()
+            }
+
+            pub(super) fn unit(&self) -> StoredUnit {
+                self.units.units().unwrap().remove(0)
+            }
+
             fn observe(
                 &self,
                 daemon: &str,
@@ -600,7 +910,7 @@ mod tests {
                 let mut s = summary(self.id, SessionLabel::Pending);
                 s.lifecycle = lifecycle;
                 s.last_activity_at = last;
-                self.sup.observe(&env, daemon, &s)
+                self.see(&env, daemon, &s)
             }
             fn observe_context(&self, tokens: Option<u64>, now: i64) -> UnitAction {
                 let env = MessageEnv {
@@ -612,7 +922,7 @@ mod tests {
                 s.lifecycle = WireLifecycle::Running;
                 s.last_activity_at = Some(now);
                 s.context_tokens = tokens;
-                self.sup.observe(&env, "d1", &s)
+                self.see(&env, "d1", &s)
             }
             fn observe_compactions(
                 &self,
@@ -630,7 +940,7 @@ mod tests {
                 s.last_activity_at = Some(now);
                 s.context_tokens = tokens;
                 s.compactions = compactions;
-                self.sup.observe(&env, "d1", &s)
+                self.see(&env, "d1", &s)
             }
             fn state(&self) -> UnitState {
                 self.units.units().unwrap()[0].record.state
@@ -721,9 +1031,9 @@ mod tests {
                 micold_core::sessions::structured::model::ModelName::parse("opus[1m]").unwrap(),
             );
             s.context_tokens = Some(500_000);
-            assert_eq!(r.sup.observe(&env, "d1", &s), UnitAction::None);
+            assert_eq!(r.see(&env, "d1", &s), UnitAction::None);
             s.context_tokens = Some(950_000);
-            assert!(matches!(r.sup.observe(&env, "d1", &s), UnitAction::Emit(_)));
+            assert!(matches!(r.see(&env, "d1", &s), UnitAction::Emit(_)));
         }
 
         #[test]
@@ -784,6 +1094,386 @@ mod tests {
             assert_eq!(
                 r.observe("d1", WireLifecycle::Idle, Some(0), 200),
                 UnitAction::None
+            );
+        }
+    }
+
+    /// #2995 FR-037, FR-038: a worker that is cut off, idle or at a prompt.
+    mod spells {
+        use super::live::{rig, Rig};
+        use super::*;
+        use crate::coordination::messages::Pointer;
+        use micold_core::coordination::message::{
+            AnsweredBy, Insert, MemoryMessageStore, MessageState, MessageStore, StatePatch,
+            StoredMessage,
+        };
+        use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitError, UnitId};
+        use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
+        use micold_core::sessions::agent_run::AgentRun;
+        use micold_core::sessions::session::AiCli;
+
+        /// A rig whose unit has an item in IMPLEMENT.
+        fn at_work() -> Rig {
+            let mut r = rig();
+            r.about = Some(About {
+                reference: "p / w".into(),
+                task: Some("t".into()),
+                needs_worker: true,
+            });
+            r
+        }
+
+        fn idle(since: i64) -> impl Fn(&mut SessionSummary) {
+            move |s| {
+                s.activity = ActivitySignal::AwaitingInput;
+                s.state_since = Some(since);
+            }
+        }
+
+        fn at_prompt(since: i64) -> impl Fn(&mut SessionSummary) {
+            move |s| {
+                s.paused_on_user = true;
+                s.state_since = Some(since);
+            }
+        }
+
+        fn cut_off(at: i64) -> impl Fn(&mut SessionSummary) {
+            move |s| s.interrupted_at = Some(at)
+        }
+
+        fn message(r: &Rig, kind: MessageKind, to_session: Option<String>, now: i64) -> String {
+            let unit = r.unit();
+            let stored = r.messages.insert(
+                NewMessage {
+                    kind,
+                    ..event(
+                        unit.record.coordinator.as_str(),
+                        to_session.as_deref(),
+                        Some(unit.record.id.as_str()),
+                        &format!("m{now}"),
+                        "x",
+                        "s",
+                        "b",
+                    )
+                },
+                now,
+            );
+            match stored.unwrap() {
+                micold_core::coordination::message::Insert::New(m) => m.id,
+                other => panic!("{other:?}"),
+            }
+        }
+
+        #[test]
+        fn each_is_told_once_after_thirty_seconds_and_wakes_the_coordinator() {
+            type Of = Box<dyn Fn(&mut SessionSummary)>;
+            type Case = (&'static str, fn(i64) -> Of);
+            let of: [Case; 3] = [
+                (INTERRUPTED_EVENT, |at| Box::new(cut_off(at))),
+                (IDLE_EVENT, |at| Box::new(idle(at))),
+                (WAITING_EVENT, |at| Box::new(at_prompt(at))),
+            ];
+            for (kind, spell) in of {
+                let r = at_work();
+                assert_eq!(r.seen(129, spell(100)), UnitAction::None, "{kind}");
+                let UnitAction::Emit(told) = r.seen(130, spell(100)) else {
+                    panic!("{kind} is not told");
+                };
+                assert_eq!(told.event_type, kind);
+                let coordinator = r.unit().record.coordinator.to_string();
+                let parked = r.outbox.parked();
+                assert!(
+                    matches!(&parked[..], [Pointer { coordinator: c, session: None, .. }] if *c == coordinator),
+                    "{kind}: {parked:?}"
+                );
+                r.seen(200, spell(100));
+                assert_eq!(r.told(), [kind], "told once");
+                let body = r.messages.list_all().unwrap()[0].0.message.body.clone();
+                let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(
+                    (&body["task"], &body["ref"]),
+                    (&json!("t"), &json!("p / w"))
+                );
+                for field in ["cause", "next"] {
+                    let text = body[field].as_str().unwrap();
+                    assert!(!text.contains("daemon") && !text.contains("pod"), "{text}");
+                }
+                // The next spell is a new one.
+                r.seen(300, spell(250));
+                assert_eq!(r.told(), [kind, kind]);
+            }
+        }
+
+        #[test]
+        fn an_orchestrator_that_restarts_tells_nothing_again() {
+            let mut r = at_work();
+            r.seen(130, cut_off(100));
+            r.seen(230, idle(200));
+            r.sup = UnitSupervisor::new(BREAKER, 60);
+            // Its board may read otherwise by now.
+            r.about.as_mut().unwrap().reference = "q / w".into();
+            r.seen(300, cut_off(100));
+            r.seen(330, idle(200));
+            assert_eq!(r.told(), [INTERRUPTED_EVENT, IDLE_EVENT]);
+        }
+
+        #[test]
+        fn one_cut_off_is_not_told_as_idle_too() {
+            let r = at_work();
+            r.seen(200, |s| {
+                idle(100)(s);
+                cut_off(100)(s);
+            });
+            r.seen(400, |s| {
+                idle(100)(s);
+                cut_off(100)(s);
+            });
+            assert_eq!(r.told(), [INTERRUPTED_EVENT]);
+        }
+
+        #[test]
+        fn an_item_that_needs_no_worker_now_has_none_idle() {
+            let mut r = at_work();
+            // In CI or REVIEW/SHIP, on hold, or waiting for room; then a board that cannot be read.
+            r.about.as_mut().unwrap().needs_worker = false;
+            r.seen(200, idle(100));
+            let about = r.about.take();
+            r.seen(202, idle(100));
+            assert!(r.told().is_empty());
+            r.about = about;
+            r.about.as_mut().unwrap().needs_worker = true;
+            r.seen(204, idle(100));
+            assert_eq!(r.told(), [IDLE_EVENT], "asked again");
+        }
+
+        #[test]
+        fn a_worker_with_an_open_question_is_not_told_as_idle_until_it_is_answered() {
+            let r = at_work();
+            let question = message(&r, MessageKind::Question, None, 90);
+            r.seen(200, idle(100));
+            assert_eq!(r.told().len(), 1, "the question alone");
+            let by = AnsweredBy::Coordinator;
+            assert!(r.messages.claim_answer(&question, &by, "a").unwrap());
+            r.seen(202, idle(100));
+            assert_eq!(r.told()[1], IDLE_EVENT);
+        }
+
+        #[test]
+        fn a_message_sent_to_the_worker_puts_it_off_and_one_without_effect_does_not_stop_it() {
+            let r = at_work();
+            message(&r, MessageKind::Event, r.unit().session_id, 120);
+            r.seen(149, idle(100));
+            assert_eq!(r.told().len(), 1);
+            r.seen(150, idle(100));
+            assert_eq!(r.told()[1], IDLE_EVENT);
+        }
+
+        #[test]
+        fn an_agent_run_is_work() {
+            let r = at_work();
+            let running = |s: &mut SessionSummary| {
+                idle(100)(s);
+                s.agents = vec![run()];
+            };
+            r.seen(200, running);
+            r.seen(210, idle(100));
+            assert!(r.told().is_empty(), "it ended ten seconds ago");
+            r.seen(230, idle(100));
+            assert_eq!(r.told(), [IDLE_EVENT]);
+        }
+
+        fn run() -> AgentRun {
+            AgentRun {
+                agent_id: "a".into(),
+                agent_type: None,
+                transcript: None,
+                state: AgentRunState::Running,
+                provider: AiCli::ClaudeCode,
+            }
+        }
+
+        #[test]
+        fn input_during_a_spell_neither_repeats_nor_delays_it() {
+            let r = at_work();
+            for now in [110, 120, 130, 140, 150] {
+                // `last_activity_at` moves with each look, as a keystroke moves it.
+                r.seen(now, idle(100));
+            }
+            assert_eq!(r.told(), [IDLE_EVENT]);
+        }
+
+        #[test]
+        fn a_daemon_whose_clock_is_ahead_is_told_of_in_time() {
+            let r = at_work();
+            r.seen(100, cut_off(9_000));
+            r.seen(129, cut_off(9_000));
+            assert!(r.told().is_empty());
+            r.seen(130, cut_off(9_000));
+            assert_eq!(r.told(), [INTERRUPTED_EVENT]);
+        }
+
+        #[test]
+        fn a_daemon_that_does_not_say_since_when_is_not_told_of() {
+            let r = at_work();
+            r.seen(200, |s| s.activity = ActivitySignal::AwaitingInput);
+            r.seen(200, |s| s.paused_on_user = true);
+            assert!(r.told().is_empty());
+        }
+
+        #[test]
+        fn a_failed_worker_with_an_item_is_told_by_the_mark_of_its_item_alone() {
+            let r = at_work();
+            let failed = WireLifecycle::Failed {
+                reason: "x".into(),
+                attempts: 3,
+            };
+            let action = r.seen(200, |s| s.lifecycle = failed.clone());
+            assert!(matches!(action, UnitAction::Fail(_)));
+            assert_eq!(r.unit().record.state, UnitState::Failed);
+            assert!(r.told().is_empty());
+        }
+
+        /// As after a turn that the CLI began itself.
+        #[test]
+        fn one_that_works_again_and_stops_is_told_as_idle_again() {
+            let r = at_work();
+            r.seen(130, idle(100));
+            r.seen(140, |s| {
+                s.activity = ActivitySignal::Working;
+                s.state_since = Some(140);
+            });
+            r.seen(150, idle(145));
+            assert_eq!(r.told(), [IDLE_EVENT]);
+            r.seen(175, idle(145));
+            assert_eq!(r.told(), [IDLE_EVENT, IDLE_EVENT]);
+        }
+
+        /// Stores that fail at one write while `down`.
+        struct Flaky<'a> {
+            messages: &'a MemoryMessageStore,
+            units: &'a MemoryUnitStore,
+            down: bool,
+        }
+
+        impl Flaky<'_> {
+            fn check(&self) -> Result<(), StoreError> {
+                let error = StoreError::Unavailable {
+                    target: "test".into(),
+                    reason: "down".into(),
+                };
+                if self.down {
+                    Err(error)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+
+        impl MessageStore for Flaky<'_> {
+            fn insert(&self, message: NewMessage, now: i64) -> Result<Insert, StoreError> {
+                self.messages.insert(message, now)
+            }
+            fn list(&self, c: &str) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
+                self.messages.list(c)
+            }
+            fn list_all(&self) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
+                self.messages.list_all()
+            }
+            fn patch(&self, id: &str, patch: &StatePatch) -> Result<bool, StoreError> {
+                self.check()?;
+                self.messages.patch(id, patch)
+            }
+            fn claim_answer(&self, id: &str, by: &AnsweredBy, a: &str) -> Result<bool, StoreError> {
+                self.messages.claim_answer(id, by, a)
+            }
+            fn release_answer(&self, id: &str, answer: &str) -> Result<bool, StoreError> {
+                self.messages.release_answer(id, answer)
+            }
+        }
+
+        impl UnitStore for Flaky<'_> {
+            fn ensure_coordinator(&self) -> Result<CoordinatorId, UnitError> {
+                self.units.ensure_coordinator()
+            }
+            fn start_unit(&self, new: NewUnit) -> Result<StoredUnit, UnitError> {
+                self.units.start_unit(new)
+            }
+            fn live_unit(&self, p: &str, w: &str) -> Result<Option<StoredUnit>, UnitError> {
+                self.units.live_unit(p, w)
+            }
+            fn units(&self) -> Result<Vec<StoredUnit>, UnitError> {
+                self.units.units()
+            }
+            fn set_state(&self, id: &UnitId, state: UnitState) -> Result<(), UnitError> {
+                self.check()?;
+                self.units.set_state(id, state)
+            }
+            fn set_pr(&self, id: &UnitId, pr: u64) -> Result<(), UnitError> {
+                self.units.set_pr(id, pr)
+            }
+            fn raise_attempt(&self, id: &UnitId) -> Result<u32, UnitError> {
+                self.units.raise_attempt(id)
+            }
+        }
+
+        #[test]
+        fn a_failure_that_could_not_be_stored_is_told_by_its_own_event() {
+            let r = at_work();
+            let down = Flaky {
+                messages: &MemoryMessageStore::default(),
+                units: &r.units,
+                down: true,
+            };
+            let env = MessageEnv {
+                messages: &r.messages,
+                units: &down,
+                now: 200,
+            };
+            let failed = r.seen_in(&env, |s| {
+                s.lifecycle = WireLifecycle::Failed {
+                    reason: "x".into(),
+                    attempts: 3,
+                };
+            });
+            assert!(matches!(failed, UnitAction::Fail(_)));
+            assert_eq!(r.unit().record.state, UnitState::Running);
+            assert_eq!(r.told(), ["escalated"], "no mark of its item tells it");
+        }
+
+        #[test]
+        fn a_pointer_that_could_not_be_stored_is_made_on_the_next_look() {
+            let mut r = at_work();
+            for (now, down) in [(130, true), (132, false), (134, false)] {
+                let messages = Flaky {
+                    messages: &r.messages,
+                    units: &r.units,
+                    down,
+                };
+                let env = MessageEnv {
+                    messages: &messages,
+                    units: &r.units,
+                    now,
+                };
+                r.seen_in(&env, idle(100));
+                assert_eq!(r.told(), [IDLE_EVENT]);
+                assert_eq!(r.outbox.parked().len(), usize::from(!down), "at {now}");
+                // Its words may be others by then.
+                r.about.as_mut().unwrap().reference = "q / w".into();
+            }
+        }
+
+        #[test]
+        fn stuck_wakes_and_compacted_does_not() {
+            let r = at_work();
+            r.seen(100, |s| s.compactions = 1);
+            assert_eq!(r.told(), [COMPACTED_EVENT]);
+            assert!(r.outbox.parked().is_empty());
+            r.seen(200, |s| s.last_activity_at = Some(100));
+            assert_eq!(r.told(), [COMPACTED_EVENT, "stuck"]);
+            assert_eq!(
+                r.outbox.parked().len(),
+                1,
+                "the compaction silences nothing"
             );
         }
     }

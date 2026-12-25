@@ -884,6 +884,16 @@ const WORKTREE_SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs
 /// lifecycle moved. The supervision itself is blocking (PTY spawn / process teardown), so it runs on
 /// a blocking thread, never on the async runtime (module invariant).
 pub fn spawn_supervisor(state: Arc<DaemonState>) {
+    let writer = Arc::clone(&state);
+    tokio::spawn(async move {
+        // What must not wait for the tick (BUG-2995). A failed write is the tick's to retry.
+        let wanted = writer.write_wanted();
+        loop {
+            wanted.notified().await;
+            let writer = Arc::clone(&writer);
+            let _ = tokio::task::spawn_blocking(move || writer.persist_attention()).await;
+        }
+    });
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(SUPERVISION_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

@@ -16,8 +16,10 @@
 #   W7  one worker fills its memory up to the worker limit: the coordinator and the other worker answer meanwhile and keep their pods.
 #   W8  the coordinator's pod and claim deleted: the next session is told that the worker runs, and the worker is not touched; then
 #       another image name in the template: the worker goes on in its own pod.
+#   W9  a worker's pod deleted in the middle of its turn (#2995, specs/2814-kanban-phase-capacity/bugs/BUG-2995.md): `list_queue`
+#       shows it idle and interrupted, its coordinator is told once, and the next prompt takes the mark away.
 #
-# A worker's CLI is signed out here and records no conversation, and without one nothing is resumed: W5 to W8 write the one it would
+# A worker's CLI is signed out here and records no conversation, and without one nothing is resumed: W5 to W9 write the one it would
 # have recorded (record_conversation of crates/micold-e2e/src/platform/mcp_tools.rs).
 #
 # The sessions namespace is this release's own: the ones before it may have left instances whose listener is gone.
