@@ -1,0 +1,210 @@
+# Feature Specification: Bottom of the Main Screen
+
+**Feature Branch**: `claude/project-thread-ejvzl2`
+
+**Created**: 2026-12-25
+
+**Status**: Draft
+
+**Input**: User description: "Redesign the bottom of the main screen: one message box, status moved to the coordinator list" (issue #3030). The user approved the mock's "Both, as mocked" on 2026-12-25; it is described in [design/approved.md](design/approved.md).
+
+## Background: what exists today
+
+- The main screen is the coordinator desk ([specs/2989-coordinator-desk](../2989-coordinator-desk/spec.md)).
+- Its message box is a bar (a "+" menu, a rounded field with three icons, a send button) with a second row
+  under it (model, and mode and effort once opened, the send-keys hint, messages).
+- Below that runs the status strip: connection, daemons online, number of sessions, "Need you: N" (opens the
+  first session that needs the user), "Questions: N" (over all coordinators) and plan usage per daemon.
+- Each coordinator's row has a badge with what waits there; "All sessions" says how many sessions wait.
+
+This feature rearranges those. It changes nothing in what the controls do.
+
+## Terms
+
+- **Main screen**: the coordinator desk in every view it has: chat, board, workers, needs you, queue, a
+  worker's transcript, and its empty and loading states.
+- **Message box**: the one bordered box in which the user writes to a session and finds its controls.
+- **Status**: connection state, daemons online and plan usage.
+- **Coordinator list**: the list beside the main screen; on a phone, the menu that holds it. On a wide
+  screen the user can collapse it to a narrow bar of icons.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Write in one message box (Priority: P1)
+
+The user sees one box at the foot of the chat, with the text on top and the controls in a row inside it.
+
+**Why this priority**: it is the part of the cluttered panel used all the time.
+
+**Independent Test**: open a coordinator's chat, use each control by pointer and by keyboard, and send a
+message; then open a session from All sessions and find the same box.
+
+**Acceptance Scenarios**:
+
+1. **Given** a chat on a wide screen, **Then** one bordered box holds the text field and, under the text, a
+   row with attach, commands, permission mode, effort and model at the start, and expand and send at the end.
+2. **Given** a chat on a phone, **Then** the row shows "+", the model and send; "+" offers attach, commands,
+   permission mode, effort and expand.
+3. **Given** either, **When** the user attaches a picture, opens the commands, changes mode, effort or
+   model, expands the editor or sends, by pointer or by keyboard alone, **Then** the result is today's.
+4. **Given** something the box has to say (attached pictures, matching commands, the send-keys hint, a
+   refused file, a failed send, no connection), **Then** it shows inside the box or above it, never below.
+5. **Given** a session opened from All sessions, or a worker's transcript, **Then** its message box looks and
+   works the same.
+6. **Given** a coordinator's chat, **Then** the empty field's prompt names the coordinator; in any other
+   session it keeps today's text.
+
+---
+
+### User Story 2 - See the status under the coordinator list (Priority: P1)
+
+The status is out of the way of the chat, at the foot of the coordinator list.
+
+**Why this priority**: the strip can only go when what it says has another place.
+
+**Independent Test**: with one of two daemons offline and plan usage over its warning level, open the main
+screen wide and on a phone (in the menu) and read the status there; no strip is on the screen.
+
+**Acceptance Scenarios**:
+
+1. **Given** the main screen in any of its views, wide or on a phone, **Then** no status strip is shown, and
+   nothing is below the message box where the view has one.
+2. **Given** a connected client on a wide screen, **Then** under "All sessions" the list shows that it is
+   connected, how many of the daemons are online, and each online daemon's plan usage with its reset time;
+   with several online daemons each usage names its daemon.
+3. **Given** a plan usage at or over its warning level, **Then** it shows in the warning colour and says so in
+   words, as in today's strip.
+4. **Given** a phone, **When** the user opens the menu, **Then** the same status is at its foot, in view
+   without scrolling the list.
+5. **Given** the connection is lost, **Then** the status says "Not connected" and shows neither daemon counts
+   nor plan usage; they return with the connection, without a reload.
+6. **Given** the list is collapsed on a wide screen, **Then** a mark at its foot tells connected, not
+   connected and plan warning apart by more than colour, and gives the whole status in words on hover, on
+   keyboard focus and to a screen reader.
+
+---
+
+### User Story 3 - Still see and open what waits (Priority: P1)
+
+Without the strip, the user still finds every waiting session and every coordinator's question.
+
+**Why this priority**: a missed question blocks work; losing it would make the redesign a regression.
+
+**Independent Test**: with a question waiting at coordinator B and a session waiting outside any coordinator,
+select coordinator A and open both, on a wide screen (list open and collapsed) and on a phone.
+
+**Acceptance Scenarios**:
+
+1. **Given** coordinator A is selected and B has a question, **When** the user looks at the list, **Then** B's
+   row shows how many items wait, and picking B leads to the question.
+2. **Given** sessions that wait for the user, **Then** "All sessions" shows how many, also when the list is
+   collapsed, and leads to them.
+3. **Given** a phone with A selected, **When** the user opens the menu, **Then** the counts of scenarios 1
+   and 2 are there and lead to the same places.
+
+---
+
+### Edge Cases
+
+- **Empty**: with no text, send is unavailable, as today; with no coordinators, or before the first data
+  arrives, the list still shows the connection state; with no daemon the count says 0 of 0; a daemon without a
+  plan usage reading shows no usage line.
+- **Failure**: a failed send keeps the text and pictures and says why in the box; a plan usage that cannot be
+  read disappears instead of showing an old value; while disconnected the text can still be written.
+- **Concurrency (Principle II)**: a half-written message, its pictures and a send in progress stay with their
+  session when the user switches coordinator or session; a mode, effort or model changed in another window
+  shows in the box without a reload; plan usage and counts update on their own.
+- **Long content**: a long message scrolls inside the field and the control row stays in view; long
+  coordinator, model and daemon names are cut, with the full text available; with many daemons or a low window
+  the coordinators stay reachable and the status never pushes "All sessions" out of view.
+- **Widths**: the box follows its own width, not the window's: from 320 px up, controls that do not fit move
+  into "+", and neither the row nor the page scrolls sideways, also with the longer Polish texts.
+- **Phone with something waiting**: the first waiting item and the whole message box are both in view at
+  390x844, as before this change.
+- **Read only**: a user who may not change things has no message box, as today, and sees the same status.
+- **Browser differences (Principle VI)**: the same in Chromium, Firefox and WebKit, by keyboard and with a
+  screen reader; right-to-left mirrors the box and the status.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Message box**
+
+- **FR-001**: The message box MUST be one bordered box holding the text field and, under the text, one row of
+  controls. Where the field has the focus the box MUST show it.
+- **FR-002**: With room for them the row MUST show attach, commands, permission mode, effort, model, expand
+  and send. Without it, model and send MUST stay in the row and the others MUST be in a "+" menu in the
+  row, so that each control, or its list of choices, opens within two presses.
+- **FR-003**: Mode, effort and model MUST each name their current choice where the user opens them: in the row
+  or on their entry in the "+" menu.
+- **FR-004**: Every control MUST do what it does today, by pointer, touch and keyboard, including the send,
+  new-line and message-history keys, dropping a picture, and the states in which a control is unavailable.
+- **FR-005**: Everything the message box shows for a message (pictures, command list, hint, notices, errors)
+  MUST be inside or above the box.
+- **FR-006**: The same message box MUST be used for every session that has one, on the main screen and from
+  All sessions. In a coordinator's chat the empty field's prompt MUST name the coordinator.
+
+**Status**
+
+- **FR-007**: The main screen MUST NOT show the status strip in any view or width. All sessions MUST keep it
+  unchanged.
+- **FR-008**: The coordinator list MUST show the status at its foot, under "All sessions" and set apart from
+  it; on a phone at the foot of the menu. It MUST stay in view while the coordinators scroll.
+- **FR-009**: The status MUST show the connection in words and with a mark, the number of daemons online out of
+  all, and per online daemon its plan usage: window, percentage, reset time, and the warning in colour and
+  words at or over the warning level. Every plan window MUST stay available as today (hover and screen
+  reader). While not connected it MUST show only that.
+- **FR-010**: With the list collapsed on a wide screen, a mark at its foot MUST stand for the status, as in
+  User Story 2, scenario 6.
+
+**What waits**
+
+- **FR-011**: What waits for the user MUST be countable and openable from the coordinator list: per
+  coordinator on its row, and for sessions on "All sessions", with the list open, collapsed, and in the phone's
+  menu.
+- **FR-012**: On a phone the menu is closed most of the time. [NEEDS CLARIFICATION: should the phone's menu
+  button carry a mark while something waits outside the selected coordinator? The strip said so without a
+  press; the issue asks that it "can still be seen", yet puts the header out of scope.]
+
+**Cross-cutting**
+
+- **FR-013**: Every new or changed text MUST exist in English and Polish.
+- **FR-014**: The message box and the status MUST use only the product's theme values and be correct in the
+  dark and light themes.
+- **FR-015**: End-to-end tests MUST cover, wide and at phone width: nothing below the message box, each
+  control of FR-002 used from the box, the status in the list and in the phone's menu including the plan
+  warning, and opening another coordinator's question.
+- **FR-016**: The user guide (web client and coordinators pages) and the project's UI design rules for the
+  message box and the main screen MUST describe the new layout in the same change.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: At 1440x900 and 390x844 the message box is the last thing on the main screen's chat: 0 elements
+  with content below it.
+- **SC-002**: 7 of 7 controls (attach, commands, mode, effort, model, expand, send) work by pointer and by
+  keyboard alone at both sizes; each acts, or opens its choices, within two presses.
+- **SC-003**: The status is readable with 0 presses on a wide screen with the list open, and with 1 on a phone.
+- **SC-004**: Another coordinator's question is on screen within 1 press on a wide screen and 2 on a phone; the
+  list of waiting sessions within 1 and 2.
+- **SC-005**: The changed screens pass the product's automated accessibility, translation-completeness,
+  right-to-left and dark/light screenshot checks with no findings.
+
+## Assumptions
+
+- The mock draws no mode and effort controls. On a wide screen they sit in the row beside the model, since the
+  design rules treat them as the same kind of control; in the phone's row only the drawn ones show.
+- The strip's session count is not repeated in the status: "All sessions" already says it. "Need you: N", which
+  opened the first waiting session, is replaced by the count on "All sessions", which leads to the group of
+  waiting sessions; "Questions: N" by the coordinators' badges.
+- The mock's short wording is used for the status in the list; the strip on All sessions keeps its own.
+- The existing banner for a lost connection stays where it is.
+- Everything shown is already available to the web client; no server, daemon or stored data changes.
+
+## Out of scope
+
+- The status strip on All sessions.
+- Any change to what the controls do.
+- The header (but see FR-012) and the right column.

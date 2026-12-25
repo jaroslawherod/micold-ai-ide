@@ -1,0 +1,50 @@
+flow: feature
+issue: 3030
+slug: desk-bottom
+input: "Spec 3030: Redesign the bottom of the main screen: one message box, status moved to the coordinator list (issue #3030)"
+labels:
+  - "flow:feature"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-ejvzl2
+started: 2026-12-25
+phase: spec
+next_step: "Run the spec review (prompt: /tmp/scratch-3030/spec-review-prompt.txt), record its verdict, then clarify FR-012"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: spec-review
+        status: excluded
+        reason: the orchestrator dispatches the reviewer (no Agent tool in this unit)
+decisions:
+  - id: D1
+    phase: spec
+    question: Which design for the bottom of the main screen
+    answer: "Both, as mocked: one message box, and the status under the coordinator list"
+    by: user
+    evidence: "issue #3030; specs/3030-desk-bottom/design/approved.md"
+  - id: D2
+    phase: spec
+    question: PR slicing
+    answer: "One PR for the whole run, opened after the design is done"
+    by: agent-resolved
+    evidence: "orchestrator's unit prompt for #3030"
+  - id: D3
+    phase: spec
+    question: Where the status shows while the coordinator list is collapsed to its icon bar
+    answer: "A mark at the bar's foot with the whole status in words on hover, focus and for screen readers (FR-010)"
+    by: agent-resolved
+    evidence: "apps/client/src/features/platform/shell/NavigationRail.tsx has no footer; without it the strip's content would be lost"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
