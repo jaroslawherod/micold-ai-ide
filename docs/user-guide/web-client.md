@@ -636,9 +636,12 @@ page opened is tagged but not notified.
 ### Checking a repository's changes
 
 The **Changes** icon button on a worktree's row in the sidebar, and on the project's root row
-("Default"), opens that location's changes in the right-hand pane. There is no separate "Changes"
-line under the row. Close it with the back arrow at the start of its header to get back to
-where you were. The view has its own address (`?changes=…`), so the browser's Back closes it too.
+("Default"), opens that location's changes. There is no separate "Changes" line under the row.
+Where there is room (the page beside the navigation drawer is 760 px or wider), they open in a panel
+on the right, beside the Overview or the open session, which stays as it was; the **✕** at the start
+of the panel's header closes it. In a narrower window they fill the page, and the back arrow gets you
+back to where you were. The view has its own address (`?changes=…`, after `?session=…` when a session
+is beside it), so the browser's Back closes it too.
 
 The header shows the branch, what it is compared with, and the pull request and checks badge as the
 sidebar shows it, including "PR status off" and a refused status read. A worktree is compared with the
@@ -650,12 +653,12 @@ against `HEAD`.
 Below it is one row per changed file, sorted by path: its status (added, modified, deleted, renamed),
 the lines added and removed, and a mark for an untracked, binary or large file. A renamed file shows
 its old and new path. When more files changed than the list holds, a note says how many are not
-listed. A location with no changes says "No changes."
+listed. A location with no changes says "No changes." and that **Refresh** reads the files again.
 
-The view opens on the first file, its diff already shown; when the view itself is 600 px or wider
-(beside the drawer, a window of about 950 px) the list and the diff sit side by side. Narrower, the
-list comes first with the first file marked; tapping a file opens its diff as a level of its own
-(`&file=…`), with a back arrow, and the browser's Back, returning to the list. Select another file,
+The view opens on the first file, its diff already shown. In the panel the list is above the diff.
+Where the view fills the page: at 600 px or wider the list and the diff sit side by side; narrower,
+the list comes first with the first file marked, and tapping a file opens its diff as a level of its
+own (`&file=…`), with a back arrow, and the browser's Back, returning to the list. Select another file,
 with the pointer or with the arrow keys and Enter, to read its diff:
 hunks with the old and new line numbers, added lines marked `+` and removed lines `-`. An untracked
 file is shown as all added lines. A binary or non-UTF-8 file is marked as such and shows no content. A

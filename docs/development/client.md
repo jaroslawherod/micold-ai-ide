@@ -102,3 +102,11 @@ refused, span the pane above it. The start and the end of a transcript stay in t
 closed. A `ToolCard` derives its fold from the call's status (a failed one is open) until the reader presses it; from
 then on their choice stands. Markdown text is `AppText`, its emphasis, code and links `AppSpan` inside it.
 `e2e/geometry.spec.ts` pins the column, `e2e/transcript-state.spec.ts` the open failed card and the banner.
+
+### Changes view
+
+`features/review/` holds the diff view. `app/(app)/sessions.tsx` shows it in `ChangesPanel` (400 px, on the right,
+beside the list or the session) when the content pane passes `fitsBeside`, else in place of them. The address keeps
+the session behind it (`?session=…&changes=…`, `features/platform/navigation/history.ts`). In the panel
+`ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
+`AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.
