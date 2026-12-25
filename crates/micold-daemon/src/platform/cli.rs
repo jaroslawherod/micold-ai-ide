@@ -88,26 +88,66 @@ pub fn main() {
     if let Ok(exe) = std::env::current_exe() {
         crate::sessions::session_exec::install(exe);
     }
-    if let Err(e) = start() {
-        let line = format!("micold-daemon: fatal: {e}");
+    if let Err(fatal) = start() {
+        let line = format!("micold-daemon: fatal: {}", fatal.message);
         // A detached daemon (and on Windows, a GUI-subsystem one) has no stderr anyone reads, so
         // the reason it could not start also goes to its log file (feature 030, E6.4).
         append_to_log(&line);
         eprintln!("{line}");
-        std::process::exit(1);
+        std::process::exit(fatal.code);
     }
+}
+
+/// Why the daemon did not start, and the code it exits with.
+struct Fatal {
+    code: i32,
+    message: String,
+}
+
+impl Fatal {
+    /// The configuration asks for something this build does not support: exit code 2, before
+    /// anything is bound (contracts/daemon-startup.md of #2492).
+    fn unsupported(message: String) -> Self {
+        Self { code: 2, message }
+    }
+}
+
+impl From<std::io::Error> for Fatal {
+    fn from(error: std::io::Error) -> Self {
+        Self {
+            code: 1,
+            message: error.to_string(),
+        }
+    }
+}
+
+/// Refuses a settings file that still holds a retired key (#2492, FR-018). A daemon that is about to
+/// go stateless deletes the file instead of reading it, so it is not asked to migrate it.
+fn refuse_retired_settings(
+    config: &micold_core::platform::daemon_config::DaemonConfig,
+) -> Result<(), Fatal> {
+    let Some(data_dir) = micold_core::platform::paths::data_dir() else {
+        return Ok(());
+    };
+    let orchestrated = crate::fleet::orchestrator_link::orchestrated(config);
+    let retiring = micold_core::trackers::github_tokens::dir()
+        .is_some_and(|tokens| crate::fleet::stateless::due(&tokens, orchestrated));
+    if retiring {
+        return Ok(());
+    }
+    micold_core::platform::settings::retired_settings_refusal(&data_dir.join("settings.json"))
+        .map_or(Ok(()), |message| Err(Fatal::unsupported(message)))
 }
 
 /// The runtime is built here rather than by `#[tokio::main]` so its end can be bounded: dropping
 /// a runtime waits for every blocking task, and an orderly stop abandons a history save that a
 /// stuck disk never finishes (feature 041, stop-request contract §4). Everything the stop needs has
 /// finished by the time `run` returns, so what is left is given 5 s and then left behind.
-fn start() -> std::io::Result<()> {
+fn start() -> Result<(), Fatal> {
     // The configuration file (#1524) is read before the runtime has threads: its values reach the
     // process's environment and the settings every later read goes through.
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    let args = crate::platform::config_load::parse_args(&args)
-        .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
+    let args = crate::platform::config_load::parse_args(&args).map_err(Fatal::unsupported)?;
     let defaults = crate::platform::config_load::DefaultLocations::system(
         micold_core::platform::paths::data_dir(),
     );
@@ -116,24 +156,27 @@ fn start() -> std::io::Result<()> {
         &crate::platform::settings::process_env,
         &defaults,
     )
-    .map_err(std::io::Error::other)?;
+    .map_err(|error| {
+        if error.unsupported_runtime() {
+            Fatal::unsupported(error.to_string())
+        } else {
+            std::io::Error::other(error).into()
+        }
+    })?;
     startup.settings.apply_to_process();
     crate::platform::settings::install(startup.settings);
-    let script = startup.file.as_ref().and_then(|f| {
-        let plan = f
-            .config
-            .startup
-            .as_ref()
-            .map(crate::platform::startup_script::StartupPlan::from_config)?;
-        Some((
-            plan,
-            f.config.daemon.time_zone.is_some(),
-            f.config.daemon.home.is_some(),
-        ))
-    });
-    if let Some(file) = startup.file {
-        crate::platform::config_watch::keep_startup_file(file);
-    }
+    refuse_retired_settings(&startup.file.config)?;
+    let file = startup.file;
+    let script = {
+        file.config.startup.as_ref().map(|table| {
+            (
+                crate::platform::startup_script::StartupPlan::from_config(table),
+                file.config.daemon.time_zone.is_some(),
+                file.config.daemon.home.is_some(),
+            )
+        })
+    };
+    crate::platform::config_watch::keep_startup_file(file);
     // Before the runtime has threads: a container daemon runs with the container's home (#1459).
     crate::platform::state::align_container_home();
     // The start script (#1533) runs here: after the home is settled, before the runtime exists (so
@@ -158,7 +201,7 @@ fn start() -> std::io::Result<()> {
         .build()?;
     let result = runtime.block_on(crate::run());
     runtime.shutdown_timeout(std::time::Duration::from_secs(5));
-    result
+    Ok(result?)
 }
 
 /// Best-effort: a daemon failing to start has nowhere better to report a failure to log.

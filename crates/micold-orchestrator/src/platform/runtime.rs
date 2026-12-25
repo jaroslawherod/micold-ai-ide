@@ -1843,7 +1843,7 @@ mod tests {
     fn snapshot(seq: u64) -> Snapshot {
         let mut record = DaemonRecord::new(
             WireDaemonId::new("a").unwrap(),
-            Kind::Host,
+            Kind::Kubernetes,
             "A",
             81,
             BTreeSet::new(),
@@ -1949,7 +1949,7 @@ mod tests {
         let announcement = LinkAnnouncement {
             format: 1,
             id: WireDaemonId::new("a").unwrap(),
-            kind: Kind::Host,
+            kind: Kind::Kubernetes.into(),
             name: "A".to_owned(),
             protocol_version: PROTOCOL_VERSION,
             capabilities: BTreeSet::new(),

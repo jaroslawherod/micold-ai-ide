@@ -400,7 +400,7 @@ fn carrier_of(config: &DaemonConfig) -> Option<Carrier> {
     {
         return None;
     }
-    let endpoint = link_endpoint(config.daemon.kind, link.socket.as_deref())
+    let endpoint = link_endpoint(link.socket.as_deref())
         .inspect_err(|e| {
             tracing::warn!(error = %e, "orchestrator link enabled but its endpoint cannot be resolved");
         })
@@ -425,7 +425,7 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
     LinkAnnouncement {
         format: micold_core::fleet::announce::ANNOUNCEMENT_FORMAT,
         id: config.wire_id(),
-        kind: config.daemon.kind,
+        kind: config.daemon.kind.into(),
         name: config.daemon.name.clone(),
         protocol_version: PROTOCOL_VERSION,
         capabilities: announced_from_env(),

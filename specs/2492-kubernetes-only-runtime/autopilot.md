@@ -133,9 +133,34 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M6, unit 1 (over the context cap after reading; no Rust changed yet). Done: T033a and the ledger
-(M7 merge, M5b by #2838, G2 waiver). Next: T032, then the order below. No open findings, no PR.
-Cloud rules (no mise, no LSP, no Agent tool, no PR; REVIEW-NEEDED at a snapshot) are in the prompt.
+M6, unit 2 (over the context cap). `checkpoint.sh` cannot run here ("no transcript"). No PR, no
+review round yet. **The three libs compile; the tests of all three crates do not yet.**
+
+**Done in the source** (design points 1 to 6 below):
+- Core: `Kind { Kubernetes }`, `unsupported_runtime()`, `RUNTIME_RULE`, the check before the typed
+  parse (`validate.rs` `check_runtime`); a warning `R5` for `daemon.image`; `RecordKind` in
+  `fleet/record.rs` (announcement, record, Postgres row); `DaemonRuntime { Kubernetes, Unsupported }`;
+  the container, port, ssh-identity and state-dir helpers of `daemons.rs`; the `daemon` settings block
+  with `migrated_registry`, `set_single_daemon`, `sync_legacy_daemon`; `retired_settings_refusal()`.
+- Daemon: `config_load.rs` (`DefaultLocations { mounted, data_dir }`, `LoadError::NoRuntime`,
+  `Startup.file` no longer optional), `cli.rs` (`Fatal` with the exit code, `refuse_retired_settings`),
+  `idle_stop` asks the test-env variable first, `image` ignored, `with_host_config_dir` removed.
+- `crates/micold-core/tests/runtime_variants.rs` rewritten: T034a, T033 and "a save holds no retired
+  key". Not run yet (it is a module of `--test main`).
+
+**Next, in this order**
+1. Compile the tests. List: `cargo check --keep-going -p micold-core -p micold-daemon -p
+   micold-orchestrator --tests --message-format short`. Core: `daemon_config/tests.rs`,
+   `daemon_state`, `daemons_{bindings,isolation,migration,registry,ssh,ssh_duplicates}`,
+   `settings_{refuses_save_over_failed_read,released_image_migration,retired_image_namespace,roundtrip}`.
+   Delete only tests of removed code (dated table in the PR body). Daemon: `state.rs`,
+   `supervisor.rs` unit tests, `config_load`, `container_over_ssh_without_data_dir`,
+   `settings/{catalog_adoption,settings_service_write_refuses_failed_read}`. Orchestrator:
+   `tests/orchestrator/support.rs` and what it hides (`kind: Kind::Kubernetes.into()`).
+2. T032 tests on the real binary, then the *Tests* list below, then `clippy`.
+3. `startup_edit::editable` is now always false (a pod's file is provisioned): its write path has no
+   caller that can succeed. Its tests with `kind = "host"` go; record the path as a follow-up.
+4. Compose example, T036, tick the tasks, Gate rows, then REVIEW-NEEDED.
 
 **Paths since the restructure**: core `src/fleet/daemons.rs`, `src/platform/{settings.rs,daemon_config/}`,
 `src/fleet/{record,announce,registry,endpoint,store}.rs`; daemon `src/platform/{cli,config_load,

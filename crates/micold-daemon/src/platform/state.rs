@@ -1062,7 +1062,7 @@ fn attempted(outcome: &micold_core::workspaces::env_include::EnvIncludeOutcome) 
     }
 }
 
-/// The image this service's sessions run in: `daemon.image`, empty on the host.
+/// The image this service's sessions run in, empty when unknown.
 pub(crate) fn image_reference() -> String {
     crate::platform::settings::current().image.clone()
 }
@@ -1824,19 +1824,14 @@ impl DaemonState {
             })
     }
 
-    /// Which T065 mount shape this daemon's own sign-in relink should target, from
-    /// `daemon.kind`: `Some` only for a sandbox kind (`is_sandbox`, container or kubernetes) —
-    /// `None` on host and SSH, where [`Self::relink_ai_cli_sign_ins_before_launch`] must not run
-    /// at all (SC-008 forbids ever touching a host/SSH session's real sign-in file). `None` too
-    /// with no configuration file: a daemon that was never told its own kind cannot know which
+    /// Which T065 mount shape this daemon's own sign-in relink should target. `None` with no
+    /// configuration file: a daemon that was never told its own kind cannot know which
     /// mount shape to recompute, so it relinks nothing rather than guessing.
     fn ai_cli_secrets_base(&self) -> Option<micold_core::fleet::sandbox::SecretsBase> {
         use micold_core::fleet::sandbox::SecretsBase;
         use micold_core::platform::daemon_config::Kind;
         match self.config.get()?.current().daemon.kind {
-            Kind::Container => Some(SecretsBase::ContainerAuth),
             Kind::Kubernetes => Some(SecretsBase::PodSignIn),
-            Kind::Host | Kind::Ssh => None,
         }
     }
 
@@ -4589,65 +4584,9 @@ impl DaemonState {
         which: AiCli,
     ) -> Vec<(String, String)> {
         match self.configured_ai_cli(which) {
-            Some(cli) => {
-                let env = with_configured_env(env, &cli);
-                self.with_host_config_dir(env, which, &cli)
-            }
+            Some(cli) => with_configured_env(env, &cli),
             None => env,
         }
-    }
-
-    /// T065, host and SSH: a configured `sign_in_file` wins, so the session gets
-    /// `<data_dir>/ai/<id>/` as its config dir with the sign-in and the user's own settings linked
-    /// in ([`micold_core::platform::daemon_config::ai_cli::prepare_host_config_dir`]); the machine's own
-    /// sign-in file is never touched. A no-op on a sandbox kind (its sign-in arrives through the
-    /// read-only mount) and without a data directory; a failure is logged, never fatal (FR-019).
-    fn with_host_config_dir(
-        &self,
-        mut env: Vec<(String, String)>,
-        which: AiCli,
-        cli: &micold_core::platform::daemon_config::AiCli,
-    ) -> Vec<(String, String)> {
-        use micold_core::platform::daemon_config::{
-            ai_cli::prepare_host_config_dir,
-            ai_cli_seed::{seed_host_config_dir, uses_machine_sign_in},
-            Kind,
-        };
-        // `use_machine_sign_in` (T099): the CLI keeps the machine's own sign-in and config dir.
-        if uses_machine_sign_in(cli) {
-            return env;
-        }
-        let (Some(sign_in), Some(data_dir)) = (&cli.sign_in_file, self.pasted_data_dir.get())
-        else {
-            return env;
-        };
-        let on_host = matches!(
-            self.config.get().map(|c| c.current().daemon.kind),
-            Some(Kind::Host | Kind::Ssh)
-        );
-        if !on_host {
-            return env;
-        }
-        let live = which.provider().config_dir();
-        match prepare_host_config_dir(data_dir, cli.id, sign_in.path(), live.as_deref()) {
-            Ok(Some((name, dir))) => {
-                env.retain(|(existing, _)| existing != name);
-                env.push((name.to_string(), dir.display().to_string()));
-                // T096/T098: seeded copies beside the sign-in, never links, never copied back.
-                let user_claude_json =
-                    directories::UserDirs::new().map(|dirs| dirs.home_dir().join(".claude.json"));
-                if let Err(e) =
-                    seed_host_config_dir(data_dir, cli, user_claude_json.as_deref(), false)
-                {
-                    tracing::warn!(error = %e, cli = ?cli.id, "could not seed the config dir");
-                }
-            }
-            Ok(None) => {}
-            Err(e) => {
-                tracing::warn!(error = %e, cli = ?cli.id, "could not prepare the sign-in config dir")
-            }
-        }
-        env
     }
 
     /// The `PATH` a session spawned in `cwd` gets (feature 029, BUG-001, FR-003b): the one the

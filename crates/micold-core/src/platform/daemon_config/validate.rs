@@ -77,6 +77,9 @@ pub fn diagnose(text: &str, origin: &str) -> (Option<DaemonConfig>, Vec<ConfigEr
     if !doc.check_schema(&mut findings) {
         return (None, findings);
     }
+    if !doc.check_runtime(&mut findings) {
+        return (None, findings);
+    }
     let config: DaemonConfig = match toml::from_str(text) {
         Ok(config) => config,
         Err(error) => {
@@ -304,6 +307,28 @@ impl<'a> Doc<'a> {
     }
 
     /// A deserialization failure: V1 for an unknown key, otherwise a type or missing-key error.
+    /// The one runtime (#2492, FR-003): `false` after a finding for a file whose `daemon.kind` is
+    /// missing or names a removed runtime. Before the typed parse, so the file of a removed runtime
+    /// is refused for that and not for a key only it had.
+    fn check_runtime(&self, out: &mut Vec<ConfigError>) -> bool {
+        let Ok(table) = toml::from_str::<toml::Table>(self.text) else {
+            return true;
+        };
+        let kind = table.get("daemon").and_then(|daemon| daemon.get("kind"));
+        let message = match kind {
+            None => super::unsupported_runtime(None),
+            Some(toml::Value::String(kind)) => match kind.parse::<Kind>() {
+                Ok(_) => return true,
+                Err(message) => message,
+            },
+            // Not a string: the typed parse reports it.
+            Some(_) => return true,
+        };
+        let span = self.locate("daemon.kind", true);
+        self.push(out, super::RUNTIME_RULE, "daemon.kind", &message, span);
+        false
+    }
+
     fn structural(&self, out: &mut Vec<ConfigError>, error: &toml::de::Error) {
         let message = error.message();
         let span = error.span();
@@ -516,6 +541,7 @@ struct Checker<'a, 'd> {
 
 impl Checker<'_, '_> {
     fn run(&mut self) {
+        self.image();
         self.listen();
         self.paths();
         self.duplicates();
@@ -562,19 +588,21 @@ impl Checker<'_, '_> {
             .push_with(self.out, rule, path, &message, span, Severity::Warning);
     }
 
-    fn kind(&self) -> Kind {
-        self.config.daemon.kind
+    /// `daemon.image` is accepted and ignored: a pod already runs in its image (#2492, R5).
+    fn image(&mut self) {
+        if self.config.daemon.image.is_some() {
+            self.warn(
+                "R5",
+                "daemon.image",
+                "`daemon.image` is ignored: a kubernetes daemon runs in its pod's image"
+                    .to_string(),
+            );
+        }
     }
 
-    /// V3. A container daemon the client reaches over SSH listens on its per-user socket, as the
-    /// bridge dials it (#1527): `socket` is valid for it, `tcp` stays valid with a token. A pod
-    /// daemon uses `tcp`, or none: the bridge reaches it (#1528).
+    /// V3. A pod daemon uses `tcp` with a token, or none: its orchestrator link reaches it.
     fn listen(&mut self) {
-        let sandbox = self.kind().is_sandbox();
-        let pod = self.kind() == Kind::Kubernetes;
         let Some(table) = &self.config.listen else {
-            // A pod's daemon is reached through the bridge its SSH server starts, which relays to
-            // the daemon's socket: it has no address to serve (daemon-config-file #1528).
             return;
         };
         let ListenTable { socket, tcp } = table;
@@ -586,17 +614,10 @@ impl Checker<'_, '_> {
                     "[listen] must have exactly one key: `socket` or `tcp`".to_string(),
                 );
             }
-            (true, false) if pod => self.at_key(
+            (true, false) => self.at_key(
                 "V3",
                 "listen.socket",
-                "`listen.socket` is for host, ssh and container daemons; a kubernetes daemon uses `tcp`"
-                    .to_string(),
-            ),
-            (false, true) if !sandbox => self.at_key(
-                "V3",
-                "listen.tcp",
-                "`listen.tcp` is for container and kubernetes daemons; a host or ssh daemon uses `socket`"
-                    .to_string(),
+                "`listen.socket` is not supported; a kubernetes daemon uses `tcp`".to_string(),
             ),
             (false, true) => {
                 let has_token = self
@@ -612,7 +633,6 @@ impl Checker<'_, '_> {
                     );
                 }
             }
-            _ => {}
         }
     }
 
@@ -803,7 +823,6 @@ impl Checker<'_, '_> {
     fn cli(&mut self, index: usize, cli: &AiCli) {
         let id = cli.id.as_str();
         let base = format!("ai.cli[{index}]");
-        let sandbox = self.kind().is_sandbox();
         if cli.model.is_some() && cli.id != CliId::ClaudeCode {
             self.at(
                 "V7",
@@ -839,12 +858,6 @@ impl Checker<'_, '_> {
                     &format!("{base}.version"),
                     format!("`version` \"{version}\" is not a version number"),
                 );
-            } else if self.kind() == Kind::Host {
-                self.warn(
-                    "V7",
-                    &format!("{base}.version"),
-                    format!("`version` of {id} is ignored on a host daemon"),
-                );
             }
         }
         self.args(&base, cli);
@@ -866,22 +879,6 @@ impl Checker<'_, '_> {
                 format!("`token_file` is only for claude_code and copilot, not {id}"),
             );
         }
-        if !sandbox {
-            if cli.settings_file.is_some() {
-                self.at(
-                    "V10",
-                    &format!("{base}.settings_file"),
-                    format!("`settings_file` of {id} is refused on a host or ssh daemon: the user's own files are the configuration there"),
-                );
-            }
-            if !cli.place.is_empty() {
-                self.at(
-                    "V10",
-                    &format!("{base}.place"),
-                    format!("`place` of {id} is refused on a host or ssh daemon"),
-                );
-            }
-        }
         for (j, place) in cli.place.iter().enumerate() {
             let target = place.as_path.to_string_lossy();
             if !stays_inside(&target) {
@@ -893,13 +890,13 @@ impl Checker<'_, '_> {
             }
         }
         if cli.use_machine_sign_in == Some(true) {
-            if sandbox {
-                self.at(
-                    "V19",
-                    &format!("{base}.use_machine_sign_in"),
-                    format!("{id}: `use_machine_sign_in` is for host and ssh daemons only"),
-                );
-            }
+            self.at(
+                "V19",
+                &format!("{base}.use_machine_sign_in"),
+                format!(
+                    "{id}: `use_machine_sign_in` is not supported: a pod has no machine sign-in"
+                ),
+            );
             if credentials > 0 {
                 self.at(
                     "V19",

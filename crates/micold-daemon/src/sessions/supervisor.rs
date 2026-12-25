@@ -366,7 +366,6 @@ pub(crate) fn config_git_edits(
 ) -> Vec<EnvEdit> {
     use micold_core::access::scoped_credential::git_env::{session_git_env, SessionGit};
     use micold_core::access::scoped_credential::reach::forge_base;
-    use micold_core::platform::daemon_config::Kind;
     let (Some(path), Some(exe)) = (
         settings.config_path.as_deref(),
         exe.and_then(std::path::Path::to_str),
@@ -390,10 +389,7 @@ pub(crate) fn config_git_edits(
             bases.push(base);
         }
     }
-    let isolate = config.git.isolate_host_helpers.unwrap_or(matches!(
-        config.daemon.kind,
-        Kind::Container | Kind::Kubernetes
-    ));
+    let isolate = config.git.isolate_host_helpers.unwrap_or(true);
     let fallback = if isolate || bases.is_empty() {
         Vec::new()
     } else {
@@ -496,10 +492,10 @@ pub(crate) struct GitFacts<'a> {
 /// Chosen by `daemon.kind`, not by the data directory's value, so a daemon started over SSH and
 /// the one the entrypoint starts both get it. The credential helper, the reset and the HTTPS
 /// rewrite come from the file's tokens ([`config_git_edits`]); this adds the identity: `[git]
-/// config_file` only. Empty on host and SSH.
+/// config_file` only. Empty without a configuration file.
 pub(crate) fn container_git_edits(git: &GitFacts<'_>) -> Vec<EnvEdit> {
     use micold_core::platform::daemon_config::Kind;
-    if !matches!(git.kind, Some(Kind::Container | Kind::Kubernetes)) {
+    if !matches!(git.kind, Some(Kind::Kubernetes)) {
         return Vec::new();
     }
     // No file, no identity: an older app's copy in the state directory is not read any more.

@@ -13,8 +13,7 @@ use std::io::Write;
 
 use micold_core::platform::daemon_config::{self, ConfigError, Severity};
 
-const USAGE: &str =
-    "usage: micold-daemon config check <file> [--kind host|ssh|container|kubernetes] [--files]";
+const USAGE: &str = "usage: micold-daemon config check <file> [--kind kubernetes] [--files]";
 
 /// Runs `config <args>` (the arguments after `config`) and returns the exit status.
 pub fn main(args: &[OsString]) -> i32 {

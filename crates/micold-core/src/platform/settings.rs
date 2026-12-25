@@ -7,8 +7,6 @@
 //! FR-019). On-disk format is the durable contract in
 //! `specs/003-material-design-layout/contracts/settings-schema.md`.
 
-use crate::fleet::sandbox::placement::PlacementKind;
-use crate::fleet::sandbox::{BudgetViolation, SandboxProfile};
 use crate::platform::mcp::policy::CrossSessionAccess;
 use crate::platform::theme::ThemePreference;
 use crate::sessions::attention::{NotificationKinds, LONG_TASK_THRESHOLD};
@@ -118,24 +116,6 @@ fn default_plan_usage_warn_percent() -> u64 {
 /// file, or sent to the service. Settings refuses an out-of-range value on save instead.
 pub fn clamp_plan_usage_warn_percent(percent: u64) -> u8 {
     crate::sessions::plan_usage::WarnPercent::clamped(percent).get()
-}
-
-/// Everything about the session daemon: where it runs, and how the sandbox is configured when it
-/// runs there (feature 027).
-///
-/// Nested rather than flattened with a `daemon_` prefix. The existing flat fields grew one feature
-/// at a time and the root is already six keys wide; the sectioned Settings view (FR-026) makes the
-/// grouping user-visible, and matching it on disk keeps the two readable together.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct DaemonConfig {
-    /// Where the daemon runs. Defaults to the host process, so upgrading never moves a user into
-    /// the sandbox (FR-001).
-    #[serde(default)]
-    pub placement: PlacementKind,
-    /// The sandbox configuration, whether or not the sandbox is currently selected — a user who
-    /// switches back keeps what they set.
-    #[serde(default)]
-    pub sandbox: SandboxProfile,
 }
 
 /// How the Changes view lays out a diff (feature 482, R12). Unified until the user picks
@@ -267,17 +247,14 @@ pub struct Settings {
     /// (FR-003/FR-004).
     #[serde(default = "default_env_include_timeout_secs")]
     pub env_include_timeout_secs: u64,
-    /// Where the session daemon runs, and its sandbox profile (feature 027).
-    #[serde(default)]
-    pub daemon: DaemonConfig,
-    /// The registry of session daemons (feature 491, FR-001). Authoritative when stored; a
-    /// document without it is migrated once from [`Self::daemon`].
+    /// The registry of session daemons (feature 491, FR-001). An entry of a removed runtime is kept
+    /// as it was stored (#2492, FR-008).
     #[serde(default)]
     pub daemons: Vec<crate::fleet::daemons::DaemonEntry>,
     /// The id the next added daemon receives; never reused.
     #[serde(default)]
     pub next_daemon_id: u32,
-    /// The daemon a worktree with no stored binding runs on. Written once by the migration.
+    /// The daemon a worktree with no stored binding runs on. Written by older builds.
     #[serde(default)]
     pub legacy_default_daemon: Option<crate::fleet::daemons::DaemonId>,
     /// Which AI CLI a new session runs when nothing is chosen for it (feature 026, FR-003).
@@ -477,10 +454,9 @@ impl Default for Settings {
             env_include_enabled: DEFAULT_ENV_INCLUDE_ENABLED,
             env_include_script_path: default_env_include_script_path_string(),
             env_include_timeout_secs: DEFAULT_ENV_INCLUDE_TIMEOUT_SECS,
-            daemon: DaemonConfig::default(),
-            daemons: migrated_registry(&DaemonConfig::default()).0,
-            next_daemon_id: 2,
-            legacy_default_daemon: Some(crate::fleet::daemons::DaemonId(1)),
+            daemons: Vec::new(),
+            next_daemon_id: 1,
+            legacy_default_daemon: None,
             default_ai_cli: AiCli::default(),
             default_prompt_template: String::new(),
             pi_activity_component: default_pi_activity_component(),
@@ -510,19 +486,6 @@ impl Default for Settings {
     }
 }
 
-/// The registry a pre-feature `daemon` block migrates to: one daemon, the legacy default.
-fn migrated_registry(
-    config: &DaemonConfig,
-) -> (
-    Vec<crate::fleet::daemons::DaemonEntry>,
-    u32,
-    Option<crate::fleet::daemons::DaemonId>,
-) {
-    let entry = crate::fleet::daemons::migrated_entry(config);
-    let id = entry.id;
-    (vec![entry], id.0 + 1, Some(id))
-}
-
 impl Settings {
     /// The registry these settings hold.
     pub fn registry(&self) -> crate::fleet::daemons::DaemonRegistry {
@@ -533,126 +496,6 @@ impl Settings {
     pub fn set_registry(&mut self, registry: crate::fleet::daemons::DaemonRegistry) {
         self.next_daemon_id = registry.next_id();
         self.daemons = registry.entries().to_vec();
-    }
-
-    /// Set the single-daemon `daemon` block and keep the registry entry that stands for it
-    /// (the legacy default, else the first) in step, so the block still written for rollback
-    /// never disagrees with the registry. The container name and port of an entry that already is
-    /// a container are kept.
-    pub fn set_single_daemon(&mut self, config: DaemonConfig) {
-        use crate::fleet::daemons::{ContainerSettings, DaemonRuntime};
-        // A default that names a removed entry leaves the block alone: removing a daemon must
-        // not re-target the single-daemon block at whatever is first.
-        let target = match self.legacy_default_daemon {
-            Some(id) => Some(id),
-            None => self.daemons.first().map(|d| d.id),
-        };
-        if let Some(entry) = target.and_then(|id| self.daemons.iter_mut().find(|d| d.id == id)) {
-            if entry.runtime.is_startable() {
-                entry.runtime = match config.placement {
-                    PlacementKind::HostProcess => DaemonRuntime::Host,
-                    PlacementKind::LocalSandbox => {
-                        let (container_name, port) = match &entry.runtime {
-                            DaemonRuntime::Container(c) => (c.container_name.clone(), c.port),
-                            _ => (
-                                crate::fleet::sandbox::CONTAINER_NAME.to_string(),
-                                crate::fleet::endpoint::DEFAULT_SANDBOX_PORT,
-                            ),
-                        };
-                        DaemonRuntime::Container(ContainerSettings {
-                            profile: config.sandbox.clone(),
-                            container_name,
-                            port,
-                            migration: None,
-                        })
-                    }
-                };
-            }
-        }
-        self.daemon = config;
-    }
-
-    /// Bring the legacy `daemon` block in step with the registry entry that stands for it (the
-    /// legacy default, else the first): the inverse of [`Self::set_single_daemon`], run after the
-    /// Daemons form saved that entry so the block kept for rollback does not disagree.
-    ///
-    /// A container entry sets `LocalSandbox` and takes its profile; a host entry sets
-    /// `HostProcess` and keeps the block's profile; an SSH (or unknown) entry leaves the block
-    /// alone.
-    pub fn sync_legacy_daemon(&mut self) {
-        use crate::fleet::daemons::DaemonRuntime;
-        let target = self
-            .legacy_default_daemon
-            .filter(|id| self.daemons.iter().any(|d| d.id == *id))
-            .or_else(|| self.daemons.first().map(|d| d.id));
-        let Some(entry) = target.and_then(|id| self.daemons.iter().find(|d| d.id == id)) else {
-            return;
-        };
-        match &entry.runtime {
-            DaemonRuntime::Container(c) => {
-                self.daemon.placement = PlacementKind::LocalSandbox;
-                self.daemon.sandbox = c.profile.clone();
-            }
-            DaemonRuntime::Host => self.daemon.placement = PlacementKind::HostProcess,
-            _ => {}
-        }
-    }
-}
-
-#[cfg(test)]
-mod sync_legacy_daemon_tests {
-    //! Feature 804, T001: the legacy block follows the registry entry the Daemons form saved.
-
-    use super::*;
-    use crate::fleet::daemons::DaemonRuntime;
-    use crate::fleet::sandbox::runtime::RuntimeKind;
-    use crate::fleet::ssh::SshSettings;
-
-    fn with_runtime(runtime: DaemonRuntime) -> Settings {
-        let mut s = Settings::default();
-        s.daemons[0].runtime = runtime;
-        s
-    }
-
-    #[test]
-    fn a_container_entry_sets_local_sandbox_and_its_profile() {
-        let profile = SandboxProfile {
-            runtime: RuntimeKind::Podman,
-            survive_logout: true,
-            ..SandboxProfile::default()
-        };
-        let mut s = with_runtime(DaemonRuntime::Container(
-            crate::fleet::daemons::ContainerSettings {
-                profile: profile.clone(),
-                container_name: "c".into(),
-                port: 1234,
-                migration: None,
-            },
-        ));
-        s.daemon.placement = PlacementKind::HostProcess;
-        s.sync_legacy_daemon();
-        assert_eq!(s.daemon.placement, PlacementKind::LocalSandbox);
-        assert_eq!(s.daemon.sandbox, profile);
-    }
-
-    #[test]
-    fn a_host_entry_sets_host_process_and_keeps_the_profile() {
-        let mut s = with_runtime(DaemonRuntime::Host);
-        s.daemon.sandbox.survive_logout = true;
-        let kept = s.daemon.sandbox.clone();
-        s.sync_legacy_daemon();
-        assert_eq!(s.daemon.placement, PlacementKind::HostProcess);
-        assert_eq!(s.daemon.sandbox, kept);
-    }
-
-    #[test]
-    fn an_ssh_entry_leaves_the_block_untouched() {
-        let target = crate::fleet::ssh::SshTarget::new("box", None, None, None).unwrap();
-        let mut s = with_runtime(DaemonRuntime::Ssh(SshSettings { target }));
-        s.daemon.sandbox.survive_logout = true;
-        let before = s.daemon.clone();
-        s.sync_legacy_daemon();
-        assert_eq!(s.daemon, before);
     }
 }
 
@@ -754,7 +597,7 @@ pub trait SettingsStore {
         // `load` has already moved that file aside to `.bak`, so nothing survives for this write
         // to destroy. `Recovered` for a file that is still sitting there is the dangerous one —
         // present, never corrupt, merely unreadable this time — and writing defaults over it
-        // replaces the whole `daemon` block, because the merge preserves top-level keys only.
+        // replaces the saved daemon registry, because the merge preserves top-level keys only.
         if outcome.status != LoadStatus::Loaded && self.stored_document_exists() {
             // Phrased to read correctly inside the client's "Couldn't save your settings: {err}"
             // wrapper and the daemon's operation-error frame (T160) — the message a user sees is
@@ -851,14 +694,9 @@ struct StoredSettings {
     /// Missing in pre-011 (v2) files → defaults to [`DEFAULT_ENV_INCLUDE_TIMEOUT_SECS`] (`10`).
     #[serde(default = "default_env_include_timeout_secs")]
     env_include_timeout_secs: u64,
-    /// Missing in pre-027 (v3) files → the host placement with a default sandbox profile.
+    /// Feature 491: absent in every file written before it → no daemons.
     #[serde(default)]
-    daemon: DaemonConfig,
-    /// Feature 491: absent in every file written before it, which is the migration's gate: a
-    /// document that has the key (even an empty list) is authoritative and never migrated again.
-    /// `settings_version` does not move, by the argument the other additive fields record.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    daemons: Option<Vec<crate::fleet::daemons::DaemonEntry>>,
+    daemons: Vec<crate::fleet::daemons::DaemonEntry>,
     #[serde(default)]
     next_daemon_id: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1002,8 +840,7 @@ impl StoredSettings {
             env_include_enabled: settings.env_include_enabled,
             env_include_script_path: settings.env_include_script_path.clone(),
             env_include_timeout_secs: settings.env_include_timeout_secs,
-            daemon: settings.daemon.clone(),
-            daemons: Some(settings.daemons.clone()),
+            daemons: settings.daemons.clone(),
             next_daemon_id: settings.next_daemon_id,
             legacy_default_daemon: settings.legacy_default_daemon,
             default_ai_cli: settings.default_ai_cli,
@@ -1035,18 +872,7 @@ impl StoredSettings {
     }
 
     fn into_settings(self) -> Settings {
-        let (daemons, next_daemon_id, legacy_default_daemon) = match self.daemons {
-            Some(daemons) => {
-                let floor = daemons.iter().map(|d| d.id.0 + 1).max().unwrap_or(1);
-                (
-                    daemons,
-                    self.next_daemon_id.max(floor).max(1),
-                    self.legacy_default_daemon,
-                )
-            }
-            // R5: a pre-feature document becomes a registry of one daemon, once.
-            None => migrated_registry(&self.daemon),
-        };
+        let floor = self.daemons.iter().map(|d| d.id.0 + 1).max().unwrap_or(1);
         Settings {
             theme: self.theme,
             reduce_motion: self.reduce_motion,
@@ -1056,18 +882,9 @@ impl StoredSettings {
             env_include_enabled: self.env_include_enabled,
             env_include_script_path: self.env_include_script_path,
             env_include_timeout_secs: clamp_env_include_timeout(self.env_include_timeout_secs),
-            daemon: {
-                let mut daemon = self.daemon;
-                // Clamp on read, refuse on save (rule S-7): a hand-edited file opens the app with
-                // a corrected value, while the same value typed into the view is refused with the
-                // accepted range named (FR-016). The two paths differ on purpose — one is the
-                // user's mistake, the other is a file they may not have written.
-                daemon.sandbox.budget.clamp();
-                daemon
-            },
-            daemons,
-            next_daemon_id,
-            legacy_default_daemon,
+            daemons: self.daemons,
+            next_daemon_id: self.next_daemon_id.max(floor),
+            legacy_default_daemon: self.legacy_default_daemon,
             // Not clamped, and not checked against availability: unlike the two numbers above,
             // there is no invalid value to repair — only a CLI that may not be installed today,
             // which is the user's choice to keep (research R11).
@@ -1238,25 +1055,6 @@ impl SettingsStore for JsonFileSettingsStore {
     }
 
     fn save(&self, settings: &Settings) -> io::Result<()> {
-        // A limit below what the daemon needs to run is refused here rather than corrected, and
-        // the refusal names the accepted range (FR-016, US4 scenario 5). This is deliberately the
-        // opposite of what `load` does with the same value: a file the user did not write is
-        // clamped and reported (rule S-7), because opening the app must not fail. A number the
-        // user just typed is theirs, and silently replacing it is the application deciding it
-        // knows better and saying nothing.
-        //
-        // Refused *before* the directory is created and before anything is written, so a rejected
-        // save leaves the stored document exactly as it was.
-        let violations = settings.daemon.sandbox.budget.violations();
-        if !violations.is_empty() {
-            let message = violations
-                .iter()
-                .map(BudgetViolation::message)
-                .collect::<Vec<_>>()
-                .join("; ");
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
-        }
-
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -1298,6 +1096,18 @@ fn retired_keys_in(document: &serde_json::Value) -> Vec<String> {
         }
     }
     found
+}
+
+/// Why the daemon does not start on the settings file at `path`: the first retired key it holds, with
+/// the migration that removes it (#2492, FR-018). `None` for a file without one, and for a file that
+/// is missing or unreadable: loading decides those.
+pub fn retired_settings_refusal(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let document: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let key = retired_keys_in(&document).into_iter().next()?;
+    Some(format!(
+        "unsupported config: key \"{key}\" was removed; run micold-daemon config --migrate"
+    ))
 }
 
 /// Remove the retired keys from the settings file at `path` (#2492, FR-018, research R10).

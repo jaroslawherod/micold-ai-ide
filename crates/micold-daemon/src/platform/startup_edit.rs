@@ -50,10 +50,12 @@ fn io_failed(what: &str, err: &std::io::Error) -> Refusal {
     }
 }
 
-/// Whether a daemon of this configuration may change its start script: a container or pod
-/// daemon's file is built by its provisioning on every start, so an edit inside would be lost.
+/// Whether a daemon of this configuration may change its start script: never for a pod's,
+/// whose file its provisioning builds on every start, so an edit inside would be lost.
 pub fn editable(config: &DaemonConfig) -> bool {
-    !config.daemon.kind.is_sandbox()
+    match config.daemon.kind {
+        micold_core::platform::daemon_config::Kind::Kubernetes => false,
+    }
 }
 
 /// The configuration file at `config_path` by an absolute path: a daemon started with a relative

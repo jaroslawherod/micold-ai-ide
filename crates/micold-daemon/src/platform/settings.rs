@@ -35,7 +35,7 @@ pub struct DaemonSettings {
     pub home: Option<PathBuf>,
     /// `daemon.time_zone` / `TZ`.
     pub time_zone: Option<String>,
-    /// `daemon.image`; empty on the host.
+    /// The image the sessions run in, when a test names one; `daemon.image` is ignored (#2492, R5).
     pub image: String,
     /// `daemon.idle_stop`, in the notation of [`crate::platform::idle`]; `None` = the
     /// standard window.
@@ -149,15 +149,16 @@ impl DaemonSettings {
             Some(IdleStopSetting::Default) => Some(String::new()),
             Some(IdleStopSetting::Off) => Some("off".to_string()),
             Some(IdleStopSetting::Secs(secs)) => Some(format!("{secs}s")),
-            None if daemon.kind == Kind::Kubernetes => Some("off".to_string()),
-            None => from_env.idle_stop,
+            // The variable is read only under `test-env` (the idle-race test needs milliseconds).
+            None => from_env.idle_stop.or_else(|| Some("off".to_string())),
         };
         Self {
             kind: Some(daemon.kind),
             data_dir: daemon.data_dir.clone().or(from_env.data_dir),
             home: daemon.home.clone().or(from_env.home),
             time_zone: daemon.time_zone.clone().or(from_env.time_zone),
-            image: daemon.image.clone().unwrap_or(from_env.image),
+            // `daemon.image` is ignored: a pod runs the image it runs (#2492, R5).
+            image: from_env.image,
             idle_stop,
             log: daemon.log.clone().or(from_env.log),
             auto_resume_on_restart: daemon.auto_resume_on_restart,
