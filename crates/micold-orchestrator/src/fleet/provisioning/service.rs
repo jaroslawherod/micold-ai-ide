@@ -589,7 +589,11 @@ impl ProvisioningService {
         name: String,
         settings: KindSettings,
     ) -> Result<ServerBody, ApiError> {
-        let id = format!("prov-{}", uuid::Uuid::new_v4().simple());
+        let id = format!(
+            "{}{}",
+            super::PROVISIONED_ID_PREFIX,
+            uuid::Uuid::new_v4().simple()
+        );
         self.authorize(role, actor, ProvisionAction::Add, &id)
             .await?;
         self.require_offered(settings.kind())?;

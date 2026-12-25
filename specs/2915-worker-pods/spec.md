@@ -4,7 +4,9 @@
 
 **Created**: 2026-12-23
 
-**Status**: Draft
+**Status**: Closed 2026-12-25 — shipped in PRs #2918 (design), #2924 (M1), #2975 (M2) and the close PR. Open: the visual pass on the
+local stack (T047, quickstart C), which needs a person. tdd-verify says `FAIL`, because most tests were not written first
+(tdd/verification.md)
 
 **Input**: Issue #2915 (epic #2286), the worker half of #2460 that was cut on 2026-12-18: "Workers share a pod with a
 coordinator or with each other, so one worker's build can starve the rest, and a default-sized coordinator pod has almost
