@@ -85,6 +85,8 @@ use micold_daemon::platform::mcp::tools::lifecycle_name;
 
 /// The first protocol version whose `SessionCreate` carries `first_prompt` (#2061 M6c3).
 const FIRST_PROMPT_PROTOCOL_VERSION: u32 = 102;
+use micold_core::coordination::coordinator::SessionPicks;
+use micold_core::coordination::work_order::CAP_SESSION_PICKS;
 use micold_core::platform::protocol::version::MODEL_AT_CREATE_PROTOCOL_VERSION;
 
 /// A request the directory could not answer, as the client sees it.
@@ -181,6 +183,9 @@ pub struct CreateOptions<'a> {
     /// The structured Claude Code session's model, stored before its first launch (#1737 M2);
     /// absent is the CLI's default.
     pub model: Option<&'a str>,
+    /// What a coordinator's worker starts on (#2811), in place of `model`. Unlike it, never a
+    /// reason to refuse: dropped where the session or its daemon takes none (FR-003a, FR-004a).
+    pub picks: Option<&'a SessionPicks>,
 }
 
 /// What the client API asks of the daemons.
@@ -1343,6 +1348,18 @@ impl InProcess {
         self.predates(daemon, FIRST_PROMPT_PROTOCOL_VERSION)
     }
 
+    /// `picks` as `daemon` takes them: one that did not announce `session-picks/1` gets none, and its
+    /// session starts on the CLI's defaults (#2811 FR-003a).
+    fn sendable(&self, daemon: &str, picks: SessionPicks) -> SessionPicks {
+        if picks.is_default() || self.announced(daemon, CAP_SESSION_PICKS) {
+            return picks;
+        }
+        tracing::info!(
+            "the daemon is too old to take a session's model and effort; it starts on the defaults"
+        );
+        SessionPicks::default()
+    }
+
     /// Whether `daemon` announced a protocol version before `version`.
     fn predates(&self, daemon: &str, version: u32) -> bool {
         self.shared
@@ -1605,6 +1622,7 @@ impl InProcess {
             prompt,
             permission_mode,
             model,
+            picks,
         } = options;
         if structured == Some(true) && *kind == NewSessionKind::Terminal {
             return Err(ApiError::refused(
@@ -1672,6 +1690,15 @@ impl InProcess {
                 "this daemon is too old to start a session on a chosen model; update it, or pick the model after the session starts",
             ));
         }
+        let picks = picks
+            .filter(|_| {
+                structured && *kind != NewSessionKind::Terminal && provider == AiCli::ClaudeCode
+            })
+            .map(|picks| self.sendable(daemon, picks.clone()));
+        let (model, effort) = match picks {
+            Some(picks) => (picks.model, picks.effort),
+            None => (model, EffortChoice::Default),
+        };
         let first_prompt = prompt
             .filter(|p| *kind != NewSessionKind::Terminal && !p.trim().is_empty())
             .map(str::to_owned);
@@ -1725,6 +1752,7 @@ impl InProcess {
             // A plain terminal runs a shell, not the CLI the prompt is for (#2061 M6c3).
             first_prompt,
             model,
+            effort,
         };
         let created = Self::operation(&mut conversation, &request, CREATE_DEADLINE).await;
         let Ok(OperationResult::SessionCreated { session: created }) = created else {
@@ -3701,7 +3729,7 @@ impl InProcess {
     async fn coordinator_area_of(
         &self,
         daemon: &str,
-        ask: crate::coordination::coordinator_runtime::AreaAsk,
+        mut ask: crate::coordination::coordinator_runtime::AreaAsk,
     ) -> Result<OperationResult, ApiError> {
         self.online(daemon)?;
         if !self.announced(
@@ -3712,6 +3740,9 @@ impl InProcess {
                 "daemon_too_old",
                 "this daemon is too old to hold a coordinator's state area",
             ));
+        }
+        if let crate::coordination::coordinator_runtime::AreaAsk::Start { picks, .. } = &mut ask {
+            *picks = self.sendable(daemon, std::mem::take(picks));
         }
         let (mut conversation, _) = self.welcome(daemon).await?;
         Self::operation_with(
@@ -3745,6 +3776,7 @@ impl InProcess {
                 "this daemon is too old to lay out a workspace of several repositories",
             ));
         }
+        ask.picks = self.sendable(daemon, std::mem::take(&mut ask.picks));
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         // Held until the daemon has them, as for a location (#2780).
         let _no_change = self.shared.token_changes.read().await;
@@ -6476,6 +6508,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             agents: agent_rows(&session.agents),
             env_received: session.env_received.clone(),
             binding_notice: session.binding_notice.as_ref().map(Into::into),
+            reported_model: session.reported_model.clone(),
             start_failure: match &session.lifecycle {
                 WireLifecycle::Failed { reason, .. } => Some(reason.clone()),
                 _ => None,
@@ -6689,6 +6722,7 @@ mod tests {
             context_tokens: None,
             last_activity_at: None,
             compactions: 0,
+            reported_model: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,

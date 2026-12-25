@@ -170,6 +170,7 @@ impl WorkerSession {
 impl From<CoordinatorRecord> for CoordinatorRow {
     fn from(record: CoordinatorRecord) -> Self {
         Self {
+            choices: (&record.choices).into(),
             id: record.id.to_string(),
             name: record.name,
             projects: record.projects,

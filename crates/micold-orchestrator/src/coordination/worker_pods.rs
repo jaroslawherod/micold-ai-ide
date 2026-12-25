@@ -862,7 +862,7 @@ impl WorkerPods {
             row.branch.clone(),
             format!("{} / {}", row.project, row.worktree),
         );
-        let asked = daemon.clone();
+        let (asked, session) = (daemon.clone(), row.session.clone());
         let made = self
             .db(move |tokens| {
                 let reservations = SqlReservationStore::new(
@@ -878,6 +878,7 @@ impl WorkerPods {
                     ),
                     None,
                 );
+                ops.prepare_session(&session);
                 let only = [alone(asked, &placed)];
                 Ok(start_unit(
                     &reservations,

@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::places::{Asks, Book, Claim, Refused, Waiting};
 use micold_core::coordination::worker_pod::{Over, StartStep, WorkerRecord, WorkerState};
@@ -24,7 +25,8 @@ use crate::platform::store::StoreHandle;
 
 const COLUMNS: &str = "unit_id, coordinator, project, branch, worktree, task_id, start_id, state, \
      step, instance, attempts, cause, cause_detail, online_at, briefed, running_since, \
-     on_node, unlinked_since, over, over_at, confirmed_by, unsaved, checked_at, created_at, updated_at";
+     on_node, unlinked_since, over, over_at, confirmed_by, unsaved, checked_at, model, effort, \
+     terminal, created_at, updated_at";
 
 /// The minutes without an announcement after a start that found no room, by step (research R7).
 const QUIET_MINUTES: [i64; 5] = [5, 10, 20, 40, 60];
@@ -164,7 +166,7 @@ impl SqlWorkerPodStore {
             if let Err(refused) = book.judge(Asks::Worker) {
                 return Ok(Inserted::NoPlace(refused));
             }
-            let places: Vec<String> = (1..=26).map(|n| format!("${n}")).collect();
+            let places: Vec<String> = (1..=29).map(|n| format!("${n}")).collect();
             let sql = format!(
                 "INSERT INTO worker_pods (tenant_id, {COLUMNS}) VALUES ({})",
                 places.join(", ")
@@ -336,16 +338,16 @@ pub(super) async fn write_in(
             let sets: Vec<String> = COLUMNS
                 .split(", ")
                 .skip(1)
-                .take(22)
+                .take(25)
                 .zip(3..)
                 .map(|(column, n)| format!("{} = ${n}", column.trim()))
                 .collect();
             // The pod of the last attempt is gone.
             node_free_in(&mut *conn, tenant, &row.unit, Some(row.instance.as_deref())).await?;
             let sql = format!(
-                "UPDATE worker_pods SET {}, updated_at = $25 \
-                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $26 \
-                 AND COALESCE(instance, '') = $27",
+                "UPDATE worker_pods SET {}, updated_at = $28 \
+                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $29 \
+                 AND COALESCE(instance, '') = $30",
                 sets.join(", ")
             );
             let done = bound(sqlx::query(&sql), tenant, row)
@@ -433,13 +435,14 @@ pub(super) async fn placed_in(conn: &mut AnyConnection, tenant: &str) -> Result<
         .map(|_| ())
 }
 
-/// `query` with the tenant and the fields of `row` as `$1` to `$24`: [`COLUMNS`] without the two
+/// `query` with the tenant and the fields of `row` as `$1` to `$27`: [`COLUMNS`] without the two
 /// times of the row itself.
 fn bound<'q>(
     query: sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments<'q>>,
     tenant: &str,
     row: &WorkerRecord,
 ) -> sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments<'q>> {
+    let (model, effort) = row.session.picks.to_stored();
     query
         .bind(tenant.to_owned())
         .bind(row.unit.clone())
@@ -465,6 +468,9 @@ fn bound<'q>(
         .bind(row.confirmed_by.clone())
         .bind(row.unsaved.clone())
         .bind(row.checked_at)
+        .bind(model)
+        .bind(effort)
+        .bind(i64::from(row.session.terminal))
 }
 
 fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {
@@ -502,6 +508,10 @@ fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {
         confirmed_by: row.try_get("confirmed_by")?,
         unsaved: row.try_get("unsaved")?,
         checked_at: row.try_get("checked_at")?,
+        session: WorkerSession {
+            terminal: row.try_get::<i64, _>("terminal")? != 0,
+            picks: SessionPicks::stored(row.try_get("model")?, row.try_get("effort")?),
+        },
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })

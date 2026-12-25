@@ -9,6 +9,7 @@ use micold_core::access::worker_access::{ProjectAccess, RepositoryAccess};
 use micold_core::coordination::board::Pool;
 use micold_core::coordination::board::{Ending, MoveCause, Phase, StartRefusal};
 use micold_core::coordination::child_state::ChildState;
+use micold_core::coordination::coordinator::WorkerSession;
 use micold_core::coordination::coordinator_pod::TemplateSeen;
 use micold_core::coordination::placement::Candidate;
 use micold_core::coordination::places::{Asks, Book, Refused};
@@ -207,6 +208,8 @@ pub(super) struct Start {
     pub(super) branch: String,
     /// The claimed task, for `start_task`.
     pub(super) task: Option<String>,
+    /// How its session starts (#2811).
+    pub(super) session: WorkerSession,
     /// Until when its call may wait.
     pub(super) until: Until,
 }
@@ -229,6 +232,7 @@ pub(super) async fn accept(
             has_prompt: start.task.is_some(),
             task: start.task,
             start_id: uuid::Uuid::new_v4().to_string(),
+            session: start.session,
         },
         tokens.now(),
     );

@@ -729,6 +729,7 @@ fn sample_summary() -> SessionSummary {
         context_tokens: None,
         last_activity_at: None,
         compactions: 0,
+        reported_model: None,
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
             reason: "crash loop".into(),
@@ -3274,6 +3275,7 @@ fn the_main_marker_and_set_main_round_trip() {
         context_tokens: None,
         last_activity_at: None,
         compactions: 0,
+        reported_model: None,
         input_serial: 0,
         live_shells: Vec::new(),
         attention_seq: 0,

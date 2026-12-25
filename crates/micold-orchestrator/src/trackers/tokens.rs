@@ -11,12 +11,14 @@ use std::sync::Arc;
 
 use micold_core::access::audit::{AuditStore, NewAuditEntry, MAX_DETAIL_BYTES};
 use micold_core::access::scoped_credential::SecretToken;
-use micold_core::coordination::coordinator::{validate_set, CoordinatorError, NewCoordinator};
+use micold_core::coordination::coordinator::{
+    validate_set, CoordinatorChoices, CoordinatorError, CoordinatorRecord, NewCoordinator,
+};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{CoordinatorStore, StoreError};
 use micold_core::platform::client_api::messages::{
-    CoordinatorRow, ErrorCode, GithubTokenRow, ServerMessage,
+    CoordinatorChoicesWire, CoordinatorRow, ErrorCode, GithubTokenRow, ServerMessage,
 };
 use micold_core::platform::protocol::messages::SecretText;
 use micold_core::trackers::github_token_store::{
@@ -51,6 +53,8 @@ pub const MAPPED: &str = "token.mapped";
 pub const COORDINATOR_CREATED: &str = "coordinator.created";
 /// See [`COORDINATOR_CREATED`].
 pub const COORDINATOR_PROJECTS_SET: &str = "coordinator.projects_set";
+/// See [`COORDINATOR_CREATED`].
+pub const COORDINATOR_CHOICES_SET: &str = "coordinator.choices_set";
 
 /// Why a token request was not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -617,8 +621,10 @@ impl TokenService {
         actor: &str,
         name: &str,
         projects: Vec<String>,
+        choices: &CoordinatorChoicesWire,
     ) -> Result<CoordinatorRow, TokenFailure> {
-        let new = NewCoordinator::new(name, projects)?;
+        let choices = CoordinatorChoices::parse(choices)?;
+        let new = NewCoordinator::new(name, projects)?.with_choices(choices);
         self.require_registered(new.projects())?;
         let record = self.coordinators.create(new, actor)?;
         self.coordinator_runtime.changes().notify_waiters();
@@ -626,7 +632,7 @@ impl TokenService {
             actor,
             COORDINATOR_CREATED,
             record.id.as_str(),
-            &change_detail(&record.projects, &[]),
+            &created_detail(&record),
         );
         // Its dedicated pod starts after the commit, in the background (#2460, FR-001).
         if let Some(hooks) = self.coordinator_hooks.get() {
@@ -687,11 +693,40 @@ impl TokenService {
             );
             self.coordinator_runtime.changes().notify_waiters();
         }
-        Ok(CoordinatorRow {
-            id: id.to_string(),
-            name: change.name,
-            projects: change.after,
-        })
+        self.coordinator_row(&id)
+    }
+
+    /// Replace what coordinator `coordinator`'s own session and its workers start on (#2811, FR-005,
+    /// FR-010): stored for the starts after it, no running session is touched. Changed values append
+    /// one audit entry after the commit; the same values append none.
+    pub fn set_coordinator_choices(
+        &self,
+        actor: &str,
+        coordinator: &str,
+        choices: &CoordinatorChoicesWire,
+    ) -> Result<CoordinatorRow, TokenFailure> {
+        let id = CoordinatorId::new(coordinator);
+        if id == CoordinatorId::implicit() {
+            return Err(CoordinatorError::ReservedName.into());
+        }
+        let choices = CoordinatorChoices::parse(choices)?;
+        let change = self.coordinators.set_choices(&id, choices)?;
+        if change.changed() {
+            let detail = format!(
+                "before={} after={}",
+                choices_detail(&change.before),
+                choices_detail(&change.after)
+            );
+            self.audit(actor, COORDINATOR_CHOICES_SET, id.as_str(), &detail);
+            self.coordinator_runtime.changes().notify_waiters();
+        }
+        self.coordinator_row(&id)
+    }
+
+    /// The row of coordinator `id` as it is stored now.
+    fn coordinator_row(&self, id: &CoordinatorId) -> Result<CoordinatorRow, TokenFailure> {
+        let record = self.coordinators.get(id)?;
+        Ok(record.ok_or(CoordinatorError::NotFound)?.into())
     }
 
     /// Every coordinator but `implicit`, by name, with its runtime and no daemon (#2778, FR-001,
@@ -715,6 +750,7 @@ impl TokenService {
                     id: record.id.to_string(),
                     name: record.name.clone(),
                     projects: record.projects.clone(),
+                    choices: (&record.choices).into(),
                     runtime: micold_core::platform::client_api::messages::CoordinatorRuntime::of(
                         &crate::coordination::coordinator_runtime::view(&record, row.as_ref()),
                     ),
@@ -763,6 +799,29 @@ impl TokenService {
             tracing::warn!(action, target, error = %error, "audit row not written");
         }
     }
+}
+
+/// The audit detail of a new coordinator: its selection, and its choices when it has any (#2811).
+fn created_detail(record: &CoordinatorRecord) -> String {
+    if record.choices == CoordinatorChoices::default() {
+        return change_detail(&record.projects, &[]);
+    }
+    let choices = choices_detail(&record.choices);
+    let projects = change_detail(&record.projects, &[]);
+    format!("choices={choices} {projects}")
+}
+
+/// The four values as an audit detail names them.
+fn choices_detail(choices: &CoordinatorChoices) -> String {
+    let wire = CoordinatorChoicesWire::from(choices);
+    [
+        ("model", wire.model),
+        ("effort", wire.effort),
+        ("worker_model", wire.worker_model),
+        ("worker_effort", wire.worker_effort),
+    ]
+    .map(|(name, value)| format!("{name}:{}", value.as_deref().unwrap_or("default")))
+    .join(",")
 }
 
 /// The audit detail of a selection change: `added=[…] removed=[…]`, each list cut to half of
