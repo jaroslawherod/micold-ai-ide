@@ -130,7 +130,6 @@ fn no_plan_ever_passes_strict_mcp_config() {
 #[test]
 fn each_skip_reason_renders_its_contract_text() {
     let cases = [
-        (SkipReason::Disabled, "disabled in settings".to_string()),
         (
             SkipReason::Unsupported("Pi has no MCP support"),
             "Pi has no MCP support".to_string(),

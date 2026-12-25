@@ -24,7 +24,6 @@ mod session_cwd_guard;
 mod session_isolation;
 mod session_name_persistence;
 mod session_origin_removal;
-mod session_reveal;
 mod shell_instances;
 mod shell_open_refused_reported;
 mod supervision_respawn_refused;

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use micold_core::platform::protocol::messages::WireLifecycle;
-use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore, MIN_SCROLLBACK_LINES};
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
 use micold_core::sessions::occupancy::Additional;
 use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
@@ -251,29 +251,6 @@ fn an_empty_catalog_writes_back_nothing() {
 }
 
 #[test]
-fn scrollback_is_clamped_and_persisted_by_the_daemon_as_single_writer() {
-    let dir = tempfile::tempdir().unwrap();
-    let settings_path = dir.path().join("settings.json");
-
-    let mut catalog = Catalog::load(
-        Box::new(JsonFileStore::at(dir.path().join("projects.json"))),
-        Box::new(JsonFileSettingsStore::at(settings_path.clone())),
-    );
-
-    // Below the supported minimum: clamped, not rejected (FR-012a).
-    let applied = catalog.set_scrollback(5).unwrap();
-    assert_eq!(applied, MIN_SCROLLBACK_LINES);
-    assert_eq!(
-        catalog.settings_wire().scrollback_lines,
-        MIN_SCROLLBACK_LINES
-    );
-
-    // It reached disk — the daemon is the writer.
-    let reloaded = JsonFileSettingsStore::at(settings_path).load();
-    assert_eq!(reloaded.settings.scrollback_lines, MIN_SCROLLBACK_LINES);
-}
-
-#[test]
 fn persist_round_trips_the_workspace_atomically() {
     let dir = tempfile::tempdir().unwrap();
     let projects_path = dir.path().join("projects.json");
@@ -413,9 +390,8 @@ fn nothing_in_the_catalog_erases_a_projects_memory() {
 /// 027 put the theme and the credential opt-ins in the same save, and a save that changed nothing
 /// at all then cleared both — measured, on a running client, before this test existed.
 #[test]
-fn a_service_settings_write_leaves_the_clients_own_fields_alone() {
+fn a_service_settings_write_leaves_another_writers_fields_alone() {
     use micold_core::platform::settings::Settings;
-    use micold_core::platform::theme::ThemePreference;
 
     let dir = tempfile::tempdir().unwrap();
     let settings_path = dir.path().join("settings.json");
@@ -426,32 +402,26 @@ fn a_service_settings_write_leaves_the_clients_own_fields_alone() {
         Box::new(JsonFileSettingsStore::at(settings_path.clone())),
     );
 
-    // Then the user saves Settings. The client writes the whole document first — a theme and a
-    // setting the daemon has never heard of — and only then sends `SettingsSet`.
+    // Then another writer saves a project's base URL.
     let store = JsonFileSettingsStore::at(settings_path.clone());
     let mut written = store.load().settings;
-    written.theme = ThemePreference::Dark;
-    written.show_raw_events = true;
+    written.jira_base_urls.insert(
+        "/work/a".into(),
+        micold_core::trackers::jira::JiraBaseUrl::parse("https://a.example").unwrap(),
+    );
     store.save(&written).unwrap();
 
-    catalog.set_scrollback(20_000).unwrap();
     catalog
         .set_env_include(Some(false), None, Some(30))
         .unwrap();
 
     let after: Settings = store.load().settings;
-    assert_eq!(
-        after.theme,
-        ThemePreference::Dark,
-        "the daemon reverted the theme the client had just saved"
-    );
     assert!(
-        after.show_raw_events,
-        "the daemon reverted a setting the client had just saved"
+        after.jira_base_urls.contains_key("/work/a"),
+        "the daemon reverted a project's base URL another writer had just saved"
     );
 
     // And it did write its own fields, or the merge above would be preserving by doing nothing.
-    assert_eq!(after.scrollback_lines, 20_000);
     assert!(!after.env_include_enabled);
     assert_eq!(after.env_include_timeout_secs, 30);
 }

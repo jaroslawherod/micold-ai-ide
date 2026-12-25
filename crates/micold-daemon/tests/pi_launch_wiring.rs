@@ -138,7 +138,7 @@ fn launch(launches: &Path, n: usize) -> Vec<String> {
 /// Both cases in one test: they change the same process-wide variables, and two tests doing that in
 /// parallel would read each other's `PATH`.
 #[test]
-fn a_pi_session_carries_the_component_only_while_the_switch_is_on() {
+fn a_pi_session_carries_the_component() {
     let bin = tempfile::tempdir().unwrap();
     let pi_home = tempfile::tempdir().unwrap();
     let data_home = tempfile::tempdir().unwrap();
@@ -204,28 +204,4 @@ fn a_pi_session_carries_the_component_only_while_the_switch_is_on() {
         "nothing is installed into the user's own Pi"
     );
     state.live_session(on).unwrap().kill().unwrap();
-
-    // Off: the same session in every other respect.
-    state.set_pi_activity_component(false).expect("persists");
-    let off = SessionId::from_uuid(Uuid::from_u128(DECLINED));
-    state
-        .start_session_gated(
-            off,
-            LaunchMode::Fresh,
-            micold_core::sessions::occupancy::Additional::Yes,
-        )
-        .expect("still starts");
-    let fields = launch(&launches, 1);
-    assert_eq!(
-        fields[0],
-        format!("--session-id\t{}", off.0),
-        "no `-e` and nothing else"
-    );
-    assert_eq!(fields[1], "unset", "no activity log variable");
-    assert_eq!(
-        fields[2..],
-        ["1", "1", "0"],
-        "the offline launch is not part of the switch"
-    );
-    state.live_session(off).unwrap().kill().unwrap();
 }

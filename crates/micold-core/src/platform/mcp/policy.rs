@@ -37,45 +37,6 @@ pub struct Caller {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TargetFacts {}
 
-/// The user's option for reading and typing into sibling sessions (FR-016), "Let agents read and
-/// type into other sessions". `Auto` is the default (decision D6). Stored in the settings file and
-/// carried on the wire; the tool server reads it on every request.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CrossSessionAccess {
-    /// Both operations work without confirmation.
-    #[default]
-    Auto,
-    /// Reading works without confirmation; each send waits for the user's.
-    ConfirmEachSend,
-    /// Both operations are refused by policy.
-    Off,
-}
-
-impl CrossSessionAccess {
-    /// Every value, in the order Settings offers them.
-    pub const ALL: [CrossSessionAccess; 3] = [
-        CrossSessionAccess::Auto,
-        CrossSessionAccess::ConfirmEachSend,
-        CrossSessionAccess::Off,
-    ];
-
-    /// The value's name in the Settings select.
-    pub fn display_name(self) -> &'static str {
-        match self {
-            CrossSessionAccess::Auto => "Auto",
-            CrossSessionAccess::ConfirmEachSend => "Confirm each send",
-            CrossSessionAccess::Off => "Off",
-        }
-    }
-}
-
-impl std::fmt::Display for CrossSessionAccess {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.display_name())
-    }
-}
-
 /// What policy says about one call. A refusal is always decided before a confirmation, so the user
 /// is never asked about a request that would be refused anyway (FR-014).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,18 +63,11 @@ pub enum ConfirmedOp {
     DeleteSession,
     StopSession,
     InterruptSession,
-    /// Type into another session while the FR-016 option is "Confirm each send". The prompt names
-    /// the target only, never the text.
-    SendInput,
     /// File a GitHub issue (#2816): the orchestrator says when it asks, not this policy.
     CreateIssue,
     /// Comment on a GitHub issue, as above.
     CommentOnIssue,
 }
-
-/// The refusal both cross-session tools get while the FR-016 option is Off.
-const CROSS_SESSION_OFF: &str = "reading and typing into other sessions is turned off in Settings \
-    (\"Let agents read and type into other sessions\")";
 
 /// The refusal of an adoption asked for outside `default` (spec 1857 FR-018).
 const ADOPT_FROM_DEFAULT: &str = "only a session in default may ask the user to adopt a worktree; \
@@ -331,12 +285,7 @@ pub fn is_self_targeted(caller: &Caller, operation: &Operation) -> bool {
 /// then the cross-session
 /// option at Off (FR-016); only then does an operation wait for the user (FR-014). `access` is the
 /// FR-016 option as it is for this request.
-pub fn decide(
-    caller: &Caller,
-    operation: &Operation,
-    _facts: &TargetFacts,
-    access: CrossSessionAccess,
-) -> PolicyDecision {
+pub fn decide(caller: &Caller, operation: &Operation, _facts: &TargetFacts) -> PolicyDecision {
     let refused = |message: &str| {
         PolicyDecision::Refuse(OpError::new(ErrorCategory::RefusedByPolicy, message))
     };
@@ -364,8 +313,8 @@ pub fn decide(
                  for this result",
             ))
         }
-        // The caller's own session is invalid input under every value of the option, Off
-        // included: validation comes before policy (contracts/mcp-tools.md *Order of checks*).
+        // Reading and typing into another session the caller can see needs no permission (#2999);
+        // its own session is invalid input.
         Operation::ReadSessionOutput { session, .. } if is_me(session) => {
             PolicyDecision::Refuse(OpError::invalid_input(
                 "a session may not read its own output through this tool; it already has it",
@@ -375,20 +324,6 @@ pub fn decide(
             PolicyDecision::Refuse(OpError::invalid_input(
                 "a session may not type into itself: the text would arrive as its own next input",
             ))
-        }
-        // `send_parent_input` is a send to the session the daemon picks (spec 1945, D4); the
-        // daemon decides that send again as `SendSessionInput`, with its target.
-        Operation::ReadSessionOutput { .. }
-        | Operation::SendSessionInput { .. }
-        | Operation::SendParentInput { .. }
-            if access == CrossSessionAccess::Off =>
-        {
-            refused(CROSS_SESSION_OFF)
-        }
-        Operation::SendSessionInput { .. } | Operation::SendParentInput { .. }
-            if access == CrossSessionAccess::ConfirmEachSend =>
-        {
-            PolicyDecision::Confirm(ConfirmedOp::SendInput)
         }
         // The user's own order (spec 1857 FR-018): no option or role rule skips the prompt, and
         // `agent_parent` does not apply, since the user chooses the parent.

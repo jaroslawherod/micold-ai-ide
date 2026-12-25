@@ -108,6 +108,11 @@ workspace = true
 name = "worktree_processes"
 path = "tests/worktree_processes.rs"
 
+# #2999: sets HOME and PATH in the process environment, so it is a target of its own.
+[[test]]
+name = "settings_fixed_values"
+path = "tests/settings_fixed_values.rs"
+
 # #2175: sets a variable in the process environment, so it is a target of its own.
 [[test]]
 name = "session_env"
@@ -176,10 +181,6 @@ path = "tests/change_reads.rs"
 [[test]]
 name = "attach_mcp"
 path = "tests/attach_mcp.rs"
-
-[[test]]
-name = "attention_error_notice"
-path = "tests/attention_error_notice.rs"
 
 [[test]]
 name = "autospawn"
@@ -400,10 +401,6 @@ path = "tests/session_survival.rs"
 [[test]]
 name = "set_wide_provider_decisions"
 path = "tests/set_wide_provider_decisions.rs"
-
-[[test]]
-name = "settings_notification_kinds"
-path = "tests/settings_notification_kinds.rs"
 
 [[test]]
 name = "spawn_fd_hygiene"

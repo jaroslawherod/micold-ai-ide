@@ -339,22 +339,6 @@ async fn welcome_carries_no_reading_once_every_window_has_reset() {
 }
 
 #[tokio::test]
-async fn with_the_switch_off_a_reading_is_accepted_and_dropped() {
-    let rx = Receiver::with_sessions(&[session_id(A)]).await;
-    rx.service.state.set_plan_usage_enabled(false).unwrap();
-    let (mut window, stored) = rx.window().await;
-    assert_eq!(stored, None);
-    assert_eq!(
-        rx.status(session_id(A), &rate_limits(42.0, 3600)).await,
-        200,
-        "S3.2"
-    );
-    assert_eq!(usage_changes(&received(&mut window).await), vec![]);
-    let (_late, stored) = rx.window().await;
-    assert_eq!(stored, None);
-}
-
-#[tokio::test]
 async fn a_session_the_service_does_not_run_cannot_store_a_reading() {
     let rx = Receiver::with_sessions(&[session_id(A)]).await;
     let stranger = session_id(0x5747);

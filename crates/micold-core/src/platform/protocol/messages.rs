@@ -22,20 +22,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::coordination::runs::{GroupId, Integration, RunGroup};
 use crate::coordination::work_order::WorkOrder;
-use crate::platform::mcp::policy::CrossSessionAccess;
 use crate::platform::memory::MemorySnapshot;
 use crate::platform::protocol::grid::{LineId, WireLine, WireStyle};
 use crate::platform::protocol::routing::{
     ConnResume, ConnectionId, ListKind, MissingDaemon, StreamEndReason,
 };
-use crate::platform::settings::DiffLayout;
 use crate::platform::settings::{JiraBaseUrlChange, JiraConnectionChange};
 use crate::platform::theme::ColorScheme;
 use crate::review::comment::{CommentId, Move, Outcome, PrAnchor, ReviewComment, Scope};
 use crate::review::marks::{ChangeId, ReviewMark};
 use crate::review::pull_request::BranchPrState;
 use crate::review::Side;
-use crate::sessions::attention::{NotificationKind, NotificationKinds};
 use crate::sessions::cli_reason::SpawnEnv;
 use crate::sessions::plan_usage::UsageReading;
 use crate::sessions::session::{
@@ -271,17 +268,12 @@ pub struct ClientIdentity {
     pub instance: ClientInstance,
 }
 
-/// The `client_build` of the orchestrator's own conversation that relays a web window's view
-/// (#2061 M5g1). The daemon counts its report as a window in view, but never sends a reveal or a
-/// Session error notice to it: it shows nobody anything.
+/// The `client_build` of the orchestrator's own conversation that reports a web window's view
+/// (#2061 M5g1). A daemon before protocol 133 counts such a report without taking the connection for
+/// a desktop window.
 pub const VIEW_RELAY_BUILD: &str = "orchestrator-view";
 
 impl ClientIdentity {
-    /// Whether this is the orchestrator's relay of a web window's view ([`VIEW_RELAY_BUILD`]).
-    pub fn is_view_relay(&self) -> bool {
-        self.build == VIEW_RELAY_BUILD
-    }
-
     /// Build an identity from its two halves.
     pub fn new(build: impl Into<String>, instance: ClientInstance) -> Self {
         Self {
@@ -372,29 +364,6 @@ pub enum ClientMsg {
         /// The session the window has in view. `Some` only with `focused: true`.
         in_view: Option<SessionId>,
     },
-    /// This window asks to be the one that raises the notification for a session's attention event
-    /// (feature 039, W1.3). Answered with [`DaemonMsg::AttentionGranted`] to this connection only,
-    /// or not at all when the event was granted already.
-    AttentionClaim {
-        /// The session that changed.
-        session: SessionId,
-        /// The `attention_seq` being claimed.
-        seq: u64,
-    },
-    /// A notification for `session` was clicked in this window: ask for the session to be shown
-    /// (feature 039, W3). The service forwards it as [`DaemonMsg::RevealSession`] to exactly one
-    /// window (W3.1) without checking that the project or session exists (W3.2), and changes
-    /// nothing (W3.3). Not an operation: no `req`, no reply, no attachment needed.
-    SessionReveal {
-        /// The project the session belongs to.
-        project: PathBuf,
-        /// The session to show.
-        session: SessionId,
-        /// The Wayland activation token of the click, when the notification service sent one
-        /// (W3.4). The service forwards it unread.
-        activation: Option<String>,
-    },
-
     // --- Session commands (fire-and-forget) ---
     /// Append input bytes to a session's PTY. `serial` is monotonic per session and exists to
     /// detect loss, never to enable coalescing — input is an append-only log (G2).
@@ -1054,29 +1023,16 @@ pub enum ClientMsg {
     SettingsSet {
         /// Correlation id.
         req: u64,
-        /// New scrollback line cap, or `None` to leave unchanged.
-        scrollback_lines: Option<usize>,
         /// New environment-include enabled flag, or `None` to leave unchanged.
         env_include_enabled: Option<bool>,
         /// New environment-include script path, or `None` to leave unchanged.
         env_include_script_path: Option<String>,
         /// New environment-include timeout in seconds, or `None` to leave unchanged.
         env_include_timeout_secs: Option<u64>,
-        /// New default AI CLI, or `None` to leave unchanged (feature 026, FR-003).
-        default_ai_cli: Option<AiCli>,
         /// New default prompt template, or `None` to leave unchanged (feature 1161, FR-001).
         default_prompt_template: Option<String>,
-        /// Load Pi's activity component into new Pi sessions, or `None` to leave unchanged
-        /// (feature 029, FR-012e).
-        pi_activity_component: Option<bool>,
         /// Save terminal history to disk, or `None` to leave unchanged (feature 041, FR-026).
         save_terminal_history: Option<bool>,
-        /// Bind new sessions to the service's tool server, or `None` to leave unchanged
-        /// (feature 034, FR-004).
-        tool_server_enabled: Option<bool>,
-        /// Whether agents may read and type into other sessions, or `None` to leave unchanged
-        /// (feature 034, FR-016).
-        cross_session_access: Option<CrossSessionAccess>,
         /// Read and show pull request status, or `None` to leave unchanged (feature 040,
         /// FR-029).
         pr_status_enabled: Option<bool>,
@@ -1098,21 +1054,6 @@ pub enum ClientMsg {
         /// projects never overwrite each other. Boxed so the rarely sent change does not grow
         /// every `ClientMsg` (clippy::large_enum_variant).
         jira_base_url: Option<Box<JiraBaseUrlChange>>,
-        /// Raise desktop notifications, or `None` to leave unchanged (feature 039, FR-026).
-        desktop_notifications: Option<bool>,
-        /// The per-kind switches, all four at once, or `None` to leave them unchanged
-        /// (feature 613, W5.4).
-        notification_kinds: Option<NotificationKinds>,
-        /// The long-task threshold in seconds, or `None` to leave it unchanged (feature 613,
-        /// W5.6). The service clamps it into 10–3600 (FR-026).
-        long_task_threshold_secs: Option<u64>,
-        /// The Changes view's diff layout, or `None` to leave unchanged (feature 482, R12).
-        diff_layout: Option<DiffLayout>,
-        /// Show Claude plan usage, or `None` to leave unchanged (feature 490, W3).
-        plan_usage_enabled: Option<bool>,
-        /// The plan-usage warning threshold in percent, or `None` to leave it unchanged (feature
-        /// 490, W3). The service clamps it into 50–100 (FR-005).
-        plan_usage_warn_percent: Option<u8>,
     },
 
     // --- Review comments (feature 482, contracts/review-wire.md) ---
@@ -1933,37 +1874,6 @@ pub enum DaemonMsg {
     PlanUsageChanged {
         /// The new reading, or `None` once there is none.
         reading: Option<UsageReading>,
-    },
-    /// The claim for this session's event `seq` is granted to this window: it raises the
-    /// notification (feature 039, W1.3). Sent to the claimer only.
-    AttentionGranted {
-        /// The session that changed.
-        session: SessionId,
-        /// The granted `attention_seq`.
-        seq: u64,
-        /// The kind the service decided when it noted event `seq` (feature 613, W5.1). Never
-        /// `SessionError`.
-        kind: NotificationKind,
-    },
-    /// Show this session: a notification for it was clicked, in this window or another
-    /// (feature 039, W3). Sent to one window only; that window decides whether the session can
-    /// still be shown (W3.2).
-    RevealSession {
-        /// The project the session belongs to.
-        project: PathBuf,
-        /// The session to show.
-        session: SessionId,
-        /// The activation token of the click, as the sender wrote it (W3.4).
-        activation: Option<String>,
-    },
-    /// A session not in view ended because of an error: this window raises its **Session error**
-    /// notification (feature 613, W5.2). Sent to one window only, once per error ending, and
-    /// never answered.
-    SessionErrorNotice {
-        /// The project the session belongs to.
-        project: PathBuf,
-        /// The session that ended.
-        session: SessionId,
     },
     /// The names of the daemon variables sessions and setup scripts no longer inherit (#2175,
     /// FR-046): names only, never values. Sent to a client that connects while the notice is
@@ -3319,8 +3229,6 @@ pub enum WorktreeStatus {
 /// The service-owned settings mirrored to clients (FR-012a, FR-012b).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonSettings {
-    /// The scrollback retention limit, in lines.
-    pub scrollback_lines: usize,
     /// Whether the environment-include script is sourced for spawned sessions (FR-012b).
     pub env_include_enabled: bool,
     /// The configured environment-include script path.
@@ -3338,18 +3246,9 @@ pub struct DaemonSettings {
     /// Template for a new worktree's first prompt (feature 1161, FR-001). Service-owned like the
     /// default CLI, because the MCP tools render it in the service. Empty means none.
     pub default_prompt_template: String,
-    /// Whether a Pi session is started with this application's activity component loaded
-    /// (feature 029, FR-012e). Service-owned like the default CLI, because the spawn reads it.
-    pub pi_activity_component: bool,
     /// Whether the service saves terminal history to disk (feature 041, FR-026). Service-owned:
     /// it writes the files and deletes them when this is turned off.
     pub save_terminal_history: bool,
-    /// Whether new sessions are bound to the service's tool server (feature 034, FR-004).
-    /// Service-owned for the same reason: the spawn reads it, and running sessions keep theirs.
-    pub tool_server_enabled: bool,
-    /// Whether agents may read and type into other sessions of their project (feature 034,
-    /// FR-016). Service-owned because the tool server reads it on every request.
-    pub cross_session_access: CrossSessionAccess,
     /// Whether pull request status is read from GitHub and shown on worktree rows (feature 040,
     /// FR-029, FR-030). Service-owned so that every window follows one switch.
     pub pr_status_enabled: bool,
@@ -3372,17 +3271,6 @@ pub struct DaemonSettings {
     /// contracts/wire.md W1). Strict on the wire: the service drops an entry that no longer parses
     /// when it reads its file, so it never sends one.
     pub jira_base_urls: std::collections::BTreeMap<String, JiraBaseUrl>,
-    /// Whether a session that comes to await input while not in view raises a desktop
-    /// notification (feature 039, FR-026, FR-027). Service-owned so that every window follows one
-    /// switch, and because the service is what grants a claim.
-    pub desktop_notifications: bool,
-    /// Which kinds of event notify while `desktop_notifications` is on (feature 613, W5.3).
-    pub notification_kinds: NotificationKinds,
-    /// How long, in seconds, a turn must last to be **Long task finished** (feature 613, W5.6).
-    pub long_task_threshold_secs: u64,
-    /// The Changes view's diff layout (feature 482, R12). Service-owned so every window and the
-    /// next start keep the last choice.
-    pub diff_layout: DiffLayout,
     /// Whether the Claude plan's usage is read and shown (feature 490, FR-001, W3).
     pub plan_usage_enabled: bool,
     /// The plan-usage warning threshold, a whole percent from 50 to 100 (feature 490, FR-005).
@@ -4270,80 +4158,6 @@ mod attention_wire_tests {
     }
 
     #[test]
-    fn a_claim_and_its_grant_encode_and_decode() {
-        // U13. A sequence no default produces, so a field that never encoded cannot read back as it.
-        const SEQ: u64 = 5;
-        let claim = ClientMsg::AttentionClaim {
-            session: session(),
-            seq: SEQ,
-        };
-        let grant = DaemonMsg::AttentionGranted {
-            session: session(),
-            seq: SEQ,
-            kind: NotificationKind::LongTaskFinished,
-        };
-        assert_eq!(
-            through_json(&claim),
-            claim,
-            "a claim is read as it was written"
-        );
-        assert_eq!(
-            through_json(&grant),
-            grant,
-            "a grant is read as it was written"
-        );
-    }
-
-    #[test]
-    fn a_reveal_and_its_forward_encode_and_decode() {
-        // U15 (W3). A path and a session no default produces.
-        let asked = ClientMsg::SessionReveal {
-            project: PathBuf::from("/repo"),
-            session: session(),
-            activation: None,
-        };
-        let forwarded = DaemonMsg::RevealSession {
-            project: PathBuf::from("/repo"),
-            session: session(),
-            activation: None,
-        };
-        assert_eq!(
-            through_json(&asked),
-            asked,
-            "a reveal is read as it was written"
-        );
-        assert_eq!(
-            through_json(&forwarded),
-            forwarded,
-            "a forwarded reveal is read as it was written"
-        );
-    }
-
-    #[test]
-    fn the_activation_token_of_a_reveal_encodes_and_decodes_on_both_messages() {
-        // U16 (W3.4, version 26). A token no default produces, with and without one.
-        const TOKEN: &str = "wayland-token-7f3a";
-        for activation in [Some(TOKEN.to_string()), None] {
-            let asked = ClientMsg::SessionReveal {
-                project: PathBuf::from("/repo"),
-                session: session(),
-                activation: activation.clone(),
-            };
-            let forwarded = DaemonMsg::RevealSession {
-                project: PathBuf::from("/repo"),
-                session: session(),
-                activation,
-            };
-            assert_eq!(through_json(&asked), asked, "a reveal keeps its token");
-            assert_eq!(
-                through_json(&forwarded),
-                forwarded,
-                "a forwarded reveal keeps its token"
-            );
-        }
-    }
-
-    #[test]
     fn a_session_summary_carries_its_attention_sequence() {
         // A count no default produces, so a field that never encoded cannot read back as it.
         const COUNTED: u64 = 7;
@@ -4428,104 +4242,6 @@ mod attention_wire_tests {
             through_json(&summary).unread,
             "unread state reaches the window"
         );
-    }
-}
-
-#[cfg(test)]
-mod desktop_notifications_wire_tests {
-    //! Feature 039, contract W4: the **Desktop notifications** setting travels both ways.
-
-    use super::*;
-
-    fn through_json<T: Serialize + serde::de::DeserializeOwned>(value: &T) -> T {
-        let json = serde_json::to_string(value).expect("the message encodes");
-        serde_json::from_str(&json).expect("the message decodes")
-    }
-
-    fn settings(desktop_notifications: bool) -> DaemonSettings {
-        DaemonSettings {
-            jira_enabled: false,
-            jira_connections: Default::default(),
-            github_issues_enabled: true,
-            jira_base_urls: Default::default(),
-            plan_usage_enabled: true,
-            plan_usage_warn_percent: 80,
-            scrollback_lines: 10_000,
-            env_include_enabled: true,
-            env_include_script_path: String::new(),
-            env_include_timeout_secs: 10,
-            default_ai_cli: AiCli::ClaudeCode,
-            default_prompt_template: String::new(),
-            pi_activity_component: true,
-            save_terminal_history: true,
-            tool_server_enabled: true,
-            cross_session_access: CrossSessionAccess::Auto,
-            pr_status_enabled: false,
-            worktree_guard_enabled: true,
-            desktop_notifications,
-            notification_kinds: NotificationKinds::default(),
-            long_task_threshold_secs: 60,
-            diff_layout: Default::default(),
-        }
-    }
-
-    /// U17: the service's settings carry the switch, on and off.
-    #[test]
-    fn the_service_settings_carry_desktop_notifications() {
-        for on in [true, false] {
-            let pushed = DaemonMsg::SettingsChanged {
-                settings: settings(on),
-            };
-            match through_json(&pushed) {
-                DaemonMsg::SettingsChanged { settings } => assert_eq!(
-                    settings.desktop_notifications, on,
-                    "the switch reaches the window as the service holds it"
-                ),
-                other => panic!("expected SettingsChanged, got {other:?}"),
-            }
-        }
-    }
-
-    /// U17: `SettingsSet` carries the choice, and `None` for "leave it".
-    #[test]
-    fn a_settings_change_carries_desktop_notifications_or_leaves_it() {
-        for chosen in [Some(false), Some(true), None] {
-            let asked = ClientMsg::SettingsSet {
-                plan_usage_enabled: None,
-                plan_usage_warn_percent: None,
-                req: 1,
-                scrollback_lines: None,
-                env_include_enabled: None,
-                env_include_script_path: None,
-                env_include_timeout_secs: None,
-                default_ai_cli: None,
-                default_prompt_template: None,
-                pi_activity_component: None,
-                save_terminal_history: None,
-                tool_server_enabled: None,
-                cross_session_access: None,
-                pr_status_enabled: None,
-                worktree_guard_enabled: None,
-                jira_enabled: None,
-                jira_connection: None,
-                github_issues_enabled: None,
-                jira_base_url: None,
-                desktop_notifications: chosen,
-                notification_kinds: None,
-                long_task_threshold_secs: None,
-                diff_layout: None,
-            };
-            match through_json(&asked) {
-                ClientMsg::SettingsSet {
-                    desktop_notifications,
-                    ..
-                } => assert_eq!(
-                    desktop_notifications, chosen,
-                    "the service reads the choice as the window sent it"
-                ),
-                other => panic!("expected SettingsSet, got {other:?}"),
-            }
-        }
     }
 }
 

@@ -37,8 +37,6 @@ pub struct BindingPlan {
 /// contracts/binding.md §5.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SkipReason {
-    /// The user turned the tool server off in Settings (FR-004).
-    Disabled,
     /// The CLI cannot reach an MCP server; the provider's reason.
     Unsupported(&'static str),
     /// The user already configured a server named `micold`, in this file.
@@ -58,7 +56,6 @@ pub enum SkipReason {
 impl fmt::Display for SkipReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SkipReason::Disabled => f.write_str("disabled in settings"),
             SkipReason::Unsupported(reason) => f.write_str(reason),
             SkipReason::NameTaken(path) => write!(
                 f,
@@ -105,7 +102,6 @@ pub enum BindingNotice {
 impl From<&SkipReason> for BindingNotice {
     fn from(reason: &SkipReason) -> Self {
         match reason {
-            SkipReason::Disabled => BindingNotice::Disabled,
             SkipReason::Unsupported(reason) => BindingNotice::Unsupported {
                 reason: (*reason).to_owned(),
             },
@@ -372,7 +368,6 @@ mod relay_tests {
     fn every_skip_reason_has_a_notice_naming_only_names_and_files() {
         use crate::platform::client_api::messages::ClientBindingNotice;
         let cases = [
-            (SkipReason::Disabled, json!({"kind":"disabled"})),
             (
                 SkipReason::Unsupported("Pi has no MCP support"),
                 json!({"kind":"unsupported","reason":"Pi has no MCP support"}),

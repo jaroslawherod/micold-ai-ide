@@ -147,7 +147,7 @@ goes: [data-model.md](data-model.md), *Tests*. Tests that need a small scrollbac
 | FR-001 | Design 4 | client API schema check, Jest, Playwright, orchestrator `ws_settings.rs` |
 | FR-002 | Design 1, 3 | orchestrator `ws_view.rs`, daemon `connection/unread_state.rs`, Jest `needsYou.test.ts` |
 | FR-003, FR-004, FR-005, FR-007 | Design 1 | core unit tests, FR-016's test |
-| FR-006 | Design 1 | NEW daemon `settings/fixed_values.rs` on an old file; `mcp_cross_session.rs` |
+| FR-006 | Design 1 | NEW daemon `settings_fixed_values.rs` on an old file; `mcp_cross_session.rs` |
 | FR-008, FR-009, FR-010 | Design 2, 3 | sender check |
 | FR-011 | Design 3, *Rule* | daemon `mcp/`, `structured_*`, orchestrator end-to-end tests |
 | FR-012 | Design 3 | `attention.rs` unit tests, `unread_state.rs`; review by reading |
@@ -177,7 +177,7 @@ crates/micold-daemon/src/platform/{server.rs,state.rs,catalog.rs,logging.rs,mcp/
 crates/micold-daemon/src/{sessions/attention.rs,coordination/runs.rs}
 crates/micold-orchestrator/src/fleet/{directory.rs,client.rs,peer.rs}
 crates/micold-orchestrator/tests/orchestrator/{protocol_senders.rs,old_settings_file.rs}   # NEW
-crates/micold-daemon/tests/settings/fixed_values.rs   # NEW
+crates/micold-daemon/tests/settings_fixed_values.rs   # NEW
 packages/protocol/, apps/client/src/{features/fleet/DaemonSettingsSection.tsx,i18n/}
 docs/daemon.md, docs/user-guide/{web-client.md,agent-tools.md}
 ```

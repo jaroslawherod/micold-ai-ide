@@ -13,7 +13,6 @@
 //! External-modification detection is out of scope (spec Out of Scope).
 
 use micold_core::sessions::agent_run::AgentSignal;
-use micold_core::sessions::attention::{NotificationKind, NotificationKinds};
 use micold_core::sessions::occupancy::{
     occupancy, refusal_text, Additional, ExistingSession, Occupancy,
 };
@@ -26,7 +25,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
-use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, DaemonMsg, DaemonSettings, ProjectSnapshot, SessionSummary,
     WireLifecycle, WorktreeSnapshot, WorktreeStatus,
@@ -48,13 +46,18 @@ use micold_core::workspaces::project_identity::{ProjectIdentity, PROJECT_ID_CONF
 
 use crate::sessions::supervision::{supervise_exit, ExitOutcome, SupervisionAction};
 use micold_core::platform::settings::{
-    clamp_env_include_timeout, clamp_long_task_threshold, clamp_plan_usage_warn_percent,
-    clamp_scrollback, JsonFileSettingsStore, Settings, SettingsStore,
+    clamp_env_include_timeout, JsonFileSettingsStore, Settings, SettingsStore,
 };
 use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
 use micold_core::workspaces::workspace::Workspace;
 use micold_core::workspaces::worktree::worktrees_root;
 use micold_core::workspaces::worktree_parent as wp;
+
+/// The agent a session runs when its create names none.
+pub const DEFAULT_AI_CLI: AiCli = AiCli::ClaudeCode;
+
+/// From how many percent the web client shows Claude's plan usage as a warning.
+const PLAN_USAGE_WARN_PERCENT: u8 = micold_core::sessions::plan_usage::WarnPercent::DEFAULT;
 
 /// Record the durable, provider-side suppression marker for `session` (bugfix BUG-003, FR-020c)
 /// so reconciliation (FR-020b) never reconstructs it again, even if the catalog's own `archived`
@@ -265,28 +268,20 @@ impl ProjectJiraChange<'_> {
 /// send the default settings in its `Welcome`.
 pub fn wire_settings(settings: &Settings) -> DaemonSettings {
     DaemonSettings {
-        scrollback_lines: settings.scrollback_lines,
         env_include_enabled: settings.env_include_enabled,
         env_include_script_path: settings.env_include_script_path.clone(),
         env_include_timeout_secs: settings.env_include_timeout_secs,
-        default_ai_cli: settings.default_ai_cli,
+        default_ai_cli: DEFAULT_AI_CLI,
         default_prompt_template: settings.default_prompt_template.clone(),
-        pi_activity_component: settings.pi_activity_component,
         save_terminal_history: settings.save_terminal_history,
-        tool_server_enabled: settings.tool_server_enabled,
-        cross_session_access: settings.cross_session_access,
         pr_status_enabled: settings.pr_status_enabled,
         worktree_guard_enabled: settings.worktree_guard_enabled,
         jira_enabled: settings.jira_enabled,
         jira_connections: settings.jira_connections.clone(),
         github_issues_enabled: settings.github_issues_enabled,
         jira_base_urls: settings.jira_base_urls.clone(),
-        desktop_notifications: settings.desktop_notifications,
-        notification_kinds: settings.notification_kinds,
-        long_task_threshold_secs: settings.long_task_threshold_secs,
-        diff_layout: settings.diff_layout,
-        plan_usage_enabled: settings.plan_usage_enabled,
-        plan_usage_warn_percent: settings.plan_usage_warn_percent,
+        plan_usage_enabled: true,
+        plan_usage_warn_percent: PLAN_USAGE_WARN_PERCENT,
     }
 }
 
@@ -687,15 +682,6 @@ impl Catalog {
         }
     }
 
-    /// Set the service-owned scrollback limit (clamped to the supported range), persisting the
-    /// change atomically (FR-012a). Returns the new value.
-    pub fn set_scrollback(&mut self, lines: usize) -> io::Result<usize> {
-        let clamped = clamp_scrollback(lines);
-        self.settings.scrollback_lines = clamped;
-        self.persist_service_settings()?;
-        Ok(clamped)
-    }
-
     /// Write the service-owned fields (every one `settings_wire` projects) into `settings.json`, leaving every other field as the
     /// file has it.
     ///
@@ -705,8 +691,7 @@ impl Catalog {
     /// the theme, where the service is placed, and the whole sandbox profile — runtime, image,
     /// resource budget, network posture, and the credential opt-ins. `self.settings` is whatever
     /// *this daemon* read at its own boot, which for every field outside `settings_wire` is a
-    /// snapshot that only gets staler. `default_ai_cli` is on the service's side of that line
-    /// (feature 026, FR-003), which is why it is copied across here rather than left to the file.
+    /// snapshot that only gets staler.
     ///
     /// The two calls that reach here both arrive from `SettingsSet`, which the client sends
     /// **immediately after** writing the file — so saving the whole struct reverts the save that
@@ -735,16 +720,11 @@ impl Catalog {
             // that re-read from becoming a weapon when it *fails*, and holds the file against the
             // client for the whole read-modify-write instead of just the rename (FR-010b, FR-010c).
             let write = store.update_reporting(&mut |on_disk| {
-                on_disk.scrollback_lines = self.settings.scrollback_lines;
                 on_disk.env_include_enabled = self.settings.env_include_enabled;
                 on_disk.env_include_script_path = self.settings.env_include_script_path.clone();
                 on_disk.env_include_timeout_secs = self.settings.env_include_timeout_secs;
-                on_disk.default_ai_cli = self.settings.default_ai_cli;
                 on_disk.default_prompt_template = self.settings.default_prompt_template.clone();
-                on_disk.pi_activity_component = self.settings.pi_activity_component;
                 on_disk.save_terminal_history = self.settings.save_terminal_history;
-                on_disk.tool_server_enabled = self.settings.tool_server_enabled;
-                on_disk.cross_session_access = self.settings.cross_session_access;
                 on_disk.pr_status_enabled = self.settings.pr_status_enabled;
                 on_disk.worktree_guard_enabled = self.settings.worktree_guard_enabled;
                 // `jira_enabled` is a service field; `jira_connections` and `jira_base_urls` are
@@ -757,12 +737,6 @@ impl Catalog {
                     on_disk.jira_connections.clone(),
                     on_disk.jira_base_urls.clone(),
                 ));
-                on_disk.desktop_notifications = self.settings.desktop_notifications;
-                on_disk.notification_kinds = self.settings.notification_kinds;
-                on_disk.long_task_threshold_secs = self.settings.long_task_threshold_secs;
-                on_disk.diff_layout = self.settings.diff_layout;
-                on_disk.plan_usage_enabled = self.settings.plan_usage_enabled;
-                on_disk.plan_usage_warn_percent = self.settings.plan_usage_warn_percent;
             });
             // T162: the line that was missing when BUG-025 had to be attributed from the bytes on
             // disk. Written for a refused write too — a save that did not happen is exactly the
@@ -806,43 +780,10 @@ impl Catalog {
         Ok(())
     }
 
-    /// Set the default AI CLI for new sessions, persisting atomically (feature 026, FR-003).
-    ///
-    /// Service-owned for the reason the whole settings file is split by field: a preference the
-    /// client wrote directly would be reverted by the next unrelated settings change, because this
-    /// catalog's `Settings` is the copy it read at its own boot.
-    ///
-    /// It persists through [`Self::persist_service_settings`] like the other four. It did not on
-    /// feature 026's branch — it wrote `self.settings` whole, which was harmless while the four
-    /// service fields and the theme were nearly the whole file, and is not once feature 027 gives
-    /// the client a placement and an entire sandbox profile to own. Writing the struct whole here
-    /// would revert every one of them on a change of AI CLI.
-    ///
-    /// Deliberately **not** validated against availability: keeping a default that names an
-    /// uninstalled CLI is the requirement, not an oversight (FR-004, research R11).
-    pub fn set_default_ai_cli(&mut self, which: AiCli) -> io::Result<()> {
-        self.settings.default_ai_cli = which;
-        self.persist_service_settings()
-    }
-
     /// Set the default prompt template (feature 1161, FR-001). Stored verbatim: text that does not
     /// parse is kept (FR-013); the Settings draft is what refuses it.
     pub fn set_default_prompt_template(&mut self, text: String) -> io::Result<()> {
         self.settings.default_prompt_template = text;
-        self.persist_service_settings()
-    }
-
-    /// Whether a Pi session is started with this application's activity component loaded
-    /// (feature 029, FR-012e). Service-owned for the same reason as the default CLI: the spawn
-    /// reads it, and the spawn is here.
-    pub fn pi_activity_component(&self) -> bool {
-        self.settings.pi_activity_component
-    }
-
-    /// Turn the Pi activity component on or off, persisting atomically (feature 029, FR-012e).
-    /// Applies to the next Pi session started; a running one keeps what it was launched with.
-    pub fn set_pi_activity_component(&mut self, on: bool) -> io::Result<()> {
-        self.settings.pi_activity_component = on;
         self.persist_service_settings()
     }
 
@@ -855,30 +796,6 @@ impl Catalog {
     /// Turn terminal history saving on or off, persisting atomically (feature 041, FR-029).
     pub fn set_save_terminal_history(&mut self, on: bool) -> io::Result<()> {
         self.settings.save_terminal_history = on;
-        self.persist_service_settings()
-    }
-
-    /// Whether sessions started now are bound to the tool server (feature 034, FR-004). Read at
-    /// spawn, so a running session keeps what it was started with.
-    pub fn tool_server_enabled(&self) -> bool {
-        self.settings.tool_server_enabled
-    }
-
-    /// Turn the tool-server binding on or off, persisting atomically (feature 034, FR-004).
-    pub fn set_tool_server_enabled(&mut self, on: bool) -> io::Result<()> {
-        self.settings.tool_server_enabled = on;
-        self.persist_service_settings()
-    }
-
-    /// Whether agents may read and type into other sessions (feature 034, FR-016). Read by the
-    /// tool server on every request, so a change applies to sessions already running.
-    pub fn cross_session_access(&self) -> CrossSessionAccess {
-        self.settings.cross_session_access
-    }
-
-    /// Set the cross-session option, persisting atomically (feature 034, FR-016).
-    pub fn set_cross_session_access(&mut self, access: CrossSessionAccess) -> io::Result<()> {
-        self.settings.cross_session_access = access;
         self.persist_service_settings()
     }
 
@@ -987,76 +904,6 @@ impl Catalog {
             Some(store) => store.store.save_runs(project, file),
             None => Ok(()),
         }
-    }
-
-    /// Set the Changes view's diff layout, persisting atomically (feature 482, R12).
-    pub fn set_diff_layout(
-        &mut self,
-        layout: micold_core::platform::settings::DiffLayout,
-    ) -> io::Result<()> {
-        self.settings.diff_layout = layout;
-        self.persist_service_settings()
-    }
-
-    /// Whether a session that needs attention raises a desktop notification (feature 039,
-    /// FR-026). Read on every claim and every attention event, so a change applies to sessions
-    /// already running (FR-027).
-    pub fn desktop_notifications(&self) -> bool {
-        self.settings.desktop_notifications
-    }
-
-    /// Which notification kinds are on (feature 613). Read live on every call (C16).
-    pub fn notification_kinds(&self) -> NotificationKinds {
-        self.settings.notification_kinds
-    }
-
-    /// Whether an event of `kind` raises a desktop notification now: the master switch and the
-    /// kind's own switch are both on (feature 613, data-model "Effective switch", C16).
-    pub fn notify(&self, kind: NotificationKind) -> bool {
-        self.settings.desktop_notifications && self.settings.notification_kinds.is_on(kind)
-    }
-
-    /// Turn desktop notifications on or off, persisting atomically (feature 039, FR-026).
-    pub fn set_desktop_notifications(&mut self, on: bool) -> io::Result<()> {
-        self.settings.desktop_notifications = on;
-        self.persist_service_settings()
-    }
-
-    /// Set every notification kind's switch at once, persisting atomically (feature 613, T038).
-    pub fn set_notification_kinds(&mut self, kinds: NotificationKinds) -> io::Result<()> {
-        self.settings.notification_kinds = kinds;
-        self.persist_service_settings()
-    }
-
-    /// The long-task threshold: how long a turn must last to finish as **Long task finished**
-    /// (feature 613, FR-025). Read on every turn end, so a change applies to the next one (C2).
-    pub fn long_task_threshold(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(self.settings.long_task_threshold_secs)
-    }
-
-    /// Set the long-task threshold in seconds, clamped into 10–3600 (FR-026), persisting
-    /// atomically (feature 613, T063).
-    pub fn set_long_task_threshold(&mut self, secs: u64) -> io::Result<()> {
-        self.settings.long_task_threshold_secs = clamp_long_task_threshold(secs);
-        self.persist_service_settings()
-    }
-
-    /// Whether the Claude plan's usage is read and shown (feature 490, FR-001).
-    pub fn plan_usage_enabled(&self) -> bool {
-        self.settings.plan_usage_enabled
-    }
-
-    /// Turn plan usage on or off, persisting atomically (feature 490, FR-002).
-    pub fn set_plan_usage_enabled(&mut self, on: bool) -> io::Result<()> {
-        self.settings.plan_usage_enabled = on;
-        self.persist_service_settings()
-    }
-
-    /// Set the plan-usage warning threshold, clamped into 50–100 (FR-005), persisting atomically
-    /// (feature 490).
-    pub fn set_plan_usage_warn_percent(&mut self, percent: u8) -> io::Result<()> {
-        self.settings.plan_usage_warn_percent = clamp_plan_usage_warn_percent(u64::from(percent));
-        self.persist_service_settings()
     }
 
     /// Create a new session in `project` at `worktree_dir` (empty = the project root / `Default`
@@ -3229,153 +3076,6 @@ mod summary_tests {
 }
 
 #[cfg(test)]
-mod notify_tests {
-    //! Feature 613, T002: the effective switch per kind, and the service write keeping the kinds.
-
-    use super::*;
-    use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-    use micold_core::workspaces::store::JsonFileStore;
-
-    fn catalog_with(settings: Settings) -> (tempfile::TempDir, Catalog) {
-        let dir = tempfile::tempdir().unwrap();
-        let settings_path = dir.path().join("settings.json");
-        JsonFileSettingsStore::at(settings_path.clone())
-            .save(&settings)
-            .unwrap();
-        let catalog = Catalog::load(
-            Box::new(JsonFileStore::at(dir.path().join("catalog.json"))),
-            Box::new(JsonFileSettingsStore::at(settings_path)),
-        );
-        (dir, catalog)
-    }
-
-    /// Data-model "Effective switch": off for every kind while the master switch is off.
-    #[test]
-    fn notify_is_off_for_every_kind_while_the_master_switch_is_off() {
-        let (_dir, catalog) = catalog_with(Settings {
-            desktop_notifications: false,
-            ..Settings::default()
-        });
-        for kind in NotificationKind::ALL {
-            assert!(!catalog.notify(kind), "{kind:?}");
-        }
-    }
-
-    /// Data-model "Effective switch": with the master switch on, each kind follows its own switch.
-    #[test]
-    fn notify_follows_each_kind_while_the_master_switch_is_on() {
-        let mut kinds = NotificationKinds::default();
-        kinds.set(NotificationKind::NeedsPermission, false);
-        kinds.set(NotificationKind::TurnFinished, true);
-        let (_dir, catalog) = catalog_with(Settings {
-            desktop_notifications: true,
-            notification_kinds: kinds,
-            ..Settings::default()
-        });
-        assert_eq!(catalog.notification_kinds(), kinds);
-        for kind in NotificationKind::ALL {
-            assert_eq!(catalog.notify(kind), kinds.is_on(kind), "{kind:?}");
-        }
-    }
-
-    /// The service's own settings write carries the kinds into the file it writes.
-    #[test]
-    fn the_service_write_keeps_the_notification_kinds() {
-        let mut kinds = NotificationKinds::default();
-        kinds.set(NotificationKind::SessionError, false);
-        kinds.set(NotificationKind::TurnFinished, true);
-        let (dir, mut catalog) = catalog_with(Settings {
-            notification_kinds: kinds,
-            ..Settings::default()
-        });
-        catalog.set_desktop_notifications(false).unwrap();
-        let on_disk = JsonFileSettingsStore::at(dir.path().join("settings.json"))
-            .load()
-            .settings;
-        assert!(!on_disk.desktop_notifications);
-        assert_eq!(on_disk.notification_kinds, kinds);
-    }
-
-    fn stored(dir: &tempfile::TempDir) -> Settings {
-        JsonFileSettingsStore::at(dir.path().join("settings.json"))
-            .load()
-            .settings
-    }
-
-    /// T038: the kinds are stored whole, in memory and in the file.
-    #[test]
-    fn set_notification_kinds_stores_and_persists_them() {
-        let (dir, mut catalog) = catalog_with(Settings::default());
-        let mut kinds = NotificationKinds::default();
-        kinds.set(NotificationKind::LongTaskFinished, false);
-        kinds.set(NotificationKind::TurnFinished, true);
-        catalog.set_notification_kinds(kinds).unwrap();
-        assert_eq!(catalog.notification_kinds(), kinds);
-        assert_eq!(catalog.settings_wire().notification_kinds, kinds);
-        assert_eq!(stored(&dir).notification_kinds, kinds);
-    }
-
-    /// T056: the service clamps the threshold into 10–3600 s (FR-026) and reads it as a duration.
-    #[test]
-    fn set_long_task_threshold_clamps_and_stores_the_value() {
-        let (_dir, mut catalog) = catalog_with(Settings::default());
-        for (given, kept) in [(5, 10), (99999, 3600), (120, 120)] {
-            catalog.set_long_task_threshold(given).unwrap();
-            assert_eq!(
-                catalog.long_task_threshold(),
-                std::time::Duration::from_secs(kept),
-                "set_long_task_threshold({given})"
-            );
-            assert_eq!(catalog.settings_wire().long_task_threshold_secs, kept);
-        }
-    }
-
-    /// T056: the service's settings write carries the threshold into the file, from its own
-    /// setter and from an unrelated one.
-    #[test]
-    fn the_service_write_keeps_the_long_task_threshold() {
-        let (dir, mut catalog) = catalog_with(Settings::default());
-        catalog.set_long_task_threshold(45).unwrap();
-        assert_eq!(stored(&dir).long_task_threshold_secs, 45);
-
-        let (dir, mut catalog) = catalog_with(Settings {
-            long_task_threshold_secs: 300,
-            ..Settings::default()
-        });
-        catalog.set_desktop_notifications(false).unwrap();
-        assert_eq!(stored(&dir).long_task_threshold_secs, 300);
-    }
-
-    /// Feature 1289, A14 (contract C3): a service-settings write keeps a project's setup command
-    /// already in `settings.json`, which the client wrote and this daemon never copies.
-    #[test]
-    fn the_service_write_keeps_a_setup_command() {
-        let command =
-            micold_core::workspaces::setup::SetupCommand::parse("mise trust && mise install")
-                .unwrap();
-        let (dir, mut catalog) = catalog_with(Settings::default());
-        let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
-        store
-            .update(&mut |on_disk| {
-                on_disk
-                    .setup_commands
-                    .insert("/home/me/src/app".to_owned(), command.clone());
-            })
-            .unwrap();
-
-        catalog.set_desktop_notifications(false).unwrap();
-
-        let on_disk = stored(&dir);
-        assert!(!on_disk.desktop_notifications, "the service write happened");
-        assert_eq!(
-            on_disk.setup_commands.get("/home/me/src/app"),
-            Some(&command),
-            "the client's setup command survives the daemon's write"
-        );
-    }
-}
-
-#[cfg(test)]
 mod jira_tests {
     //! Feature 533, T008: the service holds the Jira switch and merges one connection change into
     //! the map on disk; it never copies a boot-time snapshot of the map over another writer's.
@@ -3420,7 +3120,7 @@ mod jira_tests {
         first
             .set_jira_connection(&upsert("/work/a", "ABC"))
             .unwrap();
-        second.set_desktop_notifications(false).unwrap();
+        second.set_save_terminal_history(false).unwrap();
 
         assert!(stored(&dir).jira_connections.contains_key("/work/a"));
     }

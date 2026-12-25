@@ -1,4 +1,4 @@
-//! Persistence boundary for application settings (currently just the theme preference).
+//! Persistence boundary for a daemon's settings.
 //!
 //! Fronted as a trait so logic stays testable without the real user data directory
 //! (Constitution Principle I). The production `JsonFileSettingsStore` reuses the pattern in
@@ -7,16 +7,11 @@
 //! FR-019). On-disk format is the durable contract in
 //! `specs/003-material-design-layout/contracts/settings-schema.md`.
 
-use crate::platform::mcp::policy::CrossSessionAccess;
-use crate::platform::theme::ThemePreference;
-use crate::sessions::attention::{NotificationKinds, LONG_TASK_THRESHOLD};
-use crate::sessions::session::{AiCli, SessionId};
 use crate::trackers::issue_types::{default_mapping, LabelTypeEntry};
 use crate::trackers::jira::{JiraBaseUrl, JiraConnection};
-use crate::workspaces::setup::SetupCommand;
 use crate::workspaces::store::LoadStatus;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -27,23 +22,9 @@ use std::path::{Path, PathBuf};
 /// same contract again, so a v3 file still loads without a migration step.
 const SETTINGS_VERSION: u32 = 4;
 
-/// Default per-session terminal scrollback (lines). Matches `alacritty_terminal 0.25`'s
+/// The lines of scrollback every session's terminal keeps. Matches `alacritty_terminal 0.25`'s
 /// `Config::scrolling_history` default (feature 006, FR-021).
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
-/// Minimum accepted scrollback limit.
-pub const MIN_SCROLLBACK_LINES: usize = 100;
-/// Maximum accepted scrollback limit.
-pub const MAX_SCROLLBACK_LINES: usize = 1_000_000;
-
-fn default_scrollback() -> usize {
-    DEFAULT_SCROLLBACK_LINES
-}
-
-/// Clamp a requested scrollback limit into the supported range (FR-020, FR-021).
-pub fn clamp_scrollback(lines: usize) -> usize {
-    lines.clamp(MIN_SCROLLBACK_LINES, MAX_SCROLLBACK_LINES)
-}
-
 /// Environment-include default: on by default (feature 011, FR-004).
 pub const DEFAULT_ENV_INCLUDE_ENABLED: bool = true;
 /// Environment-include default timeout, in seconds (FR-004).
@@ -81,53 +62,6 @@ fn default_env_include_script_path_string() -> String {
 /// Clamp a requested environment-include timeout into the supported range.
 pub fn clamp_env_include_timeout(secs: u64) -> u64 {
     secs.clamp(MIN_ENV_INCLUDE_TIMEOUT_SECS, MAX_ENV_INCLUDE_TIMEOUT_SECS)
-}
-
-/// Shortest accepted long-task threshold, in seconds (feature 613, FR-026).
-pub const MIN_LONG_TASK_THRESHOLD_SECS: u64 = 10;
-/// Longest accepted long-task threshold, in seconds (FR-026).
-pub const MAX_LONG_TASK_THRESHOLD_SECS: u64 = 3600;
-
-/// The long-task threshold when a file predates it or cannot be read: [`LONG_TASK_THRESHOLD`],
-/// the one definition of the default (FR-025, contract C6).
-fn default_long_task_threshold_secs() -> u64 {
-    LONG_TASK_THRESHOLD.as_secs()
-}
-
-/// Clamp a long-task threshold into 10–3600 seconds (FR-026): read from the file, or sent to the
-/// service. Settings refuses an out-of-range value on save instead.
-pub fn clamp_long_task_threshold(secs: u64) -> u64 {
-    secs.clamp(MIN_LONG_TASK_THRESHOLD_SECS, MAX_LONG_TASK_THRESHOLD_SECS)
-}
-
-fn default_plan_usage_enabled() -> bool {
-    crate::sessions::plan_usage::DEFAULT_PLAN_USAGE_ENABLED
-}
-
-fn default_warn_percent() -> u8 {
-    crate::sessions::plan_usage::WarnPercent::DEFAULT
-}
-
-fn default_plan_usage_warn_percent() -> u64 {
-    u64::from(crate::sessions::plan_usage::WarnPercent::DEFAULT)
-}
-
-/// Clamp a plan-usage warning threshold into 50–100 percent (feature 490, FR-005): read from the
-/// file, or sent to the service. Settings refuses an out-of-range value on save instead.
-pub fn clamp_plan_usage_warn_percent(percent: u64) -> u8 {
-    crate::sessions::plan_usage::WarnPercent::clamped(percent).get()
-}
-
-/// How the Changes view lays out a diff (feature 482, R12). Unified until the user picks
-/// side by side; the choice is kept for the next file and the next start (US1 s4).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DiffLayout {
-    /// One column, removed lines above added ones.
-    #[default]
-    Unified,
-    /// The old version on the left, the new on the right.
-    SideBySide,
 }
 
 /// One project's Jira connection changing (feature 533). Sent alone so two windows saving
@@ -188,55 +122,9 @@ impl JiraBaseUrlChange {
     }
 }
 
-/// One project's setup command changing (feature 1289), shaped as [`JiraBaseUrlChange`]: one
-/// project's entry, so a save never overwrites another project's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SetupCommandChange {
-    /// The project, keyed as its Jira connection is ([`crate::trackers::jira::connection_key`]).
-    pub project: String,
-    /// The new command; `None` clears the project's command.
-    pub command: Option<SetupCommand>,
-}
-
-impl SetupCommandChange {
-    /// Apply the change to a setup-command map: set or remove only this project's entry.
-    pub fn apply(&self, map: &mut BTreeMap<String, SetupCommand>) {
-        match &self.command {
-            Some(command) => {
-                map.insert(self.project.clone(), command.clone());
-            }
-            None => {
-                map.remove(&self.project);
-            }
-        }
-    }
-}
-
 /// The persisted application settings document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
-    /// How the app selects its theme.
-    #[serde(default)]
-    pub theme: ThemePreference,
-    /// Whether the Overview's full-screen zoom (feature 970, FR-008), Overview card focus and
-    /// expansion (feature 1299) and the composer's session options row (feature 1792, FR-013)
-    /// switch in one step instead of animating. Off by default; a file
-    /// written before the key existed reads as off. The operating system's reduced-motion
-    /// preference is not read.
-    #[serde(default)]
-    pub reduce_motion: bool,
-    /// Whether the review comment box shows suggestion chips (#1275, FR-022). Off by default; a
-    /// file written before the key existed reads as off. Client-owned: the daemon never reads it.
-    #[serde(default)]
-    pub suggestion_chips: bool,
-    /// Whether the structured view shows its low-signal entries (raw events, session start, turn
-    /// footers, results without a call) as summary lines (#1664, FR-005, FR-009). Off by default; a
-    /// file written before the key existed reads as off. Client-owned: the daemon never reads it.
-    #[serde(default)]
-    pub show_raw_events: bool,
-    /// Per-session embedded-terminal scrollback limit in lines (feature 006, FR-020/FR-021).
-    #[serde(default = "default_scrollback")]
-    pub scrollback_lines: usize,
     /// Whether environment-include is active (feature 011, FR-001/FR-004).
     #[serde(default = "default_env_include_enabled")]
     pub env_include_enabled: bool,
@@ -257,42 +145,17 @@ pub struct Settings {
     /// The daemon a worktree with no stored binding runs on. Written by older builds.
     #[serde(default)]
     pub legacy_default_daemon: Option<crate::fleet::daemons::DaemonId>,
-    /// Which AI CLI a new session runs when nothing is chosen for it (feature 026, FR-003).
-    ///
-    /// **Not validated against availability.** A default naming an uninstalled CLI is kept, not
-    /// silently rewritten: FR-004 asks the application to *tell* the user, and a preference that
-    /// quietly repaired itself would also lose the user's choice across a temporary `PATH` problem
-    /// (research R11).
-    #[serde(default)]
-    pub default_ai_cli: AiCli,
     /// Template for the first prompt of a new worktree's session (feature 1161, FR-001). Stored
     /// verbatim, newlines kept; text that fails `PromptTemplate::parse` is kept too (FR-013) and
-    /// treated as empty by whoever renders it. Service-owned beside `default_ai_cli`, because the
+    /// treated as empty by whoever renders it. Service-owned because the
     /// MCP tools render it in the service. Empty means no default prompt.
     #[serde(default)]
     pub default_prompt_template: String,
-    /// Whether a Pi session is started with this application's activity component loaded into it
-    /// (feature 029, FR-012e). On by default, so the badge works unconfigured.
-    ///
-    /// Application-wide on purpose: the component does not vary by project or session, so neither
-    /// does the decision about it. Off, Pi launches without it and the badge reads `Unknown` — the
-    /// user's choice, not a fault (FR-012f). Service-owned beside `default_ai_cli`, because the
-    /// service is what spawns the session and so the only side that acts on it.
-    #[serde(default = "default_pi_activity_component")]
-    pub pi_activity_component: bool,
     /// Whether the service saves terminal output to disk so a service restart keeps it
     /// (feature 041, FR-026). On by default; off, the saved histories are deleted and nothing more
     /// is written. Service-owned: the service is what writes the files.
     #[serde(default = "default_save_terminal_history")]
     pub save_terminal_history: bool,
-    /// Whether new sessions are bound to the service's tool server (feature 034, FR-004).
-    #[serde(default = "default_tool_server_enabled")]
-    pub tool_server_enabled: bool,
-    /// Whether agents may read and type into other sessions of their project (feature 034,
-    /// FR-016). `Auto` by default. Service-owned like the binding toggle, but read on every tool
-    /// request rather than at spawn, so a change applies to sessions already running.
-    #[serde(default)]
-    pub cross_session_access: CrossSessionAccess,
     /// The ordered label-to-type mapping an issue pick reads (feature 034, FR-016, FR-017).
     ///
     /// Read leniently, as the stored document is: an entry that does not parse is dropped and the
@@ -328,97 +191,16 @@ pub struct Settings {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub jira_base_urls: BTreeMap<String, JiraBaseUrl>,
-    /// Each project's setup command, run in every new worktree of that project (feature 1289,
-    /// FR-009, contract C3), keyed as `jira_connections` is. Entered in the app, never read from
-    /// the repository. The client writes it; a daemon's service-settings write keeps what is on
-    /// disk. A blank entry is dropped on read: that project has no command.
-    #[serde(
-        default,
-        deserialize_with = "crate::trackers::jira::known_values",
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
-    pub setup_commands: BTreeMap<String, SetupCommand>,
     /// Whether the GitHub issues integration is on (feature 1102, FR-001). On by default, and in a
     /// file written before the switch (FR-007). While off, no GitHub issue request is made and the
     /// New worktree form offers no GitHub issue source. Service-owned so every window follows one
     /// switch (FR-008).
     #[serde(default = "default_github_issues_enabled")]
     pub github_issues_enabled: bool,
-    /// Whether a session that comes to await input while not in view raises a desktop
-    /// notification (feature 039, FR-026). One switch for every AI CLI (FR-028). Service-owned,
-    /// so every window follows it at once; unread marks do not depend on it (FR-017).
-    #[serde(default = "default_desktop_notifications")]
-    pub desktop_notifications: bool,
-    /// Which kinds of event notify while `desktop_notifications` is on (feature 613, FR-010,
-    /// FR-011). Service-owned like the master switch.
-    #[serde(default)]
-    pub notification_kinds: NotificationKinds,
-    /// How long, in seconds, a turn must last for its end to be **Long task finished** rather
-    /// than **Turn finished** (feature 613, FR-025). 10–3600, 60 by default. Service-owned like
-    /// the switches, and read at every turn end, so a change applies without a restart (FR-013).
-    #[serde(default = "default_long_task_threshold_secs")]
-    pub long_task_threshold_secs: u64,
-    /// How the Changes view lays out a diff (feature 482, US1 s4, R12). Service-owned so every
-    /// window and the next start keep the last choice.
-    #[serde(default)]
-    pub diff_layout: DiffLayout,
-    /// Whether the Claude plan's usage is read from the sessions the app runs and shown (feature
-    /// 490, FR-001, FR-002). Service-owned: the daemon writes each session's settings file from it.
-    #[serde(default = "default_plan_usage_enabled")]
-    pub plan_usage_enabled: bool,
-    /// The plan-usage warning threshold, a whole percent from 50 to 100 (feature 490, FR-005).
-    #[serde(default = "default_warn_percent")]
-    pub plan_usage_warn_percent: u8,
-    /// The sessions whose children the user folded away in the sidebar (feature 551, FR-011,
-    /// FR-017). Stored as *folded*, so an origin never folded is expanded with no extra rule. Never
-    /// pruned: a boot sees an empty or partial list before the first daemon snapshot, and pruning
-    /// then would erase a fold the user left. Client-owned: the daemon never reads it.
-    #[serde(default)]
-    pub folded_origins: BTreeSet<SessionId>,
-    /// Whether the sidebar's filter accordion is open (BUG-1470, FR-016). Off by default; a file
-    /// written before it reads as closed. Client-owned: the daemon never reads it.
-    #[serde(default)]
-    pub filter_open: bool,
-    /// Whether the structured composer's session options row (model, effort, permission) is open
-    /// (feature 1703 FR-011). Off by default; a file written before it reads as closed. One value
-    /// for the window. Client-owned: the daemon never reads it.
-    #[serde(default)]
-    pub composer_options_open: bool,
-    /// The stored sessions each project's dismissed restore-sessions offer showed (BUG-1555), so a
-    /// dismissal holds across restarts for those sessions. Replaced per project on a dismissal.
-    /// Client-owned: the daemon never reads it.
-    #[serde(default)]
-    pub dismissed_offers: BTreeMap<PathBuf, BTreeSet<uuid::Uuid>>,
-    /// Whether the Review tab answers its single keys (`j k n p ] [ v g c ?`; feature 1274,
-    /// FR-022). On by default; a file written before the key existed reads as on. Client-owned,
-    /// like `reduce_motion`: the daemon's settings write re-reads the file and keeps it.
-    #[serde(default = "default_review_single_keys")]
-    pub review_single_keys: bool,
-}
-
-/// Reads the stored cross-session option. A value this build does not know (a mistyped hand edit,
-/// or one a later build wrote) reads as `Off`, the value that allows nothing: it must not fail the
-/// whole document, which would bring the option back as `Auto` (M6 review A, F6).
-fn cross_session_access_or_off<'de, D>(deserializer: D) -> Result<CrossSessionAccess, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).unwrap_or(CrossSessionAccess::Off))
-}
-
-/// The binding's default when a file predates it: on (FR-004).
-fn default_tool_server_enabled() -> bool {
-    true
 }
 
 /// The guard's default when a file predates it: on (feature 1210, FR-008).
 fn default_worktree_guard_enabled() -> bool {
-    true
-}
-
-/// The switch's default when a file predates it: on (FR-012e).
-fn default_pi_activity_component() -> bool {
     true
 }
 
@@ -432,56 +214,24 @@ fn default_github_issues_enabled() -> bool {
     true
 }
 
-/// Desktop notifications when a file predates the switch, or cannot be read: on (feature 039,
-/// FR-026).
-fn default_desktop_notifications() -> bool {
-    true
-}
-
-/// Feature 1274, FR-022: the Review tab's single keys are on until the user turns them off.
-fn default_review_single_keys() -> bool {
-    true
-}
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: ThemePreference::default(),
-            reduce_motion: false,
-            suggestion_chips: false,
-            show_raw_events: false,
-            scrollback_lines: DEFAULT_SCROLLBACK_LINES,
             env_include_enabled: DEFAULT_ENV_INCLUDE_ENABLED,
             env_include_script_path: default_env_include_script_path_string(),
             env_include_timeout_secs: DEFAULT_ENV_INCLUDE_TIMEOUT_SECS,
             daemons: Vec::new(),
             next_daemon_id: 1,
             legacy_default_daemon: None,
-            default_ai_cli: AiCli::default(),
             default_prompt_template: String::new(),
-            pi_activity_component: default_pi_activity_component(),
             save_terminal_history: default_save_terminal_history(),
-            tool_server_enabled: default_tool_server_enabled(),
-            cross_session_access: CrossSessionAccess::default(),
             issue_label_types: default_mapping(),
             pr_status_enabled: false,
             worktree_guard_enabled: default_worktree_guard_enabled(),
             jira_enabled: false,
             jira_connections: BTreeMap::new(),
             jira_base_urls: BTreeMap::new(),
-            setup_commands: BTreeMap::new(),
             github_issues_enabled: default_github_issues_enabled(),
-            desktop_notifications: default_desktop_notifications(),
-            notification_kinds: NotificationKinds::default(),
-            long_task_threshold_secs: default_long_task_threshold_secs(),
-            diff_layout: DiffLayout::default(),
-            plan_usage_enabled: default_plan_usage_enabled(),
-            plan_usage_warn_percent: crate::sessions::plan_usage::WarnPercent::DEFAULT,
-            folded_origins: BTreeSet::new(),
-            filter_open: false,
-            composer_options_open: false,
-            dismissed_offers: BTreeMap::new(),
-            review_single_keys: default_review_single_keys(),
         }
     }
 }
@@ -671,20 +421,6 @@ struct StoredSettings {
     /// A gate must treat `0` as "no version stated" and leave the document alone.
     #[serde(default)]
     settings_version: u32,
-    #[serde(default)]
-    theme: ThemePreference,
-    /// Missing in files written before feature 970 → off.
-    #[serde(default)]
-    reduce_motion: bool,
-    /// Missing in files written before #1275 → off.
-    #[serde(default)]
-    suggestion_chips: bool,
-    /// Missing in files written before #1664 → off.
-    #[serde(default)]
-    show_raw_events: bool,
-    /// Missing in v1 files → defaults to [`DEFAULT_SCROLLBACK_LINES`] (backward compatible).
-    #[serde(default = "default_scrollback")]
-    scrollback_lines: usize,
     /// Missing in pre-011 (v2) files → defaults to [`DEFAULT_ENV_INCLUDE_ENABLED`] (`true`).
     #[serde(default = "default_env_include_enabled")]
     env_include_enabled: bool,
@@ -701,34 +437,13 @@ struct StoredSettings {
     next_daemon_id: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     legacy_default_daemon: Option<crate::fleet::daemons::DaemonId>,
-    /// Missing in pre-026 files → defaults to `ClaudeCode`, which is the right answer for every
-    /// settings file written before this feature (feature 026, FR-003).
-    ///
-    /// `settings_version` deliberately does **not** move for this. The `#[serde(default)]`
-    /// argument that spares `schema_version` in `store.rs` (research R8) spares this third version
-    /// number for the same reason: a bump would cost a migration path to express a default.
-    #[serde(default)]
-    default_ai_cli: AiCli,
     /// Missing in files written before 1161 → empty. Additive, so `settings_version` stays.
     #[serde(default)]
     default_prompt_template: String,
-    /// Missing in pre-029 files → on, the requirement's default (FR-012e). Additive and defaulted,
-    /// so `settings_version` does not move for it either.
-    #[serde(default = "default_pi_activity_component")]
-    pi_activity_component: bool,
     /// Missing in pre-041 files → on (FR-026, FR-029). Additive and defaulted, so
     /// `settings_version` does not move for it either.
     #[serde(default = "default_save_terminal_history")]
     save_terminal_history: bool,
-    /// Missing in pre-034 files → on, the requirement's default (FR-004). Additive and defaulted,
-    /// so `settings_version` does not move for it either.
-    #[serde(default = "default_tool_server_enabled")]
-    tool_server_enabled: bool,
-    /// Missing in files written before the option → `Auto`, the requirement's default (FR-016).
-    /// Additive and defaulted, so `settings_version` does not move for it either. A value this
-    /// build does not know reads as `Off`: see [`cross_session_access_or_off`].
-    #[serde(default, deserialize_with = "cross_session_access_or_off")]
-    cross_session_access: CrossSessionAccess,
     /// Missing in pre-034 files → the default table (FR-021); `[]` stays `[]`. An entry naming a
     /// type this build does not know (or that does not parse at all) is dropped on read and the
     /// rest kept (R10), and a value that is not a list reads as the default table: one hand edit
@@ -760,56 +475,10 @@ struct StoredSettings {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     jira_base_urls: BTreeMap<String, JiraBaseUrl>,
-    /// Missing in files written before feature 1289 → none; a blank entry is dropped and the rest
-    /// kept. Written only when not empty. Additive and defaulted, so `settings_version` does not
-    /// move.
-    #[serde(
-        default,
-        deserialize_with = "crate::trackers::jira::known_values",
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
-    setup_commands: BTreeMap<String, SetupCommand>,
     /// Missing in files written before feature 1102 → on (FR-007). Additive and defaulted, so
     /// `settings_version` does not move.
     #[serde(default = "default_github_issues_enabled")]
     github_issues_enabled: bool,
-    /// Missing in files written before feature 039 → on, the requirement's default (FR-026).
-    /// Additive and defaulted, so `settings_version` does not move for it either.
-    #[serde(default = "default_desktop_notifications")]
-    desktop_notifications: bool,
-    /// Missing in files written before feature 613 → the default kinds; a missing field inside
-    /// takes that kind's default (FR-010). Additive and defaulted, so `settings_version` does not
-    /// move for it either.
-    #[serde(default)]
-    notification_kinds: NotificationKinds,
-    /// Missing in files written before feature 613's threshold → 60 (FR-025); out of 10–3600 →
-    /// clamped on read (FR-026). Additive and defaulted, so `settings_version` does not move.
-    #[serde(default = "default_long_task_threshold_secs")]
-    long_task_threshold_secs: u64,
-    /// Missing in files written before feature 482 → unified (R12). Additive and defaulted, so
-    /// `settings_version` does not move for it either.
-    #[serde(default)]
-    diff_layout: DiffLayout,
-    /// Missing in files written before feature 490 → on (FR-001). Additive and defaulted, so
-    /// `settings_version` does not move.
-    #[serde(default = "default_plan_usage_enabled")]
-    plan_usage_enabled: bool,
-    /// Missing → 80; out of 50–100 → clamped on read (FR-005). Wide on disk so a hand-edited
-    /// 300 is clamped rather than failing the whole document.
-    #[serde(default = "default_plan_usage_warn_percent")]
-    plan_usage_warn_percent: u64,
-    #[serde(default)]
-    folded_origins: BTreeSet<SessionId>,
-    #[serde(default)]
-    filter_open: bool,
-    #[serde(default)]
-    composer_options_open: bool,
-    #[serde(default)]
-    dismissed_offers: BTreeMap<PathBuf, BTreeSet<uuid::Uuid>>,
-    /// Missing in files written before feature 1274's switch → on (FR-022). Additive and
-    /// defaulted, so `settings_version` does not move.
-    #[serde(default = "default_review_single_keys")]
-    review_single_keys: bool,
 }
 
 /// The mapping's entries that parse, in order; an entry with an unknown `type` token is skipped
@@ -832,87 +501,42 @@ impl StoredSettings {
     fn from_settings(settings: &Settings) -> Self {
         Self {
             settings_version: SETTINGS_VERSION,
-            theme: settings.theme,
-            reduce_motion: settings.reduce_motion,
-            suggestion_chips: settings.suggestion_chips,
-            show_raw_events: settings.show_raw_events,
-            scrollback_lines: settings.scrollback_lines,
             env_include_enabled: settings.env_include_enabled,
             env_include_script_path: settings.env_include_script_path.clone(),
             env_include_timeout_secs: settings.env_include_timeout_secs,
             daemons: settings.daemons.clone(),
             next_daemon_id: settings.next_daemon_id,
             legacy_default_daemon: settings.legacy_default_daemon,
-            default_ai_cli: settings.default_ai_cli,
             default_prompt_template: settings.default_prompt_template.clone(),
-            pi_activity_component: settings.pi_activity_component,
             save_terminal_history: settings.save_terminal_history,
-            tool_server_enabled: settings.tool_server_enabled,
-            cross_session_access: settings.cross_session_access,
             issue_label_types: settings.issue_label_types.clone(),
             pr_status_enabled: settings.pr_status_enabled,
             worktree_guard_enabled: settings.worktree_guard_enabled,
             jira_enabled: settings.jira_enabled,
             jira_connections: settings.jira_connections.clone(),
             jira_base_urls: settings.jira_base_urls.clone(),
-            setup_commands: settings.setup_commands.clone(),
             github_issues_enabled: settings.github_issues_enabled,
-            desktop_notifications: settings.desktop_notifications,
-            notification_kinds: settings.notification_kinds,
-            long_task_threshold_secs: settings.long_task_threshold_secs,
-            diff_layout: settings.diff_layout,
-            plan_usage_enabled: settings.plan_usage_enabled,
-            plan_usage_warn_percent: u64::from(settings.plan_usage_warn_percent),
-            folded_origins: settings.folded_origins.clone(),
-            filter_open: settings.filter_open,
-            composer_options_open: settings.composer_options_open,
-            dismissed_offers: settings.dismissed_offers.clone(),
-            review_single_keys: settings.review_single_keys,
         }
     }
 
     fn into_settings(self) -> Settings {
         let floor = self.daemons.iter().map(|d| d.id.0 + 1).max().unwrap_or(1);
         Settings {
-            theme: self.theme,
-            reduce_motion: self.reduce_motion,
-            suggestion_chips: self.suggestion_chips,
-            show_raw_events: self.show_raw_events,
-            scrollback_lines: clamp_scrollback(self.scrollback_lines),
             env_include_enabled: self.env_include_enabled,
             env_include_script_path: self.env_include_script_path,
             env_include_timeout_secs: clamp_env_include_timeout(self.env_include_timeout_secs),
             daemons: self.daemons,
             next_daemon_id: self.next_daemon_id.max(floor),
             legacy_default_daemon: self.legacy_default_daemon,
-            // Not clamped, and not checked against availability: unlike the two numbers above,
-            // there is no invalid value to repair — only a CLI that may not be installed today,
-            // which is the user's choice to keep (research R11).
-            default_ai_cli: self.default_ai_cli,
             default_prompt_template: self.default_prompt_template,
-            pi_activity_component: self.pi_activity_component,
             save_terminal_history: self.save_terminal_history,
-            tool_server_enabled: self.tool_server_enabled,
-            cross_session_access: self.cross_session_access,
             issue_label_types: self.issue_label_types,
             pr_status_enabled: self.pr_status_enabled,
             worktree_guard_enabled: self.worktree_guard_enabled,
             jira_enabled: self.jira_enabled,
             jira_connections: self.jira_connections,
             jira_base_urls: self.jira_base_urls,
-            setup_commands: self.setup_commands,
             github_issues_enabled: self.github_issues_enabled,
-            desktop_notifications: self.desktop_notifications,
-            notification_kinds: self.notification_kinds,
-            long_task_threshold_secs: clamp_long_task_threshold(self.long_task_threshold_secs),
-            diff_layout: self.diff_layout,
-            plan_usage_enabled: self.plan_usage_enabled,
-            plan_usage_warn_percent: clamp_plan_usage_warn_percent(self.plan_usage_warn_percent),
-            folded_origins: self.folded_origins,
-            filter_open: self.filter_open,
-            composer_options_open: self.composer_options_open,
-            dismissed_offers: self.dismissed_offers,
-            review_single_keys: self.review_single_keys,
         }
     }
 }
@@ -972,10 +596,8 @@ impl JsonFileSettingsStore {
 
         match (existing, fresh) {
             (serde_json::Value::Object(mut base), serde_json::Value::Object(new)) => {
-                // A key this build knows but omits when empty is cleared by being absent, not kept
-                // from the old file (feature 1289, M7 V-F1: a cleared setup command came back).
-                if !new.contains_key("setup_commands") {
-                    base.remove("setup_commands");
+                for key in REMOVED_SETTINGS_KEYS {
+                    base.remove(key);
                 }
                 base.extend(new);
                 Ok(serde_json::Value::Object(base))
@@ -1068,6 +690,32 @@ impl SettingsStore for JsonFileSettingsStore {
         crate::workspaces::store::write_atomic(&self.path, &json)
     }
 }
+
+/// The settings earlier versions stored and this one does not know (#2999): read as if absent, and
+/// dropped from the file by the next save, so none comes back on a rollback.
+pub const REMOVED_SETTINGS_KEYS: [&str; 21] = [
+    "theme",
+    "reduce_motion",
+    "suggestion_chips",
+    "show_raw_events",
+    "folded_origins",
+    "filter_open",
+    "composer_options_open",
+    "dismissed_offers",
+    "review_single_keys",
+    "diff_layout",
+    "setup_commands",
+    "desktop_notifications",
+    "notification_kinds",
+    "long_task_threshold_secs",
+    "scrollback_lines",
+    "pi_activity_component",
+    "tool_server_enabled",
+    "cross_session_access",
+    "default_ai_cli",
+    "plan_usage_enabled",
+    "plan_usage_warn_percent",
+];
 
 /// The settings keys the Kubernetes-only runtime retires (#2492, FR-018): the container sandbox's
 /// profile, its container name and the image it ran. Each is looked up at the top of the document
@@ -1257,549 +905,74 @@ impl SettingsStore for FakeSettingsStore {
     }
 }
 
+/// #2999: the settings file of protocol 132 under this version (contracts/settings-file.md).
 #[cfg(test)]
-mod desktop_notifications_tests {
-    //! Feature 039, story 4: the **Desktop notifications** switch as it is stored (FR-026, FR-028).
-
+mod removed_settings_tests {
     use super::*;
 
-    fn store_in(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
-        JsonFileSettingsStore::at(dir.path().join("settings.json"))
-    }
+    /// Written by version 132 with every setting at a value other than its default.
+    const OLD: &str =
+        include_str!("../../../micold-orchestrator/tests/fixtures/daemon_v132/settings.json");
+    /// The same with each removed key holding a value of the wrong type.
+    const WRONG_TYPES: &str = include_str!(
+        "../../../micold-orchestrator/tests/fixtures/daemon_v132/settings_wrong_types.json"
+    );
 
-    /// U42 (FR-026, US4-1, Edge: settings file unreadable): the defaults have the switch on.
-    #[test]
-    fn desktop_notifications_are_on_by_default() {
-        assert!(
-            Settings::default().desktop_notifications,
-            "a fresh installation, and a settings file that cannot be read, notify"
-        );
-    }
-
-    /// U43 (FR-026): a file written before the switch existed reads as on.
-    #[test]
-    fn a_settings_file_without_the_field_reads_as_on() {
+    fn store_of(text: &str) -> (tempfile::TempDir, JsonFileSettingsStore) {
         let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        std::fs::write(
-            dir.path().join("settings.json"),
-            r#"{ "settings_version": 4, "theme": "dark", "tool_server_enabled": false }"#,
-        )
-        .unwrap();
-
-        let outcome = store.load();
-
-        assert_eq!(outcome.status, LoadStatus::Loaded);
-        assert!(
-            outcome.settings.desktop_notifications,
-            "the user of an older file never turned notifications off"
-        );
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, text).unwrap();
+        (dir, JsonFileSettingsStore::at(path))
     }
 
-    /// U44 (FR-026, US4-4): off survives a save and a load.
+    fn written(store: &JsonFileSettingsStore) -> serde_json::Map<String, serde_json::Value> {
+        serde_json::from_str(&std::fs::read_to_string(&store.path).unwrap()).unwrap()
+    }
+
+    /// S1, S2: the kept settings have their stored values, whatever the removed keys hold.
     #[test]
-    fn desktop_notifications_off_survives_a_save_and_load() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-
-        store
-            .save(&Settings {
-                desktop_notifications: false,
-                ..Settings::default()
-            })
-            .unwrap();
-        // Read the file too: with a stub that always loads `false`, the load alone would pass.
-        let written: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap())
-                .unwrap();
-
-        assert_eq!(
-            written.get("desktop_notifications"),
-            Some(&serde_json::Value::Bool(false)),
-            "the file holds the user's choice"
-        );
-        assert!(
-            !store.load().settings.desktop_notifications,
-            "loading the file does not turn notifications back on"
-        );
+    fn an_old_file_loads_whatever_its_removed_keys_hold() {
+        let (_dir, store) = store_of(OLD);
+        let old = store.load();
+        assert_eq!(old.status, LoadStatus::Loaded);
+        assert_ne!(old.settings, Settings::default());
+        assert!(!old.settings.env_include_enabled);
+        let (_dir, store) = store_of(WRONG_TYPES);
+        let wrong = store.load();
+        assert_eq!(wrong.status, LoadStatus::Loaded);
+        assert_eq!(wrong.settings, old.settings);
     }
 
-    /// U45 (FR-028, US4-6): one key names notifications, it is a switch, and no key holds a value
-    /// per AI CLI.
+    /// S3, S4: loading writes nothing; a save drops the removed keys and keeps every other one.
     #[test]
-    fn the_stored_settings_hold_one_notification_key_and_none_per_ai_cli() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        store.save(&Settings::default()).unwrap();
-        let written: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap())
-                .unwrap();
-        let document = written.as_object().expect("settings.json is an object");
-
-        let naming_notifications: Vec<&str> = document
-            .keys()
-            .map(String::as_str)
-            .filter(|key| key.contains("notif"))
-            .collect();
-        // Feature 613 adds the per-kind switches beside the master switch (FR-011); neither is
-        // per AI CLI.
-        assert_eq!(
-            naming_notifications,
-            ["desktop_notifications", "notification_kinds"],
-            "one master switch and one set of kinds, for every AI CLI"
-        );
-        assert!(
-            document["desktop_notifications"].is_boolean(),
-            "the switch is on or off, not a value per AI CLI"
-        );
-        for cli in ["claude", "copilot", "pi_coding", "pi-coding"] {
-            assert!(
-                !document
-                    .keys()
-                    .any(|key| key.contains("notif") && key.contains(cli)),
-                "no notification key names the AI CLI `{cli}`"
-            );
-        }
-    }
-}
-
-#[cfg(test)]
-mod notification_kinds_tests {
-    //! Feature 613: the per-kind switches as they are stored (FR-010, US2.8).
-
-    use super::*;
-    use crate::sessions::attention::{NotificationKind, NotificationKinds};
-
-    fn store_in(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
-        JsonFileSettingsStore::at(dir.path().join("settings.json"))
-    }
-
-    fn load_document(document: &str) -> Settings {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("settings.json"), document).unwrap();
-        let outcome = store_in(&dir).load();
-        assert_eq!(outcome.status, LoadStatus::Loaded, "the document loads");
-        outcome.settings
-    }
-
-    #[test]
-    fn a_fresh_installation_has_the_default_kinds() {
-        assert_eq!(
-            Settings::default().notification_kinds,
-            NotificationKinds::default(),
-            "FR-010"
-        );
-    }
-
-    #[test]
-    fn a_file_from_before_the_feature_keeps_its_master_switch_and_gets_the_default_kinds() {
-        for master in [false, true] {
-            let settings = load_document(&format!(
-                r#"{{ "settings_version": 4, "theme": "dark", "desktop_notifications": {master} }}"#
-            ));
-            assert_eq!(
-                settings.desktop_notifications, master,
-                "the stored master switch is kept (FR-010, US2.8)"
-            );
-            assert_eq!(
-                settings.notification_kinds,
-                NotificationKinds::default(),
-                "an older file gets the default kinds (FR-010)"
-            );
-        }
-    }
-
-    #[test]
-    fn a_kinds_object_missing_a_field_gets_that_fields_default_and_keeps_the_others() {
-        let settings = load_document(
-            r#"{ "settings_version": 4, "notification_kinds": { "needs_permission": false, "session_error": false, "turn_finished": true } }"#,
-        );
-        assert_eq!(
-            settings.notification_kinds,
-            NotificationKinds {
-                needs_permission: false,
-                session_error: false,
-                long_task_finished: true,
-                turn_finished: true,
-            },
-            "only the missing field takes its default"
-        );
-    }
-
-    #[test]
-    fn the_kinds_survive_a_save_and_load() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        let mut kinds = NotificationKinds::default();
-        for kind in NotificationKind::ALL {
-            kinds.set(kind, !kind.default_on());
-        }
-        store
-            .save(&Settings {
-                notification_kinds: kinds,
-                ..Settings::default()
-            })
-            .unwrap();
-        assert_eq!(
-            store.load().settings.notification_kinds,
-            kinds,
-            "all four values come back as saved"
-        );
-    }
-
-    #[test]
-    fn an_unreadable_file_falls_back_to_the_default_kinds() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("settings.json"), "{ not json").unwrap();
-        let outcome = store_in(&dir).load();
-        assert_ne!(outcome.status, LoadStatus::Loaded, "the file does not load");
-        assert_eq!(
-            outcome.settings.notification_kinds,
-            NotificationKinds::default(),
-            "Edge Cases: settings file unreadable"
-        );
-    }
-}
-
-#[cfg(test)]
-mod reduce_motion_tests {
-    //! Feature 970, story 3: the **Reduce motion** switch as it is stored (FR-008).
-
-    use super::*;
-
-    fn store_in(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
-        JsonFileSettingsStore::at(dir.path().join("settings.json"))
-    }
-
-    /// FR-008: off by default, and a file written before the key existed loads with it off and
-    /// every other field as before.
-    #[test]
-    fn reduce_motion_defaults_off() {
-        assert!(
-            !Settings::default().reduce_motion,
-            "a fresh installation animates"
-        );
-
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        std::fs::write(
-            dir.path().join("settings.json"),
-            r#"{ "settings_version": 4, "theme": "dark", "desktop_notifications": false }"#,
-        )
-        .unwrap();
-
-        let outcome = store.load();
-
-        assert_eq!(outcome.status, LoadStatus::Loaded);
-        assert!(
-            !outcome.settings.reduce_motion,
-            "an older file never asked for it"
-        );
-        assert_eq!(
-            outcome.settings,
-            Settings {
-                theme: crate::platform::theme::ThemePreference::Dark,
-                desktop_notifications: false,
-                ..Settings::default()
-            },
-            "every other field reads as it did"
-        );
-    }
-
-    /// FR-008: on survives a save and a load, and the file holds the choice.
-    #[test]
-    fn reduce_motion_round_trips() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-
-        store
-            .save(&Settings {
-                reduce_motion: true,
-                ..Settings::default()
-            })
-            .unwrap();
-        let written: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap())
-                .unwrap();
-
-        assert_eq!(
-            written.get("reduce_motion"),
-            Some(&serde_json::Value::Bool(true)),
-            "the file holds the user's choice"
-        );
-        assert!(store.load().settings.reduce_motion, "and loads back on");
-    }
-
-    /// #1275 K5 (FR-022): **Suggestion chips** is off by default, an older file reads as off,
-    /// and on survives a save and a load under the key `suggestion_chips`.
-    #[test]
-    fn suggestion_chips_default_off_and_round_trip() {
-        assert!(!Settings::default().suggestion_chips, "off by default");
-
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        std::fs::write(
-            dir.path().join("settings.json"),
-            r#"{ "settings_version": 4, "theme": "dark" }"#,
-        )
-        .unwrap();
-        assert!(
-            !store.load().settings.suggestion_chips,
-            "a file without the key reads as off"
-        );
-
-        store
-            .save(&Settings {
-                suggestion_chips: true,
-                ..Settings::default()
-            })
-            .unwrap();
-        let written: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap())
-                .unwrap();
-        assert_eq!(
-            written.get("suggestion_chips"),
-            Some(&serde_json::Value::Bool(true)),
-            "the file holds the user's choice"
-        );
-        assert!(store.load().settings.suggestion_chips, "and loads back on");
-    }
-}
-
-#[cfg(test)]
-mod review_single_keys_tests {
-    //! Feature 1274, FR-022: the single-key switch of the Review tab as it is stored.
-
-    use super::*;
-
-    fn store_in(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
-        JsonFileSettingsStore::at(dir.path().join("settings.json"))
-    }
-
-    /// On by default, and a file written before the key existed loads with it on.
-    #[test]
-    fn review_single_keys_default_on() {
-        assert!(
-            Settings::default().review_single_keys,
-            "a fresh installation answers the single keys"
-        );
-
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("settings.json"),
-            r#"{ "settings_version": 4, "theme": "dark" }"#,
-        )
-        .unwrap();
-
-        let outcome = store_in(&dir).load();
-
-        assert_eq!(outcome.status, LoadStatus::Loaded);
-        assert!(
-            outcome.settings.review_single_keys,
-            "an older file never turned them off"
-        );
-    }
-
-    /// Off survives a save and a load, and the file holds the choice.
-    #[test]
-    fn review_single_keys_off_round_trips() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-
-        store
-            .save(&Settings {
-                review_single_keys: false,
-                ..Settings::default()
-            })
-            .unwrap();
-        let written: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap())
-                .unwrap();
-
-        assert_eq!(
-            written.get("review_single_keys"),
-            Some(&serde_json::Value::Bool(false)),
-            "the file holds the user's choice"
-        );
-        assert!(
-            !store.load().settings.review_single_keys,
-            "and loads back off"
-        );
-    }
-}
-
-#[cfg(test)]
-mod setup_commands_tests {
-    //! Feature 1289, A14: each project's setup command is kept in `settings.json` (FR-009,
-    //! contract C3), additively, so `settings_version` does not move.
-
-    use super::*;
-
-    fn store_in(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
-        JsonFileSettingsStore::at(dir.path().join("settings.json"))
-    }
-
-    fn written(dir: &tempfile::TempDir) -> serde_json::Value {
-        serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap()).unwrap()
-    }
-
-    fn command(text: &str) -> SetupCommand {
-        SetupCommand::parse(text).unwrap()
-    }
-
-    #[test]
-    fn a_setup_command_round_trips_through_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        let settings = Settings {
-            setup_commands: BTreeMap::from([(
-                "/home/me/src/app".to_owned(),
-                command("mise trust && mise install"),
-            )]),
-            ..Settings::default()
-        };
-
+    fn a_save_drops_the_removed_keys_and_keeps_every_other() {
+        let (_dir, store) = store_of(OLD);
+        let settings = store.load().settings;
+        assert_eq!(std::fs::read_to_string(&store.path).unwrap(), OLD);
+        let before = written(&store);
         store.save(&settings).unwrap();
-
-        assert_eq!(
-            written(&dir).get("setup_commands"),
-            Some(&serde_json::json!({"/home/me/src/app": "mise trust && mise install"}))
-        );
+        let after = written(&store);
+        for (key, value) in &before {
+            if REMOVED_SETTINGS_KEYS.contains(&key.as_str()) {
+                assert!(!after.contains_key(key), "{key} is dropped");
+            } else {
+                assert_eq!(after.get(key), Some(value), "{key} is kept");
+            }
+        }
         assert_eq!(store.load().settings, settings);
     }
 
-    /// M7 V-F1: clearing the last command removes it from a file that already holds one.
+    /// The list names keys version 132 really wrote, and none this version still stores.
     #[test]
-    fn clearing_the_last_setup_command_removes_it_from_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        let mut settings = Settings {
-            setup_commands: BTreeMap::from([("/a".to_owned(), command("make"))]),
-            ..Settings::default()
-        };
-        store.save(&settings).unwrap();
-        assert!(written(&dir).get("setup_commands").is_some());
-        settings.setup_commands.clear();
-        store.save(&settings).unwrap();
-        assert_eq!(written(&dir).get("setup_commands"), None);
-        assert!(store.load().settings.setup_commands.is_empty());
-    }
-
-    #[test]
-    fn no_setup_command_writes_no_key() {
-        let dir = tempfile::tempdir().unwrap();
-        store_in(&dir).save(&Settings::default()).unwrap();
-        assert_eq!(written(&dir).get("setup_commands"), None);
-    }
-
-    #[test]
-    fn a_file_without_the_key_loads_no_commands_and_keeps_its_version() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        std::fs::write(
-            dir.path().join("settings.json"),
-            r#"{ "settings_version": 4, "theme": "dark" }"#,
-        )
-        .unwrap();
-
-        let outcome = store.load();
-
-        assert_eq!(outcome.status, LoadStatus::Loaded);
-        assert!(outcome.settings.setup_commands.is_empty());
-        store.save(&outcome.settings).unwrap();
-        assert_eq!(
-            written(&dir).get("settings_version"),
-            Some(&serde_json::json!(SETTINGS_VERSION))
-        );
-        assert_eq!(
-            SETTINGS_VERSION, 4,
-            "an additive field does not move the version"
-        );
-    }
-
-    #[test]
-    fn a_blank_command_in_the_file_is_dropped_and_the_rest_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        std::fs::write(
-            dir.path().join("settings.json"),
-            r#"{ "settings_version": 4, "setup_commands": { "/a": "  ", "/b": "make" } }"#,
-        )
-        .unwrap();
-
-        let outcome = store.load();
-
-        assert_eq!(
-            outcome.status,
-            LoadStatus::Loaded,
-            "one bad entry is not a bad file"
-        );
-        assert_eq!(
-            outcome.settings.setup_commands,
-            BTreeMap::from([("/b".to_owned(), command("make"))])
-        );
-    }
-
-    #[test]
-    fn a_change_sets_or_removes_one_project_only() {
-        let mut map = BTreeMap::from([("/other".to_owned(), command("make"))]);
-
-        SetupCommandChange {
-            project: "/app".to_owned(),
-            command: Some(command("mise install")),
+    fn the_removed_keys_are_those_of_the_old_file_this_version_does_not_know() {
+        let (_dir, store) = store_of(OLD);
+        let old = written(&store);
+        let known =
+            serde_json::to_value(StoredSettings::from_settings(&Settings::default())).unwrap();
+        for key in REMOVED_SETTINGS_KEYS {
+            assert!(old.contains_key(key), "version 132 wrote {key}");
+            assert!(known.get(key).is_none(), "{key} is still stored");
         }
-        .apply(&mut map);
-        assert_eq!(map.get("/app"), Some(&command("mise install")));
-
-        SetupCommandChange {
-            project: "/app".to_owned(),
-            command: None,
-        }
-        .apply(&mut map);
-        assert_eq!(map.get("/app"), None);
-        assert_eq!(
-            map.get("/other"),
-            Some(&command("make")),
-            "another project's entry stays"
-        );
-    }
-}
-
-#[cfg(test)]
-mod composer_options_open_tests {
-    //! Feature 1703, FR-011: the composer's session options row as it is stored.
-
-    use super::*;
-
-    fn store_in(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
-        JsonFileSettingsStore::at(dir.path().join("settings.json"))
-    }
-
-    #[test]
-    fn closed_by_default_and_for_an_old_or_unreadable_file() {
-        assert!(!Settings::default().composer_options_open);
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("settings.json"),
-            r#"{ "settings_version": 4, "theme": "dark" }"#,
-        )
-        .unwrap();
-        assert!(!store_in(&dir).load().settings.composer_options_open);
-        std::fs::write(dir.path().join("settings.json"), "{ not json").unwrap();
-        assert!(!store_in(&dir).load().settings.composer_options_open);
-    }
-
-    #[test]
-    fn open_round_trips() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_in(&dir);
-        store
-            .save(&Settings {
-                composer_options_open: true,
-                ..Settings::default()
-            })
-            .unwrap();
-        assert!(store.load().settings.composer_options_open);
     }
 }
 
@@ -1809,7 +982,7 @@ mod migrate_retired_tests {
 
     const DOCUMENT: &str = r#"{
   "settings_version": 4,
-  "scrollback_lines": 500,
+  "env_include_timeout_secs": 25,
   "container_name": "top",
   "daemon": {
     "placement": "local_sandbox",
@@ -1844,7 +1017,7 @@ mod migrate_retired_tests {
         assert!(after["daemon"].get("container_name").is_none());
         assert!(after["daemon"].get("image").is_none());
         assert_eq!(after["daemon"]["placement"], "local_sandbox");
-        assert_eq!(after["scrollback_lines"], 500);
+        assert_eq!(after["env_include_timeout_secs"], 25);
         assert_eq!(
             after["daemons"],
             read_str(DOCUMENT)["daemons"],

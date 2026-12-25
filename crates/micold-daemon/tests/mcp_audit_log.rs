@@ -520,8 +520,6 @@ async fn a_prompt_never_reaches_the_log() {
 /// line of the log, whether the send is delivered or refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sent_text_never_reaches_the_log() {
-    use micold_core::platform::mcp::policy::CrossSessionAccess;
-
     let caller = sid(75);
     let f = fixture(caller).await;
     f.prepare("send_session_input", caller).await;
@@ -531,10 +529,8 @@ async fn a_sent_text_never_reaches_the_log() {
     let before = audit_lines(caller).len();
     let result = f.call(caller, "send_session_input", send.clone()).await;
     assert_eq!(result["isError"], json!(false), "{result}");
-    f.state
-        .set_cross_session_access(CrossSessionAccess::Off)
-        .unwrap();
-    let result = f.call(caller, "send_session_input", send).await;
+    let unseen = json!({"session": sid(9_999).0.to_string(), "text": TEXT_MARKER});
+    let result = f.call(caller, "send_session_input", unseen).await;
     assert_eq!(result["isError"], json!(true), "{result}");
 
     let lines = audit_lines(caller);
@@ -543,14 +539,14 @@ async fn a_sent_text_never_reaches_the_log() {
         unreachable!("two lines were just counted")
     };
     assert_eq!(field(delivered, "outcome"), Some("ok"), "{delivered}");
+    assert_eq!(field(refused, "outcome"), Some("not_found"), "{refused}");
     assert_eq!(
-        field(refused, "outcome"),
-        Some("refused_by_policy"),
-        "{refused}"
+        field(delivered, "target"),
+        Some(sibling.as_str()),
+        "{delivered}"
     );
     for line in [delivered, refused] {
         assert_eq!(field(line, "op"), Some("send_session_input"), "{line}");
-        assert_eq!(field(line, "target"), Some(sibling.as_str()), "{line}");
     }
     let logged = String::from_utf8_lossy(&log().lock().unwrap()).into_owned();
     assert!(
@@ -564,8 +560,6 @@ async fn a_sent_text_never_reaches_the_log() {
 /// `parent`. The text is in no line of the log.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_text_sent_to_the_parent_never_reaches_the_log_and_the_line_names_the_session() {
-    use micold_core::platform::mcp::policy::CrossSessionAccess;
-
     let caller = sid(76);
     let f = fixture(caller).await;
     let send = json!({"text": TEXT_MARKER});
@@ -576,35 +570,23 @@ async fn a_text_sent_to_the_parent_never_reaches_the_log_and_the_line_names_the_
     f.prepare("send_parent_input", caller).await;
     let result = f.call(caller, "send_parent_input", send.clone()).await;
     assert_eq!(result["isError"], json!(false), "{result}");
-    f.state
-        .set_cross_session_access(CrossSessionAccess::Off)
-        .unwrap();
-    let result = f.call(caller, "send_parent_input", send).await;
-    assert_eq!(result["isError"], json!(true), "{result}");
 
     let lines: Vec<String> = audit_lines(caller)
         .split_off(before)
         .into_iter()
         .filter(|line| field(line, "op") == Some("send_parent_input"))
         .collect();
-    let [unchosen, delivered, refused] = lines.as_slice() else {
+    let [unchosen, delivered] = lines.as_slice() else {
         panic!("one line per send: {lines:#?}")
     };
     assert_eq!(field(unchosen, "outcome"), Some("conflict"), "{unchosen}");
     assert_eq!(field(unchosen, "target"), Some("parent"), "{unchosen}");
     assert_eq!(field(unchosen, "parent"), None, "{unchosen}");
     assert_eq!(field(delivered, "outcome"), Some("ok"), "{delivered}");
-    assert_eq!(
-        field(refused, "outcome"),
-        Some("refused_by_policy"),
-        "{refused}"
-    );
     let root = sibling(caller, ROOT).0.to_string();
-    for line in [delivered, refused] {
-        assert_eq!(field(line, "op"), Some("send_parent_input"), "{line}");
-        assert_eq!(field(line, "target"), Some(root.as_str()), "{line}");
-        assert_eq!(field(line, "parent"), Some("default"), "{line}");
-    }
+    assert_eq!(field(delivered, "op"), Some("send_parent_input"));
+    assert_eq!(field(delivered, "target"), Some(root.as_str()));
+    assert_eq!(field(delivered, "parent"), Some("default"));
     let logged = String::from_utf8_lossy(&log().lock().unwrap()).into_owned();
     assert!(
         !logged.contains(TEXT_MARKER),

@@ -129,7 +129,7 @@ async fn a_settings_mutation_reaches_a_second_connected_client() {
     a.send(Frame::Control(settings_set(
         1,
         SettingsPatch {
-            scrollback_lines: Some(5_000),
+            env_include_timeout_secs: Some(33),
             ..Default::default()
         },
     )))
@@ -139,87 +139,8 @@ async fn a_settings_mutation_reaches_a_second_connected_client() {
     // Client B is told, without doing anything itself (FR-011).
     match b.next().await.unwrap().unwrap() {
         Frame::Control(DaemonMsg::SettingsChanged { settings }) => {
-            assert_eq!(settings.scrollback_lines, 5_000);
+            assert_eq!(settings.env_include_timeout_secs, 33);
         }
         other => panic!("expected SettingsChanged on the second client, got {other:?}"),
-    }
-}
-
-/// Feature 034, FR-004: the Settings toggle reaches the service over the wire, and every window
-/// learns the new value.
-#[tokio::test]
-async fn turning_the_tool_server_binding_off_over_the_wire_reaches_every_client() {
-    let state = new_state();
-    let mut a = connect_as(&state, "client-a").await;
-    let mut b = connect_as(&state, "client-b").await;
-    wait_until(|| state.client_count() == 2).await;
-
-    a.send(Frame::Control(settings_set(
-        1,
-        SettingsPatch {
-            tool_server_enabled: Some(false),
-            ..Default::default()
-        },
-    )))
-    .await
-    .unwrap();
-
-    let told = tokio::time::timeout(std::time::Duration::from_secs(5), b.next())
-        .await
-        .expect("the second window was never told the toggle changed");
-    match told.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::SettingsChanged { settings }) => assert!(
-            !settings.tool_server_enabled,
-            "the toggle the user turned off must be what the other window is told"
-        ),
-        other => panic!("expected SettingsChanged on the second client, got {other:?}"),
-    }
-}
-
-/// Feature 034, FR-016: the cross-session option reaches the service over the wire, every window
-/// learns the new value, and the service itself answers with it from then on (the tool server
-/// reads it per request). A `SettingsSet` that does not name it leaves it as it is.
-#[tokio::test]
-async fn setting_the_cross_session_option_over_the_wire_reaches_every_client_and_the_service() {
-    use micold_core::platform::mcp::policy::CrossSessionAccess;
-
-    let state = new_state();
-    let mut a = connect_as(&state, "client-a").await;
-    let mut b = connect_as(&state, "client-b").await;
-    wait_until(|| state.client_count() == 2).await;
-    assert_eq!(
-        state.cross_session_access(),
-        CrossSessionAccess::Auto,
-        "Auto until the user chooses otherwise"
-    );
-
-    for (req, chosen, scrollback) in [
-        (1, Some(CrossSessionAccess::ConfirmEachSend), None),
-        (2, Some(CrossSessionAccess::Off), None),
-        // A save about something else: the option stays Off.
-        (3, None, Some(7_000)),
-    ] {
-        a.send(Frame::Control(settings_set(
-            req,
-            SettingsPatch {
-                scrollback_lines: scrollback,
-                cross_session_access: chosen,
-                ..Default::default()
-            },
-        )))
-        .await
-        .unwrap();
-
-        let expected = chosen.unwrap_or(CrossSessionAccess::Off);
-        let told = tokio::time::timeout(std::time::Duration::from_secs(5), b.next())
-            .await
-            .expect("the second window was never told the option changed");
-        match told.unwrap().unwrap() {
-            Frame::Control(DaemonMsg::SettingsChanged { settings }) => {
-                assert_eq!(settings.cross_session_access, expected, "request {req}")
-            }
-            other => panic!("expected SettingsChanged on the second client, got {other:?}"),
-        }
-        assert_eq!(state.cross_session_access(), expected, "request {req}");
     }
 }

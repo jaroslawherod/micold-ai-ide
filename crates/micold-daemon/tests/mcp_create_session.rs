@@ -228,7 +228,6 @@ impl Sandbox {
                 state
             }
         };
-        state.set_pi_activity_component(true).unwrap();
         let addr = serve_tool_server(&state, store.path().join("mcp")).await;
         Self {
             _env: env,
@@ -408,21 +407,6 @@ async fn create_worktree_then_create_session_types_the_first_prompt() {
         rows["structuredContent"]["sessions"][0]["ai_cli"],
         "claude_code"
     );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn without_ai_cli_the_session_runs_the_default_cli_from_settings() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    s.state.set_default_ai_cli(AiCli::Copilot).unwrap();
-    let out = s.ok(json!({"worktree": "b"})).await;
-    let id = Sandbox::created(&out);
-    let row = s
-        .call("get_session", json!({"session": id.0.to_string()}))
-        .await;
-    assert_eq!(row["structuredContent"]["ai_cli"], "copilot", "{row}");
-    s.launched("copilot", 1).await;
-    assert_eq!(s.launches("claude"), 0);
 }
 
 /// The `{reason} {action}` an agent is told when `cli` would not be found in `cwd` (037, W4 U5).
@@ -1296,7 +1280,6 @@ async fn create_worktree_with_a_definition_creates_the_worktree_and_its_session(
 async fn a_prompt_alone_takes_the_default_cli() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    s.state.set_default_ai_cli(AiCli::Copilot).unwrap();
     s.state.set_first_prompt_bound(READY_BOUND);
     let out = s
         .worktree_ok(
@@ -1308,7 +1291,7 @@ async fn a_prompt_alone_takes_the_default_cli() {
     let summary = session_in(&s.state.catalog_snapshot(), id)
         .cloned()
         .unwrap();
-    assert_eq!(summary.provider, AiCli::Copilot, "{out}");
+    assert_eq!(summary.provider, AiCli::ClaudeCode, "{out}");
     assert_eq!(summary.worktree_dir.as_deref(), out["directory"].as_str());
 }
 

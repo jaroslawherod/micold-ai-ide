@@ -17,14 +17,13 @@ use std::time::Instant;
 use micold_core::platform::mcp::binding::{
     self as mcp_binding, BindingNotice, ConfigLocations, SkipReason,
 };
-use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientIdentity, ClientInstance, DaemonMsg, DaemonSettings,
     EnvIncludeFailure, RefusalReason, SessionProcess, SessionSummary, TerminalRef, TurnPhase,
     WindowView, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
-use micold_core::sessions::attention::{NotificationKind, NotificationKinds, TurnClock};
+use micold_core::sessions::attention::Turn;
 use micold_core::sessions::cli_reason::{AttemptDir, Place, SpawnEnv};
 use micold_core::sessions::input::{InputOutcome, InputReceiver};
 use micold_core::sessions::plan_usage::UsageReading;
@@ -47,7 +46,7 @@ use uuid::Uuid;
 
 use crate::sessions::activity::{turn_change, Activity, ActivityEvent, HookKind};
 
-use crate::platform::catalog::Catalog;
+use crate::platform::catalog::{Catalog, DEFAULT_AI_CLI};
 use crate::platform::idle::Presence;
 use crate::sessions::attention::Views;
 use crate::sessions::framer::Framer;
@@ -56,6 +55,7 @@ use crate::sessions::structured::StructuredSession;
 use crate::sessions::supervision::{ExitOutcome, SupervisionAction};
 use crate::sessions::supervisor::{PtySession, TEARDOWN_WAIT};
 use crate::sessions::terminal::TerminalColors;
+use micold_core::platform::settings::DEFAULT_SCROLLBACK_LINES;
 
 /// A per-connection client identity (ephemeral; never persisted).
 pub type ClientId = u64;
@@ -491,6 +491,8 @@ struct Inner {
     /// What each connected window has in view (feature 039, W1.2). Under this lock because
     /// [`DaemonState::note_activity`] reads it in the same step as the change it judges.
     views: Views,
+    /// The lines of scrollback a terminal keeps; a test may lower it.
+    scrollback: usize,
     /// An attention event was counted in memory and is not written yet (feature 039, FR-008a);
     /// [`DaemonState::persist_attention`] writes it off the async runtime.
     attention_unsaved: bool,
@@ -501,13 +503,6 @@ struct Inner {
     reviews: crate::review::comments::Reviews,
     /// Run groups per project (feature 483), read on first use.
     runs: crate::coordination::runs::Runs,
-    /// A test's override of the long-task threshold (feature 613, C2), set by
-    /// [`DaemonState::set_long_task_threshold`]; `None` outside tests, where the stored setting
-    /// decides ([`Inner::effective_long_task_threshold`]).
-    long_task_threshold_override: Option<std::time::Duration>,
-    /// How far a test has moved the turn clock forward (feature 613, T071), set by
-    /// [`DaemonState::advance_turn_clock`]; zero outside tests.
-    turn_clock_ahead: std::time::Duration,
     /// When the attention write last failed, when it may be tried again (BUG-567).
     attention_retry: AttentionRetry,
     /// The Claude plan's usage, the newest accepted reading from any session (feature 490,
@@ -537,24 +532,11 @@ impl Inner {
             // The new process is in no turn, and no hook will say that the old one's is over.
             if let Some(live) = self.sessions.get_mut(&id) {
                 live.activity = Activity::new();
-                live.turn = TurnClock::default();
+                live.turn = Turn::default();
                 live.state_since = unix_secs();
             }
             self.write_soon();
         }
-    }
-
-    /// The turn duration from which a finished turn is **Long task finished**: a test's override,
-    /// else the stored setting (feature 613, C2, FR-025). Read on every event, so a change applies
-    /// to the next turn end, one already running included (FR-013).
-    fn effective_long_task_threshold(&self) -> std::time::Duration {
-        self.long_task_threshold_override
-            .unwrap_or_else(|| self.catalog.long_task_threshold())
-    }
-
-    /// The turn clock's reading: [`micold_core::platform::clock::now`], plus what a test advanced it by.
-    fn turn_now(&self) -> micold_core::platform::clock::Uptime {
-        micold_core::platform::clock::now().saturating_add(self.turn_clock_ahead)
     }
 }
 
@@ -815,7 +797,7 @@ struct LiveSession {
     activity: Activity,
     /// The turn clock that tells a finished turn's kind (feature 613, C1). Created `NotInTurn`
     /// with the live entry and dropped with it; not persisted.
-    turn: TurnClock,
+    turn: Turn,
     /// The todo list and last prompt (its words, markup removed; feature 1120 R8) this session's
     /// hooks reported (feature 813, W2). Not persisted; never logged (FR-020).
     hook_activity: micold_core::sessions::hook_activity::HookActivity,
@@ -1582,10 +1564,9 @@ impl DaemonState {
                 effort_picks: HashMap::new(),
                 switching: HashMap::new(),
                 views: Views::default(),
+                scrollback: DEFAULT_SCROLLBACK_LINES,
                 attention_unsaved: false,
                 write_wanted: Arc::default(),
-                long_task_threshold_override: None,
-                turn_clock_ahead: std::time::Duration::ZERO,
                 reviews: crate::review::comments::Reviews::default(),
                 runs: crate::coordination::runs::Runs::default(),
                 attention_retry: AttentionRetry::default(),
@@ -2799,11 +2780,6 @@ impl DaemonState {
         self.lock().catalog.label_mapping()
     }
 
-    /// The AI CLI a new session runs when none is named (the Settings default).
-    pub fn default_ai_cli(&self) -> AiCli {
-        self.lock().catalog.settings_wire().default_ai_cli
-    }
-
     /// The default prompt template text (feature 1161); empty when none is set.
     pub fn default_prompt_template(&self) -> String {
         self.lock().catalog.settings_wire().default_prompt_template
@@ -2835,6 +2811,12 @@ impl DaemonState {
             .expect("prompt lookup bound poisoned")
     }
 
+    /// Change how many lines of scrollback terminals started from now on keep.
+    #[cfg(feature = "test-env")]
+    pub fn set_scrollback(&self, lines: usize) {
+        self.lock().scrollback = lines;
+    }
+
     /// Shorten the prompt lookup bound, so a test need not wait 5 s to see it pass.
     pub fn set_prompt_lookup_bound(&self, bound: std::time::Duration) {
         *self
@@ -2862,31 +2844,9 @@ impl DaemonState {
         self.lock().event_bounds = bounds;
     }
 
-    /// Override the turn duration from which a finished turn is **Long task finished**, so a test
-    /// need not wait a minute for a long turn (feature 613, C2). It wins over the stored setting.
-    /// Nothing else calls it.
-    pub fn set_long_task_threshold(&self, threshold: std::time::Duration) {
-        self.lock().long_task_threshold_override = Some(threshold);
-    }
-
-    /// Move the turn clock forward by `by`, so a test makes a turn long without sleeping and a
-    /// short turn stays short however slow the machine is (feature 613, T071). Nothing else calls
-    /// it.
-    pub fn advance_turn_clock(&self, by: std::time::Duration) {
-        self.lock().turn_clock_ahead += by;
-    }
-
-    /// The long-task threshold the next turn end is judged by: a test's override, else the stored
-    /// setting (feature 613, C2, FR-013). This is what the turn-end paths read.
-    pub fn effective_long_task_threshold(&self) -> std::time::Duration {
-        self.lock().effective_long_task_threshold()
-    }
-
     /// Record the loopback hook receiver at startup so AI-CLI spawns can be pointed at it (US2,
     /// T045/T046). A no-op if already set.
     pub fn set_hooks(&self, receiver: crate::sessions::hooks::HookReceiver) {
-        // Sessions prepared from now on follow the stored plan-usage switch (feature 490).
-        receiver.set_plan_usage(self.lock().catalog.plan_usage_enabled());
         let _ = self.hooks.set(receiver);
     }
 
@@ -3065,11 +3025,6 @@ impl DaemonState {
             // Pi (feature 029). Everything here is best-effort in the same way the hook file is: a
             // failure costs the badge, which reads `Unknown`, and never the start (FR-012d).
             ActivitySource::Extension { log } => {
-                // Declined (FR-012e): no `-e`, no variable, and `open_event_log_tail` opens no
-                // watch. The session is otherwise identical, and nothing reports it as a fault.
-                if !self.lock().catalog.pi_activity_component() {
-                    return Vec::new();
-                }
                 // A log under an empty base would land relative to the session's cwd.
                 if config_dir.is_none() {
                     return Vec::new();
@@ -3278,9 +3233,6 @@ impl DaemonState {
         respawn: bool,
         kind: SessionKind,
     ) -> Result<(Vec<String>, Option<SkipReason>), SkipReason> {
-        if !respawn && !self.lock().catalog.tool_server_enabled() {
-            return Err(SkipReason::Disabled);
-        }
         let provider = spec.provider.provider();
         let support = provider.tool_server_support();
         if let ToolServerSupport::Unsupported { reason } = support {
@@ -4879,11 +4831,6 @@ impl DaemonState {
         inner.plan_usage.clone()
     }
 
-    /// Whether plan usage is on (feature 490, FR-001).
-    pub fn plan_usage_enabled(&self) -> bool {
-        self.lock().catalog.plan_usage_enabled()
-    }
-
     /// Keep `reading`, reported by `session`, as the plan's usage (feature 490, FR-019, R6).
     /// Returns whether it was kept, and every window is to be told: not while plan usage is off
     /// (S3.2), not for a session this service does not run, not when the session only repeats
@@ -4892,7 +4839,7 @@ impl DaemonState {
     /// minute later — so ten idle sessions do not push on every turn.
     pub fn note_plan_usage(&self, session: SessionId, reading: UsageReading) -> bool {
         let mut inner = self.lock();
-        if !inner.catalog.plan_usage_enabled() || !inner.sessions.contains_key(&session) {
+        if !inner.sessions.contains_key(&session) {
             return false;
         }
         let repeated = inner
@@ -4978,37 +4925,6 @@ impl DaemonState {
         &self,
     ) -> &crate::sessions::plan_usage::Feed<crate::sessions::structured::TurnClosed> {
         &self.input_feed
-    }
-
-    /// Turn plan usage on or off (feature 490, FR-002) and push `SettingsChanged` to every
-    /// client; turning it off also drops the reading held and pushes `PlanUsageChanged { None }`.
-    pub fn set_plan_usage_enabled(&self, on: bool) -> std::io::Result<()> {
-        let (settings, cleared) = {
-            let mut inner = self.lock();
-            inner.catalog.set_plan_usage_enabled(on)?;
-            if !on {
-                inner.plan_usage_reported.clear();
-            }
-            let cleared = !on && inner.plan_usage.take().is_some();
-            (inner.catalog.settings_wire(), cleared)
-        };
-        // Every live Claude Code session gets its settings file rewritten with or without the relay
-        // (research R9, FR-002); off the state lock, as it writes files.
-        if let Some(receiver) = self.hooks.get() {
-            receiver.set_plan_usage(on);
-        }
-        self.broadcast(DaemonMsg::SettingsChanged { settings });
-        if cleared {
-            self.broadcast(DaemonMsg::PlanUsageChanged { reading: None });
-        }
-        Ok(())
-    }
-
-    /// Set the plan-usage warning threshold, clamped into 50–100 (feature 490, FR-005), and push
-    /// `SettingsChanged` to every client. Each window recomputes the warning look from the reading
-    /// it holds.
-    pub fn set_plan_usage_warn_percent(&self, percent: u8) -> std::io::Result<()> {
-        self.change_settings(|catalog| catalog.set_plan_usage_warn_percent(percent))
     }
 
     /// A full catalog snapshot with each project's worktrees overlaid from the live git+fs discovery
@@ -5275,15 +5191,7 @@ impl DaemonState {
             let mut inner = self.lock();
             // Reborrowed so the views and the catalog borrow apart.
             let inner = &mut *inner;
-            let relay = inner
-                .clients
-                .get(&id)
-                .is_some_and(|client| client.identity.is_view_relay());
-            let brought = if relay {
-                inner.views.set_relay_view(id, view)
-            } else {
-                inner.views.set_view(id, view)
-            };
+            let brought = inner.views.set_view(id, view);
             let read = brought.is_some_and(|session| inner.catalog.mark_read(session));
             inner.attention_unsaved |= read;
             read
@@ -5291,55 +5199,6 @@ impl DaemonState {
         if read {
             self.broadcast_catalog();
         }
-    }
-
-    /// Answer window `id`'s claim of attention event `seq` of `session` (feature 039, W1.4): send
-    /// it `AttentionGranted` when no window has claimed that event before, and nothing otherwise.
-    /// An unknown session, or a sequence the session has not reached, is not answered. Nor is a
-    /// claim whose event's kind does not notify now: the **Notifications** setting or the
-    /// kind's own switch is off (W4.2, FR-027; feature 613, C11). The grant names the kind.
-    pub fn claim_attention(&self, id: ClientId, session: SessionId, seq: u64) {
-        let granted = {
-            let mut inner = self.lock();
-            let inner = &mut *inner;
-            let Some(current) = inner.catalog.attention_seq(session) else {
-                return;
-            };
-            let catalog = &inner.catalog;
-            inner
-                .views
-                .grant(session, seq, current, |kind| catalog.notify(kind))
-        };
-        if let Some(kind) = granted {
-            self.send(id, DaemonMsg::AttentionGranted { session, seq, kind });
-        }
-    }
-
-    /// Forward window `sender`'s request to show `session` of `project` to exactly one window
-    /// (feature 039, W3.1, FR-012): the one attached to `project`; else the one that last reported
-    /// keyboard focus; else `sender`. Nothing is checked and nothing changes (W3.2, W3.3): the
-    /// window that receives it decides whether the session can still be shown. `activation` is
-    /// forwarded unread (W3.4).
-    pub fn reveal_session(
-        &self,
-        sender: ClientId,
-        project: PathBuf,
-        session: SessionId,
-        activation: Option<String>,
-    ) {
-        let target = {
-            let inner = self.lock();
-            let holder = inner.attachments.get(&project).map(|att| att.client);
-            inner.views.reveal_target(holder, sender)
-        };
-        self.send(
-            target,
-            DaemonMsg::RevealSession {
-                project,
-                session,
-                activation,
-            },
-        );
     }
 
     /// Release every attachment `id` holds, without deregistering it (FR-025a, BUG-009, T121).
@@ -5586,25 +5445,9 @@ impl DaemonState {
         Ok(())
     }
 
-    /// Set the scrollback limit and push `SettingsChanged` to every client (FR-012a, FR-011).
-    pub fn set_scrollback(&self, lines: usize) -> std::io::Result<()> {
-        self.change_settings(|catalog| catalog.set_scrollback(lines))
-    }
-
-    /// Set the default AI CLI and push `SettingsChanged` to every client (feature 026, FR-003).
-    pub fn set_default_ai_cli(&self, which: AiCli) -> std::io::Result<()> {
-        self.change_settings(|catalog| catalog.set_default_ai_cli(which))
-    }
-
     /// Set the default prompt template and push `SettingsChanged` to every client (feature 1161).
     pub fn set_default_prompt_template(&self, text: String) -> std::io::Result<()> {
         self.change_settings(|catalog| catalog.set_default_prompt_template(text))
-    }
-
-    /// Turn the Pi activity component on or off and push `SettingsChanged` to every client
-    /// (feature 029, FR-012e).
-    pub fn set_pi_activity_component(&self, on: bool) -> std::io::Result<()> {
-        self.change_settings(|catalog| catalog.set_pi_activity_component(on))
     }
 
     /// Turn terminal history saving on or off, push `SettingsChanged` to every client, and apply it
@@ -5659,25 +5502,6 @@ impl DaemonState {
                 tracing::warn!(session = %session.0, %reason, "saved terminal history was not deleted");
             }
         }
-    }
-
-    /// Turn the tool-server binding on or off for sessions started afterwards (feature 034, FR-004).
-    /// Running sessions keep the binding they were started with. Pushes `SettingsChanged` to every
-    /// client.
-    pub fn set_tool_server_enabled(&self, on: bool) -> std::io::Result<()> {
-        self.change_settings(|catalog| catalog.set_tool_server_enabled(on))
-    }
-
-    /// The cross-session option as it is now (feature 034, FR-016). The tool server reads it on
-    /// every request, never from a copy taken when a session started.
-    pub fn cross_session_access(&self) -> CrossSessionAccess {
-        self.lock().catalog.cross_session_access()
-    }
-
-    /// Set the cross-session option (feature 034, FR-016). It applies to the next tool request,
-    /// including from sessions already running. Pushes `SettingsChanged` to every client.
-    pub fn set_cross_session_access(&self, access: CrossSessionAccess) -> std::io::Result<()> {
-        self.change_settings(|catalog| catalog.set_cross_session_access(access))
     }
 
     /// Turn the worktree guard on or off for sessions launched afterwards (feature 1210, FR-008).
@@ -5822,56 +5646,6 @@ impl DaemonState {
         };
         self.broadcast(DaemonMsg::SettingsChanged { settings });
         Ok(())
-    }
-
-    /// Set the Changes view's diff layout (feature 482, R12). Pushes `SettingsChanged` to every
-    /// client, so every window shows the next diff in it.
-    pub fn set_diff_layout(
-        &self,
-        layout: micold_core::platform::settings::DiffLayout,
-    ) -> std::io::Result<()> {
-        self.change_settings(|catalog| catalog.set_diff_layout(layout))
-    }
-
-    /// Turn desktop notifications on or off (feature 039, FR-026, W4.1). Pushes `SettingsChanged`
-    /// to every client. It applies to the next claim, from any window, with nothing restarted
-    /// (FR-027); unread state is not touched (FR-017).
-    pub fn set_desktop_notifications(&self, on: bool) -> std::io::Result<()> {
-        let settings = {
-            let mut inner = self.lock();
-            if on && !inner.catalog.desktop_notifications() {
-                // What was granted is kept in memory only, so a service restarted while the
-                // switch was off no longer knows which events were made while off. Turning it on
-                // uses up every event made so far: none is notified after the fact (FR-027).
-                // Done before the write, which sets the switch in memory even when it fails. An
-                // event made while the switch was on and not claimed yet is used up with the rest.
-                for (session, seq) in inner.catalog.attention_seqs() {
-                    // Recorded as granted, so the kind is not consulted.
-                    inner
-                        .views
-                        .note_event(session, seq, NotificationKind::TurnFinished, false);
-                }
-            }
-            inner.catalog.set_desktop_notifications(on)?;
-            inner.catalog.settings_wire()
-        };
-        self.broadcast(DaemonMsg::SettingsChanged { settings });
-        Ok(())
-    }
-
-    /// Set every notification kind's switch (feature 613, T038, W5.4) and push `SettingsChanged`
-    /// to every client. Applies to the next claim with nothing restarted (FR-013); unread state is
-    /// not touched (SC-003). Nothing is used up here (C15): an event made while its kind was off
-    /// was already noted as not to notify, and a pending event of a kind that was on stays
-    /// claimable.
-    pub fn set_notification_kinds(&self, kinds: NotificationKinds) -> std::io::Result<()> {
-        self.change_settings(|catalog| catalog.set_notification_kinds(kinds))
-    }
-
-    /// Set the long-task threshold in seconds, clamped into 10–3600 (feature 613, T063, W5.6, FR-026), and
-    /// push `SettingsChanged` to every client. The next turn end reads it (FR-013).
-    pub fn set_long_task_threshold_secs(&self, secs: u64) -> std::io::Result<()> {
-        self.change_settings(|catalog| catalog.set_long_task_threshold(secs))
     }
 
     /// Set any of the three environment-include settings and push `SettingsChanged` to every
@@ -6299,7 +6073,7 @@ impl DaemonState {
                 micold_core::sessions::occupancy::Occupancy::Free => None,
             }
         };
-        let cli = own.map_or_else(|| self.default_ai_cli(), |(_, provider)| provider);
+        let cli = own.map_or_else(|| DEFAULT_AI_CLI, |(_, provider)| provider);
         let refuse = |kind: ErrorKind, message: String| {
             self.close_review_send(project, worktree_dir, None);
             tracing::warn!(
@@ -9978,7 +9752,7 @@ impl DaemonState {
 
         let plan = {
             let inner = self.lock();
-            let scrollback = inner.catalog.settings_wire().scrollback_lines;
+            let scrollback = inner.scrollback;
             inner
                 .catalog
                 .workspace()
@@ -10765,7 +10539,7 @@ impl DaemonState {
                 attached: SessionProcess::Primary,
                 input: InputReceiver::new(),
                 activity: Activity::new(),
-                turn: TurnClock::default(),
+                turn: Turn::default(),
                 hook_activity: Default::default(),
                 last_title: None,
                 name_stale: true,
@@ -10948,18 +10722,12 @@ impl DaemonState {
             return;
         };
         // Each log-shaped source brings its own vocabulary. Pi's log is written by the component
-        // this daemon injects at spawn (feature 029, FR-012c); with that component declined
-        // (FR-012e) nothing writes it, so no watch is opened and the badge stays `Unknown`.
+        // this daemon injects at spawn (feature 029, FR-012c).
         let (path, map): (PathBuf, crate::sessions::event_log::LineMapper) = match provider
             .activity_source(&config_dir, &cwd, id.0)
         {
             ActivitySource::EventLog { path } => (path, crate::sessions::activity::copilot_event),
-            ActivitySource::Extension { log } => {
-                if !self.lock().catalog.pi_activity_component() {
-                    return;
-                }
-                (log, crate::sessions::activity::pi_tail_event)
-            }
+            ActivitySource::Extension { log } => (log, crate::sessions::activity::pi_tail_event),
             ActivitySource::Hooks | ActivitySource::None => return,
         };
 
@@ -11007,7 +10775,6 @@ impl DaemonState {
         let removed = {
             let mut inner = self.lock();
             // The grants of a session that is gone are not kept (feature 039).
-            inner.views.forget_session(session);
             inner.env_received.remove(&session);
             inner.binding_notices.remove(&session);
             inner.sessions.remove(&session)
@@ -11062,8 +10829,6 @@ impl DaemonState {
         let mut dead_sessions: Vec<SessionId> = Vec::new();
         // Each with the dead process the policy was applied to.
         let mut to_respawn: Vec<(SessionId, PathBuf, TerminalMode, AiCli, Proc)> = Vec::new();
-        // The Session error notices of this tick's give-ups, sent off the lock (feature 613, C13).
-        let mut notices: Vec<(ClientId, DaemonMsg)> = Vec::new();
         // Phase 0: the gate of every session whose primary has exited, tried off the state lock.
         let dead: Vec<(SessionId, Arc<tokio::sync::Mutex<()>>)> = {
             let mut inner = self.lock();
@@ -11101,7 +10866,7 @@ impl DaemonState {
         };
         {
             let mut inner = self.lock();
-            scrollback = inner.catalog.settings_wire().scrollback_lines;
+            scrollback = inner.scrollback;
             // Partition live primaries into those that have exited and those still alive. The alive
             // set is captured *before* this tick's respawns, so a process respawned this tick is not
             // in it; each carries the reading of its last respawn, for the survivor check below.
@@ -11175,19 +10940,7 @@ impl DaemonState {
                     Some((project, SupervisionAction::GiveUp, _, mode, _)) => {
                         tracing::error!(session = %id.0, reason = "crash loop", "session gave up after repeated crashes (Failed)");
                         changed.push(project.to_path_buf());
-                        // `Ended` is absorbing and survives a respawn, so a session the CLI
-                        // already reported ended (C8) had its one notice then (FR-007).
-                        let already_ended = inner.sessions.get(&id).is_some_and(|live| {
-                            matches!(live.activity.signal(), ActivitySignal::Ended { .. })
-                        });
                         Self::note_ended(&mut inner, id, "crash loop");
-                        // An error ending (feature 613, C7), unless the session had already ended.
-                        if let Some(notice) = (!already_ended)
-                            .then(|| Self::error_notice(&inner, &project, id))
-                            .flatten()
-                        {
-                            notices.push(notice);
-                        }
                         to_drop.push((id, mode == TerminalMode::AiCli));
                     }
                     Some((project, SupervisionAction::Stop, _, mode, _)) => {
@@ -11243,15 +10996,11 @@ impl DaemonState {
                 }
             }
         }
-        for (target, notice) in notices {
-            self.send(target, notice);
-        }
         // Phase 2 — off the lock: tear down stopped/failed processes (blocking kill+join in Drop).
         for (id, covered) in to_drop {
             let removed = {
                 let mut inner = self.lock();
                 // The grants of a session that is gone are not kept (feature 039).
-                inner.views.forget_session(id);
                 inner.env_received.remove(&id);
                 inner.binding_notices.remove(&id);
                 inner.sessions.remove(&id)
@@ -11317,29 +11066,6 @@ impl DaemonState {
         inner.ended.insert(id, signal);
     }
 
-    /// The **Session error** notice for an error ending of `session` of `project` (feature 613,
-    /// C13), and the one window it goes to: `Views::error_notice_target`, as a reveal reaches one
-    /// window. `None`, and nothing kept, when the kind does not notify, the session is in view in
-    /// a window, or no window is connected (FR-007). Neither `attention_seq` nor unread changes.
-    fn error_notice(
-        inner: &Inner,
-        project: &Path,
-        session: SessionId,
-    ) -> Option<(ClientId, DaemonMsg)> {
-        if !inner.catalog.notify(NotificationKind::SessionError) || inner.views.is_in_view(session)
-        {
-            return None;
-        }
-        let target = inner.views.error_notice_target()?;
-        Some((
-            target,
-            DaemonMsg::SessionErrorNotice {
-                project: project.to_path_buf(),
-                session,
-            },
-        ))
-    }
-
     /// Fold a hook body into the session's [`HookActivity`]; `true` when it changed (feature 813,
     /// W2). Only that session's live entry is touched.
     pub fn note_hook_activity(&self, session: SessionId, body: &serde_json::Value) -> bool {
@@ -11378,31 +11104,19 @@ impl DaemonState {
         if structured_turn_hook {
             return false;
         }
-        let (changed, notice) = Self::apply_activity(&mut guard, session, event);
-        drop(guard);
-        if let Some((target, notice)) = notice {
-            self.send(target, notice);
-        }
-        changed
+        Self::apply_activity(&mut guard, session, event)
     }
 
     /// [`Self::note_activity`]'s change, under the state lock: whether the signal (or the pause)
-    /// changed, and the error notice to send one window off the lock.
-    fn apply_activity(
-        inner: &mut Inner,
-        session: SessionId,
-        event: ActivityEvent,
-    ) -> (bool, Option<(ClientId, DaemonMsg)>) {
-        let threshold = inner.effective_long_task_threshold();
-        let turn_now = inner.turn_now();
+    /// changed.
+    fn apply_activity(inner: &mut Inner, session: SessionId, event: ActivityEvent) -> bool {
         let Some(live) = inner.sessions.get_mut(&session) else {
-            return (false, None);
+            return false;
         };
         let first_turn_evidence = matches!(
             event,
             ActivityEvent::Hook(HookKind::UserPromptSubmit) | ActivityEvent::TurnBegan
         );
-        let reported_error = matches!(event, ActivityEvent::Ended { error: true, .. });
         // Not `Ended`: a process that goes in the middle of a turn is the cut itself.
         let turn_open = match event {
             ActivityEvent::Hook(HookKind::UserPromptSubmit) | ActivityEvent::TurnBegan => {
@@ -11417,10 +11131,9 @@ impl DaemonState {
         let changed = live.activity.signal() != &before;
         let paused_before = live.turn.paused_on_user();
         live.name_stale |= changed || first_turn_evidence;
-        // The turn clock sees every event, before the attention event is decided (feature 613,
-        // C2); its kind is used only if the session began waiting just now.
-        let kind = turn_change(&event_for_turn, changed)
-            .and_then(|change| live.turn.change(change, turn_now, threshold));
+        if let Some(change) = turn_change(&event_for_turn, changed) {
+            live.turn.change(change);
+        }
         // A change of the paused flag alone is a change the windows must see (feature 905, W3):
         // a `Stop` after a permission stop leaves the signal `AwaitingInput` but ends the pause.
         let paused_changed = live.turn.paused_on_user() != paused_before;
@@ -11440,33 +11153,13 @@ impl DaemonState {
             && inner.catalog.mark_attention(session)
         {
             inner.attention_unsaved = true;
-            // While the event's kind does not notify the event is used up here, so that no
-            // window is granted it after it is turned on (W4.2, FR-027; feature 613, C10).
-            // `unread` was set above either way (FR-017, FR-018). Every path into awaiting input
-            // returns a kind; should one not, the event is `TurnFinished` (C3).
-            if let Some(seq) = inner.catalog.attention_seq(session) {
-                let kind = kind.unwrap_or(NotificationKind::TurnFinished);
-                let notify = inner.catalog.notify(kind);
-                inner.views.note_event(session, seq, kind, notify);
-            }
         }
         // Written now, not with the next tick: a stale value would report a worker that had
         // finished as cut off by a restart, or miss one that was (BUG-2995).
         if turn_open.is_some_and(|open| inner.catalog.note_turn(session, open)) {
             inner.write_soon();
         }
-        // An error ending (feature 613, C8): the CLI reported an error, and the session had not
-        // already ended. Sent to one window under the lock, as the grant above is decided.
-        let notice = if reported_error && !matches!(before, ActivitySignal::Ended { .. }) {
-            inner
-                .catalog
-                .workspace()
-                .find_session(session)
-                .and_then(|(project, _)| Self::error_notice(inner, project, session))
-        } else {
-            None
-        };
-        (changed || paused_changed, notice)
+        changed || paused_changed
     }
 
     /// Record a provider-native agent report against its origin `session` (feature 552, FR-004).
@@ -11534,7 +11227,7 @@ impl DaemonState {
             return false;
         };
         let signalled = match provider.provider().input_readiness() {
-            InputReadiness::ExtensionEvent(_) => self.lock().catalog.pi_activity_component(),
+            InputReadiness::ExtensionEvent(_) => true,
             InputReadiness::OutputSettled => false,
         };
         if signalled {
@@ -11608,8 +11301,6 @@ impl DaemonState {
         let mut guard = self.lock();
         let inner = &mut *guard;
         let workspace = inner.catalog.workspace();
-        let threshold = inner.effective_long_task_threshold();
-        let turn_now = inner.turn_now();
         for (id, live) in inner.sessions.iter_mut() {
             // Any process of the session may copy: the primary or a shell tab (#1720).
             for proc in live.procs.values() {
@@ -11652,7 +11343,7 @@ impl DaemonState {
                         // A spinner that lifted the signal is the turn's work (feature 613,
                         // data-model "Mapping"): the turn clock starts here when no hook did.
                         if let Some(change) = turn_change(&ActivityEvent::SpinnerObserved, true) {
-                            live.turn.change(change, turn_now, threshold);
+                            live.turn.change(change);
                         }
                         // An activity change here re-arms the live name lookup, exactly as
                         // `note_activity` does for a hook (feature 032, FR-010, C6.3b, research
@@ -12373,13 +12064,8 @@ impl DaemonState {
 
     /// Follow `session`'s turn in its activity, in the lock section that read it (#941 FR-011):
     /// `TurnBegan` when this section opened a turn, `TurnEnded` when `ended` and the turn is idle
-    /// now. Returns whether the catalog must be broadcast and the notice to send.
-    fn follow_turn(
-        inner: &mut Inner,
-        session: SessionId,
-        opened: bool,
-        ended: bool,
-    ) -> (bool, Option<(ClientId, DaemonMsg)>) {
+    /// now. Returns whether the catalog must be broadcast.
+    fn follow_turn(inner: &mut Inner, session: SessionId, opened: bool, ended: bool) -> bool {
         let idle = Self::structured_primary(inner, session)
             .is_some_and(|child| child.is_running() && child.turn().is_idle());
         if opened {
@@ -12387,15 +12073,12 @@ impl DaemonState {
         } else if ended && idle {
             Self::apply_activity(inner, session, ActivityEvent::TurnEnded)
         } else {
-            (false, None)
+            false
         }
     }
 
-    /// Off the lock: push the catalog when the activity changed, and send its notice.
-    fn after_turn_activity(&self, (changed, notice): (bool, Option<(ClientId, DaemonMsg)>)) {
-        if let Some((target, notice)) = notice {
-            self.send(target, notice);
-        }
+    /// Off the lock: push the catalog when the activity changed.
+    fn after_turn_activity(&self, changed: bool) {
         if changed {
             self.broadcast_catalog();
         }
@@ -12966,7 +12649,7 @@ impl DaemonState {
         }
         let (cwd, scrollback) = {
             let inner = self.lock();
-            let scrollback = inner.catalog.settings_wire().scrollback_lines;
+            let scrollback = inner.scrollback;
             let cwd = inner
                 .catalog
                 .workspace()
@@ -13027,7 +12710,7 @@ impl DaemonState {
                         attached: key,
                         input: InputReceiver::new(),
                         activity: Activity::new(),
-                        turn: TurnClock::default(),
+                        turn: Turn::default(),
                         hook_activity: Default::default(),
                         last_title: None,
                         // A shell-only session has no conversation to name.

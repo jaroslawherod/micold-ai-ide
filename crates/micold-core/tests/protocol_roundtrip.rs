@@ -6,8 +6,6 @@
 
 use std::path::PathBuf;
 
-use micold_core::platform::mcp::policy::CrossSessionAccess;
-use micold_core::sessions::attention::{NotificationKind, NotificationKinds};
 use micold_core::sessions::cli_reason::SpawnEnv;
 use micold_core::sessions::occupancy::ExistingSession;
 use micold_core::workspaces::attach::{
@@ -597,20 +595,11 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             session: sid(),
         },
         ClientMsg::SettingsSet {
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
             req: 9,
-            scrollback_lines: Some(50_000),
             env_include_enabled: Some(false),
             env_include_script_path: Some("/custom/rc".into()),
             env_include_timeout_secs: Some(20),
-            default_ai_cli: Some(AiCli::Copilot),
-            pi_activity_component: Some(false),
             save_terminal_history: Some(false),
-            // Feature 034 (FR-004): turning the binding off must cross the wire as `false`.
-            tool_server_enabled: Some(false),
-            // Feature 034 (FR-016): the option crosses the wire as the value chosen.
-            cross_session_access: Some(CrossSessionAccess::ConfirmEachSend),
             default_prompt_template: None,
             pr_status_enabled: Some(true),
             // Feature 1210 (FR-008): turning the guard off must cross the wire as `false`.
@@ -619,32 +608,15 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             jira_connection: None,
             github_issues_enabled: Some(false),
             jira_base_url: None,
-            desktop_notifications: Some(false),
-            // Feature 613 (W5.4, W5.6): the whole set of kinds, and the threshold in seconds.
-            notification_kinds: Some(NotificationKinds {
-                needs_permission: false,
-                session_error: true,
-                long_task_finished: false,
-                turn_finished: true,
-            }),
-            long_task_threshold_secs: Some(20),
-            diff_layout: None,
         },
         // And the "leave it unchanged" form, which is what every settings save that is not about
         // the AI CLI sends.
         ClientMsg::SettingsSet {
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
             req: 91,
-            scrollback_lines: Some(50_000),
             env_include_enabled: None,
             env_include_script_path: None,
             env_include_timeout_secs: None,
-            default_ai_cli: None,
-            pi_activity_component: None,
             save_terminal_history: None,
-            tool_server_enabled: None,
-            cross_session_access: None,
             default_prompt_template: None,
             pr_status_enabled: None,
             worktree_guard_enabled: None,
@@ -652,10 +624,6 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             jira_connection: None,
             github_issues_enabled: None,
             jira_base_url: None,
-            desktop_notifications: None,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: None,
         },
         ClientMsg::LogLocationRequest { req: 10 },
         ClientMsg::ConfigRequest { req: 13 },
@@ -909,25 +877,14 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 jira_base_urls: Default::default(),
                 plan_usage_enabled: true,
                 plan_usage_warn_percent: 80,
-                scrollback_lines: 10_000,
                 env_include_enabled: true,
                 env_include_script_path: "/home/user/.bashrc".into(),
                 env_include_timeout_secs: 10,
                 default_ai_cli: AiCli::ClaudeCode,
-                pi_activity_component: true,
                 save_terminal_history: true,
-                tool_server_enabled: true,
-                cross_session_access: CrossSessionAccess::Auto,
                 default_prompt_template: String::new(),
                 pr_status_enabled: true,
                 worktree_guard_enabled: true,
-                desktop_notifications: true,
-                notification_kinds: NotificationKinds {
-                    turn_finished: true,
-                    ..NotificationKinds::default()
-                },
-                long_task_threshold_secs: 120,
-                diff_layout: Default::default(),
             },
             plan_usage: Some(sample_usage_reading()),
         },
@@ -1012,25 +969,14 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 jira_base_urls: Default::default(),
                 plan_usage_enabled: true,
                 plan_usage_warn_percent: 80,
-                scrollback_lines: 1_000,
                 env_include_enabled: false,
                 env_include_script_path: String::new(),
                 env_include_timeout_secs: 5,
                 default_ai_cli: AiCli::Pi,
-                pi_activity_component: false,
                 save_terminal_history: false,
-                tool_server_enabled: false,
-                cross_session_access: CrossSessionAccess::Off,
                 default_prompt_template: String::new(),
                 pr_status_enabled: false,
                 worktree_guard_enabled: false,
-                desktop_notifications: true,
-                notification_kinds: NotificationKinds {
-                    turn_finished: true,
-                    ..NotificationKinds::default()
-                },
-                long_task_threshold_secs: 120,
-                diff_layout: Default::default(),
             },
         },
         DaemonMsg::SessionTitleChanged {
@@ -1581,10 +1527,6 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             reason: "directory in use".into(),
         },
         DaemonMsg::ConfirmationWithdrawn { id: 1 },
-        DaemonMsg::SessionErrorNotice {
-            project: PathBuf::from("/a"),
-            session: sid(),
-        },
         DaemonMsg::LogLocation {
             req: 10,
             path: Some(PathBuf::from("/var/log/micold/daemon.log")),
@@ -1787,7 +1729,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        132
+        133
     );
 }
 
@@ -2270,135 +2212,6 @@ fn every_daemon_message_json_round_trips() {
     }
 }
 
-/// Feature 613, wire W5.1: the grant carries the kind the service decided, as a snake-case string,
-/// and every awaiting-input kind survives both wires.
-#[test]
-fn an_attention_grant_carries_its_kind_as_a_snake_case_string() {
-    for (kind, encoded) in [
-        (NotificationKind::NeedsPermission, "needs_permission"),
-        (NotificationKind::LongTaskFinished, "long_task_finished"),
-        (NotificationKind::TurnFinished, "turn_finished"),
-    ] {
-        let grant = DaemonMsg::AttentionGranted {
-            session: sid(),
-            seq: 7,
-            kind,
-        };
-        let json = serde_json::to_value(&grant).expect("json encode");
-        assert_eq!(
-            json["AttentionGranted"]["kind"],
-            serde_json::Value::String(encoded.into()),
-            "the kind travels as its snake-case name (W5.1)"
-        );
-        json_roundtrip(&grant);
-        postcard_roundtrip(&grant);
-    }
-}
-
-/// Feature 613, wire W5.2: the error notice names the project and the session, carries no `req`
-/// (it is not an operation and is never answered), and survives both wires.
-#[test]
-fn a_session_error_notice_round_trips_without_a_req() {
-    let notice = DaemonMsg::SessionErrorNotice {
-        project: PathBuf::from("/repo"),
-        session: sid(),
-    };
-    let json = serde_json::to_value(&notice).expect("json encode");
-    let fields = json["SessionErrorNotice"]
-        .as_object()
-        .expect("a struct variant");
-    let mut names: Vec<&str> = fields.keys().map(String::as_str).collect();
-    names.sort_unstable();
-    assert_eq!(names, ["project", "session"], "no `req` (W5.2)");
-    json_roundtrip(&notice);
-    postcard_roundtrip(&notice);
-}
-
-/// U79 (feature 034, FR-016): every value of the cross-session option survives both directions,
-/// and "leave it unchanged" stays distinct from each of them.
-#[test]
-fn the_cross_session_option_round_trips_in_daemon_settings_and_settings_set() {
-    for access in CrossSessionAccess::ALL {
-        let settings = DaemonSettings {
-            jira_enabled: false,
-            jira_connections: Default::default(),
-            github_issues_enabled: true,
-            jira_base_urls: Default::default(),
-            plan_usage_enabled: true,
-            plan_usage_warn_percent: 80,
-            scrollback_lines: 10_000,
-            env_include_enabled: true,
-            env_include_script_path: String::new(),
-            env_include_timeout_secs: 10,
-            default_ai_cli: AiCli::ClaudeCode,
-            pi_activity_component: true,
-            save_terminal_history: true,
-            tool_server_enabled: true,
-            cross_session_access: access,
-            default_prompt_template: String::new(),
-            pr_status_enabled: false,
-            worktree_guard_enabled: false,
-            desktop_notifications: true,
-            notification_kinds: NotificationKinds {
-                turn_finished: true,
-                ..NotificationKinds::default()
-            },
-            long_task_threshold_secs: 120,
-            diff_layout: Default::default(),
-        };
-        json_roundtrip(&DaemonMsg::SettingsChanged {
-            settings: settings.clone(),
-        });
-        let set = ClientMsg::SettingsSet {
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
-            req: 3,
-            scrollback_lines: None,
-            env_include_enabled: None,
-            env_include_script_path: None,
-            env_include_timeout_secs: None,
-            default_ai_cli: None,
-            pi_activity_component: None,
-            save_terminal_history: None,
-            tool_server_enabled: None,
-            cross_session_access: Some(access),
-            default_prompt_template: None,
-            pr_status_enabled: None,
-            worktree_guard_enabled: None,
-            jira_enabled: None,
-            jira_connection: None,
-            github_issues_enabled: None,
-            jira_base_url: None,
-            desktop_notifications: None,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: None,
-        };
-        json_roundtrip(&set);
-        let bytes = serde_json::to_vec(&set).unwrap();
-        match serde_json::from_slice::<ClientMsg>(&bytes).unwrap() {
-            ClientMsg::SettingsSet {
-                jira_enabled: None,
-                jira_connection: None,
-                github_issues_enabled: None,
-                jira_base_url: None,
-                cross_session_access,
-                ..
-            } => assert_eq!(cross_session_access, Some(access)),
-            other => panic!("expected SettingsSet, got {other:?}"),
-        }
-    }
-    assert_eq!(
-        CrossSessionAccess::ALL,
-        [
-            CrossSessionAccess::Auto,
-            CrossSessionAccess::ConfirmEachSend,
-            CrossSessionAccess::Off
-        ],
-        "the three values FR-016 names, in the order Settings offers them"
-    );
-}
-
 /// U57 (feature 040, FR-029, FR-030): the pull request switch survives both directions — on and
 /// off in what the daemon reports, and on, off and "leave it as it is" in what a client sets,
 /// each distinct from the other two.
@@ -2412,25 +2225,14 @@ fn the_pull_request_switch_round_trips_in_daemon_settings_and_settings_set() {
             jira_base_urls: Default::default(),
             plan_usage_enabled: true,
             plan_usage_warn_percent: 80,
-            scrollback_lines: 10_000,
             env_include_enabled: true,
             env_include_script_path: String::new(),
             env_include_timeout_secs: 10,
             default_ai_cli: AiCli::ClaudeCode,
-            pi_activity_component: true,
             save_terminal_history: true,
-            tool_server_enabled: true,
-            cross_session_access: CrossSessionAccess::Auto,
             default_prompt_template: String::new(),
             pr_status_enabled: on,
             worktree_guard_enabled: true,
-            desktop_notifications: true,
-            notification_kinds: NotificationKinds {
-                turn_finished: true,
-                ..NotificationKinds::default()
-            },
-            long_task_threshold_secs: 120,
-            diff_layout: Default::default(),
         };
         let bytes = serde_json::to_vec(&DaemonMsg::SettingsChanged { settings }).unwrap();
         match serde_json::from_slice::<DaemonMsg>(&bytes).unwrap() {
@@ -2444,25 +2246,14 @@ fn the_pull_request_switch_round_trips_in_daemon_settings_and_settings_set() {
             jira_connection: None,
             github_issues_enabled: None,
             jira_base_url: None,
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
             req: 3,
-            scrollback_lines: None,
             env_include_enabled: None,
             env_include_script_path: None,
             env_include_timeout_secs: None,
-            default_ai_cli: None,
-            pi_activity_component: None,
             save_terminal_history: None,
-            tool_server_enabled: None,
-            cross_session_access: None,
             default_prompt_template: None,
             pr_status_enabled: chosen,
             worktree_guard_enabled: None,
-            desktop_notifications: None,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: None,
         };
         let bytes = serde_json::to_vec(&set).unwrap();
         match serde_json::from_slice::<ClientMsg>(&bytes).unwrap() {
@@ -2670,7 +2461,6 @@ fn a_catalog_snapshot_without_env_include_failures_reads_back_with_none() {
 #[test]
 fn the_review_messages_and_the_diff_layout_round_trip_on_both_wires() {
     use micold_core::platform::protocol::messages::ReviewEditOp;
-    use micold_core::platform::settings::DiffLayout;
     use micold_core::review::comment::{
         CommentId, CommentState, Move, Outcome, PrAnchor, ReviewComment, Scope,
     };
@@ -2831,69 +2621,6 @@ fn the_review_messages_and_the_diff_layout_round_trip_on_both_wires() {
         json_roundtrip(&sent);
         postcard_roundtrip(&sent);
     }
-
-    for layout in [DiffLayout::Unified, DiffLayout::SideBySide] {
-        let settings = DaemonSettings {
-            jira_enabled: false,
-            jira_connections: Default::default(),
-            github_issues_enabled: true,
-            jira_base_urls: Default::default(),
-            plan_usage_enabled: true,
-            plan_usage_warn_percent: 80,
-            scrollback_lines: 10_000,
-            env_include_enabled: true,
-            env_include_script_path: String::new(),
-            env_include_timeout_secs: 10,
-            default_ai_cli: AiCli::ClaudeCode,
-            pi_activity_component: true,
-            save_terminal_history: true,
-            tool_server_enabled: true,
-            cross_session_access: CrossSessionAccess::Auto,
-            default_prompt_template: String::new(),
-            pr_status_enabled: false,
-            worktree_guard_enabled: false,
-            desktop_notifications: true,
-            notification_kinds: NotificationKinds::default(),
-            long_task_threshold_secs: 60,
-            diff_layout: layout,
-        };
-        let pushed = DaemonMsg::SettingsChanged { settings };
-        json_roundtrip(&pushed);
-        postcard_roundtrip(&pushed);
-    }
-    for chosen in [
-        Some(DiffLayout::SideBySide),
-        Some(DiffLayout::Unified),
-        None,
-    ] {
-        let set = ClientMsg::SettingsSet {
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
-            req: 3,
-            scrollback_lines: None,
-            env_include_enabled: None,
-            env_include_script_path: None,
-            env_include_timeout_secs: None,
-            default_ai_cli: None,
-            pi_activity_component: None,
-            save_terminal_history: None,
-            tool_server_enabled: None,
-            cross_session_access: None,
-            default_prompt_template: None,
-            pr_status_enabled: None,
-            worktree_guard_enabled: None,
-            jira_enabled: None,
-            jira_connection: None,
-            github_issues_enabled: None,
-            jira_base_url: None,
-            desktop_notifications: None,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: chosen,
-        };
-        json_roundtrip(&set);
-        postcard_roundtrip(&set);
-    }
 }
 
 /// Feature 483 (contracts/run-group-wire.md): a run group with a run in every status, as the
@@ -3033,18 +2760,11 @@ fn the_run_group_messages_round_trip_on_both_wires() {
 fn the_save_terminal_history_setting_round_trips_on_the_wire() {
     for chosen in [Some(false), Some(true), None] {
         let asked = ClientMsg::SettingsSet {
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
             req: 1,
-            scrollback_lines: None,
             env_include_enabled: None,
             env_include_script_path: None,
             env_include_timeout_secs: None,
-            default_ai_cli: None,
-            pi_activity_component: None,
             save_terminal_history: chosen,
-            tool_server_enabled: None,
-            cross_session_access: None,
             default_prompt_template: None,
             pr_status_enabled: None,
             worktree_guard_enabled: None,
@@ -3052,10 +2772,6 @@ fn the_save_terminal_history_setting_round_trips_on_the_wire() {
             jira_connection: None,
             github_issues_enabled: None,
             jira_base_url: None,
-            desktop_notifications: None,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: None,
         };
         let json = serde_json::to_string(&asked).unwrap();
         match serde_json::from_str::<ClientMsg>(&json).unwrap() {
@@ -3078,37 +2794,6 @@ fn a_grid_frame_carries_its_process_under_postcard() {
     assert_eq!(frame.process, SessionProcess::Primary);
     frame.process = SessionProcess::Shell(ShellInstanceId(3));
     postcard_roundtrip(&frame);
-}
-
-fn plan_usage_settings_set(
-    plan_usage_enabled: Option<bool>,
-    plan_usage_warn_percent: Option<u8>,
-) -> ClientMsg {
-    ClientMsg::SettingsSet {
-        req: 1,
-        scrollback_lines: None,
-        env_include_enabled: None,
-        env_include_script_path: None,
-        env_include_timeout_secs: None,
-        default_ai_cli: None,
-        pi_activity_component: None,
-        save_terminal_history: None,
-        tool_server_enabled: None,
-        cross_session_access: None,
-        default_prompt_template: None,
-        pr_status_enabled: None,
-        worktree_guard_enabled: None,
-        jira_enabled: None,
-        jira_connection: None,
-        github_issues_enabled: None,
-        jira_base_url: None,
-        desktop_notifications: None,
-        notification_kinds: None,
-        long_task_threshold_secs: None,
-        diff_layout: None,
-        plan_usage_enabled,
-        plan_usage_warn_percent,
-    }
 }
 
 fn sample_usage_reading() -> micold_core::sessions::plan_usage::UsageReading {
@@ -3195,25 +2880,6 @@ fn the_plan_usage_settings_round_trip_in_daemon_settings_and_settings_set() {
         };
         json_roundtrip(&pushed);
         postcard_roundtrip(&pushed);
-    }
-    for (enabled, percent) in [(Some(false), Some(65)), (Some(true), None), (None, None)] {
-        let asked = plan_usage_settings_set(enabled, percent);
-        json_roundtrip(&asked);
-        match serde_json::from_str::<ClientMsg>(&serde_json::to_string(&asked).unwrap()).unwrap() {
-            ClientMsg::SettingsSet {
-                jira_enabled: None,
-                jira_connection: None,
-                github_issues_enabled: None,
-                jira_base_url: None,
-                plan_usage_enabled,
-                plan_usage_warn_percent,
-                ..
-            } => {
-                assert_eq!(plan_usage_enabled, enabled);
-                assert_eq!(plan_usage_warn_percent, percent);
-            }
-            other => panic!("expected SettingsSet, got {other:?}"),
-        }
     }
 }
 
@@ -3585,22 +3251,14 @@ fn settings_with_base_urls(
         jira_base_urls,
         plan_usage_enabled: true,
         plan_usage_warn_percent: 80,
-        scrollback_lines: 10_000,
         env_include_enabled: true,
         env_include_script_path: String::new(),
         env_include_timeout_secs: 10,
         default_ai_cli: AiCli::ClaudeCode,
         default_prompt_template: String::new(),
-        pi_activity_component: true,
         save_terminal_history: true,
-        tool_server_enabled: true,
-        cross_session_access: CrossSessionAccess::Auto,
         pr_status_enabled: false,
         worktree_guard_enabled: false,
-        desktop_notifications: true,
-        notification_kinds: NotificationKinds::default(),
-        long_task_threshold_secs: 120,
-        diff_layout: Default::default(),
     }
 }
 
@@ -3652,29 +3310,18 @@ fn a_jira_base_url_change_round_trips_in_settings_set() {
         }),
     ] {
         let set = ClientMsg::SettingsSet {
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
             req: 5,
-            scrollback_lines: None,
             env_include_enabled: None,
             env_include_script_path: None,
             env_include_timeout_secs: None,
-            default_ai_cli: None,
             default_prompt_template: None,
-            pi_activity_component: None,
             save_terminal_history: None,
-            tool_server_enabled: None,
-            cross_session_access: None,
             pr_status_enabled: None,
             worktree_guard_enabled: None,
             jira_enabled: None,
             jira_connection: None,
             github_issues_enabled: None,
             jira_base_url: change.clone().map(Box::new),
-            desktop_notifications: None,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: None,
         };
         json_roundtrip(&set);
         postcard_roundtrip(&set);

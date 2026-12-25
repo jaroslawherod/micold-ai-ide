@@ -413,16 +413,15 @@ async fn the_supervisor_loop_stores_the_sequence_without_being_asked() {
     }
 }
 
-/// U74, U118, A13 (FR-005, FR-008, US1 scenario 13), the service's half: with no window open the
-/// change is counted and granted to nobody; the window opened afterwards learns the sequence in its
-/// `Welcome`, which a client takes as its starting point, and is sent no grant it did not claim.
+/// U74, U118, A13 (FR-005, FR-008, US1 scenario 13), with no window open the change is
+/// counted; the window opened afterwards learns the sequence in its `Welcome`.
 #[tokio::test]
 async fn a_change_with_no_window_open_reaches_the_next_window_only_as_its_starting_sequence() {
     let a = session_id(A);
     let service = Service::with_sessions(&[a]);
     service.finishes_a_turn(a);
 
-    let (mut window, welcome) = attention::connect_with_welcome(&service.state, "next").await;
+    let (_window, welcome) = attention::connect_with_welcome(&service.state, "next").await;
 
     let DaemonMsg::Welcome { catalog, .. } = welcome else {
         unreachable!("connect_with_welcome returns a Welcome");
@@ -431,15 +430,6 @@ async fn a_change_with_no_window_open_reaches_the_next_window_only_as_its_starti
         summary(&catalog, a).attention_seq,
         1,
         "the window opened afterwards is told the sequence the change left"
-    );
-    let unclaimed: Vec<DaemonMsg> = reports(&mut window, true, None)
-        .await
-        .into_iter()
-        .filter(|msg| matches!(msg, DaemonMsg::AttentionGranted { .. }))
-        .collect();
-    assert!(
-        unclaimed.is_empty(),
-        "nothing grants the earlier change to the new window: {unclaimed:?}"
     );
 }
 

@@ -273,7 +273,7 @@ pub enum Operation {
 /// the call names `ai_cli` or `prompt`. A `prompt` alone takes the user's default AI CLI.
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StartSession {
-    /// The session's AI CLI; `None` takes the default from Settings.
+    /// The session's AI CLI; `None` runs Claude Code.
     pub ai_cli: Option<AiCli>,
     /// The session's first input, typed once its CLI is ready.
     pub prompt: Option<String>,
@@ -777,8 +777,7 @@ const TOOLS: &[Tool] = &[
         description: "Read the most recent lines another session of the project showed in its \
             terminal, as plain text: lines (default 200, at most 2000) counts from the end, and \
             truncated says whether older lines exist. Reads the session's AI CLI, not a shell \
-            opened beside it. A session cannot read itself. Refused when the user has turned \
-            \"Let agents read and type into other sessions\" off in Settings.",
+            opened beside it. A session cannot read itself.",
         properties: || {
             json!({
                 "session": {"type": "string", "format": "uuid",
@@ -981,7 +980,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "create_session",
         description: "Create and start a session in a worktree (or \"default\", the project \
-            root) running an AI CLI (default: the user's default from Settings). With prompt, \
+            root) running an AI CLI (default: Claude Code). With prompt, \
             the prompt is typed as the session's first input once its CLI is ready, and the call \
             returns once it is (prompt_delivered: true) or 60 s after the request \
             (prompt_delivered: false). Without a prompt, the user's default prompt template from \

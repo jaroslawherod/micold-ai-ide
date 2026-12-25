@@ -1578,14 +1578,6 @@ where
             ClientMsg::WindowView { focused, in_view } => {
                 state.set_window_view(id, WindowView { focused, in_view })
             }
-            // Not an operation either; it needs no attachment (W1.4–W1.6).
-            ClientMsg::AttentionClaim { session, seq } => state.claim_attention(id, session, seq),
-            // Forwarded to one window, unchecked; no reply and no attachment needed (W3).
-            ClientMsg::SessionReveal {
-                project,
-                session,
-                activation,
-            } => state.reveal_session(id, project, session, activation),
             // #1732 R9: a one-shot read of a structured session's history. It needs no
             // attachment and takes none, so a window holding the project is never displaced; the
             // saved history is read off the connection loop.
@@ -2350,34 +2342,19 @@ where
             }
             ClientMsg::SettingsSet {
                 req,
-                scrollback_lines,
                 env_include_enabled,
                 env_include_script_path,
                 env_include_timeout_secs,
-                default_ai_cli,
                 default_prompt_template,
-                pi_activity_component,
                 save_terminal_history,
-                tool_server_enabled,
-                cross_session_access,
                 pr_status_enabled,
                 worktree_guard_enabled,
                 jira_enabled,
                 jira_connection,
                 github_issues_enabled,
                 jira_base_url,
-                desktop_notifications,
-                notification_kinds,
-                long_task_threshold_secs,
-                diff_layout,
-                plan_usage_enabled,
-                plan_usage_warn_percent,
             } => {
-                let result = match scrollback_lines {
-                    Some(lines) => state.set_scrollback(lines),
-                    None => Ok(()),
-                }
-                .and_then(|()| {
+                let result = {
                     if env_include_enabled.is_none()
                         && env_include_script_path.is_none()
                         && env_include_timeout_secs.is_none()
@@ -2390,29 +2367,13 @@ where
                             env_include_timeout_secs,
                         )
                     }
-                })
-                .and_then(|()| match default_ai_cli {
-                    Some(which) => state.set_default_ai_cli(which),
-                    None => Ok(()),
-                })
+                }
                 .and_then(|()| match default_prompt_template {
                     Some(text) => state.set_default_prompt_template(text),
                     None => Ok(()),
                 })
-                .and_then(|()| match pi_activity_component {
-                    Some(on) => state.set_pi_activity_component(on),
-                    None => Ok(()),
-                })
                 .and_then(|()| match save_terminal_history {
                     Some(on) => state.set_save_terminal_history(on),
-                    None => Ok(()),
-                })
-                .and_then(|()| match tool_server_enabled {
-                    Some(on) => state.set_tool_server_enabled(on),
-                    None => Ok(()),
-                })
-                .and_then(|()| match cross_session_access {
-                    Some(access) => state.set_cross_session_access(access),
                     None => Ok(()),
                 })
                 .and_then(|()| match pr_status_enabled {
@@ -2437,30 +2398,6 @@ where
                 })
                 .and_then(|()| match &jira_base_url {
                     Some(change) => state.set_jira_base_url(change),
-                    None => Ok(()),
-                })
-                .and_then(|()| match desktop_notifications {
-                    Some(on) => state.set_desktop_notifications(on),
-                    None => Ok(()),
-                })
-                .and_then(|()| match notification_kinds {
-                    Some(kinds) => state.set_notification_kinds(kinds),
-                    None => Ok(()),
-                })
-                .and_then(|()| match long_task_threshold_secs {
-                    Some(secs) => state.set_long_task_threshold_secs(secs),
-                    None => Ok(()),
-                })
-                .and_then(|()| match diff_layout {
-                    Some(layout) => state.set_diff_layout(layout),
-                    None => Ok(()),
-                })
-                .and_then(|()| match plan_usage_enabled {
-                    Some(on) => state.set_plan_usage_enabled(on),
-                    None => Ok(()),
-                })
-                .and_then(|()| match plan_usage_warn_percent {
-                    Some(percent) => state.set_plan_usage_warn_percent(percent),
                     None => Ok(()),
                 });
                 match result {

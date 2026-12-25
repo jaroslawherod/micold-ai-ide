@@ -213,19 +213,6 @@ async fn mcp_create_session_starts_each_provider_in_its_worktree() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_settings_default_applies_without_an_override() {
-    let _guard = ENV.lock().await;
-    for (cli, command) in PROVIDERS {
-        let f = Fixture::new().await;
-        f.state.set_default_ai_cli(cli).unwrap();
-        let out = f.create(json!({"worktree": "b"})).await;
-        let id = created(&out);
-        assert_eq!(f.get(id).await["ai_cli"], command);
-        f.started_in(command).await;
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_provider_survives_a_restart_of_the_service() {
     let _guard = ENV.lock().await;
     for (cli, _) in PROVIDERS {

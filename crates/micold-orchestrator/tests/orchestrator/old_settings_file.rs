@@ -153,7 +153,6 @@ async fn a_daemon_keeps_every_remaining_setting_of_its_old_file() {
 
 /// Scenario 5, S3: the first save drops the removed settings.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "green when the settings are gone (T014)"]
 async fn the_first_save_drops_every_removed_setting() {
     let api = Api::start().await;
     let host = Host::on(OLD, &api.orchestrator).await;
@@ -173,7 +172,6 @@ async fn the_first_save_drops_every_removed_setting() {
 
 /// Scenario 2, S2: the fixed values apply, not the stored ones.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "green when the settings are gone (T014)"]
 async fn a_removed_setting_in_the_file_changes_nothing() {
     let api = Api::start().await;
     let _host = Host::on(OLD, &api.orchestrator).await;
@@ -183,7 +181,6 @@ async fn a_removed_setting_in_the_file_changes_nothing() {
 
 /// Scenario 4: a removed setting of the wrong type does not cost the others.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "green when the settings are gone (T014)"]
 async fn a_removed_setting_of_the_wrong_type_is_ignored() {
     let api = Api::start().await;
     let _host = Host::on(WRONG_TYPES, &api.orchestrator).await;

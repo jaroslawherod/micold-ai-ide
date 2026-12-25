@@ -916,52 +916,6 @@ fn a_pi_activity_log_moves_the_badge_through_the_unchanged_machine() {
     session.kill().expect("kill");
 }
 
-#[test]
-fn with_the_component_declined_a_pi_session_is_not_watched_and_reads_unknown() {
-    // Feature 029, T045 (FR-012e, FR-012f). The provider still reports `Extension` — it is pure and
-    // knows nothing of the switch — so the daemon is the one place that declines, and it declines
-    // by not opening a tail. A line in the log is then not evidence the session produced, and the
-    // badge stays `Unknown` rather than moving on something nobody asked to be reported.
-    let home = PiHome::new();
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    let id = SessionId::from_uuid(Uuid::from_u128(SESSION_U128));
-
-    let ActivitySource::Extension { log } =
-        AiCli::Pi
-            .provider()
-            .activity_source(home.path(), project.path(), id.0)
-    else {
-        panic!("the provider reports the same source whatever the switch says");
-    };
-
-    let state = Arc::new(DaemonState::new(catalog_with_session(
-        project.path(),
-        store.path(),
-        AiCli::Pi,
-    )));
-    state
-        .set_pi_activity_component(false)
-        .expect("the switch persists");
-    let session = register_cat(&state, id);
-    state.open_event_log_tail(id);
-
-    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
-    std::fs::write(
-        &log,
-        "{\"type\":\"turn_start\",\"at\":\"2026-09-13T10:00:00.000Z\"}\n",
-    )
-    .unwrap();
-    std::thread::sleep(Duration::from_millis(750));
-    assert_eq!(
-        summary_of(&state, id).activity,
-        ActivitySignal::Unknown,
-        "no tail was opened, so nothing moved the badge"
-    );
-
-    session.kill().expect("kill");
-}
-
 /// One supervisor tick, as far as a session's name goes: drain the terminal signals, record the
 /// names they carried, and look again for the names of sessions that gave a reason to.
 fn tick(state: &DaemonState) {

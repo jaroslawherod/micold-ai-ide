@@ -18,7 +18,6 @@ use micold_core::platform::protocol::messages::{
     CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, SessionSummary,
 };
 use micold_core::platform::settings::JsonFileSettingsStore;
-use micold_core::sessions::attention::NotificationKind;
 use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
@@ -114,14 +113,6 @@ impl Service {
         }
     }
 
-    /// A service holding `sessions`, each backed by an idle process, whose long-task threshold is
-    /// `threshold` rather than the zero [`state_on`] sets.
-    pub fn with_threshold(sessions: &[(SessionId, AiCli)], threshold: Duration) -> Self {
-        let service = Self::with_sessions_of(sessions);
-        service.state.set_long_task_threshold(threshold);
-        service
-    }
-
     /// Feed one activity event, pushing the catalog when it changed something.
     pub fn note(&self, session: SessionId, event: ActivityEvent) {
         if self.state.note_activity(session, event) {
@@ -172,9 +163,7 @@ impl Service {
 /// about the claim and unread rules of 039, which grant only an event whose kind notifies, and
 /// **Turn finished** is off by default.
 pub fn state_on(store: &Path) -> DaemonState {
-    let state = DaemonState::new(catalog_on(store));
-    state.set_long_task_threshold(std::time::Duration::ZERO);
-    state
+    DaemonState::new(catalog_on(store))
 }
 
 /// The catalog the service loads from `store`: what a start of the service on that directory reads.
@@ -277,40 +266,6 @@ pub async fn next_frame(window: &mut Window) -> Option<Frame<DaemonMsg>> {
 
 /// How a ping is told apart from other traffic in [`claims`].
 const NONCE: u64 = 0x613;
-
-/// Send the claim, then a `Ping`, and return every control message sent before the `Pong`.
-pub async fn claims(window: &mut Window, session: SessionId, seq: u64) -> Vec<DaemonMsg> {
-    window
-        .send(Frame::Control(ClientMsg::AttentionClaim { session, seq }))
-        .await
-        .expect("the claim is sent");
-    window
-        .send(Frame::Control(ClientMsg::Ping { nonce: NONCE }))
-        .await
-        .expect("the ping is sent");
-    let mut before_the_pong = Vec::new();
-    loop {
-        match next_frame(window).await {
-            Some(Frame::Control(DaemonMsg::Pong { nonce })) if nonce == NONCE => {
-                return before_the_pong;
-            }
-            Some(Frame::Control(DaemonMsg::CatalogChanged { .. })) => {}
-            Some(Frame::Control(msg)) => before_the_pong.push(msg),
-            Some(Frame::Grid(_) | Frame::Routed(_)) => {}
-            None => panic!("the service closed the connection of a window that claimed"),
-        }
-    }
-}
-
-/// Every grant in `msgs`, with its kind.
-pub fn kinds(msgs: &[DaemonMsg]) -> Vec<(SessionId, u64, NotificationKind)> {
-    msgs.iter()
-        .filter_map(|m| match m {
-            DaemonMsg::AttentionGranted { session, seq, kind } => Some((*session, *seq, *kind)),
-            _ => None,
-        })
-        .collect()
-}
 
 /// Everything the service has sent `window` up to now: the window pings, and reads to the pong.
 pub async fn received(window: &mut Window) -> Vec<DaemonMsg> {

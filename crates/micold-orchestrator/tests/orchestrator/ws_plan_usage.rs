@@ -99,25 +99,6 @@ async fn the_held_reading_is_relayed_with_its_headline_and_threshold() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn nothing_is_relayed_while_plan_usage_is_off() {
-    let dir = tempfile::tempdir().unwrap();
-    let api = Api::start().await;
-    let _daemon = api
-        .daemon_with("d1", catalog(dir.path(), vec![]), |state: &DaemonState| {
-            report(state, vec![window("five_hour", 420, Some(now() + 3600))]);
-            state.set_plan_usage_enabled(false).unwrap();
-        })
-        .await;
-    let mut ws = api.client().await;
-
-    let reply = ws
-        .ask(json!({"id":1,"type":"get_plan_usage","daemon":"d1"}))
-        .await;
-    assert_eq!(reply["type"], "plan_usage", "{reply}");
-    assert!(reply.get("usage").is_none(), "{reply}");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_is_not_listed_is_refused() {
     let api = Api::start().await;
     let mut ws = api.client().await;

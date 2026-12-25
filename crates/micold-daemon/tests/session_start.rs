@@ -1905,9 +1905,6 @@ fn a_cli_only_on_the_env_include_path_starts_rather_than_being_reported_missing(
         .save(&Settings {
             env_include_enabled: true,
             env_include_script_path: script_path.to_string_lossy().into_owned(),
-            // No activity component: this is about finding the CLI, and the component would be
-            // materialised under the real data directory.
-            pi_activity_component: false,
             save_terminal_history: false,
             ..Settings::default()
         })
@@ -1967,8 +1964,6 @@ fn a_restart_after_the_script_is_fixed_sources_it_again_and_starts() {
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     let settings = Settings {
-        // No activity component: it would be materialised under the real data directory.
-        pi_activity_component: false,
         save_terminal_history: false,
         ..include_settings(store.path(), &SCRIPT_FAILS)
     };

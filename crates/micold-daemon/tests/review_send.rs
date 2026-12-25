@@ -695,7 +695,11 @@ async fn us3_s1_with_no_session_running_one_starts_and_its_first_input_is_the_pr
         .state
         .session_cwd_and_cli(new)
         .expect("the session is kept");
-    assert_eq!(cli, s.state.default_ai_cli(), "the default AI CLI (FR-016)");
+    assert_eq!(
+        cli,
+        micold_daemon::platform::catalog::DEFAULT_AI_CLI,
+        "the default AI CLI (FR-016)"
+    );
     assert_eq!(
         cwd.file_name().and_then(|name| name.to_str()),
         Some("wt"),

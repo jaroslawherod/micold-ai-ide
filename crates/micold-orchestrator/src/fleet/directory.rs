@@ -3363,28 +3363,17 @@ impl InProcess {
         }
         let set = ClientMsg::SettingsSet {
             req: REQ,
-            scrollback_lines: None,
             env_include_enabled: None,
             env_include_script_path: None,
             env_include_timeout_secs: None,
-            default_ai_cli: None,
             default_prompt_template: None,
-            pi_activity_component: None,
             save_terminal_history: None,
-            tool_server_enabled: None,
-            cross_session_access: None,
             pr_status_enabled: None,
             worktree_guard_enabled: None,
             jira_enabled: None,
             jira_connection: connection_change,
             github_issues_enabled: None,
             jira_base_url: base_url_change,
-            desktop_notifications: None,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: None,
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
         };
         Self::operation(conversation, &set, LIST_DEADLINE).await?;
         Ok(())
@@ -4228,28 +4217,17 @@ impl InProcess {
         let (mut conversation, _) = self.welcome(daemon).await?;
         let set = ClientMsg::SettingsSet {
             req: REQ,
-            scrollback_lines: None,
             env_include_enabled: change.env_include_enabled,
             env_include_script_path: change.env_include_script_path.clone(),
             env_include_timeout_secs: change.env_include_timeout_secs,
-            default_ai_cli: None,
             default_prompt_template: change.default_prompt_template.clone(),
-            pi_activity_component: None,
             save_terminal_history: change.save_terminal_history,
-            tool_server_enabled: None,
-            cross_session_access: None,
             pr_status_enabled: change.pull_requests,
             worktree_guard_enabled: change.worktree_guard,
             jira_enabled: change.jira,
             jira_connection: None,
             github_issues_enabled: change.github_issues,
             jira_base_url: None,
-            desktop_notifications: None,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: None,
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
         };
         Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
         drop(conversation);
