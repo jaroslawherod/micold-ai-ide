@@ -13,8 +13,10 @@ import { shownChoice } from "./child";
 
 export function CoordinatorModels({ coordinator: c }: { coordinator: CoordinatorView }) {
   const t = useT();
-  const running = c.runtime.state === "running";
-  const session = useSnapshot((s) => (running ? s.snapshot?.sessions.find((x) => x.id === c.runtime.session) : undefined));
+  const listed = useSnapshot((s) => (c.runtime.state === "running" ? s.snapshot?.sessions.find((x) => x.id === c.runtime.session) : undefined));
+  // The runtime of a coordinator with no pod of its own stays "running" when its session ends.
+  const running = c.runtime.state === "running" && listed?.state !== "stopped";
+  const session = running ? listed : undefined;
   const defaults = useSnapshot((s) => s.snapshot?.defaultModels);
   const own = shownChoice(session, running ? undefined : c.choices);
   const model = running ? modelLabel(t, own.model) : choiceLabel(t, own.model, defaults?.coordinator);

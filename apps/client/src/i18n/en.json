@@ -928,7 +928,7 @@
   "settings.defaultModels.description": "A change applies to sessions started afterwards. A model chosen for a coordinator, for its workers or for one worker is used instead.",
   "settings.defaultModels.coordinators": "Coordinators: {model}",
   "settings.defaultModels.workers": "Workers: {model}",
-  "settings.defaultModels.failed": "The default model was not saved. {reason}",
+  "settings.defaultModels.failed": "The default model was not saved. {reason} Pick it again.",
   "settings.account.signedInAs": "Signed in as {name}",
   "settings.account.unknown": "Signed in",
   "settings.theme.label": "Theme",

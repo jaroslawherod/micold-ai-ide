@@ -928,7 +928,7 @@
   "settings.defaultModels.description": "Zmiana dotyczy sesji uruchomionych później. Model wybrany dla koordynatora, jego pracowników lub jednego pracownika ma pierwszeństwo.",
   "settings.defaultModels.coordinators": "Koordynatorzy: {model}",
   "settings.defaultModels.workers": "Pracownicy: {model}",
-  "settings.defaultModels.failed": "Model domyślny nie został zapisany. {reason}",
+  "settings.defaultModels.failed": "Model domyślny nie został zapisany. {reason} Wybierz go ponownie.",
   "settings.account.signedInAs": "Zalogowano jako {name}",
   "settings.account.unknown": "Zalogowano",
   "settings.theme.label": "Motyw",

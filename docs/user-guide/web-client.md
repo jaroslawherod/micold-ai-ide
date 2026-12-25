@@ -935,7 +935,7 @@ for example `/settings?section=tokens`), so you can bookmark a section; opening 
 section.
 
 The page is one scrolling column of cards. Each of its sections (Account, Appearance, Projects,
-Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
+Coordinators, Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
 of its own with a title and an outline, so you see where one ends and the next starts. A screen
 reader lists every card as a named region, and Tab moves through them in the order you see them.
 The section index stays in place while the cards scroll: on a wide window it is a column beside

@@ -70,6 +70,20 @@ describe("the models the desk's header names", () => {
     expect(own()).toHaveTextContent("Coordinator: model Default (Haiku), effort Default");
   });
 
+  it("are what the next start uses once the session is stopped, though the runtime still says running", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.setDefaultModel("coordinator", "opus");
+    const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
+    await mock.api.orchestrator.startCoordinatorSession(id);
+    await view(mock, id);
+    await defaults(mock, "haiku", null);
+    expect(own()).toHaveTextContent("Coordinator: model Opus, effort Default");
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const session = snap.sessions.find((s) => s.id === snap.coordinators!.find((c) => c.id === id)!.runtime.session)!;
+    await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...session, state: "stopped" } } }));
+    expect(own()).toHaveTextContent("Coordinator: model Default (Haiku), effort Default");
+  });
+
   it("are plain Default for a session that runs on the AI CLI's own, or is not listed yet", async () => {
     const mock = createMockApi();
     const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
