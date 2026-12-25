@@ -50,7 +50,7 @@ covers those fixes, not the behaviours as first built.
 
 Since `cf8037a`, the feature's own commits are `8123162` (dialog on a short window, T043 to T045) and `b8b3fe7`
 (failed read stays in view). Each has its test and source in one commit. `8123162` records T043 to T045 seen red
-with their mutants; no red is recorded for the two dialog fixes. Both merges of `origin/main` (`a22faa0`,
+with their mutants; no commit message records a red for the two dialog fixes; the ledger does (M2 gates and reviews). Both merges of `origin/main` (`a22faa0`,
 `4e98fd6`) have no conflict hunks, and the two feature commits only add assertions.
 
 Existing tests (at `cf8037a`): no removed or loosened assertion found that the specification does not explain
@@ -103,7 +103,7 @@ Out of scope, moved to #2968 by the user (D33): FR-028, FR-029, FR-030, SC-008.
 
 ## What was not audited
 
-- No `cargo test --workspace`. Only the `micold-orchestrator` targets `orchestrator` and `hold_and_first` ran, on
+- No `cargo test --workspace`. Besides the client board jest suite, only the `micold-orchestrator` targets `orchestrator` and `hold_and_first` ran, on
   SQLite and PostgreSQL. The one failure, `store_slow::a_save_lost_with_the_database_is_reported_on_stderr_without_the_password`,
   needs a password in the test URL and the audit's server used `trust`. Core, daemon, protocol and shell suites did
   not run.
