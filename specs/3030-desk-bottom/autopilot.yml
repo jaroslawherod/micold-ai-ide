@@ -120,6 +120,8 @@ reviews:
   - review: Review tasks
     round: 1
     scope: design
+    snapshot: "2f1338dd778f6ff7176d741c568f32f03daccf8a:5bb983177d62580e71618f36aa199a5a4368b9f7"
+    head: 5bb983177d62580e71618f36aa199a5a4368b9f7
     verdict: "pending: to be dispatched by the orchestrator"
 declined: []
 handover: None.
