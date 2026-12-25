@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-jx8pz5
 started: 2026-12-24
-phase: milestones
-next_step: "M2, the close-out fixes, is committed and not pushed. Next: a new close unit (handover)."
+phase: done
+next_step: handoff
 prs:
   - pr: 2969
     purpose: design
@@ -509,9 +509,14 @@ reviews:
     head: 45e02b86adab8daee8976d25497bcc3154cb009c
     verdict: "CLEAN: F1 to F3 MINOR, documents only, all fixed in the close unit; F1 (D44 wording) also kept as a follow-up"
 declined: []
-handover: "Close-out fixes done on claude/project-thread-jx8pz5 (origin/main 168355d merged in), not pushed, no PR. ui-review F1 to F3 fixed and CLEAN in rounds 2 and 3; T043 to T045 each seen red with its mutant. Review B (conformance) of M2 was not run: the unit had no tool to start a subagent. Next, the close unit: run review B on origin/main...HEAD, re-run speckit-tdd-verify, whose verification.md still says FAIL for cf8037a (findings 5 to 8 MED are open and have no task; finding 4 cannot be repaired afterwards), set the spec Status to Closed, a fresh subagent reviews the close diff, close PR. This cloud session has no mise and no gh GraphQL: branch-start.sh answers UNKNOWN for a merged PR, so check git log origin/main. Playwright: the installed Chromium is older than the one the package wants, so use a config with launchOptions.executablePath /opt/pw-browsers/chromium. PostgreSQL: initdb in a new directory under /tmp as user postgres with -A trust, set MICOLD_TEST_POSTGRES_URL. CARGO_INCREMENTAL=0."
+handover: None.
 escalation: None.
 followups:
+  - "TDD audit MED 5: no test asserts the audit entry task.first_removed (FR-024)"
+  - "TDD audit MED 6: no test reads a coordinator's briefing with a held or first task (FR-022)"
+  - "TDD audit MED 7: hold_and_first.rs uses fixed 12 s sleeps for 'nothing starts it'"
+  - "TDD audit MED 8: run-first E4 requires both kept_for_first and no_capacity to be seen, which depends on timing"
+  - "TDD audit 4: the behaviours are TEST_AFTER in history, so the verdict stays FAIL; not repairable afterwards"
   - "D44: below about 320 px of window height, on a failed read of the run-first dialog, the banner and the action row overlap; the retry may be hidden (buttons paint over the banner)"
   - "AppDialog has no height bound of its own: on a very short window (under about 320 px, or 400% zoom) a dialog can outgrow it, RunFirstDialog with a failed read among them. Bound it in AppDialog, for every dialog"
   - "Review round 2 F1 (MINOR): queue_store.rs link_unit stores no hold_note for a task resumed before its link; if stopped and the machine fills between tick and look, it keeps its slot with machine_wait instead of giving both back"
