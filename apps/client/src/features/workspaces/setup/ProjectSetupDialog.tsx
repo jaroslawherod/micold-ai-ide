@@ -2,14 +2,8 @@
 // run state, Run and Stop, and the live output of its latest run. A failed run says so where the
 // worktree is listed.
 import React, { useEffect, useState } from "react";
-import { ScrollView, View } from "react-native";
-import {
-  Button,
-  Dialog,
-  Text,
-  TextInput,
-  useTheme,
-} from "react-native-paper";
+import { View } from "react-native";
+import { useTheme } from "react-native-paper";
 import {
   ApiError,
   type Location,
@@ -17,11 +11,13 @@ import {
   type SetupRunState,
 } from "@micold/protocol";
 import { ApiProvider, useApi } from "../../../platform/api/ApiProvider";
-import { AppDialog } from "../../../ui/AppDialog";
+import { AppButton } from "../../../ui/AppButton";
+import { AppDialog, AppDialogScroll } from "../../../ui/AppDialog";
+import { AppText } from "../../../ui/AppText";
+import { AppTextField } from "../../../ui/AppTextField";
 import { IntlProvider, useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
-import { monoFamily } from "../../../platform/fonts";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing } from "../../../theme/tokens.generated";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { locationTitle } from "../worktreeLabel";
 import { useRequest } from "../../../platform/api/useRequest";
@@ -75,90 +71,66 @@ export function ProjectSetupDialog({
     );
   const unchanged = draft.trim() === (saved ?? "");
   return (
-    <AppDialog visible onDismiss={onDismiss} testID="project-setup-dialog" style={{ maxWidth: 640 }}>
-      <Dialog.Title>
-        {t("setup.title", { project: project.name })}
-      </Dialog.Title>
-      <Dialog.ScrollArea>
+    <AppDialog
+      size="large"
+      visible
+      onDismiss={onDismiss}
+      title={t("setup.title", { project: project.name })}
+      testID="project-setup-dialog"
+      actions={<AppButton testID="project-setup-close" label={t("common.close")} onPress={onDismiss} />}
+    >
+      <AppDialogScroll maxHeight={420}>
         {/* A dialog renders in the Paper portal, outside the app's providers: give the sections theirs again. */}
         <IntlProvider>
           <ApiProvider api={api}>
-            <ScrollView>
-              <View style={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
-                <Text variant="bodySmall">{t("setup.hint")}</Text>
-                <TextInput
-                  label={t("setup.command")}
-                  accessibilityLabel={t("setup.command")}
-                  value={draft}
-                  onChangeText={setDraft}
-                  multiline
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  disabled={busy || saved === undefined}
-                  style={{ fontFamily: monoFamily }}
-                />
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.sm,
-                  }}
-                >
-                  <Text variant="labelSmall" style={{ flex: 1 }}>
-                    {saved === undefined
-                      ? ""
-                      : t(saved ? "setup.saved" : "setup.none")}
-                  </Text>
-                  <Button
-                    compact
-                    disabled={busy || saved === undefined || unchanged}
-                    onPress={() => store(draft)}
-                    accessibilityLabel={t("setup.save")}
-                  >
-                    {t("settings.save")}
-                  </Button>
-                  <Button
-                    compact
-                    disabled={busy || !saved}
-                    onPress={() => store(null)}
-                    accessibilityLabel={t("setup.clear")}
-                  >
-                    {t("setup.clearAction")}
-                  </Button>
-                </View>
-                {loadFailure ? (
-                  <Text accessibilityRole="alert" variant="bodySmall">
-                    {t("settings.loadFailed", { reason: t(loadFailure) })}
-                  </Text>
-                ) : null}
-                {failure ? (
-                  <Text accessibilityRole="alert" variant="bodySmall">
-                    {t(failure)}
-                  </Text>
-                ) : null}
-                {locations.map((location) => (
-                  <SetupLocation
-                    key={location.id}
-                    project={project}
-                    location={location}
-                    hasCommand={!!saved}
-                  />
-                ))}
+            <AppText role="caption">{t("setup.hint")}</AppText>
+            <AppTextField
+              label={t("setup.command")}
+              mono
+              value={draft}
+              onChangeText={setDraft}
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
+              disabled={busy || saved === undefined}
+            />
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.sm,
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <AppText role="caption" tone="muted">
+                  {saved === undefined ? "" : t(saved ? "setup.saved" : "setup.none")}
+                </AppText>
               </View>
-            </ScrollView>
+              <AppButton compact label={t("settings.save")} accessibilityLabel={t("setup.save")} disabled={busy || saved === undefined || unchanged} onPress={() => store(draft)} />
+              <AppButton compact label={t("setup.clearAction")} accessibilityLabel={t("setup.clear")} disabled={busy || !saved} onPress={() => store(null)} />
+            </View>
+            {loadFailure ? (
+              <AppText role="caption" tone="danger" accessibilityRole="alert">
+                {t("settings.loadFailed", { reason: t(loadFailure) })}
+              </AppText>
+            ) : null}
+            {failure ? (
+              <AppText role="caption" tone="danger" accessibilityRole="alert">
+                {t(failure)}
+              </AppText>
+            ) : null}
+            {locations.map((location) => (
+              <SetupLocation
+                key={location.id}
+                project={project}
+                location={location}
+                hasCommand={!!saved}
+              />
+            ))}
           </ApiProvider>
         </IntlProvider>
-      </Dialog.ScrollArea>
-      <Dialog.Actions>
-        <Button
-          testID="project-setup-close"
-          onPress={onDismiss}
-          accessibilityLabel={t("common.close")}
-        >
-          {t("common.close")}
-        </Button>
-      </Dialog.Actions>
-      </AppDialog>
+      </AppDialogScroll>
+    </AppDialog>
   );
 }
 
@@ -197,27 +169,15 @@ function SetupLocation({
           flexWrap: "wrap",
         }}
       >
-        <Text
-          variant="bodyMedium"
-          numberOfLines={1}
-          style={{ flex: 1, minWidth: 0 }}
-        >
-          {title}
-        </Text>
-        <Text
-          testID={`setup-state-${location.id}`}
-          variant="labelSmall"
-          style={{
-            color:
-              state === "failed"
-                ? theme.colors.error
-                : theme.colors.onSurfaceVariant,
-          }}
-        >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText numberOfLines={1}>{title}</AppText>
+        </View>
+        <AppText testID={`setup-state-${location.id}`} role="caption" tone={state === "failed" ? "danger" : "muted"}>
           {state ? t(STATE_LABEL[state]) : t("setup.state.none")}
-        </Text>
-        <Button
+        </AppText>
+        <AppButton
           compact
+          label={t("setup.run")}
           disabled={busy || !live || !hasCommand || running}
           onPress={() =>
             run(
@@ -226,11 +186,10 @@ function SetupLocation({
             )
           }
           accessibilityLabel={t("setup.run.label", values)}
-        >
-          {t("setup.run")}
-        </Button>
-        <Button
+        />
+        <AppButton
           compact
+          label={t("setup.stop")}
           disabled={busy || !live || !running}
           onPress={() =>
             run(
@@ -239,45 +198,38 @@ function SetupLocation({
             )
           }
           accessibilityLabel={t("setup.stop.label", values)}
-        >
-          {t("setup.stop")}
-        </Button>
-        <Button
+        />
+        <AppButton
           compact
+          label={t(shown ? "setup.output.hide" : "setup.output.show")}
           onPress={() => setShown((s) => !s)}
           accessibilityLabel={t(
             shown ? "setup.output.hideLabel" : "setup.output.showLabel",
             values,
           )}
-        >
-          {t(shown ? "setup.output.hide" : "setup.output.show")}
-        </Button>
+        />
       </View>
       {state === "failed" ? (
-        <Text
-          accessibilityRole="alert"
-          variant="bodySmall"
-          style={{ color: theme.colors.error }}
-        >
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("setup.failed", values)}
-        </Text>
+        </AppText>
       ) : null}
       {view.connection === "disconnected" ? (
-        <Text variant="bodySmall">{t("setup.lost")}</Text>
+        <AppText role="caption">{t("setup.lost")}</AppText>
       ) : null}
       {view.connection === "refused" ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(
             view.refused
               ? errorKeyOf(new ApiError(view.refused.code, view.refused.reason))
               : "error.internal",
           )}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
       {shown ? (
         <View
@@ -286,24 +238,19 @@ function SetupLocation({
           style={{
             backgroundColor: theme.colors.surfaceVariant,
             padding: spacing.sm,
-            borderRadius: 4,
+            borderRadius: shape.small,
           }}
         >
           {view.dropped ? (
-            <Text variant="labelSmall">{t("setup.output.dropped")}</Text>
+            <AppText role="caption" tone="muted">{t("setup.output.dropped")}</AppText>
           ) : null}
           {view.lines.length === 0 ? (
-            <Text variant="bodySmall">{t("setup.output.empty")}</Text>
+            <AppText role="caption">{t("setup.output.empty")}</AppText>
           ) : null}
           {view.lines.map((line, i) => (
-            <Text
-              key={view.first + i}
-              variant="bodySmall"
-              selectable
-              style={{ fontFamily: monoFamily }}
-            >
+            <AppText key={view.first + i} role="code" selectable>
               {line}
-            </Text>
+            </AppText>
           ))}
         </View>
       ) : null}

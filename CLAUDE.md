@@ -96,9 +96,6 @@ whose use is not obvious from that:
   test run to CI. See `docs/development/shared-build.md`.
 - `mise run test-core` — test only the render-free core (`cargo test -p micold-core
   --all-targets`); no GUI, so it is much faster for logic-only changes.
-- `mise run image` — build the `:dev` sandbox image from the working tree; `mise run test-sandbox`
-  then runs the real-runtime basic-image tests against it (release, one at a time). Those
-  tests are off by default, so `mise run test` does not need a container runtime installed.
 - `mise run duplication` — fail when code duplication passes its budget (jscpd, similarity-rs); not
   in the gate. See `docs/development/duplication.md`.
 

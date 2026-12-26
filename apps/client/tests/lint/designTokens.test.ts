@@ -83,13 +83,13 @@ describe("raw colours and Paper imports", () => {
     const hits = lint(`export const s = { color: "#ff0000" };`, FEATURE).filter((m) => m.ruleId === "no-restricted-syntax");
     expect(hits).toHaveLength(1);
   });
-  it("Paper Button outside the kit fails", () => {
-    const src = `import { Button } from "react-native-paper"; export const A = Button;`;
+  it.each(["Button", "Dialog", "Menu", "Searchbar"])("Paper %s outside the kit fails", (name) => {
+    const src = `import { ${name} } from "react-native-paper"; export const A = ${name};`;
     expect(rule("no-restricted-imports", src)).toHaveLength(1);
   });
   it("Paper Button inside the kit and non-restricted Paper imports pass", () => {
     expect(rule("no-restricted-imports", `import { Button } from "react-native-paper"; export const A = Button;`, KIT)).toEqual([]);
-    expect(rule("no-restricted-imports", `import { Menu } from "react-native-paper"; export const A = Menu;`)).toEqual([]);
+    expect(rule("no-restricted-imports", `import { Divider } from "react-native-paper"; export const A = Divider;`)).toEqual([]);
   });
 });
 

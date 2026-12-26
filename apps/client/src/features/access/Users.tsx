@@ -91,6 +91,7 @@ function UserList({ users, reload }: { users: UserSummary[]; reload(): void }) {
           title={t("users.remove.title")}
           body={t("users.remove.body", { name: removing.name })}
           confirmLabel={t("common.remove")}
+          destructive
           cancelLabel={t("common.cancel")}
           busy={busy}
           failure={failure ? t(failure) : null}

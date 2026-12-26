@@ -285,7 +285,7 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     it("draws with shape.large and spacing.lg padding, and a titleLarge title", async () => {
       await show(<AppDialog visible onDismiss={jest.fn()} title="Title" testID="dlg"><AppText>body</AppText></AppDialog>, scheme);
       expect(styleOf(screen.getByText("Title"), "borderRadius")).toBe(shape.large);
-      expect(styleOf(screen.getByText("Title"), "paddingHorizontal")).toBe(spacing.lg);
+      expect(styleOf(screen.getByText("Title"), "padding")).toBe(spacing.lg);
       expect(flat(screen.getByText("Title")).fontSize).toBe(typeScale.titleLarge.size);
     });
   });
