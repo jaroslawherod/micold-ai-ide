@@ -1415,7 +1415,7 @@ pub(super) fn start_failed(tokens: &TokenService, row: &WorkerRecord, cause: &st
 }
 
 /// What `row` says of its last failure, for a coordinator.
-fn cause_text(row: &WorkerRecord) -> String {
+pub(super) fn cause_text(row: &WorkerRecord) -> String {
     let cause = row.cause.as_deref().and_then(WorkerCause::parse);
     let words = match cause {
         Some(WorkerCause::NotOnline) => "its pod was not ready in time",

@@ -70,25 +70,24 @@ impl SqlWorkerEvidenceStore {
     /// The newest confirmed change of each setting of `project`.
     pub fn last_changes(&self, project: &str) -> Result<LastChanges, StoreError> {
         self.db.run(async {
-            // A later row replaces an earlier one in the map.
-            sqlx::query(
+            let rows = sqlx::query(
                 "SELECT setting, id, new_value, new_above_limit FROM worker_changes \
                  WHERE tenant_id = $1 AND project = $2 ORDER BY at, id",
             )
             .bind(self.tenant())
             .bind(project.to_owned())
             .fetch_all(self.db.pool())
-            .await?
-            .iter()
-            .map(|row| {
-                let change = LastChange {
-                    id: row.try_get("id")?,
-                    value: row.try_get("new_value")?,
-                    above_limit: row.try_get("new_above_limit")?,
-                };
-                Ok((row.try_get("setting")?, change))
-            })
-            .collect()
+            .await?;
+            let mut all = LastChanges::new();
+            for row in &rows {
+                // A later row replaces an earlier one, but for the values.
+                let last = all.entry(row.try_get("setting")?).or_default();
+                last.id = row.try_get("id")?;
+                last.value = row.try_get("new_value")?;
+                last.above_limit = row.try_get("new_above_limit")?;
+                last.wrote.extend(last.value.clone());
+            }
+            Ok(all)
         })
     }
 

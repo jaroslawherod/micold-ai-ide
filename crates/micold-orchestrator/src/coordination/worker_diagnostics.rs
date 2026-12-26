@@ -8,10 +8,10 @@ use std::time::Duration;
 use micold_core::coordination::unit::StoredUnit;
 use micold_core::coordination::worker_pod::{WorkerCause, WorkerRecord, WorkerState};
 use micold_core::coordination::worker_settings_view::{
-    in_session, name, size, untold, Project, Setting, SettingView,
+    in_session, name, size, untold, Project, Setting, SettingView, UNKNOWN,
 };
 use micold_core::coordination::worker_tuning::{
-    cpu_of, cpu_value, memory_of, memory_value, EvidenceKind, EvidenceRecord, Health,
+    cpu_of, cpu_value, memory_of, memory_value, EvidenceKind, EvidenceRecord, Health, WorkerFailure,
 };
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::worker_settings::{effective_cpu, effective_memory};
@@ -28,7 +28,7 @@ use super::coordinator_calls::{
 };
 use super::worker_evidence::absence_from;
 use super::worker_evidence_store::LastChanges;
-use super::worker_pods::WorkerPods;
+use super::worker_pods::{cause_text, WorkerPods};
 use crate::fleet::directory::LinkDirectory;
 use crate::platform::runtime::Shared;
 use crate::trackers::tokens::TokenService;
@@ -43,8 +43,6 @@ const EVIDENCE: usize = 50;
 /// How long the cluster may take for an answer; what it did not say then is unknown.
 const READ_LIMIT: Duration = Duration::from_secs(3);
 
-/// Never measured, or not readable now.
-const UNKNOWN: &str = "unknown";
 /// Nobody can tell it in this installation, or of a worker without a pod of its own.
 const UNAVAILABLE: &str = "unavailable";
 
@@ -186,8 +184,10 @@ fn known(
     coordinator: &str,
     named: &str,
 ) -> Result<Known, CoordinatorCallError> {
+    let row = super::worker_calls::named(tokens, rows, coordinator, named)?;
+    // After the row: one that starts and has no unit in between would be a start that failed.
     let units = tokens.units.units().map_err(internal)?;
-    if let Some(row) = super::worker_calls::named(tokens, rows, coordinator, named)? {
+    if let Some(row) = row {
         let health = tokens.worker_evidence.health(&row.unit);
         let health = health.map_err(internal)?.ok_or(CallRefusal::NotFound)?;
         let changes = tokens.worker_evidence.last_changes(&row.project);
@@ -316,8 +316,10 @@ fn running(
     status: Option<&DaemonInstanceStatus>,
     health: &Health,
 ) -> (Option<String>, Option<String>) {
+    let unknown = || Some(UNKNOWN.to_owned());
     if let Some(applied) = status.and_then(|status| status.applied.as_ref()) {
-        return (memory_of(&applied.memory), cpu_of(&applied.cpu));
+        let (memory, cpu) = (memory_of(&applied.memory), cpu_of(&applied.cpu));
+        return (memory.or_else(unknown), cpu.or_else(unknown));
     }
     if row.is_none_or(|row| row.state == WorkerState::Starting) {
         return (None, None);
@@ -325,7 +327,6 @@ fn running(
     let measured = &health.measurements;
     let memory = measured.memory_limit_mib.map(memory_value);
     let cpu = measured.measured.cpu_limit_milli.map(cpu_value);
-    let unknown = || Some(UNKNOWN.to_owned());
     (memory.or_else(unknown), cpu.or_else(unknown))
 }
 
@@ -341,22 +342,10 @@ fn last_failure(row: &WorkerRecord, health: &Health) -> Option<Value> {
             return Some(json!({ "reason": kind, "cause": cause, "at": since }));
         }
     }
-    // Of an attempt whose own cause, a clone's for example, is in no report of its pod.
-    let attempt = row.attempts.checked_sub(1);
-    let of_start = (row.state == WorkerState::Starting && row.cause.is_some())
-        .then_some(attempt)
-        .flatten()
-        .filter(|attempt| known.is_none_or(|failure| failure.attempt != *attempt));
-    if of_start.is_some() {
-        let kind = match row.cause.as_deref().and_then(WorkerCause::parse) {
-            Some(WorkerCause::NoPlace | WorkerCause::NoNode | WorkerCause::Quota) => {
-                EvidenceKind::NoRoom
-            }
-            _ => EvidenceKind::CouldNotStart,
-        };
+    if let Some(kind) = of_start(row, known) {
         return Some(json!({
             "reason": kind.as_str(),
-            "cause": row.cause_detail,
+            "cause": cause_text(row),
             "at": UNKNOWN,
         }));
     }
@@ -370,6 +359,47 @@ fn last_failure(row: &WorkerRecord, health: &Health) -> Option<Value> {
         said["exit_code"] = code.into();
     }
     Some(said)
+}
+
+/// What the cause in `row` is, when it is of a start and later than the `known` failure: of an
+/// attempt after that one, or of the clone in the pod that came up in the end.
+fn of_start(row: &WorkerRecord, known: Option<&WorkerFailure>) -> Option<EvidenceKind> {
+    use WorkerCause as C;
+    let ended = row.state == WorkerState::Releasing && row.running_since.is_none();
+    if row.state != WorkerState::Starting && !ended {
+        return None;
+    }
+    let cause = WorkerCause::parse(row.cause.as_deref()?)?;
+    let kind = match cause {
+        C::NoPlace | C::NoNode | C::Quota => EvidenceKind::NoRoom,
+        _ => EvidenceKind::CouldNotStart,
+    };
+    let of_clone = matches!(
+        cause,
+        C::CloneBrokenOff | C::CloneTimeout | C::CloneRefused | C::RepositoryEmpty
+    );
+    // A wait and what ends a start at once count no attempt.
+    let uncounted = matches!(
+        cause,
+        C::NoPlace
+            | C::NoNode
+            | C::Quota
+            | C::ListenerNotRunning
+            | C::CloneRefused
+            | C::RepositoryEmpty
+            | C::NoTemplate
+            | C::RetentionKeep
+    );
+    let attempt = row.attempts.saturating_sub(u32::from(!uncounted));
+    let is_later = known.is_none_or(|known| {
+        let of_pod = matches!(
+            known.kind,
+            EvidenceKind::NoRoom | EvidenceKind::CouldNotStart
+        );
+        known.attempt < attempt
+            || known.attempt == attempt && of_pod && (of_clone || known.kind != kind)
+    });
+    is_later.then_some(kind)
 }
 
 async fn settings(
@@ -459,4 +489,164 @@ fn of_record(record: &EvidenceRecord, coordinator: &str) -> Value {
         said["unit"] = record.unit.clone().into();
     }
     said
+}
+
+#[cfg(test)]
+mod tests {
+    use micold_core::coordination::coordinator::WorkerSession;
+    use micold_core::coordination::worker_pod::{Accepted, Over};
+    use micold_core::fleet::daemon_instance::Reason;
+
+    use super::*;
+
+    /// A worker that starts, whose start failed `attempts` times, the last time of `cause`.
+    fn starts(attempts: u32, cause: Option<WorkerCause>) -> WorkerRecord {
+        let start = Accepted {
+            unit: "u".into(),
+            coordinator: "c".into(),
+            project: "p".into(),
+            branch: "b".into(),
+            worktree: "w".into(),
+            task: None,
+            start_id: "s".into(),
+            has_prompt: false,
+            session: WorkerSession::default(),
+        };
+        WorkerRecord {
+            attempts,
+            cause: cause.map(|cause| cause.key().to_owned()),
+            ..WorkerRecord::accepted(start, 1)
+        }
+    }
+
+    fn failed(kind: EvidenceKind, attempt: u32) -> Health {
+        Health {
+            failure: Some(WorkerFailure {
+                kind,
+                at: 9,
+                limit: None,
+                exit_code: None,
+                source: "x".into(),
+                attempt,
+                told: false,
+                why: (kind == EvidenceKind::CouldNotStart).then_some(Reason::ImagePull),
+            }),
+            ..Health::default()
+        }
+    }
+
+    fn says(row: &WorkerRecord, health: &Health) -> Option<(String, String, Value)> {
+        let said = last_failure(row, health)?;
+        let text = |name: &str| said[name].as_str().unwrap().to_owned();
+        Some((text("reason"), text("cause"), said["at"].clone()))
+    }
+
+    fn is(reason: &str, cause: &str, at: impl Into<Value>) -> Option<(String, String, Value)> {
+        Some((reason.into(), cause.into(), at.into()))
+    }
+
+    /// The row's cause is that of the attempt that failed last; what is known of a later one, or of
+    /// the pod of that one, goes before it.
+    #[test]
+    fn a_failure_of_the_attempt_under_way_is_the_last_one() {
+        let killed = is("out_of_memory", "ran out of memory", 9);
+        let broke_off = is("could_not_start", "the clone broke off", "unknown");
+        let second = starts(1, Some(WorkerCause::CloneBrokenOff));
+        assert_eq!(says(&second, &Health::default()), broke_off);
+        let of = |attempt| says(&second, &failed(EvidenceKind::OutOfMemory, attempt));
+        assert_eq!(of(1), killed, "of the attempt under way");
+        assert_eq!(of(0), killed, "why the clone broke off");
+        let third = starts(2, Some(WorkerCause::CloneBrokenOff));
+        let older = failed(EvidenceKind::OutOfMemory, 0);
+        assert_eq!(says(&third, &older), broke_off);
+        let between = WorkerRecord {
+            step: None,
+            ..third
+        };
+        assert_eq!(says(&between, &older), broke_off);
+        assert_eq!(says(&starts(0, None), &Health::default()), None);
+    }
+
+    /// What kept a pod off is over once its clone is what failed.
+    #[test]
+    fn a_clone_fails_after_its_pod_came_up() {
+        let timeout = is("could_not_start", "the clone took too long", "unknown");
+        let row = starts(1, Some(WorkerCause::CloneTimeout));
+        for kind in [EvidenceKind::NoRoom, EvidenceKind::CouldNotStart] {
+            assert_eq!(says(&row, &failed(kind, 0)), timeout, "{kind:?}");
+        }
+        let image = "could not start: its image could not be pulled";
+        let row = starts(1, Some(WorkerCause::Image));
+        let known = failed(EvidenceKind::CouldNotStart, 0);
+        assert_eq!(says(&row, &known), is("could_not_start", image, 9));
+    }
+
+    /// The cause of a wait is that of the attempt under way.
+    #[test]
+    fn a_start_that_waits_names_what_it_waits_for() {
+        let no_node = "no node of the cluster has room for its pod";
+        let row = starts(1, Some(WorkerCause::NoNode));
+        let older = failed(EvidenceKind::OutOfMemory, 0);
+        assert_eq!(says(&row, &older), is("no_room", no_node, "unknown"));
+        let known = failed(EvidenceKind::NoRoom, 1);
+        assert_eq!(
+            says(&row, &known),
+            is("no_room", "finds no room in the cluster", 9)
+        );
+    }
+
+    /// A start that ended without a worker keeps its cause until its pod is released.
+    #[test]
+    fn a_start_that_failed_for_good_says_why() {
+        let over = |attempts, cause, running_since| WorkerRecord {
+            state: WorkerState::Releasing,
+            step: None,
+            running_since,
+            ..starts(attempts, cause)
+        };
+        let older = failed(EvidenceKind::OutOfMemory, 0);
+        let refused = over(1, Some(WorkerCause::CloneRefused), None);
+        let cause = "the repository refused the clone";
+        assert_eq!(
+            says(&refused, &older),
+            is("could_not_start", cause, "unknown")
+        );
+        let late = over(3, Some(WorkerCause::NotOnline), None);
+        let cause = "its pod was not ready in time";
+        assert_eq!(says(&late, &older), is("could_not_start", cause, "unknown"));
+        // One that ran had its start.
+        let ran = over(1, Some(WorkerCause::Lost), Some(5));
+        assert_eq!(
+            says(&ran, &older),
+            is("out_of_memory", "ran out of memory", 9)
+        );
+        let cancelled = WorkerRecord {
+            over: Some(Over::Closed),
+            ..over(0, None, None)
+        };
+        assert_eq!(says(&cancelled, &Health::default()), None);
+    }
+
+    /// Of a pod whose size nobody can read, nothing is taken from what the next one gets.
+    #[test]
+    fn a_size_that_cannot_be_read_is_unknown() {
+        use micold_core::fleet::daemon_instance::{AppliedSettings, Phase};
+        let status = DaemonInstanceStatus {
+            applied: Some(AppliedSettings {
+                settings_hash: "h".into(),
+                memory: "much".into(),
+                cpu: "2".into(),
+            }),
+            ..DaemonInstanceStatus::new(Phase::Ready)
+        };
+        let of = |row: &WorkerRecord, status| running(Some(row), status, &Health::default());
+        let unknown = || Some(UNKNOWN.to_owned());
+        let row = WorkerRecord {
+            state: WorkerState::Running,
+            ..starts(0, None)
+        };
+        assert_eq!(of(&row, Some(&status)), (unknown(), Some("2".into())));
+        assert_eq!(of(&row, None), (unknown(), unknown()));
+        assert_eq!(of(&starts(0, None), None), (None, None), "no pod yet");
+    }
 }

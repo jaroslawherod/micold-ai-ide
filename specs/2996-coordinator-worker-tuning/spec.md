@@ -367,7 +367,7 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 - **FR-020**: Memory, CPU, model and effort MUST be possible settings. A model or effort that the worker's CLI does not accept MUST be
   refused. While the project has no project value for the model, a coordinator MAY choose the model of each worker it starts, as today, without a confirmation. Once
   it has one, a worker's start with another model MUST be refused, naming the project value and that a change can be proposed; no worker is started by that call.
-  Without a choice the worker gets the project value, also when its coordinator has another worker default (#2811 FR-004); that default counts only while the
+  Without a choice the worker gets the project value, also when its coordinator has another worker default (#2811 FR-004) or Settings a default model (#2992 FR-005); those count, in that order, only while the
   project has no value. A session that takes no model or effort (#2811 FR-004a, a terminal session) starts as today: the project value is skipped for it and
   refuses nothing. The same holds for effort, on its own. An open proposal is no project value. Workers already running keep what they have (FR-027).
 - **FR-021**: The start-up script MUST be a setting of up to 64 KiB. It MUST run at every start of a worker's environment, also when
@@ -481,6 +481,7 @@ Rules without an issue number are those of #2915 and of the user guide.
 | #2778 FR-092: the runtime provides the harness repository's files at the workspace root and "merges nothing" | Still so for the repository's files. The additions are given to the session beside them, outside every worktree, and change none of them (FR-023). |
 | User guide, *A restart*: after an end for want of memory "nobody is told" | The coordinator is told (FR-005). The pod still comes back by itself and no attempt is spent. |
 | #2811 FR-004: a start that names no model or effort takes the coordinator's worker default | A confirmed project value goes before that default, which counts only without one. A default that differs refuses nothing. Sessions that take no such choice (#2811 FR-004a) skip both (FR-020). |
+| #2992 FR-005: the model of a worker is the one its start names, its coordinator's worker default, the worker default of Settings, or the CLI's | A confirmed project value stands after the one that the start names and before both defaults (FR-020). |
 | FR-013: a start that finds no room is put back in TODO | Unchanged for a start. A worker that has run and waits for a bigger pod stays (FR-030). |
 | FR-034: a worker whose pod is not placed again is reported once as unreachable, its item BLOCKED with that cause | Not when a new pod of it that asks for more because of a confirmed memory or CPU value finds no room: then the item is BLOCKED with the cause "waiting for room" and its size, and that one message replaces the unreachable one (FR-030). Unchanged for every other cause. |
 | #2814 FR-036: causes of BLOCKED | One more: the worker waits for room for a bigger pod (FR-030). |

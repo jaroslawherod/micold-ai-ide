@@ -17,7 +17,7 @@ use super::queue_store::StoredTask;
 struct Facts {
     /// Its item has the mark `workspace_lost`.
     lost: bool,
-    /// Its unit; `None` while its pod starts.
+    /// Its unit; `None` while its pod starts, and after a start that ended without a worker.
     unit: Option<UnitState>,
     parked: bool,
     /// The state of the pod it has of its own.
@@ -35,7 +35,10 @@ fn state(f: &Facts) -> &'static str {
     if f.lost {
         "lost"
     } else if f.unit.is_none() {
-        "starting"
+        match f.pod {
+            None | Some(WorkerState::Starting) => "starting",
+            Some(_) => "stopped",
+        }
     } else if ended || f.parked || f.session == Seen::Down {
         "stopped"
     } else if f.pod == Some(WorkerState::Unreachable) || f.session == Seen::Unknown {
@@ -177,7 +180,9 @@ mod tests {
             of(&|f| (f.asks, f.session) = (true, Seen::Starting)),
             "starting"
         );
-        assert_eq!(of(&|f| f.unit = None), "starting", "no session yet");
+        let start = |pod| of(&|f| (f.unit, f.pod, f.session) = (None, pod, Seen::Starting));
+        assert_eq!(start(Some(WorkerState::Starting)), "starting", "no session");
+        assert_eq!(start(Some(WorkerState::Releasing)), "stopped", "it failed");
         assert_eq!(
             of(&|f| (f.asks, f.session) = (true, Seen::Unknown)),
             "unreachable"

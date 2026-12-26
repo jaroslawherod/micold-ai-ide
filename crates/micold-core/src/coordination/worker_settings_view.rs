@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use super::worker_tuning::{cpu_value, memory_value};
+use super::worker_tuning::{cpu_of, cpu_value, memory_of, memory_value};
 use crate::fleet::daemon_instance::worker_settings::{EffectiveSize, LimitMark};
 use crate::fleet::daemon_instance::{SizeRange, WorkerSettingsSpec};
 use crate::sessions::structured::effort::EffortLevel;
@@ -12,6 +12,9 @@ use crate::sessions::structured::model::ModelName;
 
 /// The value of a setting that the CLI decides.
 pub const CLI_DEFAULT: &str = "default";
+
+/// The value of what was never measured, or cannot be read now.
+pub const UNKNOWN: &str = "unknown";
 
 /// A setting of a project's workers that has a value in every installation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +60,14 @@ impl Setting {
             _ => cpu_value(size),
         }
     }
+
+    /// A size as it was `written`, named the same way.
+    fn renamed(self, written: &str) -> Option<String> {
+        match self {
+            Self::Memory => memory_of(written),
+            _ => cpu_of(written),
+        }
+    }
 }
 
 /// Where the value in force comes from.
@@ -68,7 +79,7 @@ pub enum Source {
     /// The CLI's own.
     Default,
     /// Named when the worker was started: by the call, or as the workers' default of its
-    /// coordinator (#2811).
+    /// coordinator (#2811) or of Settings (#2992).
     ChosenAtStart,
     /// Confirmed by a user for the project.
     Project,
@@ -97,6 +108,8 @@ pub struct LastChange {
     pub value: Option<String>,
     /// The limit that this value was confirmed above.
     pub above_limit: Option<String>,
+    /// Every value that a confirmed change of the setting wrote, this one too.
+    pub wrote: Vec<String>,
 }
 
 /// One setting as a coordinator reads it.
@@ -106,7 +119,7 @@ pub struct SettingView {
     pub setting: &'static str,
     /// The value in force.
     pub value: String,
-    /// Where it comes from; `None` when that could not be read.
+    /// Where it comes from; `None` when that could not be read or is not known any more.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Source>,
     /// The value that waits for the worker's next pod.
@@ -160,10 +173,27 @@ impl Project<'_> {
             else_
         }
     }
+
+    /// Where the size `running` of a pod comes from that was made from something else than what
+    /// holds now; `template` is the template's size now. `None` when nothing tells: it is of an
+    /// older template or of an edit in the cluster, or both the template and a user have it.
+    fn source_of_running(&self, setting: Setting, running: &str, template: u64) -> Option<Source> {
+        let had = self.written(setting).is_some() || self.last.is_some();
+        let wrote = self.last.map_or(&[][..], |last| &last.wrote);
+        let mut wrote = wrote.iter().filter_map(|value| setting.renamed(value));
+        let of_project = wrote.any(|value| value == running);
+        let of_template = !had || running == setting.named(template);
+        match (of_project, of_template) {
+            (true, false) => Some(Source::Project),
+            (false, true) => Some(Source::Template),
+            _ => None,
+        }
+    }
 }
 
 /// A size of the next pod of a worker of the project: `now` by its template and values. With
-/// `running`, the one its pod has, which is in force until then.
+/// `running`, the one its pod has, which is in force until then; [`UNKNOWN`] when nobody can tell
+/// it, and so not whether the pod has what the next one gets.
 #[must_use]
 pub fn size(
     setting: Setting,
@@ -173,6 +203,12 @@ pub fn size(
     project: Project<'_>,
     allowed: SizeRange,
 ) -> SettingView {
+    if running == Some(UNKNOWN) {
+        return SettingView {
+            allowed: Some(allowed),
+            ..untold(setting, UNKNOWN)
+        };
+    }
     let next = setting.named(now.size);
     let mut view = SettingView {
         setting: setting.as_str(),
@@ -194,14 +230,8 @@ pub fn size(
         view.mark = Some(Mark::NotInEffect);
     }
     if let Some(running) = running.filter(|running| *running != next) {
-        // What the pod was made from is over: a value of the project, if it ever had one.
-        let had = project.written(setting).is_some() || project.last.is_some();
-        let of_project = had && running != setting.named(template);
-        view.source = Some(if of_project {
-            Source::Project
-        } else {
-            Source::Template
-        });
+        // What the pod was made from is over.
+        view.source = project.source_of_running(setting, running, template);
         view.waiting_value = Some(next);
         view.value = running.to_owned();
     }
@@ -288,6 +318,7 @@ mod tests {
             id: id.into(),
             value: value.map(str::to_owned),
             above_limit: None,
+            wrote: value.map(str::to_owned).into_iter().collect(),
         }
     }
 
@@ -338,20 +369,67 @@ mod tests {
     fn a_running_pod_keeps_its_size_and_the_new_one_waits() {
         let (confirmed, eight) = (spec(Some("8Gi"), Some("c1")), wrote("c1", Some("8Gi")));
         let view = |running| memory(Some(running), &now(8, true), Some(&confirmed), Some(&eight));
-        let of = |view: SettingView| (view.value, view.source.unwrap(), view.waiting_value);
+        let of = |view: SettingView| (view.value, view.source, view.waiting_value);
         let waits = Some("8Gi".to_owned());
-        assert_eq!(of(view("8Gi")), ("8Gi".into(), Source::Project, None));
+        assert_eq!(of(view("8Gi")), ("8Gi".into(), Some(Source::Project), None));
         assert_eq!(
             of(view("4Gi")),
-            ("4Gi".into(), Source::Template, waits.clone())
+            ("4Gi".into(), Some(Source::Template), waits)
         );
-        assert_eq!(of(view("6Gi")), ("6Gi".into(), Source::Project, waits));
+    }
+
+    /// The source of what a pod runs with, once the next one gets something else.
+    #[test]
+    fn a_running_size_names_a_source_only_when_it_is_known() {
+        let source = |running, spec: Option<&WorkerSettingsSpec>, last: Option<&LastChange>| {
+            let view = memory(Some(running), &now(12, true), spec, last);
+            assert_eq!(view.waiting_value.as_deref(), Some("12Gi"), "{running}");
+            view.source
+        };
+        // The template has 4Gi; the project's value was 8Gi, then 12Gi.
+        let twelve = LastChange {
+            wrote: vec!["8192Mi".into(), "12Gi".into()],
+            ..wrote("c2", Some("12Gi"))
+        };
+        let confirmed = spec(Some("12Gi"), Some("c2"));
+        let of = |running| source(running, Some(&confirmed), Some(&twelve));
+        assert_eq!(of("8Gi"), Some(Source::Project), "an earlier change");
+        assert_eq!(of("4Gi"), Some(Source::Template));
+        assert_eq!(of("3Gi"), None, "of an older template, or of the cluster");
+        // An administrator edited the project's value; the pod has the one that was confirmed.
+        let edited = spec(Some("12Gi"), Some("c1"));
+        let eight = wrote("c1", Some("8Gi"));
+        let of = |running| source(running, Some(&edited), Some(&eight));
+        assert_eq!(of("8Gi"), Some(Source::Project));
+        assert_eq!(of("6Gi"), None, "an edit before that one");
+        // Nobody confirmed what the project has: a pod may have an earlier edit.
+        let of = |running| source(running, Some(&edited), None);
+        assert_eq!(of("6Gi"), None);
+        assert_eq!(of("4Gi"), Some(Source::Template));
         // The administrator changed the template, and the project never had a value.
-        let view = memory(Some("3Gi"), &now(4, false), None, None);
-        assert_eq!(
-            of(view),
-            ("3Gi".into(), Source::Template, Some("4Gi".into()))
-        );
+        assert_eq!(source("3Gi", None, None), Some(Source::Template));
+        // A user confirmed what the template has.
+        let four = LastChange {
+            wrote: vec!["4Gi".into(), "12Gi".into()],
+            ..wrote("c2", Some("12Gi"))
+        };
+        assert_eq!(source("4Gi", Some(&confirmed), Some(&four)), None);
+    }
+
+    /// A pod of which nobody can tell the size says nothing of where that comes from.
+    #[test]
+    fn an_unknown_size_has_only_what_is_allowed() {
+        let (confirmed, eight) = (spec(Some("64Gi"), Some("c1")), wrote("c1", Some("64Gi")));
+        let cut = EffectiveSize {
+            mark: Some(LimitMark::CutToLimit),
+            ..now(12, true)
+        };
+        let view = memory(Some(UNKNOWN), &cut, Some(&confirmed), Some(&eight));
+        let only = SettingView {
+            allowed: Some(limits()),
+            ..untold(Setting::Memory, "unknown")
+        };
+        assert_eq!(view, only);
     }
 
     #[test]

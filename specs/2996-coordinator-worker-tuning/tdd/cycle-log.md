@@ -151,3 +151,20 @@ rows of the workers' tables); delivery 2 has `0040`.
 - `worker_settings_view.rs` (source, waiting value, mark), the two new tests of `worker_tuning.rs` and the mask were written with their code.
   With the code broken on purpose (no mask, no `cluster`, no waiting value, no `not_in_effect`, no cause, no newer report) their six unit
   tests, `a_known_token_is_masked_in_what_failed` and `a_newer_value_of_the_project_waits_beside_the_one_in_force` fail; restored, green
+
+### Merge of main
+
+Main took migration 0039 (#2992), so T024's is `0040_worker_tuning.sql` with the fixtures `v0040.sql` (main's `v0039.sql` and the rows of
+the workers' tables); delivery 2 has `0041`.
+
+### Cycle 17: findings of reviews A and B of M4, round 1 (tests first)
+
+- red: `micold-core --lib worker_settings_view`: `4 passed; 2 failed` (`a_running_size_names_a_source_only_when_it_is_known`,
+  `an_unknown_size_has_only_what_is_allowed`); `micold-orchestrator --lib -- worker_diagnostics worker_state`: `0 passed; 6 failed` (the five
+  new ones of `worker_diagnostics` and the start that failed in `the_first_state_that_holds_is_shown`); `--test orchestrator
+  worker_tuning_diagnostics`: `10 passed; 3 failed` (`a_start_that_the_repository_refused_is_stopped_with_its_cause`,
+  `a_cancelled_start_is_stopped`, both `starting`, and the whole memory setting in `a_coordinator_reads_the_diagnostics_of_its_worker`)
+- green: 65 `worker_` tests of core, 17 of the orchestrator's library, and 41 of `--test orchestrator -- worker_tuning worker_pod_store worker_news`
+- without a red, since they cover what the code did (review B, F1 to F4): `the_last_failure_is_an_error_with_its_exit_code_or_an_eviction`,
+  `a_start_without_room_and_one_that_could_not_start_say_so`, `a_model_that_a_start_named_is_chosen_at_start`, and the plain session in
+  `a_worker_of_another_coordinator_is_unknown`

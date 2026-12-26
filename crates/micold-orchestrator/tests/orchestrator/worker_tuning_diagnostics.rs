@@ -98,11 +98,15 @@ async fn a_coordinator_reads_the_diagnostics_of_its_worker() {
         assert_eq!(healthy[group][field], "unknown", "{healthy}");
     }
     assert_eq!(healthy["disk_free"], "unknown", "{healthy}");
-    assert_eq!(setting(&healthy, "memory")["value"], "unknown");
     assert_eq!(
-        setting(&healthy, "model"),
-        json!({"setting": "model", "value": "default", "source": "default"})
+        setting(&healthy, "memory"),
+        json!({"setting": "memory", "value": "unknown",
+            "allowed": {"min": "1Gi", "max": "12Gi"}})
     );
+    let of_cli = |name| json!({"setting": name, "value": "default", "source": "default"});
+    for name in ["model", "effort"] {
+        assert_eq!(setting(&healthy, name), of_cli(name));
+    }
 
     let at = stand.now();
     stand.says(&row, runs_with("128Mi", "100m", Some(at)));
@@ -154,7 +158,9 @@ async fn a_newer_value_of_the_project_waits_beside_the_one_in_force() {
     stand
         .sql(
             "INSERT INTO worker_changes (tenant_id, id, project, setting, new_value, by_user, reason, at)
-             SELECT tenant_id, 'c1', project, 'memory', '8Gi', 'ada', 'more', 1 FROM worker_pods",
+             SELECT tenant_id, 'c0', project, 'memory', '6Gi', 'ada', 'more', 1 FROM worker_pods
+             UNION ALL
+             SELECT tenant_id, 'c1', project, 'memory', '8Gi', 'ada', 'more', 2 FROM worker_pods",
         )
         .await;
     stand.project_has("8Gi", Some("c1"));
@@ -164,6 +170,12 @@ async fn a_newer_value_of_the_project_waits_beside_the_one_in_force() {
     assert_eq!(waits["waiting_value"], "8Gi", "{waits}");
     assert_eq!(waits["source"], "template", "{waits}");
     let listed = async || stand.settings_of(&office, A).await;
+    for (has, of) in [("6Gi", Some("project")), ("5Gi", None)] {
+        stand.says(&row, runs_with(has, "100m", None));
+        let older = memory().await;
+        assert_eq!(older["value"], has, "{older}");
+        assert_eq!(older.get("source").and_then(Value::as_str), of, "{older}");
+    }
     let of_project = setting(&listed().await, "memory");
     assert_eq!(of_project["value"], "8Gi");
     assert_eq!(of_project["source"], "project");
@@ -201,6 +213,143 @@ async fn a_newer_value_of_the_project_waits_beside_the_one_in_force() {
     assert_eq!(setting(&listed().await, "memory")["value"], "unknown");
 }
 
+/// FR-002: the model that a start named is that of its worker, and no source of the project.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_a_start_named_is_chosen_at_start() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let args = json!({"project": A, "branch": "feat/one", "model": "opus"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let chosen = json!({"setting": "model", "value": "opus", "source": "chosen_at_start"});
+    let row = stand.worker_when("it is accepted", |_| true).await;
+    let starting = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(setting(&starting, "model"), chosen, "{starting}");
+    stand.worker_when("it runs", |w| w.briefed).await;
+    let runs = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(setting(&runs, "model"), chosen, "{runs}");
+    assert_eq!(setting(&runs, "effort")["source"], "default", "{runs}");
+}
+
+/// US1.2: an error comes with its exit code, an eviction as one.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_failure_is_an_error_with_its_exit_code_or_an_eviction() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    for (reason, code, said, cause) in [
+        (
+            EndReason::Error,
+            3,
+            "error",
+            "ended with an error (exit code 3)",
+        ),
+        (
+            EndReason::Evicted,
+            137,
+            "evicted",
+            "was evicted by the cluster",
+        ),
+    ] {
+        stand.leaps(5).await;
+        let at = stand.now();
+        let mut status = runs_with("128Mi", "100m", Some(at));
+        let end = status.last_termination.as_mut().unwrap();
+        (end.reason, end.exit_code) = (reason, Some(code));
+        stand.says(&row, status);
+        until(said, async || {
+            let now = stand.diagnostics(&office, &row.unit).await;
+            now["last_failure"]["reason"] == said
+        })
+        .await;
+        let now = stand.diagnostics(&office, &row.unit).await;
+        assert_eq!(
+            now["last_failure"],
+            json!({"reason": said, "exit_code": code, "at": at, "cause": cause})
+        );
+    }
+}
+
+/// US1.2: while a worker starts, what keeps its pod off is its last failure, with its time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_without_room_and_one_that_could_not_start_say_so() {
+    for (status, said, cause) in [
+        (
+            waits(Reason::Unschedulable),
+            "no_room",
+            "no node has room for its size",
+        ),
+        (
+            waits(Reason::ImagePull),
+            "could_not_start",
+            "its image could not be pulled",
+        ),
+    ] {
+        let (stand, office) = Stand::with_office().await;
+        stand.listener.play(Play::Refuse(status.into()));
+        let args = json!({"project": A, "branch": "x"});
+        stand.call(&office, "create_worktree", args).await.unwrap();
+        let row = stand.worker_when("it is accepted", |_| true).await;
+        until("it is told", async || {
+            let now = stand.diagnostics(&office, &row.unit).await;
+            now["last_failure"]["reason"] == said
+        })
+        .await;
+        let failure = stand.diagnostics(&office, &row.unit).await["last_failure"].clone();
+        assert!(
+            failure["cause"].as_str().unwrap().contains(cause),
+            "{failure}"
+        );
+        assert!(failure["at"].is_i64(), "{failure}");
+    }
+}
+
+/// The row of a worker stays once it is released, as while the cluster does not delete its pod.
+const KEEP_ROWS: &str = "CREATE TRIGGER keep_rows BEFORE DELETE ON worker_pods
+     BEGIN SELECT RAISE(ABORT, 'kept by the test'); END";
+
+/// US1.2, FR-002: a start that ended without a worker is stopped, and says what it failed of, until
+/// its pod is released.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_the_repository_refused_is_stopped_with_its_cause() {
+    let (stand, office) = Stand::with_office().await;
+    stand.sql(KEEP_ROWS).await;
+    let nowhere = stand.listener.remotes.path().join("not found");
+    *stand.listener.base.lock().unwrap() = nowhere.display().to_string();
+    let args = json!({"project": A, "branch": "x"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let ends = |w: &WorkerRecord| w.state == WorkerState::Releasing;
+    let row = stand.worker_when("the start failed", ends).await;
+    assert_eq!(row.cause.as_deref(), Some("worker.pod.clone_refused"));
+    let over = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(over["status"]["state"], "stopped", "{over}");
+    let failure = &over["last_failure"];
+    assert_eq!(failure["reason"], "could_not_start", "{over}");
+    let cause = failure["cause"].as_str().unwrap();
+    assert!(
+        cause.starts_with("the repository refused the clone: "),
+        "{cause}"
+    );
+}
+
+/// A start that was cancelled is stopped too, and failed of nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_start_is_stopped() {
+    let (stand, office) = Stand::with_office().await;
+    stand.sql(KEEP_ROWS).await;
+    stand.listener.play(Play::HoldBack);
+    let args = json!({"project": A, "branch": "x"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let row = stand
+        .worker_when("its pod is held back", |w| w.instance.is_some())
+        .await;
+    let starting = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(starting["status"]["state"], "starting", "{starting}");
+    let args = json!({ "session": row.unit });
+    stand.call(&office, "close_unit", args).await.unwrap();
+    let over = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(over["status"]["state"], "stopped", "{over}");
+    assert_eq!(over["over"], "closed", "{over}");
+    assert_eq!(over.get("last_failure"), None, "{over}");
+}
+
 /// FR-001: a worker of another coordinator is no unit of this one, and a worker reads nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_of_another_coordinator_is_unknown() {
@@ -224,6 +373,14 @@ async fn a_worker_of_another_coordinator_is_unknown() {
     )
     .await;
     assert_eq!(of_worker, refused);
+    // A session that is no coordinator's and no worker's, on either daemon.
+    let plain = "0b7e2c1a-5d3f-4c8e-9a6b-1f2e3d4c5b6a";
+    for on in [daemon, &office.daemon] {
+        let asked = read(plain, on, "get_worker_diagnostics", unit.clone()).await;
+        assert_eq!(asked, refused);
+        let asked = read(plain, on, "list_worker_settings", json!({"project": A})).await;
+        assert_eq!(asked, refused);
+    }
 
     let of_office = async |tool: &str, args: Value| {
         read(&office.session, &office.daemon, tool, args)

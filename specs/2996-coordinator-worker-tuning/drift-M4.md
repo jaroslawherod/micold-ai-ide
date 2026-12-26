@@ -13,6 +13,7 @@ tasks.md names it by a short path (`core/`, `orch/`); the `MISSING` lines are th
 | `crates/micold-orchestrator/src/coordination/{worker_diagnostics,coordinator_calls,mod}.rs` | T031, T032 | planned |
 | `crates/micold-orchestrator/src/coordination/worker_state.rs` | T031 | the seam of research R13 (ledger D42) |
 | `crates/micold-orchestrator/src/coordination/worker_calls.rs` | T031 | the search for a named worker takes the name, not the arguments of one tool |
+| `crates/micold-orchestrator/src/coordination/worker_pods.rs` | T031 | the words for the cause of a start are shared |
 | `crates/micold-orchestrator/src/coordination/worker_evidence{,_store}.rs` | T031 | `absence_from` is shared; the newest change of each setting is read for its source |
 | `crates/micold-orchestrator/tests/orchestrator/{worker_pods,worker_news}.rs` | T030 | the first names the new test file; the second has the orchestrator without worker pods |
 | `crates/micold-core/prompts/coordinator.md`, `crates/micold-core/tests/role_prompt_contract.rs` | T033 | a coordinator that the runtime starts reads this prompt, not the skill |

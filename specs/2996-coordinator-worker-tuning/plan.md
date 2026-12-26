@@ -107,7 +107,7 @@ Where a message of #2915 (`worker_start_failed`, `worker_unreachable`) covers th
 
 The pure checks of the data model run in `propose_worker_setting` and again at the confirmation. Insert, replacement, the closing of the old question and the audit entry are one transaction; the unique index decides between calls at the same moment.
 `answer_worker_proposal` follows R8. `user_only` gets the new event type, so the coordinator's `answer_question` is refused, and `answer` refuses free text for a proposal. A removed coordinator, or one that loses the project, has its open proposals withdrawn.
-`worker_settings::choice` decides model and effort of a start (R10); a confirmed project value goes before the coordinator's worker default of #2811.
+`worker_settings::choice` decides model and effort of a start (R10); a confirmed project value goes before the coordinator's worker default of #2811 and before the worker default of Settings (#2992).
 
 ### 6. Changes and revert (FR-031, FR-032)
 
