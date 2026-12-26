@@ -132,3 +132,10 @@ phases when context requires (commit and push at each checkpoint).
   `defaultModels coordinatorModels SettingsPage coordinatorChoices`; name the T006 and T017-T019 tests `default_models_*`.
 - `[P]`: T005 declares both new test modules in `main.rs` before T007; T019 runs after T018.
 
+
+## Phase 6: TDD remediation (close PR)
+
+From [tdd/verification.md](tdd/verification.md), findings 1 and 2.
+
+- [x] T033 [U20] Finding 1: test in `crates/micold-orchestrator/src/coordination/queue.rs` that the look at the sessions gives a replacement the model of the service; `cargo test -p micold-orchestrator --lib default_models` green, and red with the wiring line answering "Default"
+- [x] T034 [A4] Finding 2: `apps/client/e2e/default-models.spec.ts` picks by Tab and Enter alone and checks that the focus is back on the chip; `playwright test default-models` green, and red without the refocus
