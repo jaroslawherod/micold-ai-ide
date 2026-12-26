@@ -9,7 +9,7 @@
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Button, useTheme } from "react-native-paper";
-import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import { IconAction } from "../../../ui/IconAction";
 import { ModalDrawer } from "./ModalDrawer";
 import { NavigationDrawer } from "./NavigationDrawer";
@@ -24,6 +24,7 @@ import { modKeyLabel } from "../../../platform/keyboard";
 import { usePreferences } from "../../../platform/preferences";
 import { useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
+import { windowDesk } from "../../coordination/desk/address";
 import { useSignOut } from "../../access/signOut";
 
 /** The navigation drawer's contents, and the phone's modal drawer that shows them below 600 px. */
@@ -38,6 +39,10 @@ export interface ShellDrawer {
   header: ReactNode;
   /** The tree and Add project at its end. */
   body: ReactNode;
+  /** Stays put at the drawer's end, under the scrolling body. */
+  footer?: ReactNode;
+  /** The most the standard drawer may take of this page; the remembered width is not changed. */
+  maxWidth?: number;
   /** Below 600 px: whether the modal drawer is open, and its controls (a history entry, FR-005). */
   modalOpen: boolean;
   onModalOpen(): void;
@@ -60,17 +65,14 @@ export interface AppShellProps {
   /** Content scrolls under the bar: it takes the surface-container tone. */
   scrolled?: boolean;
   drawer?: ShellDrawer;
-  /** The home link's action where the page keeps a session history (the Overview); else the shell pushes `/`. */
-  onHome?(): void;
   children: ReactNode;
 }
 
-export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawer, onHome, children }: AppShellProps) {
+export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawer, children }: AppShellProps) {
   const t = useT();
   const theme = useTheme();
   const router = useRouter();
   const pathname = usePathname();
-  const params = useGlobalSearchParams<Record<string, string | string[]>>();
   const signOut = useSignOut();
   const mayChange = useMayChange();
   const { wide } = useLayout();
@@ -87,9 +89,9 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
     next: onStep && (() => onStep(1)),
     previous: onStep && (() => onStep(-1)),
   });
-  // On the bare Overview (no session, changes or file) the home link leaves the screen as it is (BUG-2231).
-  const onBareOverview = pathname === "/" && !params.session && !params.changes && !params.file && !params.runs;
-  const home = { label: t("shell.home"), onPress: () => (onBareOverview ? undefined : onHome ? onHome() : router.push({ pathname: "/", params: {} } as never)) };
+  // The home link opens the desk on this window's coordinator; on the desk it leaves the screen as it is (BUG-2231, #2989).
+  const onDesk = pathname === "/" || pathname === "/coordinator";
+  const home = { label: t("shell.home"), onPress: () => (onDesk ? undefined : router.push(windowDesk() as never)) };
   const navIcon = useRef<React.ComponentRef<typeof View>>(null);
   const goTo = t("shell.goTo", { mod: modKeyLabel() });
   const modal = drawer && !wide;
@@ -132,6 +134,8 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
         {drawer && wide && !collapsed ? (
           <NavigationDrawer
             width={width}
+            maxWidth={drawer.maxWidth}
+            footer={drawer.footer}
             onResize={setWidth}
             resizeLabel={t("shell.resize")}
             label={t("shell.drawer")}
@@ -150,7 +154,7 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
         </View>
       </View>
       {modal ? (
-        <ModalDrawer open={drawer.modalOpen} onClose={drawer.onModalClose} returnFocusTo={navIcon} label={t("shell.drawer")}>
+        <ModalDrawer open={drawer.modalOpen} onClose={drawer.onModalClose} returnFocusTo={navIcon} label={t("shell.drawer")} footer={drawer.footer}>
           <View style={{ padding: spacing.md, gap: spacing.sm }}>{drawer.header}</View>
           {drawer.body}
         </ModalDrawer>

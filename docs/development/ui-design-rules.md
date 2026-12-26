@@ -108,7 +108,7 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ## Density
 
-- **R-DENS-1** Relaxed. A list row is at least 30 px tall; a touch target at least 40 px.
+- **R-DENS-1** Relaxed. A list row is at least 30 px tall; a touch target at least 40 px (the icon buttons in tree rows are 32 px).
 - **R-DENS-2** The tree (sidebar) is the only compact surface; it keeps the `bodySmall` size and
   `spacing.xs` row gaps, and keeps its level cues (daemon, project, worktree) when text is truncated.
 
@@ -191,6 +191,21 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
   commands); a failing card opens itself. Same card rules as R-CARD-1. Message text uses `bodyLarge`
   in a column of about 720 px.
 
+## Coordinator desk
+
+The main screen (#2989) has the one persistent right column of the app. Its widths are in `src/theme/layout.ts`.
+
+- **Layouts.** Phone: below `BREAKPOINT` (600), one column. Compact: a pane under `DESK_SIDE_MIN_PANE` (800), tabs
+  without the right column. Full: the right column, `DESK_SIDE_WIDTH` (340) wide. The pane, not the window, decides
+  between the last two, so the drawer's width counts. The drawer never leaves the pane less than `DESK_MIN_PANE` (360).
+- **The right column** is flat: a 1 px `outlineVariant` line divides it, no shadow and no tone of its own. It is one
+  focusable region that scrolls alone; its sections are a `heading` with an optional count badge, then cards or rows.
+- **The item area** of phone and compact holds the first thing that needs the user. It scrolls inside, takes at most
+  35 % of the window's height, and gives height up before the chat does (`DESK_CHAT_HEIGHT`), so that the composer is
+  always whole in view. Its position mark is outside the scrolled part.
+- **What has no column or tab** in a layout is a view from the overflow menu, named in the address, with a text
+  button back to the chat.
+
 ## Font
 
 The UI font is **Inter**, bundled through `@expo-google-fonts/inter` (static weights 400, 500 and 600;
@@ -207,13 +222,15 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 
 | Primitive | Use | Rules |
 |---|---|---|
-| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`) | R-TYPE-1..4 |
+| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`, `onAccent` for text on an accent fill) | R-TYPE-1..4 |
 | `AppSpan` | a run inside an `AppText`: `bold`, `italic`, `strike`, `code` or a `link`; keeps the size and colour around it | R-TYPE-3 |
 | `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
-| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper` | R-INPUT-1 |
+| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper`; `placeholder` (in place of the floating label), a `trailing` icon button and `dense` for the sidebar filter | R-INPUT-1 |
 | `AppCard` | flat surface; `padding` `none`/`sm`/`md`/`lg`, `gap`; `status` `error`/`warning` colours the edge of a failed or waiting item; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
 | `AppPill` | a state in one word, with an optional icon; `tone` `neutral`/`success`/`warning`/`error` | R-SHAPE-1, R-COLOR-2/4 |
 | `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
+| `StateMark` | a glyph and a word in a state tone (`success`, `attention`, `error`, `muted`); pulses only on request and never with reduced motion | R-COLOR-3, R-MOTION-3 |
+| `EmptyState` | what is so, one line on what it means, at most one action | R-STATE-1 |
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
 | `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`; Escape and scrim close it unless `busy` | R-DIALOG-1 |
 

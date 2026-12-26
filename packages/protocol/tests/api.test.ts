@@ -109,6 +109,7 @@ function stubApi(): Api {
     createCoordinator: async () => ({ id: "c", name: "c", projects: [] }),
     setCoordinatorProjects: async () => ({ id: "c", name: "c", projects: [] }),
     setCoordinatorChoices: async () => ({ id: "c", name: "c", projects: [] }),
+    setDefaultModel: async () => ({ coordinator: null, worker: null }),
     startCoordinatorSession: async () => undefined,
     startCoordinator: async () => undefined,
     removeCoordinator: async () => ({ outcome: "removed" }),

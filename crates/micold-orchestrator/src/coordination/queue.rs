@@ -1097,6 +1097,7 @@ fn sessions_looked_at(
         handle,
         looks: &tokens.looks,
         room,
+        worker_model: &|coordinator| tokens.worker_model(coordinator),
         came_up,
     };
     match super::board_sessions::run(&env) {

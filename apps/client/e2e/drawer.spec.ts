@@ -106,7 +106,7 @@ test("Tab runs top app bar, rail (FAB first), then content", async ({ page }) =>
   await expect(page.getByTestId("rail")).toBeVisible();
   await page.getByTestId("account-menu").focus();
   const seen: string[] = [];
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < 5; i += 1) {
     await page.keyboard.press("Tab");
     seen.push(
       await page.evaluate(() => {
@@ -116,7 +116,7 @@ test("Tab runs top app bar, rail (FAB first), then content", async ({ page }) =>
       }),
     );
   }
-  expect(seen).toEqual(["rail:new-session-fab", "rail:rail-destination-overview", "rail:rail-expand", "content"]);
+  expect(seen).toEqual(["rail:new-session-fab", "rail:rail-destination-coordinators", "rail:rail-destination-overview", "rail:rail-expand", "content"]);
 });
 
 for (const scheme of ["light", "dark"] as const) {

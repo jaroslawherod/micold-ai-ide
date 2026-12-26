@@ -17,6 +17,12 @@ jobs = 4
 # See docs/development/shared-build.md.
 target-dir = "target-shared"
 
+# Test executables run without the variables a Micold session hands its programs, so a test run
+# inside a session gives CI's result and never sees a live token (#2395). Other programs (`cargo run`)
+# pass through unchanged. See docs/development/ci-pipeline.md.
+[target.'cfg(unix)']
+runner = ["scripts/dev/test-env.sh"]
+
 [env]
 RUST_TEST_THREADS = "4"
 

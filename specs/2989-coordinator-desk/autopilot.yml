@@ -1,0 +1,183 @@
+flow: feature
+issue: 2989
+slug: coordinator-desk
+input: "Spec 2989: Coordinator desk, the app opens on a coordinator-first main screen (issue #2989)"
+labels:
+  - "flow:feature"
+effort: high
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-y3jcu8
+started: 2026-12-25
+phase: milestones
+next_step: "M1: review B round 3 (/tmp/run/review-b3-prompt.txt), CI on the head, T037, ready"
+prs:
+  - pr: 2990
+    purpose: "Design and M1: Redesign the main screen around coordinators"
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T037
+    tier: full
+    deliverable: "The web client opens on the coordinator desk (chat, Needs you, Workers, Queue, coordinator list; one column on a phone), with the former main screen one press away at All sessions."
+    state: running
+tasks:
+  - id: spec
+    unit: Spec unit
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: excluded
+        reason: reviewer is dispatched by the parent (no Agent tool in this unit)
+  - id: M1
+    unit: Milestone M1
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: "client: tsc, eslint, Jest"
+        status: run
+        result: "clean; 272 suites, 2817 tests (daemons.test.tsx failed once under load, passed alone)"
+      - gate: "Playwright, Chromium, the whole suite"
+        status: run
+        result: "433 tests passed; the 9 new or changed desk tests of review 1 fail on the source of c9659218"
+      - gate: "scripts/tests: e2e-inventory, ci-plan, classify-change, e2e-images, documentation-set"
+        status: run
+        result: green
+      - gate: "Playwright, Firefox and WebKit"
+        status: excluded
+        reason: "browsers not installed in the cloud container; CI's client-e2e runs them"
+      - gate: "row L26 on kind"
+        status: excluded
+        reason: "no Docker or kind in the container; its script was driven against the mock; CI's local-a runs it"
+      - gate: "Rust gates and mise run duplication"
+        status: excluded
+        reason: "no Rust change; the duplication budget measures crates only"
+decisions:
+  - id: D1
+    phase: spec
+    question: Which main screen design
+    answer: "Option A, coordinator desk"
+    by: user
+    evidence: "specs/2989-coordinator-desk/design/Main.dc.html; issue #2989"
+  - id: D2
+    phase: spec
+    question: PR slicing
+    answer: Fewer, larger PRs
+    by: user
+    evidence: "unit prompt for #2989"
+  - id: D3
+    phase: clarify
+    question: "How a phone reaches Board, Queue and the coordinator actions (US6 s4)"
+    answer: "An overflow menu in the phone header; other doubts answered in spec.md, Clarifications"
+    by: agent-resolved
+    evidence: "specs/2989-coordinator-desk/spec.md#clarifications"
+  - id: D4
+    phase: tasks
+    question: "M1 has 37 tasks, above the split size; split it?"
+    answer: "No: one milestone. A main screen moved in part is half-wired UI on main (milestones rule 6), and D2 asks for fewer PRs"
+    by: agent-resolved
+    evidence: "specs/2989-coordinator-desk/tasks.md#milestones"
+reviews:
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "77e6959f5dcac4c0d14c150daae74b7dda74ad9d:4cd868a800d60b28d6c5f6e129fbcd3ef1015279"
+    head: 4cd868a800d60b28d6c5f6e129fbcd3ef1015279
+    verdict: "CHANGES (F1-F8 all fixed in 1ce570f; fixes change requirements, re-review)"
+  - review: Review spec
+    round: 2
+    scope: design
+    snapshot: "ab0981e3039ae9e7e5d9d48cd3f507c20db1b442:1ce570fea6aff2f97bd496b33277a88b810b9a9a"
+    head: 1ce570fea6aff2f97bd496b33277a88b810b9a9a
+    verdict: "CHANGES (F1 MAJOR, F2 MINOR, both fixed in the next commit; wording only, no third round)"
+  - review: Review plan
+    round: 1
+    scope: design
+    snapshot: "cc18b29b863e8a274c5b64dd61d281e0ec0f7944:9f1f6bdc9412c1f0816a90ae51c448144502b51d"
+    head: f8f0695d66005e650e2b40559516dc526633c177
+    verdict: "CHANGES (F1, F2 MAJOR, F3 to F5 MINOR, all fixed in this head; re-review pending)"
+  - review: Review plan
+    round: 2
+    scope: design
+    snapshot: "4e614327656e447e627baa4cde0750acd50ffd62:6869cabe15c260a59b77d4cc7b598872d6d5038f"
+    head: 6869cabe15c260a59b77d4cc7b598872d6d5038f
+    verdict: CLEAN
+  - review: Review tasks
+    round: 1
+    scope: design
+    snapshot: "4e614327656e447e627baa4cde0750acd50ffd62:6869cabe15c260a59b77d4cc7b598872d6d5038f"
+    head: 6869cabe15c260a59b77d4cc7b598872d6d5038f
+    verdict: "CHANGES (F1 to F3 MAJOR, F4 MINOR, all fixed in the next commit; re-review pending)"
+  - review: Review tasks
+    round: 2
+    scope: design
+    snapshot: "4155e037594e516cf11cc28ed855507435f8994f:916ad6298d3366dc1eae059ee395b5057de1953c"
+    head: 916ad6298d3366dc1eae059ee395b5057de1953c
+    verdict: CLEAN
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "17b10f0e67207ebd17bed52377425891ebdb11fd:c9659218172ef8a92547848a5aad8144209bd0e0"
+    head: c9659218172ef8a92547848a5aad8144209bd0e0
+    verdict: "CHANGES (F1-F5 MAJOR, F6 MINOR, all fixed in e7554be6; re-review pending)"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "17b10f0e67207ebd17bed52377425891ebdb11fd:c9659218172ef8a92547848a5aad8144209bd0e0"
+    head: c9659218172ef8a92547848a5aad8144209bd0e0
+    verdict: "CHANGES (F1 MAJOR, F2-F4 MINOR, all fixed in e7554be6; re-review pending)"
+  - review: ui-review
+    round: 1
+    scope: M1
+    snapshot: "17b10f0e67207ebd17bed52377425891ebdb11fd:c9659218172ef8a92547848a5aad8144209bd0e0"
+    head: c9659218172ef8a92547848a5aad8144209bd0e0
+    verdict: "CHANGES (F1, F2 MAJOR, F3-F5 MINOR, all fixed in e7554be6; re-review pending)"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "d479849e863e6de8c2f3f6ed7856f80d70a7f773:1933b813e5561152577f81d550c7d2ac928975d6"
+    head: 86bd40fd142ab8a593db03faf163e9979d9d53ee
+    verdict: "CLEAN (F1 MINOR fixed in 86bd40fd142ab8a593db03faf163e9979d9d53ee: a send follows its draft)"
+  - review: ui-review
+    round: 2
+    scope: M1
+    snapshot: "d479849e863e6de8c2f3f6ed7856f80d70a7f773:1933b813e5561152577f81d550c7d2ac928975d6"
+    head: 86bd40fd142ab8a593db03faf163e9979d9d53ee
+    verdict: "CLEAN (F1 MINOR fixed in 86bd40fd142ab8a593db03faf163e9979d9d53ee: who answered first is said above the card)"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "d479849e863e6de8c2f3f6ed7856f80d70a7f773:1933b813e5561152577f81d550c7d2ac928975d6"
+    head: 1933b813e5561152577f81d550c7d2ac928975d6
+    verdict: "CHANGES (F1 MAJOR drift row, F2 MINOR tests, both fixed in 86bd40fd142ab8a593db03faf163e9979d9d53ee; re-review pending)"
+  - review: Review B
+    round: 4
+    scope: M1
+    snapshot: "6b203f2d68d6c1c7606a07ab3543054c98b18652:4e09c296ad113997fe418536dba05ac39b0cf00b"
+    head: 4e09c296ad113997fe418536dba05ac39b0cf00b
+    verdict: "CLEAN (fix diff 86bd40fd..head, one reviewer)"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "6b203f2d68d6c1c7606a07ab3543054c98b18652:4e09c296ad113997fe418536dba05ac39b0cf00b"
+    head: 4e09c296ad113997fe418536dba05ac39b0cf00b
+    verdict: "CLEAN (fix diff 86bd40fd..head, one reviewer)"
+  - review: ui-review
+    round: 3
+    scope: M1
+    snapshot: "6b203f2d68d6c1c7606a07ab3543054c98b18652:4e09c296ad113997fe418536dba05ac39b0cf00b"
+    head: 4e09c296ad113997fe418536dba05ac39b0cf00b
+    verdict: "CLEAN (fix diff 86bd40fd..head, one reviewer)"
+declined: []
+handover: |
+  Review round 2 findings are fixed. CI on 1933b813: Firefox, WebKit (in progress at push) and the rest green; local-a failed on row
+  L26 (the second 8Gi coordinator pod did not fit the runner, its leftovers then failed L08 and the job timed out), fixed in
+  ced3db27c. Next: review B round 3 (/tmp/run/review-b3-prompt.txt), CI on the head (L26, label run-e2e), tick T037, mark PR 2990
+  ready. No tdd/cycle-log.md; US3's and US4's tests were written beside their code.
+escalation: None.
+followups: []

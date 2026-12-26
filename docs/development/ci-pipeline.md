@@ -253,6 +253,20 @@ issue link is rejected with exit 2. A change to `ci/**` runs only `scripts/tests
 (`ci-plan.sh` places it; `.gitattributes` marks it `micold-rust`). The suite drives the script with a
 stand-in `gh` and the logs under `scripts/tests/fixtures/ci-triage/`.
 
+## Hunting a flaky test (`flake-hunt.sh`)
+
+`scripts/flake-hunt.sh <crate> <test> --profile cpu|io|single|order [--iterations N]` (#2718) builds the
+crate's test binaries once, then loops only that test (default 500) under one stress profile and stops at
+the first failure: that iteration's whole output is saved under `flake-hunt-logs/` and the profile, seed
+and iteration are printed. Exit 0 all green, 1 a failure, 2 usage, a missing load tool or a build failure
+(a profile never runs unloaded). `cpu` is stress-ng (busy loops without it), `io` a write-and-fsync loop,
+`single` one pinned core with one test and one tokio worker thread, `order` a per-iteration seed passed to
+libtest's shuffle. The `Flake hunt` workflow (`workflow_dispatch`: `crate`, `test`, `iterations`) runs the
+four profiles as parallel jobs with stress-ng and uploads the failing log as `flake-hunt-<profile>`. Run one
+profile at a time on a host (8 GiB); all four at once only in CI. The procedure a unit follows, with both
+endings (fix after 200 loaded green iterations, or a `ci/flakes.yaml` entry), is
+`.claude/skills/speckit-autopilot/tasks/flake-hunt.md`. Suite: `scripts/tests/flake-hunt.test.sh`.
+
 ## Main runs the planned scope
 
 A push to `main` (#2578) uses the same plan as a pull request: the crates and their dependents, the
@@ -417,6 +431,36 @@ Until #2845 a large selection was built into an archive by one job, run by four 
 coverage job. Each hand-over waited for a runner again, and a shard spent about two of its five minutes
 on tests, the rest on setting up, unpacking and reporting. The core's tests also ran twice; now they run once, in
 `test`. That the render-free core compiles alone (Principle I) is checked by the core clippy step of `fmt + clippy`.
+
+## What the tests depend on
+
+**Tools.** `git`, `bash` and `sh`, and the usual process tools (`ps`, `pgrep`, `fuser`, `mkfifo`,
+`perl`); `ssh-keygen` for the session-files key tests; `strace` and unprivileged user namespaces for
+the orchestrator's network proof (`MICOLD_ALLOW_NETNS_SKIP=1` skips it). `cargo-nextest` runs the
+suite in CI and `mise run test`. Run as a normal user: as root the permission tests fail
+(`scripts/dev/run-unprivileged.sh`).
+
+**Variables that add tests.** `MICOLD_TEST_POSTGRES_URL` runs the store suite on PostgreSQL
+(`MICOLD_REQUIRE_POSTGRES=1` fails without it); `MICOLD_REQUIRE_SHELLS=1` requires fish and zsh;
+`MICOLD_E2E` and `MICOLD_E2E_*` belong to the [kind suites](kube-e2e.md).
+
+**Variables the tests never see (#2395).** A Micold session hands its programs credentials and the
+daemon's own settings. Cargo's runner for Unix, `scripts/dev/test-env.sh` (`.cargo/config.toml`),
+removes them from test executables and doctests, so a run inside a session gives CI's result and a failing
+assertion cannot print a live token:
+
+- git credentials: `GH_TOKEN`, `GITHUB_TOKEN`, `GH_HOST`, `GH_ENTERPRISE_TOKEN`,
+  `GITHUB_ENTERPRISE_TOKEN`, `GIT_ASKPASS`, `GIT_SSH_COMMAND`, `GIT_SSL_CAINFO`, `GIT_TERMINAL_PROMPT`;
+- git configuration and author: `GIT_CONFIG*`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`;
+- daemon and task: `MICOLD_TASK_*`, `MICOLD_DAEMON_CONFIG`, `MICOLD_GIT_FALLBACK_HELPERS`,
+  `MICOLD_GIT_CREDENTIAL_ROOT`, `MICOLD_GIT_IDENTITY_MISSING`,
+  `MICOLD_STATUS_RELAY`, `MICOLD_ORCHESTRATOR_SOCKET`, `MICOLD_KUBERNETES_POD`.
+
+`MICOLD_SESSION_CWD` is kept, so deleting a worktree still ends a process a test run left behind. A
+test that needs a removed variable sets it itself. Programs started by `cargo run` keep them. A test executable
+started by hand, without cargo, gets no such protection. CI sets marker values for the main ones on its
+test step, and `micold-core`'s `session_env_hidden` tests fail if a test process sees one, or if the daemon
+builds a git variable in `git_env.rs` that the runner does not remove.
 
 ## No test left out without a word
 

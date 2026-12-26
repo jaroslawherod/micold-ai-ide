@@ -1305,3 +1305,42 @@ async fn remove_coordinator(ws: &mut Ws, id: u64, coordinator: &str) -> Value {
     ws.ask(json!({"id":id,"type":"remove_coordinator","coordinator":coordinator}))
         .await
 }
+
+/// #2992 (FR-004, FR-007): a coordinator's start is handled when its session is started. A default
+/// changed while its pod comes up is the one it runs on, and a recovery takes the one of its time.
+#[tokio::test(flavor = "multi_thread")]
+async fn default_models_of_a_coordinator_are_those_when_its_session_starts() {
+    use crate::ws_default_models::starts::{on, runs_on};
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let (mut setting, mut id) = (api.client().await, 0);
+    let mut pick = async |model: &str| {
+        id += 1;
+        let pick = json!({"id":id,"type":"set_default_model","role":"coordinator","model":model});
+        assert_eq!(setting.ask(pick).await["type"], "default_models");
+    };
+    pick("opus").await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    let d1 = rows_when_some(&service).await[0].id.clone();
+    some_polls().await;
+    pick("haiku").await;
+    let first = link_cloning(&api, &d1).await;
+    runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    let area = |cloning: &Cloning| StateArea::at(&cloning.data(), &c1).unwrap();
+    assert_eq!(runs_on(&area(&first).worktree()), on("haiku"));
+
+    pick("sonnet").await;
+    first.linked.drop_link();
+    let d2 = replaced(&api, &service, &d1).await;
+    let second = link_cloning(&api, &d2).await;
+    runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    assert_eq!(runs_on(&area(&second).worktree()), on("sonnet"));
+    assert_eq!(
+        runs_on(&area(&first).worktree()),
+        on("haiku"),
+        "never again"
+    );
+}

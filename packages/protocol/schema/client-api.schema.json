@@ -398,6 +398,28 @@
           "type": "object"
         },
         {
+          "description": "The default models of Settings changed (#2992, FR-012); replaces the pair.",
+          "properties": {
+            "default_models": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DefaultModelsWire"
+                }
+              ],
+              "description": "The pair as stored."
+            },
+            "kind": {
+              "const": "default_models",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "default_models"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A row is gone.",
           "properties": {
             "entity": {
@@ -4091,6 +4113,33 @@
           "type": "object"
         },
         {
+          "description": "Change one of the two default models of Settings (#2992, FR-002): what sessions started\nafterwards run on when nothing closer names a model. No running session is changed. Answered\n`default_models`; the same value succeeds and is not audited. User-only; refused\n`invalid_choice` for a model the pickers do not offer.",
+          "properties": {
+            "model": {
+              "description": "`default`, or one of the offered models.",
+              "type": "string"
+            },
+            "role": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DefaultModelRole"
+                }
+              ],
+              "description": "Whose default."
+            },
+            "type": {
+              "const": "set_default_model",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "role",
+            "model"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Start a coordinator's session in its state area on `daemon`, creating the area there when\nit is not (#2460 M1, FR-017, FR-021); answered `coordinator_runtime`. For a coordinator\nwith no dedicated pod. User-only; refused `implicit_coordinator`, `removed`,\n`dedicated_pod`, `daemon_offline`, `daemon_too_old` or `occupied`.",
           "properties": {
             "coordinator": {
@@ -5425,6 +5474,41 @@
           "type": "string"
         }
       ]
+    },
+    "DefaultModelRole": {
+      "description": "Whose default model a `set_default_model` changes (#2992, FR-001).",
+      "oneOf": [
+        {
+          "const": "coordinator",
+          "description": "The coordinators' own sessions'.",
+          "type": "string"
+        },
+        {
+          "const": "worker",
+          "description": "The sessions' that a coordinator starts.",
+          "type": "string"
+        }
+      ]
+    },
+    "DefaultModelsWire": {
+      "description": "The two default models of Settings (#2992): a model's name, or `null` for \"Default\".",
+      "properties": {
+        "coordinator": {
+          "description": "The coordinators'.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worker": {
+          "description": "The workers'.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "DiffLine": {
       "description": "One line of a hunk, without its line ending (#2098).",
@@ -11373,6 +11457,28 @@
           "type": "object"
         },
         {
+          "description": "The answer to `set_default_model` (#2992).",
+          "properties": {
+            "default_models": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DefaultModelsWire"
+                }
+              ],
+              "description": "The pair as stored."
+            },
+            "type": {
+              "const": "default_models",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "default_models"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit`, by\nname.",
           "properties": {
             "coordinators": {
@@ -12510,6 +12616,17 @@
             "$ref": "#/definitions/Daemon"
           },
           "type": "array"
+        },
+        "default_models": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DefaultModelsWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The default models of Settings (#2992, FR-012, FR-013); absent until they were read once."
         },
         "epoch": {
           "description": "The feed's epoch.",

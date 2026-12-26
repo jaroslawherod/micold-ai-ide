@@ -229,7 +229,7 @@ pub async fn start_in_area(
     briefing: Option<String>,
 ) -> Result<AreaSession, ApiError> {
     let coordinator = record.id.to_string();
-    let orders = blocking({
+    let (orders, defaults) = blocking({
         let (coordinator, daemon) = (coordinator.clone(), daemon.to_owned());
         move || {
             let store = &tokens.coordinator_runtime;
@@ -244,8 +244,9 @@ pub async fn start_in_area(
                     })
                     .map_err(internal)?;
             }
-            super::holds::briefed_orders(&tokens.queue_env(), &coordinator)
-                .map_err(|e| ApiError::new(ErrorCode::Internal, e.message))
+            let orders = super::holds::briefed_orders(&tokens.queue_env(), &coordinator)
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.message))?;
+            Ok((orders, tokens.default_models_for_start()))
         }
     })
     .await?;
@@ -260,7 +261,8 @@ pub async fn start_in_area(
                 name: record.name.clone(),
                 first_prompt: briefing.clone(),
                 require_existing_area,
-                picks: record.choices.own.clone(),
+                // Its own model, else Settings' as it is now (#2992 FR-004).
+                picks: record.choices.own.clone().or_model(&defaults.coordinator),
             },
         )
         .await

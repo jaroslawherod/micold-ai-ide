@@ -2,11 +2,12 @@
 // AppDialog listing every shortcut of the registry with its action and this platform's keys.
 import React from "react";
 import { View } from "react-native";
-import { Button, Dialog, Text, useTheme } from "react-native-paper";
 import { SHORTCUTS, shortcutKeys } from "../../../platform/shortcuts";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
+import { AppButton } from "../../../ui/AppButton";
 import { AppDialog } from "../../../ui/AppDialog";
+import { AppText } from "../../../ui/AppText";
 
 export interface ShortcutSheetProps {
   visible: boolean;
@@ -15,29 +16,26 @@ export interface ShortcutSheetProps {
 
 export function ShortcutSheet({ visible, onDismiss }: ShortcutSheetProps) {
   const t = useT();
-  const theme = useTheme();
   return (
     <AppDialog
       visible={visible}
       onDismiss={onDismiss}
       testID="shortcut-sheet"
       title={t("shortcuts.title")}
-      actions={<Button onPress={onDismiss}>{t("common.close")}</Button>}
+      actions={<AppButton label={t("common.close")} onPress={onDismiss} />}
     >
-      <Dialog.Content>
-        <View role="list" style={{ gap: spacing.sm }}>
-          {SHORTCUTS.map((s) => (
-            <View key={s.id} role="listitem" testID={`shortcut-row-${s.id}`} style={{ flexDirection: "row", justifyContent: "space-between", gap: spacing.lg }}>
-              <Text variant="bodyMedium" style={{ flexShrink: 1 }}>
-                {t(s.label)}
-              </Text>
-              <Text variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant, fontFamily: "monospace" }}>
-                {shortcutKeys(s.id)}
-              </Text>
+      <View role="list" style={{ gap: spacing.sm, paddingBottom: spacing.lg }}>
+        {SHORTCUTS.map((s) => (
+          <View key={s.id} role="listitem" testID={`shortcut-row-${s.id}`} style={{ flexDirection: "row", justifyContent: "space-between", gap: spacing.lg }}>
+            <View style={{ flexShrink: 1 }}>
+              <AppText>{t(s.label)}</AppText>
             </View>
-          ))}
-        </View>
-      </Dialog.Content>
+            <AppText role="code" tone="muted">
+              {shortcutKeys(s.id)}
+            </AppText>
+          </View>
+        ))}
+      </View>
     </AppDialog>
   );
 }

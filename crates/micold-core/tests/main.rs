@@ -128,6 +128,7 @@ mod sandbox_unmountable;
 mod schema_hash;
 mod session_crash_restart;
 mod session_default_location;
+mod session_env_hidden;
 mod session_kind;
 mod session_label_kinds;
 mod session_lifecycle;
