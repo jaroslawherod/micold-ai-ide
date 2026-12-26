@@ -142,7 +142,7 @@ fn a_respawn_that_cannot_spawn_still_reaches_failed_and_says_so() {
          {changed:?}"
     );
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "a session that gave up has its process dropped (no restart pending)"
     );
 }

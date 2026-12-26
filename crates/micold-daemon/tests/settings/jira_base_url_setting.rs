@@ -125,9 +125,9 @@ async fn a_clear_removes_only_its_project_and_none_changes_nothing() {
     )
     .await;
 
-    set(&mut client, 3, None, None, None, Some(4321)).await;
+    set(&mut client, 3, None, None, None, Some(false)).await;
     let unchanged = stored(store.path());
-    assert_eq!(unchanged.scrollback_lines, 4321);
+    assert!(!unchanged.save_terminal_history);
     assert_eq!(unchanged.jira_base_urls.len(), 2);
 
     set(&mut client, 4, None, None, clear_base("/work/a"), None).await;

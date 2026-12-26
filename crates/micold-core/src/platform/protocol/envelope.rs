@@ -36,7 +36,7 @@ pub enum Encoding {
 pub enum Kind {
     /// Control / RPC message (`ClientMsg` / `DaemonMsg`).
     Control = 0,
-    /// A [`crate::platform::protocol::grid::GridFrame`].
+    /// Reserved: it was a terminal grid up to protocol 132, and is refused.
     Grid = 1,
     /// A [`crate::platform::protocol::routing::RoutedEnvelope`] around a control message. Body is JSON.
     Routed = 2,

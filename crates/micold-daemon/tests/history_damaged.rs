@@ -25,7 +25,6 @@ use micold_core::sessions::session::SessionId;
 use micold_core::sessions::terminal::LaunchMode;
 use micold_core::sessions::terminal_history::schedule::SAVE_SPACING;
 use micold_core::sessions::terminal_history::text::notice_line;
-use micold_daemon::platform::logging::Logging;
 use micold_daemon::platform::state::DaemonState;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
@@ -50,22 +49,18 @@ impl<'a> MakeWriter<'a> for LogBuffer {
     }
 }
 
-/// Run `f` and return the warnings logged on this thread meanwhile, one per line, and the
-/// diagnostics handle whose recent errors the same events filled.
-fn warnings_of<T>(f: impl FnOnce() -> T) -> (T, Vec<String>, Logging) {
+/// Run `f` and return the warnings logged on this thread meanwhile, one per line.
+fn warnings_of<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
     let buffer = LogBuffer::default();
-    let logging = Logging::in_memory();
-    let subscriber = tracing_subscriber::registry()
-        .with(logging.capture_layer())
-        .with(
-            tracing_subscriber::fmt::layer()
-                .with_writer(buffer.clone())
-                .with_ansi(false)
-                .with_filter(tracing_subscriber::filter::LevelFilter::WARN),
-        );
+    let subscriber = tracing_subscriber::registry().with(
+        tracing_subscriber::fmt::layer()
+            .with_writer(buffer.clone())
+            .with_ansi(false)
+            .with_filter(tracing_subscriber::filter::LevelFilter::WARN),
+    );
     let result = tracing::subscriber::with_default(subscriber, f);
     let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
-    (result, text.lines().map(str::to_string).collect(), logging)
+    (result, text.lines().map(str::to_string).collect())
 }
 
 use tracing_subscriber::Layer as _;
@@ -107,8 +102,7 @@ fn garbage() -> Vec<u8> {
 }
 
 /// Start `id` on a service over `saved` that is to skip its file: the session runs, the notice is
-/// the only thing on its terminal, and one warning names the session and `reason`, which the
-/// recent errors hold too. Returns the service.
+/// the only thing on its terminal, and one warning names the session and `reason`. Returns the service.
 fn assert_skipped(
     project: &Path,
     saved: &Path,
@@ -120,7 +114,7 @@ fn assert_skipped(
     let ready = project.join("ready");
     let _ = std::fs::remove_file(&ready);
     script(project, &format!("touch {}\nwait\n", ready.display()));
-    let (started, warnings, logging) = warnings_of(|| state.start_session(id, LaunchMode::Fresh));
+    let (started, warnings) = warnings_of(|| state.start_session(id, LaunchMode::Fresh));
     started.expect("starts as a session with no saved history does");
     wait_file(&ready);
 
@@ -145,8 +139,6 @@ fn assert_skipped(
         "one warning naming the session: {warnings:#?}"
     );
     assert!(named[0].contains(reason), "{reason:?} in {:?}", named[0]);
-    let recent = logging.recent_errors(10);
-    assert_eq!(recent.len(), 1, "the diagnostics hold it: {recent:#?}");
     state
 }
 
@@ -239,7 +231,7 @@ fn a23_a_second_session_with_an_intact_file_shows_its_full_history() {
         saved.path(),
     );
     script(project.path(), "print again\nwait\n");
-    let ((), _, _) = warnings_of(|| {
+    let ((), _) = warnings_of(|| {
         state.start_session(damaged.id, LaunchMode::Fresh).unwrap();
         // Two siblings on purpose (legacy worktree, feature 776): the explicit request.
         state
@@ -291,7 +283,7 @@ fn a24_after_a_skip_the_terminal_is_saved_at_the_next_tick_and_restored_later() 
 
     let state = service_saving(project.path(), vec![session], saved.path());
     script(project.path(), "print newest\nwait\n");
-    let ((), warnings, _) = warnings_of(|| {
+    let ((), warnings) = warnings_of(|| {
         state.start_session(id, LaunchMode::Fresh).unwrap();
     });
     assert!(warnings.is_empty(), "nothing damaged now: {warnings:#?}");
@@ -348,7 +340,7 @@ fn u106_u107_a_save_failing_for_one_reason_is_logged_once_and_another_reason_aga
         history_showing(&state, id, text);
     };
     print("one");
-    let ((), same, _) = warnings_of(|| {
+    let ((), same) = warnings_of(|| {
         state.save_due_at(t0 + 5 * Duration::from_secs(1));
         state.save_due_at(t0 + 40 * Duration::from_secs(1));
     });
@@ -363,7 +355,7 @@ fn u106_u107_a_save_failing_for_one_reason_is_logged_once_and_another_reason_aga
     std::fs::remove_dir_all(&saved).unwrap();
     std::fs::write(&saved, b"not a directory").unwrap();
     print("two");
-    let ((), other, _) = warnings_of(|| {
+    let ((), other) = warnings_of(|| {
         state.save_due_at(t0 + 80 * Duration::from_secs(1));
         state.save_due_at(t0 + 120 * Duration::from_secs(1));
     });

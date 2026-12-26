@@ -125,20 +125,6 @@ fn the_project_row_carries_the_github_repository_the_daemon_reads() {
     assert_eq!(only_project(&catalog).identity.as_str(), "override:team-x");
     assert_eq!(repo_of(&catalog).as_deref(), Some("octo/repo"));
 
-    // An SSH alias of github.com the daemon was told about.
-    let repo = fresh("alias", &[("origin", "git@gh-work:octo/repo.git")]);
-    let catalog = catalog_of(&repo, &repo);
-    catalog
-        .github_aliases()
-        .lock()
-        .unwrap()
-        .insert("gh-work".into());
-    assert_eq!(
-        only_project(&catalog).identity.as_str(),
-        "remote:gh-work/octo/repo"
-    );
-    assert_eq!(repo_of(&catalog).as_deref(), Some("octo/repo"));
-
     // `origin` elsewhere, another remote on GitHub.
     let repo = fresh(
         "elsewhere",

@@ -3,8 +3,6 @@
 //! - The presence count is what decides whether the service is idle, it is fed by the real accept
 //!   loop, and **a live session is not an input to it** (feature 028 FR-006a, T007).
 //! - A catalog/settings mutation reaches a *second* connected client with no user action (FR-011).
-//! - Attach is exclusive, and a forced takeover displaces the holder without terminating it
-//!   (FR-023/024) — the routing added in T022.
 //!
 //! What the *count* does under each way a connection can end — refused, closed cleanly, dropped —
 //! lives in `presence_counting.rs` (T029/T030). This file asserts the rule read against it.
@@ -19,13 +17,12 @@
 //! marked `InterruptedResumable` and persisted before anything is killed (data-model G5), the same
 //! durable situation as any other service restart.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::protocol::codec::Frame;
-use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
+use micold_core::platform::protocol::messages::DaemonMsg;
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::idle::{IdleWindow, Presence};
 use micold_daemon::platform::state::DaemonState;
@@ -130,7 +127,7 @@ async fn a_settings_mutation_reaches_a_second_connected_client() {
     a.send(Frame::Control(settings_set(
         1,
         SettingsPatch {
-            scrollback_lines: Some(5_000),
+            env_include_timeout_secs: Some(33),
             ..Default::default()
         },
     )))
@@ -140,187 +137,8 @@ async fn a_settings_mutation_reaches_a_second_connected_client() {
     // Client B is told, without doing anything itself (FR-011).
     match b.next().await.unwrap().unwrap() {
         Frame::Control(DaemonMsg::SettingsChanged { settings }) => {
-            assert_eq!(settings.scrollback_lines, 5_000);
+            assert_eq!(settings.env_include_timeout_secs, 33);
         }
         other => panic!("expected SettingsChanged on the second client, got {other:?}"),
     }
-}
-
-/// Feature 034, FR-004: the Settings toggle reaches the service over the wire, and every window
-/// learns the new value.
-#[tokio::test]
-async fn turning_the_tool_server_binding_off_over_the_wire_reaches_every_client() {
-    let state = new_state();
-    let mut a = connect_as(&state, "client-a").await;
-    let mut b = connect_as(&state, "client-b").await;
-    wait_until(|| state.client_count() == 2).await;
-
-    a.send(Frame::Control(settings_set(
-        1,
-        SettingsPatch {
-            tool_server_enabled: Some(false),
-            ..Default::default()
-        },
-    )))
-    .await
-    .unwrap();
-
-    let told = tokio::time::timeout(std::time::Duration::from_secs(5), b.next())
-        .await
-        .expect("the second window was never told the toggle changed");
-    match told.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::SettingsChanged { settings }) => assert!(
-            !settings.tool_server_enabled,
-            "the toggle the user turned off must be what the other window is told"
-        ),
-        other => panic!("expected SettingsChanged on the second client, got {other:?}"),
-    }
-}
-
-/// Feature 034, FR-016: the cross-session option reaches the service over the wire, every window
-/// learns the new value, and the service itself answers with it from then on (the tool server
-/// reads it per request). A `SettingsSet` that does not name it leaves it as it is.
-#[tokio::test]
-async fn setting_the_cross_session_option_over_the_wire_reaches_every_client_and_the_service() {
-    use micold_core::platform::mcp::policy::CrossSessionAccess;
-
-    let state = new_state();
-    let mut a = connect_as(&state, "client-a").await;
-    let mut b = connect_as(&state, "client-b").await;
-    wait_until(|| state.client_count() == 2).await;
-    assert_eq!(
-        state.cross_session_access(),
-        CrossSessionAccess::Auto,
-        "Auto until the user chooses otherwise"
-    );
-
-    for (req, chosen, scrollback) in [
-        (1, Some(CrossSessionAccess::ConfirmEachSend), None),
-        (2, Some(CrossSessionAccess::Off), None),
-        // A save about something else: the option stays Off.
-        (3, None, Some(7_000)),
-    ] {
-        a.send(Frame::Control(settings_set(
-            req,
-            SettingsPatch {
-                scrollback_lines: scrollback,
-                cross_session_access: chosen,
-                ..Default::default()
-            },
-        )))
-        .await
-        .unwrap();
-
-        let expected = chosen.unwrap_or(CrossSessionAccess::Off);
-        let told = tokio::time::timeout(std::time::Duration::from_secs(5), b.next())
-            .await
-            .expect("the second window was never told the option changed");
-        match told.unwrap().unwrap() {
-            Frame::Control(DaemonMsg::SettingsChanged { settings }) => {
-                assert_eq!(settings.cross_session_access, expected, "request {req}")
-            }
-            other => panic!("expected SettingsChanged on the second client, got {other:?}"),
-        }
-        assert_eq!(state.cross_session_access(), expected, "request {req}");
-    }
-}
-
-#[tokio::test]
-async fn attach_is_exclusive_and_a_forced_takeover_displaces_the_holder() {
-    let state = new_state();
-    let mut a = connect_as(&state, "client-a").await;
-    let mut b = connect_as(&state, "client-b").await;
-    wait_until(|| state.client_count() == 2).await;
-
-    let project = PathBuf::from("/repo/alpha");
-
-    // A attaches first and holds the project.
-    a.send(Frame::Control(ClientMsg::Attach {
-        project: project.clone(),
-        force: false,
-    }))
-    .await
-    .unwrap();
-    match a.next().await.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::Attached { project: p, .. }) => assert_eq!(p, project),
-        other => panic!("expected Attached, got {other:?}"),
-    }
-    assert!(state.is_attached(&project));
-
-    // B is refused with an actionable takeover offer, not queued (FR-023).
-    b.send(Frame::Control(ClientMsg::Attach {
-        project: project.clone(),
-        force: false,
-    }))
-    .await
-    .unwrap();
-    match b.next().await.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::Refused {
-            reason:
-                RefusalReason::ProjectBusy {
-                    project: p, holder, ..
-                },
-        }) => {
-            assert_eq!(p, project);
-            assert_eq!(
-                holder.build, "client-a",
-                "the refusal must name the current holder"
-            );
-        }
-        other => panic!("expected Refused::ProjectBusy, got {other:?}"),
-    }
-
-    // B forces the takeover: B gets Attached, A is told it was Displaced (but is NOT terminated).
-    b.send(Frame::Control(ClientMsg::Attach {
-        project: project.clone(),
-        force: true,
-    }))
-    .await
-    .unwrap();
-    match b.next().await.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::Attached { project: p, .. }) => assert_eq!(p, project),
-        other => panic!("expected Attached after force, got {other:?}"),
-    }
-    // A also has a targeted `CatalogChanged` queued from its own successful attach (the daemon sends
-    // the attaching client the refreshed catalog + worktrees, T053) and its run groups (feature 483)
-    // — skip past them to the Displaced.
-    loop {
-        match a.next().await.unwrap().unwrap() {
-            Frame::Control(DaemonMsg::CatalogChanged { .. })
-            | Frame::Control(DaemonMsg::RunGroupsChanged { .. }) => continue,
-            Frame::Control(DaemonMsg::Displaced { project: p, by }) => {
-                assert_eq!(p, project);
-                assert_eq!(by.build, "client-b");
-                break;
-            }
-            other => panic!("expected Displaced on the previous holder, got {other:?}"),
-        }
-    }
-
-    // The displaced client is still connected — displacement never terminates it (FR-024/T4).
-    assert_eq!(state.client_count(), 2);
-}
-
-#[tokio::test]
-async fn a_disconnect_releases_the_attachment() {
-    let state = new_state();
-    let mut a = connect_as(&state, "client-a").await;
-    let project = PathBuf::from("/repo/gamma");
-
-    a.send(Frame::Control(ClientMsg::Attach {
-        project: project.clone(),
-        force: false,
-    }))
-    .await
-    .unwrap();
-    match a.next().await.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::Attached { .. }) => {}
-        other => panic!("expected Attached, got {other:?}"),
-    }
-    assert!(state.is_attached(&project));
-
-    // The connection owns the attachment, so EOF is the release signal (data-model T2) — this is
-    // what lets a crashed holder free the project without restarting the daemon.
-    drop(a);
-    wait_until(|| !state.is_attached(&project)).await;
 }

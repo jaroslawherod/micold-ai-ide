@@ -320,3 +320,38 @@ async fn input_after_the_daemon_link_went_is_refused_as_ended() {
         assert!(n < 100, "input was never refused");
     }
 }
+
+/// #2999 US4 scenario 1: two browsers show and size terminals of one daemon at the same time, and
+/// neither is pushed out.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_sockets_show_and_resize_terminals_of_one_daemon() {
+    let (api, _daemon, _dir, mut one, first) = terminal_session().await;
+    let mut two = api.client().await;
+    let (project, root) = project_and_root(&mut two).await;
+    let created = two
+        .ask(json!({"id":1,"type":"create_session","daemon":"d1","project":project,"location":root,"kind":"terminal","allow_additional_session":true}))
+        .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let second = created["session"].as_str().unwrap().to_owned();
+
+    let mut streams = Vec::new();
+    for (ws, session) in [(&mut one, &first), (&mut two, &second)] {
+        let opened = ws.ask(open(2, session, None)).await;
+        assert_eq!(opened["type"], "terminal_opened", "{opened}");
+        streams.push(Stream {
+            next: opened["pos"].as_u64().unwrap(),
+            text: String::new(),
+        });
+    }
+    for (stream, cols) in [(0, 101), (1, 102), (0, 103)] {
+        let (ws, session) = match stream {
+            0 => (&mut one, &first),
+            _ => (&mut two, &second),
+        };
+        ws.send(json!({"id":4,"type":"terminal_resize","session":session,"cols":cols,"rows":33}))
+            .await;
+        input(ws, cols, session, "stty size\r").await;
+        // `until` panics when the stream ends.
+        streams[stream].until(ws, &format!("33 {cols}")).await;
+    }
+}

@@ -827,10 +827,6 @@ export type ClientRequest1 =
        */
       jira?: boolean | null;
       /**
-       * See [`Settings::notifications`].
-       */
-      notifications?: boolean | null;
-      /**
        * See [`Settings::pull_requests`].
        */
       pull_requests?: boolean | null;
@@ -5951,10 +5947,6 @@ export interface Settings {
    * The Jira integration is on.
    */
   jira: boolean;
-  /**
-   * A session that needs attention raises a notification (`desktop_notifications`).
-   */
-  notifications: boolean;
   /**
    * Pull request status is read and shown (`pr_status_enabled`).
    */

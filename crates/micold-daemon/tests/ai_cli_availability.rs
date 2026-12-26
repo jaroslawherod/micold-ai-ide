@@ -23,6 +23,8 @@ use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use micold_core::sessions::cli_reason::SpawnEnv;
 use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::depth::{Depth, Standing};
+use micold_core::workspaces::fs_scan::StdFolderScanner;
 use micold_core::workspaces::store::JsonFileStore;
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
@@ -69,7 +71,7 @@ async fn ask_env(
                 return (available, env);
             }
             Frame::Control(DaemonMsg::CatalogChanged { .. }) => continue,
-            Frame::Grid(_) | Frame::Routed(_) => continue,
+            Frame::Routed(_) => continue,
             other => panic!("expected AiCliAvailability, got {other:?}"),
         }
     }
@@ -469,24 +471,22 @@ async fn a_slow_environment_does_not_hold_up_the_next_request_on_the_connection(
         .await
         .unwrap();
     client
-        .send(Frame::Control(ClientMsg::LogLocationRequest { req: 11 }))
+        .send(Frame::Control(ClientMsg::Ping { nonce: 11 }))
         .await
         .unwrap();
 
     loop {
         match client.next().await.unwrap().unwrap() {
-            Frame::Control(DaemonMsg::LogLocation { req, .. }) => {
-                assert_eq!(req, 11, "fixture check: the reply to the second request");
+            Frame::Control(DaemonMsg::Pong { nonce }) => {
+                assert_eq!(nonce, 11, "fixture check: the reply to the second request");
                 break;
             }
             Frame::Control(DaemonMsg::AiCliAvailability { .. }) => panic!(
                 "the availability answer arrived before the request sent after it: resolving the \
                  environment held up the connection loop for the script's {SLOW_SECONDS}s"
             ),
-            Frame::Control(DaemonMsg::CatalogChanged { .. })
-            | Frame::Grid(_)
-            | Frame::Routed(_) => continue,
-            other => panic!("expected LogLocation, got {other:?}"),
+            Frame::Control(DaemonMsg::CatalogChanged { .. }) | Frame::Routed(_) => continue,
+            other => panic!("expected Pong, got {other:?}"),
         }
     }
 }
@@ -747,5 +747,64 @@ fn turning_env_include_on_changes_the_next_answer_for_the_same_directory() {
         (vec![AiCli::Pi], SpawnEnv::Applied),
         "the same service, the same directory: the answer after the save carries the new state \
          and the CLI the script adds (FR-013, SC-002)"
+    );
+}
+
+fn catalog_at(dir: &std::path::Path) -> Catalog {
+    Catalog::load(
+        Box::new(JsonFileStore::at(dir.join("projects.json"))),
+        Box::new(JsonFileSettingsStore::at(dir.join("settings.json"))),
+    )
+}
+
+#[test]
+fn a_session_started_on_the_third_cli_records_it_and_keeps_it_across_a_restart() {
+    // Feature 029, T016 (FR-008, SC-002): what a session carries is its own, and it is what a resume
+    // reads: the record taken at creation is found again by a daemon that booted afresh.
+    //
+    // Pi rather than Copilot on purpose. A provider added after the persisted form was fixed is
+    // where a serde round-trip would break quietly — the session would come back on whatever
+    // `AiCli::default()` is, which is a different CLI's conversation store, and the row would look
+    // plausible while resuming nothing.
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    let mut catalog = catalog_at(dir.path());
+
+    // Sessions are persisted per *known* project, so an unregistered path would round-trip
+    // nothing and fail below for a reason that has nothing to do with the CLI.
+    std::fs::create_dir_all(&project).unwrap();
+    catalog.add_project(&project, &StdFolderScanner).unwrap();
+
+    let id = catalog
+        .create_session(
+            &project,
+            "",
+            AiCli::Pi,
+            Some(false),
+            micold_core::sessions::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
+        )
+        .unwrap();
+    assert_eq!(
+        catalog
+            .sessions_for(&project)
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.provider),
+        Some(AiCli::Pi),
+        "the session records the CLI it was started on"
+    );
+
+    // A whole new daemon over the same files — the only test of persistence that means anything.
+    drop(catalog);
+    let restarted = catalog_at(dir.path());
+    assert_eq!(
+        restarted
+            .sessions_for(&project)
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.provider),
+        Some(AiCli::Pi),
+        "and still records it after a restart, so a resume reaches Pi's own store"
     );
 }

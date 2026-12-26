@@ -192,7 +192,7 @@ function mockProjectPrompt(text: string | null): string | null {
 }
 
 /** A daemon's defaults: the project switches on but Jira and terminal history. */
-const DEFAULT_SETTINGS: DaemonSettings = { pullRequests: true, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/user/.bashrc", envIncludeTimeoutSecs: 10, defaultPromptTemplate: "" };
+const DEFAULT_SETTINGS: DaemonSettings = { pullRequests: true, githubIssues: true, jira: false, worktreeGuard: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/user/.bashrc", envIncludeTimeoutSecs: 10, defaultPromptTemplate: "" };
 
 /** The conventional-commit types a label mapping may name (`ConventionalType`). */
 const COMMIT_TYPES: readonly string[] = ["feat", "fix", "chore", "docs", "refactor", "test", "build", "ci", "perf", "style"];

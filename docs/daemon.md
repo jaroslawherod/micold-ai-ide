@@ -20,7 +20,7 @@ interpreted screen it has produced. Both live in the daemon, so:
 | **Close the window** | Every session keeps running. Output keeps being produced and recorded. |
 | **The browser crashes, or your computer restarts** | Same: the sessions are in the pod, untouched. |
 | **The orchestrator restarts or is upgraded** | Same: the daemon links again by itself and the sessions never stopped. |
-| **Reopen a session after any of the above** | You get the **current** screen immediately (a snapshot, not a replay), with scrollback covering the whole time you were away. |
+| **Reopen a session after any of the above** | You get the output the daemon still holds, up to and including the **current** screen, and then what follows. |
 | **The daemon's pod is replaced** (an upgrade, a changed template, a lost node) | The processes end; the daemon starts again on the same volume and resumes the sessions that were running ([below](#interrupted-resumable-sessions-after-any-service-restart)). |
 
 Concretely, if you start a long-running build or an AI CLI session that is working through a task,
@@ -30,27 +30,15 @@ duplicated lines.
 
 ### Scrollback is bounded
 
-The daemon keeps a fixed amount of scrollback per session (a configurable line limit). Once a
-session produces more than that, the **oldest** lines are discarded first — this happens even while
-no window is open, so a chatty session left running for days cannot grow without bound. When you
-scroll back, the app fetches history from the daemon on demand; you are never holding the entire
-history in the window. If you scroll past the oldest retained line, the view simply stops there
-rather than inventing content.
+The daemon keeps **10 000 lines** of scrollback per terminal. Once a terminal produces more than that,
+the **oldest** lines are discarded first. This happens even while no client is open, so a chatty
+session left running for days cannot grow without bound.
 
-What the app asks for is **the rows a scroll reveals**, plus a screenful of margin in the direction
-you are travelling — not everything between there and the live tail. That distinction is the whole
-of how fast scrolling back feels: a request sized by how *far* you have scrolled grows as you go, so
-the deeper you went the longer the pane stayed blank, and a fast gesture left the daemon working
-long after you stopped. A request sized by the viewport costs the same at line 4,000 as at line 40.
-The app also remembers what it has already asked for, so a gesture sends one request per screenful
-of travel rather than one per wheel notch.
-
-### Why reattach is instant
-
-When a window reattaches, the daemon sends one **snapshot** of the current screen rather than
-replaying every update that happened while you were away. From then on it streams only what actually
-changes — typically a line or two per update, even while output is scrolling quickly. That is what
-keeps reopening a busy session fast regardless of how long it ran unattended.
+A terminal also has an output log, which is what a client reads. `TerminalLogOpen` names the
+session, one of its processes and, optionally, the position to resume from. The daemon sends the
+retained bytes from there on, then each new chunk. A reader that returns with its last position gets
+what it missed, without a gap or a repeated byte while the log still holds it; otherwise it is told
+what is missing. The log needs no lock: any number of clients follow one terminal.
 
 ## What is *not* guaranteed
 
@@ -98,14 +86,19 @@ A session that was running but was not resumed says why: the MCP `list_sessions`
 rows carry `resume: skipped: <reason>` (auto-resume off, no conversation found, or the launch refused). A session whose resume budget is spent, or that waits for memory, is reported through its lifecycle and failure reason instead.
 The note lives in memory and clears at the next daemon start.
 
-## Attaching, driving, and the activity badges (User Story 2)
+## Reaching a session, driving it, and the activity badges (User Story 2)
 
-Opening a project **attaches** the window to it: the window starts drawing that project's sessions
-and sending your keystrokes to them. Closing the window, or switching away, **detaches** — the
-sessions keep running in the daemon (that is User Story 1); detaching only stops the *drawing*.
-Because the terminal lives in the daemon, scrolling, selecting text, and resizing the pane are all
-handled inside the window against the grid it already has — they cost no round trip to the daemon and
-stay responsive even while a session is producing output quickly.
+**Clients reach a daemon through the orchestrator.** A daemon in orchestrator mode opens one
+connection, its [link](#linking-to-an-orchestrator-1725), and the orchestrator carries every
+client's requests over it. A client asks for what it wants to see: the catalog comes on its own, a
+terminal's output with `TerminalLogOpen`, a structured session's events with `ReadStructuredEvents`.
+Reading takes nothing from anybody else. Two clients can show one session at the same time, both see
+its output, and both can type into it.
+
+**What is in view.** While a client shows a session, the orchestrator reports it to the daemon
+(`WindowView`). The daemon keeps the last report of each connection and forgets it
+when the connection ends. A session that is in view somewhere does not become unread when its turn
+ends.
 
 ### The activity dot
 
@@ -179,9 +172,7 @@ The two listeners share nothing but the address family:
 
 A key names one session, so the daemon knows which session is asking and limits every answer to
 that session's project. Each session's file is passed to its CLI as an argument, so **your own
-Claude Code and Copilot configuration is never modified**. Turning off **Let AI sessions manage
-worktrees and sessions** in Settings stops new sessions from being given a key; the listener stays
-bound for the sessions that already have one. Every change a session asks for is written to the
+Claude Code and Copilot configuration is never modified**. Every change a session asks for is written to the
 log as one line (the caller, the tool, its target and the outcome), never with a prompt or typed
 text in it.
 
@@ -351,44 +342,12 @@ own id. A session that never cleared resumes its own id. The transcript of the n
 never listed as a second session. A `/clear` typed into a terminal session is not seen: a later
 launch resumes the last conversation the structured session saved.
 
-A Claude Code session can switch between a terminal session and a structured session with
-`SessionSwitchKind { req, session, to, command, confirmed }`. Only the daemon's catalog changes a
-session's kind, and only this way. The daemon ends the session's CLI as `SessionStop` does, then
-starts it in the other kind under the same session id, in the same folder, with the same terminals:
-
-- **Conversation.** The new launch resumes the session's conversation (the one a `/clear` started,
-  if any). A session whose CLI never recorded a conversation starts a new one. If the resume fails,
-  the failure is reported as any failed start is, and the session keeps the new kind, so it can be
-  switched back.
-- **Model and mode.** Both launches carry the session's model choice. A structured launch carries
-  its permission mode; a terminal launch carries none.
-- **Kind.** The new kind is saved and goes out to every window in the next catalog. After a daemon
-  restart the session comes back in the kind it last had.
-- **History.** The event history is kept, and saved under **Save terminal history**, while the
-  session is a terminal session. A `KindSwitched` note marks each switch, after the last event of
-  the process that ended. What happens in the terminal is not added to it.
-- **Queue.** A queue the session has is put on hold and is not delivered while the session is a
-  terminal session, or after the switch back, until **Send queued**. A `SessionUserMessage` sent
-  while a switch runs is queued on hold too. Neither process receives it.
-- **Command.** With `command` set, a switch to terminal types that command into the terminal once
-  the CLI is ready for input, as a session's first prompt is typed. Only a terminal-only command is
-  allowed (`/mcp`, `/login` and the others listed above).
-
-The request is answered `OperationOk` once the new kind's process has started (or failed to), when
-the session already has kind `to`, or when a switch to `to` is already running, so two windows
-asking at once switch it once. It is refused with `OperationError` when:
-
-- the session runs another CLI (`Refused`);
-- a switch the other way is running (`Refused`);
-- `command` is set for a switch to structured, or is not a terminal-only command (`InvalidInput`);
-- `confirmed` is false and work is in progress: a turn is running, a permission request is pending,
-  or the terminal CLI reports it is working (`NeedsConfirmation`, with a sentence saying what would
-  end). Nothing changes. Sent again with `confirmed: true`, the switch ends that work.
+A session keeps the kind it was created with, terminal or structured.
 
 ## Project and worktree operations run through the daemon (User Story 3)
 
-Adding or renaming a project, creating, renaming, or deleting a worktree, and creating or deleting a
-session are all performed by the **daemon**, not the window. The daemon is the single writer of your
+Adding or removing a project, creating, renaming, or deleting a worktree, and creating or deleting a
+session are all performed by the **daemon**, not the client. The daemon is the single writer of your
 saved catalog (`projects.json`), which removes a whole class of problems that two processes writing
 the same file at once could cause. In practice this changes three things you can see:
 
@@ -400,8 +359,8 @@ the same file at once could cause. In practice this changes three things you can
   also kills long-lived programs first launched from its sessions, such as a build server or an
   editor.
 
-- **Changes propagate to every window.** Because the daemon owns the catalog and pushes updates, a
-  second window open on the same projects sees a new worktree, a rename, or a removed session appear
+- **Changes propagate to every client.** Because the daemon owns the catalog and pushes updates, a
+  second page open on the same projects sees a new worktree, a rename, or a removed session appear
   on its own — you don't refresh anything.
 
 - **An interrupted request never leaves you guessing.** Each operation is sent to the daemon and
@@ -414,13 +373,27 @@ Every session the daemon spawns — a fresh session, one resumed after a restart
 a regular-terminal shell instance — resolves the environment-include setting (the same "source my
 `~/.bashrc`" mechanism from Settings) in that session's own project/worktree directory, exactly as a
 session opened from a running window would. This holds even for sessions the daemon starts entirely
-on its own, with no window attached — a crash respawn sees the same environment a fresh launch would.
+on its own, with no client open — a crash respawn sees the same environment a fresh launch would.
 
 A couple of current limitations worth knowing:
 
 - Deleting a worktree keeps its git **branch** (only the worktree directory is removed), so a delete
   is always recoverable.
-- The scrollback limit in Settings is applied by the daemon; other Settings are still saved locally.
+- Some behaviour has no setting, see [what is fixed](#what-is-fixed).
+
+### What is fixed
+
+These values were settings of the desktop application, retired in #1959. Every daemon now uses the
+same ones, and a value left in an older `settings.json` is not read; the next save drops it (#2999).
+
+| Behaviour | Value |
+|---|---|
+| Scrollback of a terminal | 10 000 lines |
+| AI CLI of a session that names none | Claude Code |
+| Tool server for the AI in a session | on |
+| Pi's activity component | bound at every start of a Pi session |
+| Agents that read and type into other sessions | allowed, for the sessions they can see |
+| Claude plan usage | read, with a warning at 80 percent |
 
 ## Reading a location's git changes (#2098)
 
@@ -496,16 +469,15 @@ this section is the summary.
   refuse each other and the refusal names both. Version 84 (#1732) added the read-only content
   request below.
 - **Reading a session's content (protocol 84).** `ClientMsg::ReadStructuredEvents { project,
-  session }` asks for a structured session's history once. It takes no attachment, lock or view,
-  so it works while another client holds the project and never displaces it (`Attach` would be refused
-  `ProjectBusy`). The daemon answers with the history as `live: false` `StructuredEvents` messages
+  session }` asks for a structured session's history once. It takes no lock and no view. The daemon
+  answers with the history as `live: false` `StructuredEvents` messages
   (the first carries `omitted`; an empty history is one empty message) and pushes nothing
   afterwards, or with `StructuredEventsRefused { session, reason }`: `NotFound` (no such session in
   that project) or `TerminalSession` (not a structured session). Orchestrator and daemons upgrade
   together; the handshake reports a mismatch as `NeedsUpdate`.
 - **Following a session's content (protocol 87, #2061).** The same request with `follow: true`
   also pushes each later event to that connection as a `live: true` `StructuredEvents` message,
-  still without an attachment, until the connection ends or it follows the session again. The
+  until the connection ends or it follows the session again. The
   orchestrator uses it for the web client's live transcript.
 - **"Same project".** `ProjectSnapshot.identity` is how daemons declare they serve one project, so
   the orchestrator never reads a daemon's filesystem. The daemon derives it: the `micold.projectId`
@@ -519,8 +491,8 @@ this section is the summary.
 
 ## Sessions are supervised even with no window open (User Story 4)
 
-Because a session's process lives in the daemon, the daemon can watch over it whether or not a window
-is attached — and it does. The behaviour is **identical** attended and unattended: closing the window
+Because a session's process lives in the daemon, the daemon can watch over it whether or not a client
+is open — and it does. The behaviour is **identical** attended and unattended: closing the window
 never changes how a session's exit is handled.
 
 - **A crash restarts automatically.** If a session's process exits unexpectedly (a nonzero exit or a
@@ -536,8 +508,8 @@ never changes how a session's exit is handled.
   restarting forever. Failed carries a sentence saying how many attempts were spent and what the
   last exit was — `Gave up after 3 restart attempts — last exit: exit status 1.` The terminal pane
   shows that sentence in place of the output it has none of, beside the `restart` control that
-  resolves it, and the status bar under it reads `failed after 3 attempts`. A window that attaches
-  after the loop ended is shown both, so a loop that ran while nobody was watching is not reduced to
+  resolves it, and the status bar under it reads `failed after 3 attempts`. A client that opens the
+  session after the loop ended is shown both, so a loop that ran while nobody was watching is not reduced to
   the word `failed`. It survives until the daemon itself stops (the state is held in memory, not
   written to disk), and you can restart the session manually once you've addressed the cause. This
   is the same limit whether or not a window was open while it was crashing.
@@ -552,40 +524,11 @@ happening back-to-back; an occasional crash that recovers cleanly never creeps t
 limit over the session's lifetime. Only a genuine tight loop (crash, restart, crash again before it
 could survive a check) exhausts the budget and settles `Failed`.
 
-## One window per project, with deliberate takeover (User Story 5)
-
-Because the sessions live in the daemon, more than one app window can talk to it at once. To keep two
-windows from fighting over the same terminal, a project may be **attached** to only one window at a
-time. This is per-project, not global: you can have several windows open, each on a different project,
-all fully live and never interfering with one another.
-
-- **A second window on the same project is refused — with an offer, not a wall.** If you open a
-  window on a project another window already holds, attachment is refused with a message naming the
-  current holder and how long it has held it, and offering to **take over**. Nothing happens to the
-  other window until you confirm. The refused window says the project is already open elsewhere —
-  not that anything was taken from it, which is the other case below and a different sentence.
-
-- **Takeover is deliberate and non-destructive.** When you confirm, the new window becomes the holder
-  and the previous one is **displaced**: it shows a banner saying another window took over, stops
-  sending input, and goes read-only for that project — but it does **not** close, and its other
-  projects are untouched. A "Take over" button on that banner claims the project back the same way,
-  displacing whoever holds it now.
-
-- **A holder that goes away frees the project automatically.** If the window holding a project simply
-  closes — or crashes — the project becomes attachable again with no ceremony and no service restart.
-  The next window to ask for it just gets it.
-
-- **A window never displaces itself.** A window whose connection dies reconnects on its own, and for
-  a moment the service can be holding the project for a connection that no longer exists — the
-  window's own. Both the refusal and the displacement name the *window* that holds it, not just the
-  build, so a window recognises its own superseded connection and simply reclaims the project.
-  Nothing is shown and nothing is asked, because there is no other window to ask about. Two
-  genuinely different windows of the same build are still two windows, and still displace each
-  other.
+## When a connection breaks (User Story 5)
 
 ### Detecting a dead connection
 
-An ordinary close sends a clean disconnect, so the daemon frees the project at once. A **half-open**
+An ordinary close sends a clean disconnect. A **half-open**
 connection is trickier: if a window's machine loses power or its network drops, no disconnect ever
 arrives and the socket would otherwise sit there forever, with the window still showing the last
 screen as though it were live. To prevent that, the window sends a lightweight keepalive probe every
@@ -621,16 +564,14 @@ With `auto_resume_on_restart = false` under `[daemon]` nothing restarts on its o
 interrupted-resumable, visibly different from a *running* session and from one you *deliberately stopped*,
 until you open it.
 
-## Cloning a repository: `RepoClone` (feature 686)
+## Cloning a repository (feature 686)
 
-`ClientMsg::RepoClone { url, dest }` (protocol 51) asks the daemon to make sure `dest` holds a clone
-of `url`: it clones into `.partial-<name>-<rand>` beside `dest` and renames on success, so a failure
-leaves nothing behind, and it fetches when `dest` already exists. The answer is
-`DaemonMsg::RepoCloned { dest }` or `DaemonMsg::RepoCloneFailed { dest, failure }` with the failure
-classified as authentication, a full disk, an unreachable remote or other. Git never prompts
-(`GIT_TERMINAL_PROMPT=0`). `dest` must lie under `storage.clone_root` of the daemon's configuration file (`/data/repos` in a
-Kubernetes pod; a daemon without it refuses every clone, and the refusal names the key; the old
-`MICOLD_REPOS_ROOT` variable is ignored). Two requests for one `dest` run one after the other.
+A daemon clones a project it is given by URL (`ProjectAddUrl`) into `.partial-<name>-<rand>` beside
+the destination and renames it on success, so a failure leaves nothing behind; it fetches when the
+clone already exists. A failure is classified as authentication, a full disk, an unreachable remote or
+other. Git never prompts (`GIT_TERMINAL_PROMPT=0`). The destination lies under `storage.clone_root` of
+the daemon's configuration file (`/data/repos` in a Kubernetes pod). Two requests for one destination
+run one after the other.
 
 ## Scoped git credentials (feature 1002, #1530)
 
@@ -824,11 +765,11 @@ with the same message. The orchestrator relays it as the `memory` field of `daem
 web client shows a warning above 85% (see [the web client guide](user-guide/web-client.md)). Without
 cgroup files the snapshot is `None`: logged once, no error shown.
 
-## Finding the logs and recent errors
+## Finding the logs
 
 In a pod the daemon logs to its standard error, so `kubectl -n <namespace> logs <pod>` shows it. A daemon
 started without `MICOLD_LOG_STDERR` set and without a terminal logs to a size-capped rotating file in the
-user data directory. It also keeps its most recent warnings and errors, and answers a diagnostics request with them.
+user data directory. `MICOLD_LOG` sets the level when it starts (`info` without it).
 
 Logs never contain terminal output or anything you typed — sessions are referenced by identity and
 state only, so credentials and code in a session are never written to a log. The total size
@@ -848,3 +789,17 @@ keeps these files in its data directory (user guide: *The daemon configuration f
 - `startup.lock`: held while a start reads the record and runs, so a second start waits.
 - `startup-env.json`: the names (never the values) of the variables the script exported. Mode `0600`.
 - `startup-env.dump`, `startup-env.before`: transient dumps of the environment, removed after the run.
+
+## Every message has a sender
+
+The orchestrator crate's test `protocol_senders` reads the sources of the three product crates and
+fails, by name, for a message that no product code builds. A message may stand without a sender only
+with a reason, in the test's `ALLOWED` list:
+
+| Message | Reason |
+|---|---|
+| `TurnInterrupt`, `QueueEdit`, `QueueRemove`, `QueueTake`, `QueueRelease`, `PermissionInput` | the web client gets their screens in #3001 |
+| `OrchList` | the list request of the orchestrator's route for direct clients |
+| `Goodbye` | a direct client ends its session with it |
+
+An entry that is no longer needed fails the test too.

@@ -534,7 +534,7 @@ value. No line means the session is fully bound.
 
 | Notice | What it means | What you can do |
 |---|---|---|
-| MCP tools turned off | **Let AI sessions manage worktrees and sessions** is off under Settings → Environment. | Turn it on, then restart and refresh. |
+| MCP tools turned off | The daemon is an older one, and its settings file has the tools off. | Update the daemon, then restart and refresh. |
 | Not supported | The daemon or the agent cannot take the MCP configuration; the line gives the reason. | Update the daemon or agent as the reason says, then restart and refresh. |
 | Name taken | Your own configuration in the named file (for example `~/.claude.json` or `.mcp.json`) already defines an MCP server named `micold`. | Rename or remove that `micold` entry, not the file, then restart and refresh. |
 | Tool server not running | The daemon's own tool server was not up when the session started. | Check the daemon, then restart and refresh. |

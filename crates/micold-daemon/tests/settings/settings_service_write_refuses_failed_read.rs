@@ -6,7 +6,7 @@
 //! makes this call site dangerous when the read *fails*: `load` returns `Settings::default()` so
 //! the application still opens, the status beside it says the document was not read, and the five
 //! service fields are then laid over defaults and written back. Every client-owned field — the
-//! theme, the placement, the entire sandbox profile — is replaced in one save.
+//! history switch, the placement, the entire sandbox profile — is replaced in one save.
 //!
 //! The store refuses that now, and this test is here rather than only in `micold-core` because the
 //! protection lives in `SettingsStore::update`: it reaches this call site only if this call site
@@ -16,7 +16,6 @@
 #![cfg(unix)]
 
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::platform::theme::ThemePreference;
 use micold_core::workspaces::store::JsonFileStore;
 use micold_daemon::platform::catalog::Catalog;
 
@@ -32,10 +31,10 @@ fn a_service_write_over_an_unreadable_settings_file_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
 
-    // A stored document that is unmistakably the user's, in fields this daemon does not own.
+    // A stored document that is unmistakably the user's.
     let users = Settings {
-        theme: ThemePreference::Dark,
-        show_raw_events: true,
+        save_terminal_history: false,
+        env_include_timeout_secs: 42,
         ..Settings::default()
     };
     JsonFileSettingsStore::at(path.clone())
@@ -49,12 +48,12 @@ fn a_service_write_over_an_unreadable_settings_file_is_refused() {
     );
 
     set_mode(&path, 0o000);
-    let result = catalog.set_scrollback(15_000);
+    let result = catalog.set_default_prompt_template("x".into());
     set_mode(&path, 0o644);
 
     assert!(
         result.is_err(),
-        "the daemon wrote its five fields over a settings file it could not read"
+        "the daemon wrote its fields over a settings file it could not read"
     );
     assert_eq!(
         before,
@@ -63,6 +62,6 @@ fn a_service_write_over_an_unreadable_settings_file_is_refused() {
     );
 
     let settings = JsonFileSettingsStore::at(path).load().settings;
-    assert_eq!(settings.theme, ThemePreference::Dark);
-    assert!(settings.show_raw_events);
+    assert!(!settings.save_terminal_history);
+    assert_eq!(settings.env_include_timeout_secs, 42);
 }

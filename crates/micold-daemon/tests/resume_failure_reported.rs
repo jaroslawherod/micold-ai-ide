@@ -196,7 +196,7 @@ async fn next_announced_lifecycle(client: &mut Client, id: SessionId) -> Option<
                         return lifecycle;
                     }
                 }
-                Frame::Grid(_) | Frame::Routed(_) => continue,
+                Frame::Routed(_) => continue,
             }
         }
     })
@@ -273,7 +273,7 @@ async fn a_resume_that_fails_reaches_the_client() {
     // Nothing was started, so there is nothing to kill: the assertion above would be a lie if a
     // process existed.
     assert!(
-        state.live_session(session_id()).is_none(),
+        state.primary_pty(session_id()).is_none(),
         "and the announcement is not covering for a session that actually came up"
     );
 }
@@ -445,7 +445,7 @@ async fn a_pi_resume_whose_conversation_is_gone_reaches_the_client() {
     );
 
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "nothing may run under that session's identity: starting it fresh would put the user in \
          an empty conversation still wearing the old one's title"
     );

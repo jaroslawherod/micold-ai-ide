@@ -65,37 +65,6 @@ fn last_active_reflects_the_most_recent_open() {
     assert_eq!(ws.active, Some(PathBuf::from("/b")));
 }
 
-#[test]
-fn refresh_availability_marks_missing_folder_unavailable() {
-    let mut ws = Workspace::empty();
-    ws.open_or_activate(PathBuf::from("/gone"), &plain());
-    assert_eq!(ws.projects[0].availability, Availability::Available);
-
-    ws.refresh_availability(&FakeFolderScanner::new().available(false));
-    assert_eq!(ws.projects[0].availability, Availability::Unavailable);
-}
-
-#[test]
-fn reopening_available_project_activates_it() {
-    let mut ws = Workspace::empty();
-    ws.open_or_activate(PathBuf::from("/a"), &plain());
-    ws.open_or_activate(PathBuf::from("/b"), &plain()); // active = /b
-
-    assert!(ws.activate(Path::new("/a")));
-    assert_eq!(ws.active, Some(PathBuf::from("/a")));
-}
-
-#[test]
-fn reopening_unavailable_project_is_rejected_and_leaves_active_unchanged() {
-    let mut ws = Workspace::empty();
-    ws.open_or_activate(PathBuf::from("/a"), &plain());
-    ws.open_or_activate(PathBuf::from("/b"), &plain()); // active = /b
-    ws.refresh_availability(&FakeFolderScanner::new().available(false));
-
-    assert!(!ws.activate(Path::new("/a")));
-    assert_eq!(ws.active, Some(PathBuf::from("/b")));
-}
-
 // --- US4: rename ---
 
 #[test]
@@ -229,7 +198,7 @@ fn forget_removes_an_unavailable_project_like_an_available_one() {
     let mut ws = Workspace::empty();
     ws.open_or_activate(PathBuf::from("/gone"), &plain());
     ws.open_or_activate(PathBuf::from("/here"), &plain());
-    ws.refresh_availability(&FakeFolderScanner::new().available(false)); // both marked Unavailable
+    mark_availability(&mut ws, Availability::Unavailable);
     assert_eq!(ws.projects[0].availability, Availability::Unavailable);
 
     ws.forget(Path::new("/gone"));
@@ -257,66 +226,14 @@ fn open_dedupes_equivalent_paths() {
     assert_eq!(ws.projects.len(), 1);
 }
 
-/// Feature 025: the memory is keyed exactly as `sessions` is, so the two cannot be looked up
-/// differently. A mismatch here would present as "the app forgot my session" while the sidebar
-/// happily listed it — which is how feature 024's diagnostic log came to exist.
-#[test]
-fn the_foreground_memory_is_keyed_like_the_sessions_it_refers_to() {
-    let dir = tempdir().unwrap();
-    let path = dir.path().join("project");
-    std::fs::create_dir(&path).unwrap();
-
-    let mut ws = Workspace::empty();
-    ws.open_or_activate(path.clone(), &FakeFolderScanner::default());
-    let active = ws.active.clone().expect("a project is active");
-
-    let session = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
-    let id = session.id;
-    ws.sessions.insert(active.clone(), vec![session]);
-    ws.foreground_by_project.insert(active.clone(), id);
-
-    assert_eq!(
-        ws.foreground_by_project.get(&active),
-        Some(&id),
-        "the key that finds a project's sessions must find its memory too — `open_or_activate` \
-         canonicalises, and anything that keyed the memory by the raw path would miss every time"
-    );
-    assert_eq!(
-        ws.foreground_by_project.keys().collect::<Vec<_>>(),
-        ws.sessions.keys().collect::<Vec<_>>(),
-        "same keys, same shape"
-    );
-}
-
-/// Feature 025: forgetting a project takes its memory with it (FR-009).
-///
-/// Otherwise re-opening the same folder later would restore a session from a life the user
-/// deliberately ended — and the id would name a session whose record went with the project.
-#[test]
-fn forgetting_a_project_forgets_which_session_it_was_on() {
-    let mut ws = Workspace::empty();
-    let dir = tempdir().unwrap();
-    let path = dir.path().join("project");
-    std::fs::create_dir(&path).unwrap();
-    ws.open_or_activate(path.clone(), &FakeFolderScanner::default());
-    let key = ws.active.clone().unwrap();
-
-    let session = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
-    let id = session.id;
-    ws.sessions.insert(key.clone(), vec![session]);
-    ws.foreground_by_project.insert(key.clone(), id);
-
-    ws.forget(&key);
-
-    assert!(
-        ws.foreground_by_project.is_empty(),
-        "every piece of state keyed by a forgotten project's path goes with it — sessions and \
-         worktree names already do, and the memory is one more"
-    );
+fn mark_availability(ws: &mut Workspace, availability: Availability) {
+    for project in &mut ws.projects {
+        project.availability = availability;
+    }
 }
 
 /// 002 BUG-004: a catalog restored from disk whose last-active project's folder is gone.
-fn restored_with_active(active: &str, scanner: &FakeFolderScanner) -> Workspace {
+fn restored_with_active(active: &str, availability: Availability) -> Workspace {
     use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
     let dir = tempdir().unwrap();
     let store = JsonFileStore::at(dir.path().join("projects.json"));
@@ -326,7 +243,7 @@ fn restored_with_active(active: &str, scanner: &FakeFolderScanner) -> Workspace 
     store.save(&ws).unwrap();
 
     let mut restored = store.load().workspace;
-    restored.refresh_availability(scanner);
+    mark_availability(&mut restored, availability);
     restored
 }
 
@@ -334,7 +251,7 @@ fn restored_with_active(active: &str, scanner: &FakeFolderScanner) -> Workspace 
 /// have activated themselves.
 #[test]
 fn a_restored_active_project_whose_folder_is_gone_is_released() {
-    let mut ws = restored_with_active("/gone", &FakeFolderScanner::new().with_missing("/gone"));
+    let mut ws = restored_with_active("/gone", Availability::Unavailable);
 
     assert_eq!(
         ws.release_unavailable_active(),
@@ -347,18 +264,9 @@ fn a_restored_active_project_whose_folder_is_gone_is_released() {
 
 #[test]
 fn a_restored_active_project_that_is_still_there_stays_active() {
-    let mut ws = restored_with_active("/gone", &FakeFolderScanner::new());
+    let mut ws = restored_with_active("/gone", Availability::Available);
 
     assert_eq!(ws.release_unavailable_active(), None);
-    assert_eq!(ws.active, Some(PathBuf::from("/gone")));
-}
-
-/// Refreshing availability stays a pure observation. The switcher rescans while the app runs (008
-/// BUG-003), and a scan that dropped the project the user is working in would end their session
-/// view mid-task without the detach a real switch performs.
-#[test]
-fn refreshing_availability_alone_does_not_release_the_active_project() {
-    let ws = restored_with_active("/gone", &FakeFolderScanner::new().with_missing("/gone"));
     assert_eq!(ws.active, Some(PathBuf::from("/gone")));
 }
 
