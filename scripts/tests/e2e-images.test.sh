@@ -266,7 +266,7 @@ check "ci-complete needs test-extras and reads its result" 'grep -qE "^    needs
 # #2826: the e2e jobs are planned by path; the web client matrix takes its browsers from the plan.
 cblock="$(job_block classify)"
 check "classify takes run_e2e and the per-job e2e outputs from the plan" \
-  'for o in run_e2e e2e_kube e2e_prod e2e_policy e2e_compose e2e_sandbox browsers; do grep -q "echo \"$o=" <<<"$cblock" || exit 1; done'
+  'for o in run_e2e e2e_kube e2e_prod e2e_policy e2e_compose browsers; do grep -q "echo \"$o=" <<<"$cblock" || exit 1; done'
 check "client-e2e is one job per browser, the browsers taken from the plan" \
   'b="$(job_block client-e2e)"; grep -q "needs.classify.outputs.browsers" <<<"$b" && grep -q -- "--project=\${{ matrix.browser }}" <<<"$b" && grep -q "name: client-e2e-\${{ matrix.browser }}" <<<"$b"'
 # #2845: a leg the plan does not select never starts: the matrix is the plan's selection, so no step asks again.
@@ -277,7 +277,7 @@ check "the kind matrices are the legs the plan selects, and no leg starts only t
 check "every micold-e2e suite is run by a kind script" \
   'known=" $(sed -n "s/^KNOWN_SUITES=\"\(.*\)\"/\1/p" "$ROOT/scripts/e2e/e2e-kind.sh") edge "; for d in "$ROOT"/crates/micold-e2e/tests/*/main.rs; do s="$(basename "$(dirname "$d")")"; case "$known" in *" $s "*) continue ;; esac; grep -q "e2e_suite $s " "$ROOT"/scripts/e2e/e2e-kind-*.sh || { echo "no script runs $s"; exit 1; }; done'
 check "no job runs the real-stack web e2e, the sshd remote daemon or the musl bundle any more" \
-  '! grep -qE "^  (client-e2e-stack|ssh-remote|linux-daemons):" "$ROOT/.github/workflows/ci.yml"'
+  '! grep -qE "^  (client-e2e-stack|ssh-remote|linux-daemons|sandbox-runtime|real-runtime-build):" "$ROOT/.github/workflows/ci.yml"'
 
 check "the harness reads MICOLD_E2E_ARGS_<suite> for a suite's extra libtest arguments" 'grep -q "MICOLD_E2E_ARGS_" "$ROOT/scripts/e2e/e2e-kind.sh"'
 

@@ -93,18 +93,11 @@ PREFLIGHT-FAILED this environment cannot run the flow, because:
 
 Install the tools it names and run it again; it prints `PREFLIGHT-OK` when nothing is missing.
 
-### Building projects in the basic image
+### Building your own daemon image
 
-The basic image carries what a project's build needs underneath its own toolchain, and nothing
-project-specific:
-
-- `mise`, at a version the image pins, in `/usr/local/bin/mise`;
-- a C and C++ compiler (`cc`, `gcc`, `c++`, `g++`), `make`, `ar` and the C library headers, so a
-  Rust build script or a native npm or Python package compiles its C code;
-- `pkg-config`, which finds the libraries the image (or an image built `FROM` it) installs;
-- `python3`, `git`, `gh`, `curl`, `wget`, `jq` and `rg` (ripgrep);
-- the X11/Wayland development libraries this repository's own tests link (`libx11-dev`,
-  `libxcursor-dev`, `libxrandr-dev`, `libxi-dev`, `libxkbcommon-dev`, `libwayland-dev`).
+The published daemon image, `ghcr.io/jaroslawherod/micold-daemon:<version>`, holds the daemon, the AI
+command-line tools, `mise`, `git`, `gh`, `curl`, `jq` and `python3`. It has no compiler and no
+project-specific library.
 
 A project that declares its toolchain in a `mise.toml` gets it by setting the project's **Setup
 command** (Settings › Project) to
@@ -122,28 +115,27 @@ daemon shares it: a second worktree of the same project finds the toolchain alre
 sets up in seconds. A project with no `mise.toml` can keep the same command; it installs nothing and
 succeeds.
 
-The basic image does not carry any project's language toolchain (that is what `mise install` is
-for), nor system libraries beyond the ones above: a crate that links PostgreSQL's `libpq`, OpenSSL
-or SQLite through `pkg-config`, for example, does not build on it as it is. A session cannot install
-those itself either, because it does not run as root. For such a project, build an image of your
-own `FROM` the basic image with the packages it needs. A pod the orchestrator creates runs
-`/micold-daemon` from its image, so copy it in from the published daemon image. This one does that
-and adds `libpq`'s development files:
+The published image carries no project's language toolchain (that is what `mise install` is for), and
+no C compiler or development library: a crate that links PostgreSQL's `libpq`, OpenSSL or SQLite through
+`pkg-config`, for example, does not build on it. A session cannot install those itself either, because
+it does not run as root. For such a project, build an image of your own `FROM` the published daemon
+image with the packages it needs. A pod the orchestrator creates runs `/micold-daemon`, and the published
+image keeps the daemon in `/usr/local/bin`, so link it. This one does that and adds a compiler,
+`pkg-config` and `libpq`'s development files:
 
 ```dockerfile
-FROM ghcr.io/jaroslawherod/micold-basic:97e0b963519fe8d8
+FROM ghcr.io/jaroslawherod/micold-daemon:0.18.0
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libpq-dev \
+ && apt-get install -y --no-install-recommends build-essential pkg-config libpq-dev \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=ghcr.io/jaroslawherod/micold-daemon:0.18.0 /usr/local/bin/micold-daemon /micold-daemon
+RUN ln -s /usr/local/bin/micold-daemon /micold-daemon
 ```
 
 Save it as `Containerfile` in an empty folder, and build it there with `docker build -t
 my-project-image -f Containerfile .` or `podman build -t my-project-image -f Containerfile .`. Push it to
 a registry your cluster pulls from and give that reference as the daemon's image. In a session there,
-`pkg-config --libs libpq` prints `-lpq`, and the setup command above works as on the basic image.
-Keep the `FROM` line on the tag this page names, and change `0.18.0` to the version of your
-orchestrator, then rebuild, each time you upgrade it.
+`pkg-config --libs libpq` prints `-lpq`. Change `0.18.0` to the version of your orchestrator, then
+rebuild, each time you upgrade it.
 
 ## What happens when it starts
 

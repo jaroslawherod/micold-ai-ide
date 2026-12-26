@@ -1,12 +1,9 @@
-# The sandbox image: the session daemon plus what a session needs to be useful (feature 027).
+# The published daemon image: the session daemon plus what a session needs to be useful (feature 027).
 #
-# Built for `podman build` as readily as `docker build` — nothing here is Docker-specific, which is
-# the same reason the runtime abstraction exists at all (FR-020).
+# `podman build` and `docker build` both build it.
 #
-# What is deliberately NOT here: any credential, any host path, and any means of reaching the
-# runtime that started this container. The image is the same for every user; identity is applied at
-# run time (`--user <uid>:<gid>`, or podman's `--userns=keep-id`), so nothing about the host is
-# baked in. See specs/027-sandboxed-daemon-runtime/contracts/container-runtime.md, obligation C-4.
+# What is deliberately NOT here: any credential and any host path. The image is the same for every user;
+# the pod's spec sets the user it runs as.
 
 # Trixie, not bookworm. The daemon is built on the host and copied in, so the base's glibc has to be
 # no older than the one the host toolchain linked against — bookworm ships 2.36, and a binary built
@@ -54,7 +51,7 @@ RUN apt-get update \
 # `mise` because a session's autopilot scripts call them (#2247). The release workflow runs
 # scripts/checks/image-smoke.sh on this image, so a tool missing here fails the release, not a user.
 #
-# `mise` is the pinned release of packaging/basic/mise.sha256 (same version, same per-architecture
+# `mise` is the pinned release of packaging/orchestrator/mise.sha256 (same version, same per-architecture
 # SHA-256; keep the two in step). The pin is repeated here, not copied in, because this image's build
 # context is packaging/sandbox. A download that does not match fails the build.
 ARG MISE_VERSION=2026.10.19

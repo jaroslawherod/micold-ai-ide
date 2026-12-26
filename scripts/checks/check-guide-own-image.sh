@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# #1439 quickstart B3 (FR-012, SC-005): the own-image example of the Kubernetes page's "Building
-# projects in the basic image" section builds as written, and `pkg-config --libs libpq` prints
-# `-lpq` in the result.
+# #1439 quickstart B3 (FR-012, SC-005): the own-image example of the Kubernetes page's "Building your
+# own daemon image" section builds as written, `/micold-daemon` is there and executable, and `pkg-config
+# --libs libpq` prints `-lpq` there. CI's chart job runs it (.github/workflows/ci.yml).
 #
 #   scripts/checks/check-guide-own-image.sh --print            print the example's Containerfile
 #   scripts/checks/check-guide-own-image.sh <runtime> [<base>] build it with <runtime> (docker or podman),
 #                                                       its FROM image replaced by <base> when
-#                                                       given (CI builds on `micold-basic:dev`),
+#                                                       given (a daemon image you built),
 #                                                       and check pkg-config in the image
 #
 # MICOLD_GUIDE overrides the page (the test uses it).
@@ -20,7 +20,7 @@ GUIDE="${MICOLD_GUIDE:-$ROOT/docs/user-guide/kubernetes-daemons.md}"
 # block a `#` line is a Dockerfile comment, not a heading.
 example() {
   awk '
-    /^### Building projects in the basic image$/ { in_section = 1; next }
+    /^### Building your own daemon image$/ { in_section = 1; next }
     in_block && /^```$/ { exit }
     in_block { print; next }
     in_section && /^#+ / { exit }
@@ -53,6 +53,8 @@ fi
 tag="micold-guide-own-image:check"
 (cd "$dir" && "$runtime" build -t "$tag" -f Containerfile .)
 # pkgconf ends its output with a space: compare the flags, not the raw text.
+"$runtime" run --rm --entrypoint sh "$tag" -c 'test -x /micold-daemon' \
+  || { echo "check-guide-own-image: the image has no executable /micold-daemon" >&2; exit 1; }
 libs="$("$runtime" run --rm --entrypoint pkg-config "$tag" --libs libpq | awk '{$1 = $1; print}')"
 "$runtime" rmi "$tag" >/dev/null 2>&1 || true
 if [ "$libs" != "-lpq" ]; then

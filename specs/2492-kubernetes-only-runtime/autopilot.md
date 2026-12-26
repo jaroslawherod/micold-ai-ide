@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
-- **Phase**: milestone M8 to M10 (one PR)
-- **Next step**: M8 to M10 PR open: wait for CI and merge, then M11 to M13
+- **Phase**: milestone M11 and M12 (one PR)
+- **Next step**: M12 (T052-T055), see Handover
 
 ## Pull requests
 
@@ -27,6 +27,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2613 | M7 | merged | 35cf4f489d70fe0c76ad5b1c09066d1a054c0b17 |
 | #2853 | M5b (issue #2838) | merged | fadcc0e604c75e5d7881c10242927b06ac382b77 |
 | #3013 | M6 (owner approved the merge by card) | merged | cf7db6380cc663176de5efe22c46f2769955ba58 |
+| #3023 | M8 to M10 (owner approved the merge by card) | merged | a6bff5c9b |
 
 ## Milestones
 
@@ -41,11 +42,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode; done by issue #2838, not by this run | #2853 | merged |
 | M6 | T032-T036, T033a, T034a | full | start only as kubernetes (G2 waived, decision 7) | #3013 | merged |
 | M7 | T037-T039, T039a | full | client surface | #2613 | merged |
-| M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | running |
-| M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | running |
-| M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | running |
-| M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | todo |
-| M12 | T052-T055 | docs | docs, upgrade note | - | todo |
+| M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | #3023 | merged |
+| M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | #3023 | merged |
+| M10 | T046-T048, T047a-b | full | remove provision/, kube/ | #3023 | merged |
+| M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | running |
+| M12 | T052-T055 | docs | docs, upgrade note | - | running |
 | M13 | T056-T057 | docs | close-out measurement (close unit) | - | todo |
 
 ## Tasks
@@ -153,7 +154,20 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M8 to M10 are implemented and checked locally. Next: reviews A and B with `/tmp/scratch-2492/review-M8.md`; then fix, add the review rows, fill `@@REVIEW@@` in `/tmp/scratch-2492/pr-body`, push, and the orchestrator opens the PR.
+M11 is implemented (drift-M11.md). Next, M12:
+
+1. `docs/user-guide/kubernetes-daemons.md` still describes pods the desktop client created over SSH. Rewrite it from today's
+   behaviour, or cut it to what `provisioned-daemons.md` (the current page for pods) does not cover. Keep "Building
+   your own daemon image", with its anchor and its `dockerfile` block: `check-guide-own-image.sh`, `CONTRIBUTING.md` and
+   `packaging/sandbox/README.md` use them. The "The image" section's basic image and SSH server text is wrong now.
+2. `docs/daemon.md`: desktop client, sandbox and SSH text; also check `README.md`, `docs/README.md`, `docs/install.md`,
+   `docs/SUMMARY.md`, `edge.md`, `orchestrator-mode.md`, `web-client.md`, `site/media.toml`.
+3. T054 upgrade note: a user-guide section from `upgrade-note-draft.md`. `config --migrate` runs AFTER upgrading: an
+   older daemon writes a retired key back (`daemon-configuration.md`). The changelog is release-please's: no hand edit.
+4. T055: the SC-006 grep. Left after M11: `docs/daemon.md`, a comment in `second_daemon_exits.rs`.
+5. Then review (prompt file, return REVIEW-NEEDED), `pr-title` and `pr-body` in `/tmp/scratch-2492/`, push.
+
+M11 check results: `/tmp/scratch-2492/m11-all.log` (suites, clippy and the gate test of micold-core).
 
 ## Open escalation
 
@@ -176,7 +190,8 @@ None.
 - After M10: `[[ai.cli]]` keys `settings_file` and `place` are documented and validated, but nothing applies them in a pod: only the host and SSH seeding did, unused since M6 and now deleted. Apply them in a pod or refuse them. `ai_cli::place_target` and `settings_file_name` are kept for that.
 - After M10: `sessions/link` and `path_insert::plan_insertion` have no production caller (desktop leftovers).
 - M12: `docs/user-guide/kubernetes-daemons.md` still describes the client creating pods over SSH; `docs/daemon.md` still has desktop client text.
-- M11/M12: the own-image example in `kubernetes-daemons.md` copies the daemon from `ghcr.io/jaroslawherod/micold-daemon`; T051 stops publishing that image and T050b removes its check, so M11 must rewrite or remove the example.
+- After M11: a pod the orchestrator creates runs `/micold-daemon`, but the published `micold-daemon` image has it only in `/usr/local/bin`, so `daemons.image` cannot name that image as it is. Put the daemon at both paths, or publish `packaging/orchestrator/Dockerfile --target daemon`.
+- After M11: neither daemon image has `git-lfs`, which the basic image had.
 
 ## Tokens
 

@@ -127,11 +127,11 @@ Done by issue #2838 (PR #2853), outside this run.
 
 ## Phase M11: Packaging, scripts, CI, release (US3)
 
-- [ ] T049 [US3] Update tests first: `scripts/tests/classify-change.test.sh`, `ci-plan.sh` tests and `ci_gate_covers_every_job` for the new job list.
-- [ ] T050a [US3] Remove `packaging/sandbox/`, `packaging/basic/`, `.github/workflows/basic-image.yml`.
-- [ ] T050b [US3] Remove scripts `basic-image-hash.sh`, `check-guide-own-image.sh`, `remote-daemon-bundle.sh`, `remote-daemon-tailscale-setup.sh` and their `scripts/tests/`, and `mise.toml` tasks `image`, `test-sandbox`, `test-ssh`, cross-build task.
-- [ ] T051a [US3] Docs: remove `linux-daemons`, release `image` jobs from `docs/development/ci-pipeline.md` and other developer docs.
-- [ ] T051 [US3] Remove jobs `linux-daemons`, release `image`, `image-manifest`, the `daemon_runtime` classifier output; move the `mise.sha256` pin read by `Dockerfile.orchestrator`.
+- [X] T049 [US3] Update tests first: `scripts/tests/classify-change.test.sh`, `ci-plan.sh` tests and `ci_gate_covers_every_job` for the new job list.
+- [X] T050a [US3] Remove `packaging/sandbox/`, `packaging/basic/`, `.github/workflows/basic-image.yml`.
+- [X] T050b [US3] Remove scripts `basic-image-hash.sh`, `check-guide-own-image.sh`, `remote-daemon-bundle.sh`, `remote-daemon-tailscale-setup.sh` and their `scripts/tests/`, and `mise.toml` tasks `image`, `test-sandbox`, `test-ssh`, cross-build task.
+- [X] T051a [US3] Docs: remove `linux-daemons`, release `image` jobs from `docs/development/ci-pipeline.md` and other developer docs.
+- [X] T051 [US3] Remove jobs `linux-daemons`, release `image`, `image-manifest`, the `daemon_runtime` classifier output; move the `mise.sha256` pin read by `Dockerfile.orchestrator`.
 
 ## Phase M12: Docs (US4)
 
