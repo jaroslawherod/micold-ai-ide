@@ -231,11 +231,6 @@
       "count": 2
     }
   },
-  "src/features/sessions/NewSessionDetails.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
   "src/features/sessions/PickerRow.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -358,11 +353,6 @@
   "src/features/workspaces/GitAuthorEditor.tsx": {
     "no-restricted-imports": {
       "count": 3
-    }
-  },
-  "src/features/workspaces/ListingPicker.tsx": {
-    "no-restricted-imports": {
-      "count": 2
     }
   },
   "src/features/workspaces/OrchestratorProjects.tsx": {
