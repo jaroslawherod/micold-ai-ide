@@ -168,3 +168,6 @@ the workers' tables); delivery 2 has `0041`.
 - without a red, since they cover what the code did (review B, F1 to F4): `the_last_failure_is_an_error_with_its_exit_code_or_an_eviction`,
   `a_start_without_room_and_one_that_could_not_start_say_so`, `a_model_that_a_start_named_is_chosen_at_start`, and the plain session in
   `a_worker_of_another_coordinator_is_unknown`
+
+Main then removed the client-side Kubernetes code (#2492) and with it `tests/pod_unreachable.rs`; what is left of that test, `pod_home.rs`, has
+the field `worker` that this feature added. No other change of the feature was needed.

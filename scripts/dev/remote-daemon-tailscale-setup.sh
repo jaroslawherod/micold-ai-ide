@@ -19,7 +19,7 @@
 #      public port stays open.
 #
 # The daemon itself is NOT installed here and listens on no network port: the Micold app copies its
-# own daemon over the SSH session (docs/user-guide/remote-daemons.md). This script only provides the
+# own daemon over the SSH session. This script only provides the
 # host and the private network path. The auth key is read from a file, never from the command line,
 # so it does not show up in `ps` or shell history. --dry-run prints the plan and changes nothing.
 # Driven by scripts/tests/remote-daemon-tailscale-setup.test.sh.

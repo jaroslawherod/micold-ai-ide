@@ -226,7 +226,7 @@ tasks:
         result: "green: mcp_audit_log (13), mcp_binding_spawn (27), mcp_read_latency (1). The other suites of the crate are left to CI"
       - gate: orchestrator-tests
         status: run
-        result: "green on SQLite: --lib coordination (124); --test orchestrator, every worker_ test (166 over two runs: three new ones had wrong test data in the first) and worker_tuning (20). PostgreSQL is left to CI: one new SELECT. After the merge of main: store_migrations, default_models and worker_tuning (70). After the fixes of round 1: --lib worker_ (17); --test orchestrator worker_tuning, worker_pod_store, worker_news (41); fmt and clippy of core and orchestrator again"
+        result: "green on SQLite: --lib coordination (124); --test orchestrator, every worker_ test (166 over two runs: three new ones had wrong test data in the first) and worker_tuning (20). PostgreSQL is left to CI: one new SELECT. After the merge of main: store_migrations, default_models and worker_tuning (70). After the fixes of round 1: --lib worker_ (17); --test orchestrator worker_tuning, worker_pod_store, worker_news (41); fmt and clippy of core and orchestrator again. After the second merge of main (#2492): listener_reconcile, listener_enrollment, crd_provisioner, main (130); --test orchestrator worker_, store_migrations, default_models (220); core fleet, coordination, platform (742); clippy of core, daemon, orchestrator and e2e"
       - gate: script-tests
         status: run
         result: "green: autopilot-schema-drift, supervisor, autopilot-bot-status (they read the coordinator skill)"

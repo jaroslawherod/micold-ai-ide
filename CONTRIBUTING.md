@@ -20,9 +20,9 @@ In a container daemon on the default (basic) image, set this repository's setup 
 mise trust && mise install
 ```
 
-the same command the [sandbox page](docs/user-guide/sandboxed-daemon.md#building-projects-in-the-basic-image)
+the same command the [Kubernetes page](docs/user-guide/kubernetes-daemons.md#building-projects-in-the-basic-image)
 recommends for any mise project. It installs the Rust toolchain with `rustfmt`, `clippy` and
-`rust-analyzer`, `uv`, `node` and `ffmpeg` into the sandbox home, without root; the image already
+`rust-analyzer`, `uv`, `node` and `ffmpeg` into the pod's home, without root; the image already
 carries the C toolchain, `python3`, `gh` and the GUI dev libraries, so `mise run gate` runs there.
 
 ## Pull requests

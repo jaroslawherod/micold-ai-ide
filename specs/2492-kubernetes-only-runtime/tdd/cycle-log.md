@@ -82,3 +82,9 @@ The Rust tests were written with their fixes, so each is proven by putting the f
 - `apps/client/tests/features/fleet/removedRuntime.test.tsx`: with `DaemonConnections.tsx` as before the fix -> 3 failed (`Unable to find an element with text: /^host: runtime no longer supported/`), 1 passed; with it, all pass
 - the refusal's path: `config_load::the_real_binary_refuses_a_retired_settings_key_...` and `runtime_variants::saved_settings_hold_no_retired_key` expect the path in the message and the command
 - `config_load::the_real_binary_refuses_a_retired_settings_key_under_daemon_home`: red with `refuse_retired_settings` before `align_home` (exit code `None`, the daemon started and was killed after 20 s, expected 2); green after moving it below
+
+## Cycle 9: `remote` subcommands gone (T043, M9)
+
+- test: `config_load::the_real_binary_has_no_remote_subcommand` (each of the six exits 2 with the usage line; `--help` names none)
+- red: before `fleet/remote.rs` was deleted -> `remote bridge: micold-daemon remote bridge: the daemon did not start accepting on /tmp/micold-0/daemon.sock within 10s`, `left: Some(1) right: Some(2)`
+- green: after deleting the module and its branch in `platform/cli.rs`

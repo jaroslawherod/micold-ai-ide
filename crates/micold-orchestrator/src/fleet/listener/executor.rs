@@ -58,7 +58,8 @@ pub struct Executor {
 }
 
 /// Appends the template's environment (#2722) to the pod's `daemon` container, after the variables
-/// the pod builder sets (`DaemonTemplateSpec::refusal` keeps those out of a template).
+/// the pod builder sets (`DaemonTemplateSpec::refusal` keeps those out of a template). A name the
+/// builder also sets (`LANG`) takes the template's value.
 fn add_template_env(pod: &mut Value, env: &[TemplateEnv]) {
     if env.is_empty() {
         return;
@@ -71,6 +72,7 @@ fn add_template_env(pod: &mut Value, env: &[TemplateEnv]) {
             container["env"] = json!([]);
         }
         if let Some(list) = container["env"].as_array_mut() {
+            list.retain(|set| !env.iter().any(|v| set["name"] == v.name.as_str()));
             list.extend(
                 env.iter()
                     .map(|v| json!({"name": v.name, "value": v.value})),
@@ -704,6 +706,21 @@ fn rolling(status: &DaemonInstanceStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_templates_lang_replaces_the_pods() {
+        let mut pod = json!({"spec": {"containers": [{"name": "daemon",
+            "env": [{"name": "HOME", "value": "/h"}, {"name": "LANG", "value": "C.UTF-8"}]}]}});
+        let lang = TemplateEnv {
+            name: "LANG".into(),
+            value: "de_DE.UTF-8".into(),
+        };
+        add_template_env(&mut pod, &[lang]);
+        assert_eq!(
+            pod["spec"]["containers"][0]["env"],
+            json!([{"name": "HOME", "value": "/h"}, {"name": "LANG", "value": "de_DE.UTF-8"}])
+        );
+    }
 
     /// A crash-looping instance that is not rolling out does not hold its template's queue; a
     /// failed rollout does (it never becomes ready).
