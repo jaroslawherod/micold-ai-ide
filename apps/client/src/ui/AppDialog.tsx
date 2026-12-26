@@ -10,7 +10,7 @@ import { shape, spacing } from "../theme/tokens.generated";
 import { AppText } from "./AppText";
 import { floatingShadow } from "./floating";
 
-/** The widest a dialog gets: a question or one field, or a form. */
+/** The widest a dialog gets: 400 px as the approved mockup, 560 px for a large form. */
 const MAX_WIDTH = { small: 400, large: 560 } as const;
 
 export interface AppDialogProps {
@@ -28,7 +28,7 @@ export interface AppDialogProps {
   style?: StyleProp<ViewStyle>;
 }
 
-export function AppDialog({ visible, onDismiss, busy = false, size = "large", title, children, actions, testID, style }: AppDialogProps) {
+export function AppDialog({ visible, onDismiss, busy = false, size = "small", title, children, actions, testID, style }: AppDialogProps) {
   // One entry per open spell, updated in place so Escape reads the current busy state and handler.
   const entry = useRef<OverlayEntry>({ onDismiss, busy });
   entry.current.onDismiss = onDismiss;

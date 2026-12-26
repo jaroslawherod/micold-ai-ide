@@ -68,7 +68,6 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
   return (
     <AppDialog
       visible
-      size="small"
       onDismiss={onDismiss}
       busy={busy}
       title={t(words.title, { title: opened.title })}

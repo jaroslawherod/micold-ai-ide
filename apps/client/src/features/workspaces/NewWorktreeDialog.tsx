@@ -130,6 +130,7 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
     ) : null;
   return (
     <AppDialog
+      size="large"
       visible
       onDismiss={dismiss}
       busy={busy}

@@ -72,11 +72,11 @@ export function ProjectSetupDialog({
   const unchanged = draft.trim() === (saved ?? "");
   return (
     <AppDialog
+      size="large"
       visible
       onDismiss={onDismiss}
       title={t("setup.title", { project: project.name })}
       testID="project-setup-dialog"
-      style={{ maxWidth: 640 }}
       actions={<AppButton testID="project-setup-close" label={t("common.close")} onPress={onDismiss} />}
     >
       <AppDialogScroll maxHeight={420}>

@@ -57,7 +57,6 @@ export function RenameDialog({ visible, daemon, session, current, onDismiss, onR
   return (
     <AppDialog
       visible={visible}
-      size="small"
       onDismiss={dismiss}
       busy={busy}
       title={t("session.rename.title")}

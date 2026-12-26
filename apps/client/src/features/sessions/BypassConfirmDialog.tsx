@@ -11,7 +11,6 @@ export function BypassConfirmDialog({ onConfirm, onCancel }: { onConfirm(): void
   return (
     <AppDialog
       visible
-      size="small"
       onDismiss={onCancel}
       title={t("mode.bypassTitle")}
       testID="bypass-confirm"

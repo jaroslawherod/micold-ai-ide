@@ -52,7 +52,6 @@ export function EndSessionDialog({ visible, daemon, session, name, onDismiss, on
   return (
     <AppDialog
       visible={visible}
-      size="small"
       onDismiss={dismiss}
       busy={busy}
       title={t("session.end.title")}

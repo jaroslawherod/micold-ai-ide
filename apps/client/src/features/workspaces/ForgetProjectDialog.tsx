@@ -20,7 +20,6 @@ export function ForgetProjectDialog({ project, onDismiss, onForgotten }: { proje
   return (
     <AppDialog
       visible
-      size="small"
       onDismiss={dismiss}
       busy={busy}
       title={t("project.forget.title")}

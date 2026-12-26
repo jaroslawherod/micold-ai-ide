@@ -5,9 +5,11 @@
 // the request, so a step change loses nothing.
 import React from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
-import { Button, Text, TextInput, useTheme } from "react-native-paper";
 import type { PermissionMode } from "@micold/protocol";
 import { SegmentedChoice } from "./SegmentedChoice";
+import { AppButton } from "../../ui/AppButton";
+import { AppText } from "../../ui/AppText";
+import { AppTextField } from "../../ui/AppTextField";
 import { SelectField } from "../../ui/SelectField";
 import type { Translator } from "../../i18n/translator";
 import { spacing } from "../../theme/tokens.generated";
@@ -47,35 +49,32 @@ export interface NewSessionDetailsProps {
 }
 
 export function NewSessionDetails({ t, choice, daemonName, message, canChange, providers, kind, mode, models, model, offersMode, offersPrompt, prompt, busy, failure, onChange, onKind, onMode, onModel, onPrompt }: NewSessionDetailsProps) {
-  const theme = useTheme();
   // Room for the title and the buttons around it: the body scrolls on a short viewport, so Start stays on screen.
   const { height } = useWindowDimensions();
   const agents = [...providers.map((p) => ({ value: p, label: p })), { value: TERMINAL, label: t("session.new.terminal") }];
   return (
-    <ScrollView testID="new-session-details" style={{ maxHeight: Math.max(120, height - 220) }} contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}>
+    <ScrollView testID="new-session-details" style={{ maxHeight: Math.max(120, height - 220) }} contentContainerStyle={{ gap: spacing.sm }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm }}>
         {choice ? (
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text variant="titleSmall" numberOfLines={1}>
+            <AppText role="bodyStrong" numberOfLines={1}>
               {t("session.new.header", { project: choice.project.name, name: locationTitle(choice.location, t) })}
-            </Text>
-            <Text variant="bodySmall" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
+            </AppText>
+            <AppText role="caption" tone="muted" numberOfLines={1}>
               {choice.location.branch} · {daemonName}
-            </Text>
+            </AppText>
           </View>
         ) : (
           <View style={{ flex: 1 }} />
         )}
         {canChange ? (
-          <Button testID="new-session-change" mode="text" compact onPress={onChange} disabled={busy} accessibilityLabel={t("session.new.change")}>
-            {t("session.new.change")}
-          </Button>
+          <AppButton testID="new-session-change" compact onPress={onChange} disabled={busy} label={t("session.new.change")} />
         ) : null}
       </View>
-      {message ? <Text variant="bodyMedium">{message}</Text> : null}
+      {message ? <AppText>{message}</AppText> : null}
       {choice ? (
         <>
-          <Text variant="labelLarge">{t("session.new.agent")}</Text>
+          <AppText role="label">{t("session.new.agent")}</AppText>
           <SegmentedChoice testID="new-session-agent" label={t("session.new.agent")} value={kind} options={agents} onChange={onKind} disabled={busy} />
           {models ? (
             <View testID="new-session-model">
@@ -95,28 +94,23 @@ export function NewSessionDetails({ t, choice, daemonName, message, canChange, p
             </View>
           ) : null}
           {offersPrompt ? (
-            <View>
-              <TextInput
-                testID="new-session-first-prompt"
-                label={t("session.new.firstPrompt")}
-                accessibilityLabel={t("session.new.firstPrompt")}
-                value={prompt}
-                onChangeText={onPrompt}
-                disabled={busy}
-                multiline
-                numberOfLines={3}
-              />
-              <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-                {t("session.new.firstPromptHint")}
-              </Text>
-            </View>
+            <AppTextField
+              testID="new-session-first-prompt"
+              label={t("session.new.firstPrompt")}
+              value={prompt}
+              onChangeText={onPrompt}
+              helper={t("session.new.firstPromptHint")}
+              disabled={busy}
+              multiline
+              numberOfLines={3}
+            />
           ) : null}
         </>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {failure}
-        </Text>
+        </AppText>
       ) : null}
     </ScrollView>
   );

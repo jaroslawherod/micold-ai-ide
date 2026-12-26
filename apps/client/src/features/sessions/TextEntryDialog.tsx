@@ -32,7 +32,6 @@ export function TextEntryDialog({ visible, title, label, initial = "", validate,
   return (
     <AppDialog
       visible={visible}
-      size="small"
       onDismiss={onDismiss}
       title={title}
       testID={testID}

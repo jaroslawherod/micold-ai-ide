@@ -97,6 +97,7 @@ export function AddDaemonDialog({ kinds, onClose, edit }: { kinds: readonly Prov
   );
   return (
     <AppDialog
+      size="large"
       visible
       onDismiss={onClose}
       busy={busy}

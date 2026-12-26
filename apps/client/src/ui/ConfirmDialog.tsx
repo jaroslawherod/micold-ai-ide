@@ -35,7 +35,6 @@ export function ConfirmDialog({ title, body, children, notice = null, confirmLab
   return (
     <AppDialog
       visible
-      size="small"
       onDismiss={onDismiss}
       busy={busy}
       title={title}
