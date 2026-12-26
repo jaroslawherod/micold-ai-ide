@@ -18,6 +18,7 @@ import type { AppTheme } from "../../../theme/buildTheme";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AppChip, AppText, AppTextField } from "../../../ui";
 import { IconAction } from "../../../ui/IconAction";
+import { BUTTON_HEIGHT } from "../../../ui/AppButton";
 import { SplitSendButton } from "./SplitSendButton";
 import { fieldCaret } from "../../../platform/caretLines";
 import { enterSends } from "../../../platform/composerKeys";
@@ -269,7 +270,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
         ) : null}
         {/* Send keeps the box's bottom corner, so a hint that goes on blur does not move it from under the pointer. */}
         <View testID="composer-actions" style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.xs }}>
-          <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs }}>
+          <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", minHeight: BUTTON_HEIGHT, gap: spacing.xs }}>
             <ModelChip daemon={daemon} sessionId={sessionId} model={model} models={models} resolved={resolvedModel} provider={provider} enabled={enabled} />
             <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} />
             <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} />
