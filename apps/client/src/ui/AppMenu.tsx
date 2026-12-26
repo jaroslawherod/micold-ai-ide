@@ -16,8 +16,10 @@ export interface AppMenuItem {
   /** Shown in the error colour. */
   destructive?: boolean;
   disabled?: boolean;
-  /** One option of a choice: sets the selected state; the chosen one has a check mark. */
+  /** One option of a choice: sets the selected state; the chosen one has the selection fill. */
   selected?: boolean;
+  /** A check mark at the end, for a field that lists its values. */
+  checked?: boolean;
   testID?: string;
   onPress(): void;
 }
@@ -57,11 +59,11 @@ export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMe
             testID={item.testID}
             title={item.label}
             leadingIcon={icon(item.icon, item.disabled || item.destructive ? ink : colors.onSurfaceVariant)}
-            trailingIcon={icon(item.selected ? "check" : undefined, colors.primary)}
+            trailingIcon={icon(item.checked ? "check" : undefined, colors.primary)}
             disabled={item.disabled}
             onPress={item.onPress}
             accessibilityState={item.selected === undefined ? undefined : { selected: item.selected }}
-            style={{ height: ITEM_HEIGHT }}
+            style={{ height: ITEM_HEIGHT, backgroundColor: item.selected ? colors.primaryContainer : undefined }}
             containerStyle={{ alignItems: "center" }}
             titleStyle={{ color: ink, fontFamily: sansFamily, fontSize: typeScale.bodyMedium.size, lineHeight: typeScale.bodyMedium.lineHeight }}
           />

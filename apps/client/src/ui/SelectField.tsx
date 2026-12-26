@@ -84,6 +84,7 @@ export function SelectField<T extends string>({ value, options, onChange, disabl
             testID: testID ? `${testID}-${o.value}` : undefined,
             label: o.label,
             selected: o.value === value,
+            checked: o.value === value,
             onPress: () => {
               setOpen(false);
               onChange(o.value);
