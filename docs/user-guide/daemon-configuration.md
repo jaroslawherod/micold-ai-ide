@@ -1,8 +1,8 @@
 # The daemon configuration file
 
-Each session service (daemon) is described by one TOML file, `daemon.toml`. The application writes
-it from Settings; you can also write it by hand for a daemon the application does not manage. The
-file never contains a secret: every secret is a separate file that the configuration names.
+Each session service (daemon) is described by one TOML file, `daemon.toml`. The orchestrator
+writes it for a daemon it makes; you write it for a [daemon you run
+yourself](kubernetes-install.md#daemons-you-run-yourself). The file never contains a secret: every secret is a separate file that the configuration names.
 
 Check a file before you use it:
 
@@ -21,14 +21,6 @@ yet; with it, a missing script, settings file, client-token file or `[orchestrat
 and a secret file (including `orchestrator.key_file` and `orchestrator.enrollment_token_file`)
 readable by others is an error.
 
-Settings renders a file for each daemon from the settings you enter for it (the data directory,
-clone root and client token file in the form of an existing daemon, and the container image and the
-survive-logout choice), with the same key order every time, and checks it with the same check as
-`micold-daemon config check` when you save the daemon. When the check finds an error, Settings →
-Daemons shows each error under that daemon's row, and a file with an error is not used; fix the
-setting it names and the error goes away. Writing the file to each kind of daemon arrives with the
-delivery issues; until then the app only renders and checks it.
-
 ## Rules for every key
 
 - Every table refuses keys it does not know: `daemon.toml:14: unknown key "listne" in [daemon]`.
@@ -38,7 +30,7 @@ delivery issues; until then the app only renders and checks it.
 - A key ending in `_file` that is a secret names a file holding exactly that secret. Keep it
   owner-only (`0600`, its directory `0700`). The daemon and the orchestrator refuse to start while
   other users can read it, naming the key and the file; a Secret mounted `0440` is accepted.
-- The daemon and its sessions only read these files. Only the application writes them.
+- The daemon and its sessions only read these files.
 
 Kubernetes is the only runtime: `daemon.kind` is `"kubernetes"`, a pod. A file with another `kind`, or
 none, is refused; see [When the daemon refuses to start](#when-the-daemon-refuses-to-start).
@@ -62,15 +54,15 @@ none, is refused; see [When the daemon refuses to start](#when-the-daemon-refuse
 
 ### `[listen]`, `[auth]`, `[ssh]`, `[storage]`, `[[projects]]`
 
-A pod's daemon listens on its per-user socket, which the application reaches through the pod's SSH
-server, and needs no `[listen]` table. `tcp` (`"127.0.0.1:7000"`) is accepted with
+A daemon listens on its own local socket inside the pod and needs no `[listen]` table: clients reach it
+through the orchestrator, which it dials. `tcp` (`"127.0.0.1:7000"`) is accepted with
 `auth.client_token_file`, and not served; `socket` is refused.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `listen.tcp` | none | A loopback address. Needs `auth.client_token_file`. |
 | `auth.client_token_file` | none | Secret. The token every client must present. |
-| `ssh.dir` | `/run/micold/ssh` | Holds `host_ed25519_key`, `host_ed25519_key.pub`, `authorized_keys`. |
+| `ssh.dir` | `/run/micold/ssh` | Accepted, and used for nothing: a daemon runs no SSH server. |
 | `storage.clone_root` | `/data/repos` | Where repositories are cloned to. |
 | `projects[].path` | required | A project root the daemon serves at start. Unique. |
 | `projects[].remote` | none | Cloned to `path` when absent; needs `clone_root`, and `path` must be under it. |
@@ -283,8 +275,8 @@ the daemon holds no tokens until you start a session again.
 | `sign_in_file` | none | Secret. A delivered sign-in. Not for `copilot` or `pi`. |
 | `token_file` | none | Secret. A long-lived token. Only `claude_code` and `copilot`. |
 | `api_key_file` | none | Secret. An API key, read when used. |
-| `settings_file` | none | The CLI's user settings. |
-| `place` | `[]` | `{ file, as }` entries placed under the CLI's config dir. `as` stays inside the dir. A placed MCP config that defines a server named `micold` is refused. |
+| `settings_file` | none | The CLI's user settings. Checked, and not applied in a pod yet. |
+| `place` | `[]` | `{ file, as }` entries placed under the CLI's config dir. `as` stays inside the dir. A placed MCP config that defines a server named `micold` is refused. Checked, and not applied in a pod yet. |
 | `provider` | none | Claude Code only: `bedrock`, `vertex` or `foundry`. Needs `provider_file`. See [Claude Code routes](#claude-code-routes). |
 | `provider_file` | none | Secret. The provider's credential file. Needs `provider`. |
 | `use_machine_sign_in` | `false` | Refused when `true`: a pod has no machine sign-in. |
@@ -373,26 +365,6 @@ passages were fetched on 2026-12-09; read the pages for the current text.
 
 Micold does not give legal advice. For a case these passages do not settle (several users on one
 daemon, a shared account, a hosted service), ask Anthropic: <https://www.anthropic.com/contact-sales>.
-
-#### Setting it up in Settings, and the file-vs-`settings.json` rule
-
-**Settings → Daemons → AI CLI configuration** (every kind of daemon) edits `enabled`, `version`,
-`args` (as space-separated launch arguments), `model`, `api_base_url`, `sign_in_file`,
-`api_key_file` and `settings_file`, one group per CLI, without hand-writing the file. A field left
-empty, with the CLI's own **Enabled** checkbox left checked, writes no `[[ai.cli]]` entry for that
-CLI at all: the daemon keeps the pinned table's own default for every key. `env`, `token_file`,
-`place` have no field in this group yet: they apply only to a
-hand-written file for a daemon this app does not manage, because the app rewrites the file it
-manages from the form.
-
-These are the only `[[ai.cli]]` keys this app ever writes for you — everything else about an AI
-CLI that this app remembers is kept in **this app's own `settings.json`**, never in a daemon's
-`daemon.toml`: which CLI *you* are signed in as, used only to deliver a sign-in to a daemon's `sign_in_file` or `token_file` in the first place.
-`daemon.toml`'s own `ai.default` and `[[ai.cli]]` answer a different question — what a *daemon*
-offers and how it is configured on that daemon alone — and are set from this group, independently
-for each daemon; one daemon's `[[ai.cli]]` entries never change another's, or your own
-`settings.json`. A change needs the daemon to restart, like every other `[[ai.cli]]` key (see
-*Loading and live reload* below).
 
 ### `[orchestrator]`
 
@@ -661,15 +633,13 @@ by name (the *Settings > Daemons* row in orchestrator mode, a notice in the clie
 writes `env-notice` in its data directory once a client has taken the notice; until then it keeps
 `env-notice.pending` and repeats the notice on every connect. An orchestrator keeps the names in its
 database until you dismiss them under the daemon's row, so restarting it before you read the notice
-loses nothing. In orchestrator mode the daemon-wide list is edited under *Settings > the daemon*
-(*Variables for every project of this daemon*): the daemon writes `session.env_allowlist` into its own
-configuration file, other keys and comments kept, and sessions started afterwards get it. A pod's
-configuration file is built by whatever provisions it, so its daemon shows the list read only.
+loses nothing. The daemon-wide list is `session.env_allowlist` in the daemon's configuration file; the web
+client shows it read only, because whatever provisions the pod builds that file.
 
 #### SSH remotes, signing and registry files
 
-Micold copies the files these keys name into the pod's startup secret (text only, 512 KiB each). A
-source it cannot read stops the start and names the file.
+Mount the files these keys name into the pod, from a Secret. The orchestrator writes none of these keys for a
+daemon it makes.
 
 - **SSH remotes.** With `ssh_key_file` and `known_hosts_file`, a session's git
   runs `ssh -i <key> -o UserKnownHostsFile=<hosts> -o IdentitiesOnly=yes`. GitHub still uses a
@@ -677,7 +647,7 @@ source it cannot read stops the start and names the file.
 - **Signing.** With `signing_key_file`, `user.signingkey` points at the delivered key; `gpg.format`
   stays as in your git configuration (use `ssh` for an SSH key). Without it, signing is switched
   off (`commit.gpgsign` and `tag.gpgsign` are `false`), so a commit does not fail for a key the
-  sandbox lacks.
+  pod lacks.
 - **Corporate CA and proxy.** `network.ca_file` is exported to sessions as `SSL_CERT_FILE`,
   `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO` and `REQUESTS_CA_BUNDLE`, and the daemon trusts it for
   its own HTTPS (the token reach check). The daemon also uses `HTTPS_PROXY` and `NO_PROXY` from
@@ -730,38 +700,23 @@ directory. Nothing connects while it runs.
   that prints a secret leaves it in both.
 - **Windows.** The default shell is PowerShell. Capturing exports works for PowerShell only.
 
-#### Setting it up in Settings, and how it reaches the daemon
+#### How it reaches the daemon
 
-**Settings → Daemons → Start script** edits the script and the other
-`[startup]` keys without hand-writing the file. Pick a script file, or write the script in the
-inline editor; the inline text is kept as a file in the application's data directory and used like a
-picked one. Set the shell, timeout (1 to 3600 seconds), failure policy, run policy, secret
-`env_file` and whether exports reach sessions. An invalid value is refused with the reason before
-anything is sent. A change applies after the daemon restarts: Settings shows **Restart to apply**
-and the daemon details dialog has a **Restart to apply** button.
-
-The application sends the script and `env_file` with the configuration, each time it starts the
-daemon:
-
-| Daemon | Script and `env_file` land in | Mode |
-|---|---|---|
-| Kubernetes | `startup.sh` as a second key of the pod's config map (`/run/micold/config/startup.sh`), `startup.env` in a secret mounted at `/run/micold/secrets/startup` | read-only |
-
-`daemon.toml` holds only the paths of these copies, never the script text or a secret value. See
-[the pod's start script](kubernetes-daemons.md#a-start-script-for-a-pod).
+Mount the script and its `env_file` into the pod and name their paths in the table. The web client shows the
+script and how its last run went, and cannot change it. See [the pod's start
+script](kubernetes-daemons.md#a-start-script-for-a-pod).
 
 #### When it fails
 
 A start the script refused shows the daemon in an error state with the exit status and the last 200
 lines of the script's output. With `on_failure = "warn"`
-the daemon serves, and **Daemon details → Configuration** shows the failure as a warning with
-**Show output** and the same lines. The output is also in the daemon log under the `startup` target.
+the daemon serves, and the web client shows the failure and the same lines under **Start script**. The output is also in the daemon log under the `startup` target.
 The output can echo what the script read: do not print secrets.
 
 ## Removing the settings keys of the retired runtimes
 
 Kubernetes is the only runtime a daemon runs in. The container sandbox's settings keys
-(`sandbox`, `container_name` and the image it ran) in the application's `settings.json` are retired, and
+(`sandbox`, `container_name` and the image it ran) in `settings.json` are retired, and
 a daemon whose data directory holds a `settings.json` with one of them does not start.
 `micold-daemon config --migrate` removes them, at the top of the file and inside its `daemon` block;
 it never runs by itself:
@@ -794,7 +749,7 @@ the message gives and start it again.
 A pod that restarts in a loop cannot be entered with `kubectl exec`, so run the command in a pod of
 its own on the same volume:
 
-1. Stop the daemon (**Stop** in the application, or scale its workload to 0), so the volume is free.
+1. Stop the daemon (**Stop** in the web client, or scale its workload to 0), so the volume is free.
 2. Start a pod with the same image, user and group, the daemon's volume claim mounted where its
    `daemon.data_dir` is, and the command
    `micold-daemon config --migrate <data_dir>/settings.json`. Its log lists the keys it removed.

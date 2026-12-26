@@ -112,7 +112,7 @@ fn a_fingerprint_mismatch_is_refused_only_when_a_match_is_required() {
 }
 
 /// P-4: a matching fingerprint is accepted even under the strict policy — the check must not refuse
-/// a correctly rebuilt image, or `mise run image` would never produce a usable one.
+/// a correctly rebuilt image, or building one would never help.
 #[test]
 fn a_matching_fingerprint_is_accepted_under_the_strict_policy() {
     let mut intro = introduction(None);

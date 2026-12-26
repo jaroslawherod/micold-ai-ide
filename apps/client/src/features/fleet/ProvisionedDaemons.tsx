@@ -230,6 +230,7 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
           title={t("provisioned.stopTitle", { name: row.name })}
           body={t("provisioned.stopBody", { name: row.name, sessions: pending.sessions.join(", ") })}
           confirmLabel={t("provisioned.stopConfirm")}
+          destructive
           cancelLabel={t("common.cancel")}
           busy={busy}
           failure={failure ? t(failure) : null}
@@ -243,6 +244,7 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
           title={t("provisioned.removeTitle", { name: row.name })}
           body={t("provisioned.removeBody", { name: row.name, items: pending.items.join(", ") })}
           confirmLabel={t("provisioned.removeConfirm")}
+          destructive
           cancelLabel={t("common.cancel")}
           busy={busy}
           failure={failure ? t(failure) : null}

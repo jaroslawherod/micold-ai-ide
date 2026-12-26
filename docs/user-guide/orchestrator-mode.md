@@ -452,7 +452,7 @@ gets its placed projects back and keeps its placements.
   `MICOLD_*` and the other names the daemon owns) is refused with *This variable is set by the daemon
   or carries a credential; use the token store or an upstream credential instead*, and nothing is
   saved. The order carries the names only; the value is the daemon's own. A daemon's own default
-  list (`session.env_allowlist` in its configuration file) is edited under that daemon in *Settings*,
+  list (`session.env_allowlist` in its configuration file) is shown, read only, under that daemon in *Settings*,
   *Variables for every project of this daemon*; the two are added together.
 
 After an upgrade, a daemon that dropped variables it used to pass on lists their names once under
@@ -649,7 +649,7 @@ times in a minute. A token, once used, expired or revoked, is refused and issues
 
 ## Accept daemon links over TLS (`[link_listener]`)
 
-A daemon on another network, with no SSH path, dials the orchestrator itself over a TLS WebSocket
+A daemon on another network dials the orchestrator itself over a TLS WebSocket
 with its own certificate (mutual TLS). Off by default; turn it on in the configuration file
 `--config` names:
 

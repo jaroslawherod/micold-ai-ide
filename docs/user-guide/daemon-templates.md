@@ -106,6 +106,7 @@ fix the template and the queue moves on.
 
 A new Micold version reaches the daemons the same way: the chart renders each template's `image`
 from `daemons.image` (when the template sets none), so `helm upgrade` edits the templates. A
+pinned `daemons.image` or template `image` has to be changed to the new version in that upgrade. A
 listener restart, or an upgrade that changes none of these inputs, replaces no pod.
 
 `storage.size` and `storage.className` are not rolled out: a volume claim keeps what it was made

@@ -6,6 +6,7 @@ import { AppDialog } from "../../src/ui/AppDialog";
 import { OverflowMenu, type OverflowMenuItem } from "../../src/ui/OverflowMenu";
 import { isEmpty } from "../../src/platform/dialogStack";
 import { buildTheme } from "../../src/theme/buildTheme";
+import { typeScale } from "../../src/theme/tokens.generated";
 import { pressEscape } from "../support/escape";
 import { renderWithApi } from "../support/renderWithApi";
 
@@ -71,5 +72,12 @@ describe("OverflowMenu", () => {
     const error = buildTheme("light").colors.error;
     expect(screen.getByText("Forget")).toHaveStyle({ color: error });
     expect(screen.getByText("Rename")).not.toHaveStyle({ color: error });
+  });
+
+  // 2381 T068 (R-MENU-1): bodyMedium items.
+  it("draws its items in bodyMedium", async () => {
+    await show();
+    await open();
+    expect(screen.getByText("Rename")).toHaveStyle({ fontSize: typeScale.bodyMedium.size, lineHeight: typeScale.bodyMedium.lineHeight });
   });
 });

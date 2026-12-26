@@ -3,7 +3,7 @@
 import React from "react";
 import { Text } from "react-native-paper";
 import { act, screen } from "@testing-library/react-native";
-import { AppDialog } from "../../src/ui/AppDialog";
+import { AppDialog, AppDialogScroll } from "../../src/ui/AppDialog";
 import { isEmpty, push } from "../../src/platform/dialogStack";
 import { pressEscape } from "../support/escape";
 import { renderWithApi } from "../support/renderWithApi";
@@ -60,5 +60,36 @@ describe("AppDialog", () => {
     await pressEscape();
     expect(onDismiss).not.toHaveBeenCalled();
     await screen.unmount();
+  });
+
+  // 2381 T068 (R-DIALOG-1): the title is the kit's `title` text, a heading for assistive technology.
+  it("draws its title as a heading in titleLarge", async () => {
+    await show();
+    expect(screen.getByRole("header", { name: "Title" })).toHaveStyle({ fontSize: 20, lineHeight: 28 });
+  });
+
+  it("is narrower when small", async () => {
+    const { view } = renderWithApi(
+      <AppDialog visible size="small" onDismiss={jest.fn()} testID="small">
+        <Text>body</Text>
+      </AppDialog>,
+    );
+    await view;
+    expect(screen.getByTestId("small-surface")).toHaveStyle({ maxWidth: 400 });
+  });
+
+  it("has a scroll area that is a tab stop only when asked", async () => {
+    const { view } = renderWithApi(
+      <>
+        <AppDialogScroll testID="plain">{null}</AppDialogScroll>
+        <AppDialogScroll testID="stop" tabStop maxHeight={200}>
+          {null}
+        </AppDialogScroll>
+      </>,
+    );
+    await view;
+    expect(screen.getByTestId("plain").props.tabIndex).toBeUndefined();
+    expect(screen.getByTestId("stop").props.tabIndex).toBe(0);
+    expect(screen.getByTestId("stop")).toHaveStyle({ maxHeight: 200 });
   });
 });
