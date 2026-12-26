@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-43moxk
 started: 2026-12-25
 phase: implement
-next_step: "M1: T023 (last sweep after the merge of main), T024 quickstart A, then the diff review"
+next_step: "M1: the screenshots of T024, then the diff review of the whole branch, then the pull request"
 prs: []
 milestones:
   - id: M1
@@ -136,10 +136,10 @@ reviews:
     verdict: "CHANGES: 3 MAJOR, 3 MINOR (all fixed)"
 declined: []
 handover: |
-  Done: T001 to T022. All P1 and P2 messages, the 21 settings, the notification kinds, run groups, pane layouts, view streams,
+  Done: T001 to T023, and quickstart A of T024 with the probe message (it fails by name); origin/main merged after T022. All P1 and P2 messages, the 21 settings, the notification kinds, run groups, pane layouts, view streams,
   attachments, the diagnostics ring and the kind switch are gone; protocol_senders runs without #[ignore] and is green.
-  Left: T023 (the sweep was run once and is clean, repeat it after a merge of main), T024 (quickstart A; no cluster here for B,
-  screenshots need a browser), then the diff review of the whole branch, and the pull request.
+  Left: the before and after screenshots of the daemon card (T024; needs a browser), quickstart B (no cluster here), then the
+  diff review of the whole branch and the pull request, whose squash text T024 describes.
   Deviations: by the Rule of Design 3 the whole pick chain went, parse_merge_tree_conflicts too (tasks.md adjusted). Also gone
   because nothing used them: RefusedRequest::{Scrollback,Interrupt}, ThemePreference/SystemScheme/resolve and core tests/theme.rs.
   Kept: client_api ErrorCode::ProjectBusy (public API) with its mapping in directory.rs; core Session::close_shell (dead before
