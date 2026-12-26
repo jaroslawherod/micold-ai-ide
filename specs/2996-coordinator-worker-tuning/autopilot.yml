@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Review A round 2 (sonnet) of M6 on the fix diff 1c225096..032b92a0; then M7 (T049-T057)."
+next_step: "M7 (T049-T057): dispatch an autopilot-unit on opus, then reviews A (opus) and B (sonnet). See handover."
 prs:
   - pr: 2997
     purpose: Design
@@ -53,7 +53,7 @@ milestones:
     tasks: T044-T048
     tier: full
     deliverable: "a confirmed proposal is in the custom resource, listed once, and the next worker pod has it."
-    state: in-review
+    state: done
   - id: M7
     tasks: T049-T057
     tier: full
@@ -269,7 +269,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: core-tests
         status: run
@@ -894,6 +894,12 @@ reviews:
     snapshot: "52b4730a9742e53760aa989374853610b2c50530:1c225096588083adbb53b1741063b5019673d263"
     head: 1c225096588083adbb53b1741063b5019673d263
     verdict: "CLEAN: 1 MINOR, about the way of work: keep test-first for the revert path of M7 (see followups)"
+  - review: Review A M6
+    round: 2
+    scope: M6
+    snapshot: "eec68d198eef649b8c19480bc2c4b39eb04d4d10:a1cc1904fcbe6736b51ceb8ae31f7fb39f829eea"
+    head: a1cc1904fcbe6736b51ceb8ae31f7fb39f829eea
+    verdict: "CLEAN: 1 MINOR left open (a refused retry of a landed write counts as not written, D59)"
 declined: []
 tokens:
   - phase: M1
