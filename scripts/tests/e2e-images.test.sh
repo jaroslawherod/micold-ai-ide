@@ -284,7 +284,7 @@ check "the harness reads MICOLD_E2E_ARGS_<suite> for a suite's extra libtest arg
 # The e2e images take prebuilt binaries, so only the Dockerfile's own compile stage sees .dockerignore. What keeps a
 # pull request from breaking it unseen: it runs for the files below, and no crate reads a directory the context drops.
 check "the cold image build runs when the manifests, lockfile, build scripts or cargo config change" \
-  'grep -qF -- "packaging/orchestrator/Dockerfile .dockerignore Cargo.lock '\'':(glob)**/Cargo.toml'\'' '\'':(glob)**/build.rs'\'' .cargo" "$ROOT/.github/workflows/ci.yml"'
+  'grep -qF -- "packaging/orchestrator/Dockerfile packaging/orchestrator/mise.sha256 .dockerignore Cargo.lock '\'':(glob)**/Cargo.toml'\'' '\'':(glob)**/build.rs'\'' .cargo" "$ROOT/.github/workflows/ci.yml"'
 ignored="$(grep -xE '[a-z]+' "$ROOT/.dockerignore" | paste -sd'|')"
 reads="$(git -C "$ROOT" grep -nE "(include_str|include_bytes|include_dir)!\([^)]*\.\./($ignored)/|\"(\.\./)+($ignored)/" -- 'crates/*/src/*.rs' 'crates/*/build.rs' || true)"
 check "no crate source or build script reads a dockerignored directory ($ignored)" '[ -n "$ignored" ] && [ -z "$reads" ]'

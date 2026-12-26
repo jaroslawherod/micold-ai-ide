@@ -167,7 +167,9 @@ M11 is implemented (drift-M11.md). Next, M12:
 4. T055: the SC-006 grep. Left after M11: `docs/daemon.md`, a comment in `second_daemon_exits.rs`.
 5. Then review (prompt file, return REVIEW-NEEDED), `pr-title` and `pr-body` in `/tmp/scratch-2492/`, push.
 
-M11 check results: `/tmp/scratch-2492/m11-all.log` (suites, clippy and the gate test of micold-core).
+M11 checks green: clippy and the `ci_gate`/`release_publishes` tests of micold-core, `cargo fmt --check`, and the suites
+classify-change, ci-plan, ci-plan-select, ci-plan-miss, ci-complete-verdict, e2e-images, guide-own-image, image-smoke,
+check-ci-paths, chart-secrets. Not run here (no container daemon): building the own-image example; CI's `kube-chart` job does it.
 
 ## Open escalation
 
