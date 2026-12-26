@@ -72,4 +72,11 @@ describe("OverflowMenu", () => {
     expect(screen.getByText("Forget")).toHaveStyle({ color: error });
     expect(screen.getByText("Rename")).not.toHaveStyle({ color: error });
   });
+
+  // 2381 T068 (R-MENU-1): bodyMedium items.
+  it("draws its items in bodyMedium", async () => {
+    await show();
+    await open();
+    expect(screen.getByText("Rename")).toHaveStyle({ fontSize: 14, lineHeight: 20 });
+  });
 });
