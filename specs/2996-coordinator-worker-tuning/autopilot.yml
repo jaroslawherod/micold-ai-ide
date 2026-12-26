@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "M4: reviews A and B, round 2 (sonnet, fix diff), then M5 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
+next_step: "M5 (T035-T043): dispatch an autopilot-unit on opus, then reviews A (opus) and B (sonnet). See handover."
 prs:
   - pr: 2997
     purpose: Design
@@ -43,7 +43,7 @@ milestones:
     tasks: T029-T034
     tier: full
     deliverable: "a coordinator reads a worker's diagnostics and the project's worker settings."
-    state: in-review
+    state: done
   - id: M5
     tasks: T035-T043
     tier: full
@@ -213,7 +213,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: fmt-clippy
         status: run
@@ -712,6 +712,18 @@ reviews:
     snapshot: "83da3055f7912e16b6d7d8613bdc37819d0da022:abb47f03b2931e7129e1126473d7c168a5086646"
     head: abb47f03b2931e7129e1126473d7c168a5086646
     verdict: pending
+  - review: Review A M4
+    round: 2
+    scope: M4
+    snapshot: "83da3055f7912e16b6d7d8613bdc37819d0da022:abb47f03b2931e7129e1126473d7c168a5086646"
+    head: abb47f03b2931e7129e1126473d7c168a5086646
+    verdict: "CLEAN: MINOR only, fixed, prose only"
+  - review: Review B M4
+    round: 2
+    scope: M4
+    snapshot: "83da3055f7912e16b6d7d8613bdc37819d0da022:abb47f03b2931e7129e1126473d7c168a5086646"
+    head: abb47f03b2931e7129e1126473d7c168a5086646
+    verdict: "CLEAN: MINOR only, fixed, prose only"
 declined: []
 tokens:
   - phase: M1
@@ -1044,7 +1056,52 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: None.
+  - phase: M4
+    kind: unit
+    unit: "fixes of round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 262230
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M4
+    kind: unit
+    unit: "review A round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 114080
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M4
+    kind: unit
+    unit: "review B round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 87912
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M4. Next: M5 (T035-T043), then M6-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
 followups:
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."

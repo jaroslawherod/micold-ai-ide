@@ -292,7 +292,7 @@ width, by keyboard and with a screen reader. An answer given in one window shows
   memory, ended with an error (with exit code), evicted, no room, start-up script failed, could not start (with the cause of #2915
   FR-009), or unknown; its time; the count of restarts; memory now, peak and limit; CPU use and limit; free disk; the start-up
   script's result; and every worker setting in force with its value, source (template, product default, chosen at its start,
-  project value, or changed in the cluster), whether a newer value waits for its next pod, and, for memory and CPU, the allowed range.
+  project value, or changed in the cluster), whether a newer value waits for its next pod, and, for memory and CPU, the allowed range. The source is left out when it cannot be known, and a size that is unknown has only its allowed range.
 - **FR-003**: Measured values of a reachable worker MUST be at most 30 seconds old and carry their time. The peak and the last
   failure MUST outlive the pod they were measured in, while the unit is not over. What supports a proposal is kept longer (FR-040).
 - **FR-040**: The runtime MUST keep an evidence record per project for each failure of FR-002, each peak of memory above 90% of the limit and each use of CPU

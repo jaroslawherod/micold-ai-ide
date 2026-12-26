@@ -17,4 +17,4 @@ tasks.md names it by a short path (`core/`, `orch/`); the `MISSING` lines are th
 | `crates/micold-orchestrator/src/coordination/worker_evidence{,_store}.rs` | T031 | `absence_from` is shared; the newest change of each setting is read for its source |
 | `crates/micold-orchestrator/tests/orchestrator/{worker_pods,worker_news}.rs` | T030 | the first names the new test file; the second has the orchestrator without worker pods |
 | `crates/micold-core/prompts/coordinator.md`, `crates/micold-core/tests/role_prompt_contract.rs` | T033 | a coordinator that the runtime starts reads this prompt, not the skill |
-| `specs/2996-coordinator-worker-tuning/{spec,research,contracts/agent-tools}.md` | T054, T031 | the two MINORs of M3's review A, round 3; what the answers are in detail |
+| `specs/2996-coordinator-worker-tuning/{spec,research,plan,contracts/agent-tools}.md` | T054, T031 | `plan.md` (reason D46); the two MINORs of M3's review A, round 3; what the answers are in detail |
