@@ -85,6 +85,41 @@ a message to delete it first.
   `MICOLD_LOCAL_DATA_DIR` names by then) first, and refuses, deleting nothing, when it
   cannot; delete such a cluster in another way and they are lost.
 
+### What daemon pods can reach
+
+The pods that agents work in are limited on the network from the first start: they reach DNS, the orchestrator and public addresses on port 443, and not your
+home network, the database or each other. [Limit coordinator and worker
+pods](kubernetes-install.md#limit-coordinator-and-worker-pods) has the rules and what they do not stop. To let them reach a service in your
+network, or to turn the limit off, write a file `network-policy.yaml` into the data directory, also before the first start:
+
+```yaml
+enabled: true          # false turns the limit off
+exceptions:
+  - cidr: 192.168.1.20/32
+    ports: [443]
+```
+
+Leave out what you do not want to change. The entries of `exceptions` are the ones of the guide above. Run `mise run local-stack` to apply
+the file; it is read at every start and never changed. A file that is not valid stops the start with a message, and a running stack goes on as
+it was. `mise run local-stack-reset` deletes the file with the rest of the data directory.
+
+Each start tries whether the limit works and prints one of these lines after the addresses. A warning does not stop the start.
+
+| Line | It means |
+|---|---|
+| `network       daemon pods are restricted (checked)` | the limit works |
+| `network       daemon pods are not restricted: turned off in <file>` | your file turned it off; nothing was tried |
+| `WARNING: daemon pods are not restricted: …` | a pod with the daemons' label reached another pod: the policy was deleted (start the stack again), or your file opens port 8080 of the pods |
+| `WARNING: the network check did not work, so it is not known whether daemon pods are restricted: …` | the check itself failed, for example because its image could not be fetched; try again |
+
+To try it at any time:
+
+```sh
+mise run local-stack-policy   # exit status 1 with either warning
+```
+
+### Remove the local stack
+
 Remove the cluster, or the cluster and its data, with:
 
 ```sh
