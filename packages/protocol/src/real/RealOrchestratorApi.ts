@@ -14,7 +14,8 @@ import {
   type TaskPlan,
   type DecidedHead, type TaskDecision, type TaskRow, type FirstRoom,
   type PrRow,
-  type CoordinatorChoicesWire, CoordinatorRow,
+  type CoordinatorChoicesWire,
+  type DefaultModelRole, CoordinatorRow,
   type QuestionAnswer,
   type QuestionRow,
   type CoordinatorView,
@@ -108,7 +109,7 @@ import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "../connection/backoff";
 import type * as Wire from "../generated/client-api";
 import { applyChanges } from "../order";
 import { decodeBase64, encodeBase64 } from "../terminalBytes";
-import { daemonId, locationId, projectId, sessionId, type PermissionMode, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
+import { daemonId, locationId, projectId, sessionId, type PermissionMode, type Change, type ConnectionState, type DaemonId, type DefaultModels, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
 import { changeFromWire, snapshotFromWire } from "../wire";
 
 export interface RealOptions extends ConnectionOptions {
@@ -1137,6 +1138,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async setCoordinatorChoices(coordinator: string, choices: CoordinatorChoicesWire): Promise<CoordinatorRow> {
     return this.coordinatorRow({ type: "set_coordinator_choices", coordinator, choices });
+  }
+
+  async setDefaultModel(role: DefaultModelRole, model: string | null): Promise<DefaultModels> {
+    const reply = await this.request({ type: "set_default_model", role, model: model ?? "default" });
+    if (reply.type !== "default_models") throw new ApiError("internal");
+    return reply.default_models;
   }
 
   async setCoordinatorProjects(coordinator: string, projects: string[]): Promise<CoordinatorRow> {

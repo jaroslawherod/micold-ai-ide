@@ -10,6 +10,7 @@ use micold_core::coordination::board::{
     BlockCause, DecisionKind, HostNeed, ItemState, Outside, Pool, PoolRoom, PrResult, Slot,
     WaitCause,
 };
+use micold_core::coordination::coordinator::SessionPicks;
 use micold_core::coordination::message::{
     AnsweredBy, MessageKind, MessageStore, NewMessage, StatePatch,
 };
@@ -74,6 +75,8 @@ struct Fake {
     stuck: Mutex<bool>,
     /// Runs while a stop is asked for.
     at_stop: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// What each new session was asked to run on.
+    on: Mutex<Vec<(Option<String>, Option<String>)>>,
     /// How often its sessions were listed.
     listed: Mutex<u32>,
 }
@@ -180,6 +183,8 @@ impl LinkDirectory for Fake {
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         assert!(options.prompt.is_none(), "the prompt follows the store");
         self.call(format!("create {project} {location}"));
+        let picks = options.picks.expect("what it runs on");
+        self.on.lock().unwrap().push(picks.to_stored());
         let mut snapshot = self.snapshot.lock().unwrap();
         snapshot.sessions.push(session_row("s-new", location));
         let made = match *self.cut.lock().unwrap() {
@@ -424,6 +429,10 @@ impl World {
             handle: self.runtime.handle(),
             looks: &self.looks,
             room: &|_| self.room,
+            worker_model: &|coordinator| {
+                assert_eq!(coordinator, C);
+                SessionPicks::stored(Some("haiku".to_owned()), None).model
+            },
             came_up: &|unit| self.up.lock().unwrap().push(unit.to_owned()),
         };
         run(&env).unwrap().0
@@ -2090,4 +2099,40 @@ fn a_held_worker_reports_nothing() {
         w.resume(&task);
         assert!(worker_may_act(&w.queue, &unit).is_ok());
     });
+}
+
+/// #2992 (FR-005): a session that replaces one runs on what that one was on, also on the CLI's own
+/// default; where the replaced one is not known any more, on what a new worker would take.
+#[test]
+fn default_models_are_for_a_replacement_whose_session_is_not_known() {
+    for (known, want) in [
+        (
+            Some((Some("opus"), Some("high"))),
+            (Some("opus"), Some("high")),
+        ),
+        (Some((None, None)), (None, None)),
+        (None, (Some("haiku"), None)),
+    ] {
+        each(|mut w| {
+            let (_, _, session, monitor) = w.parked();
+            w.read(&monitor, "h1", Ci::Failing);
+            w.give_up();
+            {
+                let mut snapshot = w.fake.snapshot.lock().unwrap();
+                match known {
+                    None => snapshot.sessions.retain(|s| s.id != session),
+                    Some((model, effort)) => {
+                        let mut all = snapshot.sessions.iter_mut();
+                        let old = all.find(|s| s.id == session).unwrap();
+                        old.model = model.map(str::to_owned);
+                        old.effort = effort.map(str::to_owned);
+                    }
+                }
+            }
+            w.look();
+            let on = w.fake.on.lock().unwrap().clone();
+            let want = (want.0.map(str::to_owned), want.1.map(str::to_owned));
+            assert_eq!(on, [want], "{known:?}");
+        });
+    }
 }

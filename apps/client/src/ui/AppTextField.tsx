@@ -22,20 +22,29 @@ export interface AppTextFieldProps {
   maxHeight?: number;
   /** A fixed height, in px, for a long text that is read in the field. */
   height?: number;
+  /** Shown in the empty field in place of the floating label; `label` then only names the field. */
+  placeholder?: string;
+  /** An icon button at the field's end, such as a clear button. */
+  trailing?: { icon: string; label: string; onPress(): void };
+  /** The lower field, for a toolbar or the sidebar. */
+  dense?: boolean;
   testID?: string;
   autoFocus?: boolean;
   onKeyPress?: TextInputProps["onKeyPress"];
   onSubmitEditing?: TextInputProps["onSubmitEditing"];
 }
 
-export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, readOnly, maxHeight, height, testID, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
+export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, readOnly, maxHeight, height, placeholder, trailing, dense, testID, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
     <View>
       <TextInput
         mode="outlined"
-        label={label}
+        label={placeholder ? undefined : label}
+        placeholder={placeholder}
+        dense={dense}
+        right={trailing ? <TextInput.Icon icon={trailing.icon} accessibilityLabel={trailing.label} onPress={trailing.onPress} /> : undefined}
         value={value}
         onChangeText={onChangeText}
         error={!!error}

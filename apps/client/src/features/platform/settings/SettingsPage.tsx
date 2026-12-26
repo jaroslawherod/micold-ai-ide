@@ -1,6 +1,6 @@
 // The Settings page (2174 FR-013-FR-016, research R6; #2277 M2 FR-008-FR-011, research R8): a full
 // window of its own, a top bar with a way back, a section index and one scrolling column of section
-// cards (Account, Appearance, Projects, Daemons, Integrations, Tokens), each holding its groups as
+// cards (Account, Appearance, Projects, Coordinators, Daemons, Integrations, Tokens), each holding its groups as
 // cards. Wide, the index is a column beside the cards; below 600 px it is a row of chips under the
 // bar. Both stay while the cards scroll. `?section=` scrolls to its card; the index marks the card
 // in view. Each online daemon's settings are read once for the page, whichever sections show them.
@@ -29,18 +29,20 @@ import { DaemonConnections } from "../../fleet/DaemonConnections";
 import { ProvisionedDaemons } from "../../fleet/ProvisionedDaemons";
 import { DaemonSettingsProvider, DaemonTokens, DaemonsSettings, IntegrationsSettings } from "../../fleet/DaemonSettingsSection";
 import { OrchestratorGithubTokens, OrchestratorProjectsSection, OrchestratorTokensProvider } from "../../trackers/OrchestratorGithubTokens";
+import { DefaultModelsSettings } from "../../coordination/DefaultModelsSettings";
 import { ViewerProjectRepositories } from "../../workspaces/OrchestratorProjects";
 import { OrchestratorUpstreams } from "../../access/OrchestratorUpstreams";
 import { Users } from "../../access/Users";
 import { useUsers } from "../../access/useUsers";
 
-export const SETTINGS_SECTIONS = ["account", "appearance", "projects", "daemons", "integrations", "tokens", "users"] as const;
+export const SETTINGS_SECTIONS = ["account", "appearance", "projects", "coordinators", "daemons", "integrations", "tokens", "users"] as const;
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
 
 const TITLES: Record<SettingsSectionId, MessageId> = {
   account: "shell.account",
   appearance: "settings.section.appearance",
   projects: "settings.orchestratorProjects.title",
+  coordinators: "coordinator.section.title",
   daemons: "settings.daemons.title",
   integrations: "settings.section.integrations",
   tokens: "settings.section.tokens",
@@ -234,6 +236,8 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
       return <AppearanceSection />;
     case "projects":
       return <OrchestratorProjectsSection />;
+    case "coordinators":
+      return <DefaultModelsSettings />;
     case "daemons":
       return (
         <>

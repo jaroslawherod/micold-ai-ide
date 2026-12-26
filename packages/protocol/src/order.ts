@@ -69,6 +69,9 @@ function applyOne(snap: Snapshot, change: Change): Snapshot {
       (next as unknown as Record<ListName, unknown>)[name] = ((snap[name] ?? []) as object[]).filter((x) => keyOf(x) !== id);
       return next;
     }
+    case "default-models":
+      next.defaultModels = change.defaultModels;
+      return next;
   }
 }
 

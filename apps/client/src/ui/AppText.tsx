@@ -6,7 +6,7 @@ import { Text, useTheme } from "react-native-paper";
 import { monoFamily } from "../platform/fonts";
 
 export type TextRole = "title" | "heading" | "body" | "bodyStrong" | "label" | "caption" | "code" | "bodyLarge" | "labelMedium";
-export type TextTone = "default" | "muted" | "danger" | "accent";
+export type TextTone = "default" | "muted" | "danger" | "accent" | "onAccent";
 
 const VARIANT = {
   title: "titleLarge",
@@ -36,7 +36,7 @@ export interface AppTextProps extends Pick<TextProps, "accessibilityRole"> {
 
 export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, testID, accessibilityRole }: AppTextProps) {
   const { colors } = useTheme();
-  const color = { default: colors.onSurface, muted: colors.onSurfaceVariant, danger: colors.error, accent: colors.primary }[tone];
+  const color = { default: colors.onSurface, muted: colors.onSurfaceVariant, danger: colors.error, accent: colors.primary, onAccent: colors.onPrimary }[tone];
   return (
     <Text
       variant={VARIANT[role]}

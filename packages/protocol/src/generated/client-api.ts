@@ -1475,6 +1475,17 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * `default`, or one of the offered models.
+       */
+      model: string;
+      /**
+       * Whose default.
+       */
+      role: DefaultModelRole;
+      type: "set_default_model";
+    }
+  | {
+      /**
        * The coordinator's id.
        */
       coordinator: string;
@@ -1867,6 +1878,10 @@ export type TrackerNotice = "githubIssuesTurnedOff";
  * Who decided a project's tracker (data-model.md).
  */
 export type TrackerOrigin = "default" | "migrated" | "user";
+/**
+ * Whose default model a `set_default_model` changes (#2992, FR-001).
+ */
+export type DefaultModelRole = "coordinator" | "worker";
 /**
  * The Conventional-Commits type vocabulary offered by the add-worktree form (FR-005a).
  *
@@ -2576,6 +2591,13 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The pair as stored.
+       */
+      default_models: DefaultModelsWire;
+      type: "default_models";
+    }
+  | {
+      /**
        * The coordinators.
        */
       coordinators: CoordinatorView[];
@@ -3219,6 +3241,13 @@ export type Change1 =
        */
       entity: Entity;
       kind: "upsert";
+    }
+  | {
+      /**
+       * The pair as stored.
+       */
+      default_models: DefaultModelsWire;
+      kind: "default_models";
     }
   | {
       /**
@@ -4741,6 +4770,10 @@ export interface Snapshot {
    */
   daemons: Daemon[];
   /**
+   * The default models of Settings (#2992, FR-012, FR-013); absent until they were read once.
+   */
+  default_models?: DefaultModelsWire | null;
+  /**
    * The feed's epoch.
    */
   epoch: number;
@@ -4924,6 +4957,19 @@ export interface CoordinatorRuntime {
    * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
    */
   state: string;
+}
+/**
+ * The two default models of Settings (#2992): a model's name, or `null` for "Default".
+ */
+export interface DefaultModelsWire {
+  /**
+   * The coordinators'.
+   */
+  coordinator?: string | null;
+  /**
+   * The workers'.
+   */
+  worker?: string | null;
 }
 /**
  * A place sessions run in: the project root or a worktree.

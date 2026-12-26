@@ -2148,6 +2148,14 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::SetDefaultModel { role, model } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_default_model(&actor, role, &model)
+                        .map(|default_models| ServerBody::DefaultModels { default_models })
+                })
+                .await?
+            }
             // The coordinator runtime (#2460 M1): user-only as `classify` says; the start's daemon
             // passed `refuse_drive`.
             RequestBody::StartCoordinatorSession {

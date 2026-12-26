@@ -1,5 +1,6 @@
 // The model and effort values the session chips and the coordinator's pickers offer (#2344, #1737, #2811),
 // and what each is called. One list for both.
+import type { Translator } from "../../../i18n/translator";
 import type { MessageId } from "../../../i18n/catalog";
 import { formatModelId } from "./modelName";
 
@@ -25,7 +26,7 @@ const MODEL_LABEL: Record<string, MessageId> = {
   haiku: "model.haiku",
 };
 
-type Translate = (id: MessageId) => string;
+type Translate = Translator["t"];
 
 /** A level a later CLI reports, outside the known list, is shown by its own name. */
 export const effortLabel = (t: Translate, value: string): string =>
@@ -34,3 +35,11 @@ export const effortLabel = (t: Translate, value: string): string =>
 /** The version is parsed from the id; an id of another shape is shown as it is. */
 export const modelLabel = (t: Translate, value: string): string =>
   Object.hasOwn(MODEL_LABEL, value) ? t(MODEL_LABEL[value]!) : formatModelId(value);
+
+/** "Default", naming the model that Settings has for it, `named`, when there is one (#2992 FR-013). */
+export const defaultLabel = (t: Translate, named: string | null | undefined): string =>
+  named ? t("model.defaultNamed", { model: modelLabel(t, named) }) : t("model.default");
+
+/** A choice of a model for a session that is not started yet: `null` is Default, which Settings may name. */
+export const choiceLabel = (t: Translate, model: string | null | undefined, named: string | null | undefined): string =>
+  model && model !== DEFAULT_MODEL ? modelLabel(t, model) : defaultLabel(t, named);

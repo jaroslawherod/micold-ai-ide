@@ -669,6 +669,7 @@ mod calls {
             TenantId::default(),
         );
         let env = CallEnv {
+            worker_model: Default::default(),
             coordinators: &coords,
             units: &units,
             reservations: &rs,
@@ -871,6 +872,7 @@ mod calls {
             Some("api".to_owned())
         };
         let env = CallEnv {
+            worker_model: Default::default(),
             coordinators: &coords,
             units: &units,
             reservations: &rs,

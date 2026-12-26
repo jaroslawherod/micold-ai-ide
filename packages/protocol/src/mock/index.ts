@@ -3,8 +3,9 @@
 // bundle-check.mjs) fails on the sentinel below.
 import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
-import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
+import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
+import { modelValues } from "../model";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockLargeDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
@@ -52,6 +53,8 @@ export interface MockControl {
   /** A question as the orchestrator holds it now: what its answer became (#2989). */
   question(requestId: string): QuestionRow | undefined;
   pushBatch(changes: ChangeInput[]): void;
+  /** A coordinator starts a worker, on `model` when it names one (`"default"`: the AI CLI's own), else as a real start resolves it (#2992). */
+  startWorker(coordinator: string, model?: string): void;
   setProviders(providers: AuthProvider[]): void;
   /** What the next sign-in ends in (FR-023): a session, or any failure the real sign-in can report. */
   setSignInOutcome(outcome: SignInOutcome): void;
@@ -238,7 +241,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let largeDiffLines = 0;
   // Used at runtime, so no minifier can drop the string the bundle check looks for.
   (globalThis as Record<string, unknown>)[MOCK_SENTINEL] = true;
-  let snap = buildFixture();
+  let snap: Snapshot = { ...buildFixture(), defaultModels: { coordinator: null, worker: null } };
   // `?mock-daemons=offline`: every daemon starts offline, so a flow with no daemon online can be driven (#2198 FR-009).
   if (typeof globalThis.location !== "undefined" && new URLSearchParams(globalThis.location.search).get("mock-daemons") === "offline") {
     snap = { ...snap, daemons: snap.daemons.map((d) => ({ ...d, status: "offline" as const })) };
@@ -710,10 +713,30 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (!child?.pod || !states.includes(child.pod.state)) throw new ApiError("refused", "not_kept");
     return child;
   };
-  const coordinatorState = (coordinator: string, state: string) => {
+  let startedSerial = 0;
+  /** A structured session with a place of its own, on what it was resolved to (#2992): `model` and `effort` stay with it. */
+  const startedSession = (coordinator: CoordinatorView, name: string, runsOn: { model?: string | null; effort?: string | null }): { id: SessionId; changes: ChangeInput[] } => {
+    const n = ++startedSerial;
+    const daemon = (snap.daemons.find((d) => d.status === "online") ?? snap.daemons[0])?.id;
+    if (!daemon) throw new ApiError("refused", "no_capacity");
+    const [project, location, id] = [toProjectId(`area-${n}`), toLocationId(`area-${n}-l1`), toSessionId(`area-${n}-s1`)];
+    const session: Session = { id, locationId: location, name, kind: "structured", state: "idle", provider: "claude_code", ...(runsOn.model ? { model: runsOn.model } : {}), ...(runsOn.effort ? { effort: runsOn.effort } : {}) };
+    return {
+      id,
+      changes: [
+        { kind: "upsert", entity: { type: "project", value: { id: project, daemonId: daemon, name, coordinator: coordinator.id } } },
+        { kind: "upsert", entity: { type: "location", value: { id: location, projectId: project, name, branch: "main", isDefault: true } } },
+        { kind: "upsert", entity: { type: "session", value: session } },
+      ],
+    };
+  };
+  /** Starts a coordinator that is not running, as `start_in_area`: its own model, else Settings' (`default-models.json`). */
+  const startCoordinator = (coordinator: string) => {
+    if (!isOwner) throw new ApiError("forbidden");
     const view = coordinatorOf(coordinator);
-    const next: CoordinatorView = { ...view, runtime: { attempts: view.runtime.attempts, state } };
-    pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
+    if (view.runtime.state === "running" && view.runtime.session) return;
+    const { id, changes } = startedSession(view, view.name, { model: view.choices?.model ?? snap.defaultModels?.coordinator, effort: view.choices?.effort });
+    pushBatch([...changes, { kind: "upsert", entity: { type: "coordinator", value: { ...view, runtime: { attempts: view.runtime.attempts, state: "running", session: id } } } }]);
   };
 
   const api: Api = {
@@ -1730,6 +1753,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
         return { id: next.id, name: next.name, projects: next.projects, choices };
       },
+      async setDefaultModel(of, model) {
+        if (role === "viewer" || !isOwner) throw new ApiError("forbidden");
+        if (settingsFailure) throw new ApiError("internal");
+        if (model !== null && !modelValues(undefined, undefined, "default").includes(model)) throw new ApiError("refused", "invalid_choice");
+        const now = snap.defaultModels ?? { coordinator: null, worker: null };
+        const next = { ...now, [of]: model };
+        if (next[of] !== now[of]) pushBatch([{ kind: "default-models", defaultModels: next }]);
+        return { ...next };
+      },
       async setCoordinatorProjects(coordinator, projects) {
         if (!isOwner) throw new ApiError("forbidden");
         const view = coordinatorOf(coordinator);
@@ -1737,14 +1769,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
         return { id: next.id, name: next.name, projects: next.projects };
       },
-      async startCoordinatorSession(coordinator) {
-        if (!isOwner) throw new ApiError("forbidden");
-        coordinatorState(coordinator, "running");
-      },
-      async startCoordinator(coordinator) {
-        if (!isOwner) throw new ApiError("forbidden");
-        coordinatorState(coordinator, "running");
-      },
+      startCoordinatorSession: async (coordinator) => startCoordinator(coordinator),
+      startCoordinator: async (coordinator) => startCoordinator(coordinator),
       async discardWorkerPod(unit, seen) {
         if (!isOwner) throw new ApiError("forbidden");
         const child = keptChild(unit, ["kept", "unreachable"]);
@@ -2038,6 +2064,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
       done.turn_end = true;
     },
     pushBatch,
+    startWorker: (coordinator, model) => {
+      const view = coordinatorOf(coordinator);
+      const { id, changes } = startedSession(view, "worker", {
+        model: model === undefined ? (view.choices?.worker_model ?? snap.defaultModels?.worker) : model === "default" ? null : model,
+        effort: view.choices?.worker_effort,
+      });
+      const child: ChildRow = { unit: `w-${id}`, coordinator: view.id, project: view.projects[0]!, session: id, state: "working", last_activity: Math.floor(Date.now() / 1000), prs: [], ready_to_close: false, workspace: [] };
+      pushBatch([...changes, { kind: "upsert", entity: { type: "child", value: child } }]);
+    },
     setEnvNotice: (daemon, names) => {
       envNotices.set(daemon, [...names]);
     },
