@@ -19,6 +19,7 @@ import type { MessageId } from "../../../i18n/catalog";
 import type { AppTheme } from "../../../theme/buildTheme";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AppChip, AppText, AppTextField } from "../../../ui";
+import type { AppTextFieldProps } from "../../../ui/AppTextField";
 import { IconAction } from "../../../ui/IconAction";
 import { BUTTON_HEIGHT } from "../../../ui/AppButton";
 import { SplitSendButton } from "./SplitSendButton";
@@ -28,10 +29,12 @@ import { useDraft } from "../../../platform/drafts";
 import { isMac } from "../../../platform/keyboard";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
-import { admitPicture, promptImages, type Picture } from "./attachments";
+import { admitPicture, promptImages } from "./attachments";
+import { NO_PICTURES, useComposerDraft, useQueueTake } from "./composerDraft";
 import { narrow, paletteQuery, terminalOnlyOf, type SlashCommand } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
+import { PictureChips } from "./PictureChips";
 import { EffortChip, ModeChip, ModelChip } from "./SessionChoiceChips";
 import { useInputHistory } from "./useInputHistory";
 
@@ -46,7 +49,6 @@ type Refused = { name: string; why: MessageId };
 type Caret = { start: number; end: number };
 
 const NO_ENTRIES: readonly ContentEntry[] = [];
-const NO_PICTURES: Picture[] = [];
 
 export interface ComposerProps {
   daemon: DaemonId;
@@ -75,20 +77,25 @@ export interface ComposerProps {
   onSend?: () => void;
   /** Little height is left for it (the desk under a waiting item): the low layout a phone has. */
   tight?: boolean;
+  /** The field shows one line instead of two, so that Send stays in view (#3001). */
+  oneLine?: boolean;
+  /** The prompt field, for what gives it the focus. */
+  fieldRef?: AppTextFieldProps["fieldRef"];
 }
 
-export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, tight = false }: ComposerProps) {
+export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, tight = false, oneLine = false, fieldRef }: ComposerProps) {
   const t = useT();
   const theme = useTheme<AppTheme>();
   const wide = isWide(useWindowDimensions().width);
   const low = tight || !wide;
   const { orchestrator } = useApi();
   // The message being written outlives a remount of the page (#2989).
-  const [text, setText] = useDraft(`prompt:${sessionId}`, "");
-  const [pictures, setPictures] = useDraft(`prompt-pictures:${sessionId}`, NO_PICTURES);
+  const { text, setText, pictures, setPictures } = useComposerDraft(sessionId);
   const [refusal, setRefusal] = useState<{ id: MessageId; name: string } | null>(null);
   // A send in flight follows its draft, so that a remount does not send the message a second time (#2989).
   const [busy, setBusy] = useDraft(`prompt-busy:${sessionId}`, false);
+  // A message on its way back into the prompt: sending or a copy in the large editor would lose it (#3001).
+  const taking = useQueueTake(sessionId)[0] !== null;
   const [failure, setFailure] = useDraft<MessageId | null>(`prompt-failure:${sessionId}`, null);
   const [editing, setEditing] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -99,7 +106,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const query = closedFor === text ? null : paletteQuery(text);
   const rows = query === null ? [] : narrow(query);
   const sendsOnEnter = enterSends();
-  const canSend = enabled && !busy && text.trim() !== "";
+  const canSend = enabled && !busy && !taking && text.trim() !== "";
   // The caret, so Alt+Enter can add a line where it is; unknown until the field reports it.
   const caret = useRef<Caret | null>(null);
   // Where the composer puts the caret, until the field reports one. A report is never handed back as
@@ -253,7 +260,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
       <AppChip testID="composer-attach" label={t("composer.attach")} accessibilityLabel={t("attach.action")} onPress={choosePicture} disabled={idle} />
       {/* A phone takes the full target (R-DENS-1). */}
       <IconAction compact={wide} testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
-      <IconAction compact={wide} testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle} />
+      <IconAction compact={wide} testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle || taking} />
     </>
   );
   return (
@@ -263,6 +270,8 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
           bare
           multiline
           testID="composer-input"
+          fieldRef={fieldRef}
+          {...(oneLine ? { numberOfLines: 1 } : {})}
           label={t("composer.label")}
           placeholder={t("composer.placeholder")}
           value={text}
@@ -278,13 +287,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
           }}
           {...(placed ? { selection: placed } : {})}
         />
-        {pictures.length > 0 ? (
-          <View testID="composer-pictures" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-            {pictures.map((p, i) => (
-              <AppChip key={`${i}-${p.name}`} testID="composer-picture" label={p.name} onClose={() => drop(i)} closeLabel={t("attach.remove", { name: p.name })} />
-            ))}
-          </View>
-        ) : null}
+        <PictureChips testID="composer-pictures" chipTestID="composer-picture" names={pictures.map((p) => p.name)} onDrop={drop} />
         <View testID="composer-actions" style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
           {!low ? (
             <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", minHeight: BUTTON_HEIGHT, gap: spacing.xs }}>
@@ -305,7 +308,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
               {controls}
             </ScrollView>
           )}
-          <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
+          <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy || taking} disabled={!canSend} />
         </View>
       </View>
       {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} /> : null}

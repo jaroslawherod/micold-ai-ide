@@ -17,6 +17,12 @@ export interface AppTextFieldProps {
   multiline?: boolean;
   mono?: boolean;
   disabled?: boolean;
+  /** Its text can be read, selected and scrolled, not changed. */
+  readOnly?: boolean;
+  /** The field's largest height, in px: a longer text scrolls in it. */
+  maxHeight?: number;
+  /** A fixed height, in px, for a long text that is read in the field. */
+  height?: number;
   /** Shown in the empty field in place of the floating label; `label` then only names the field. */
   placeholder?: string;
   /** An icon button at the field's end, such as a clear button. */
@@ -40,14 +46,17 @@ export interface AppTextFieldProps {
   onSelectionChange?: TextInputProps["onSelectionChange"];
   onFocus?: TextInputProps["onFocus"];
   onBlur?: TextInputProps["onBlur"];
+  /** The field itself, for what gives it the focus. */
+  fieldRef?: React.RefObject<{ focus(): void } | null> | undefined;
 }
 
-export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing, bare = false, selection, onSelectionChange, onFocus, onBlur }: AppTextFieldProps) {
+export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, readOnly, maxHeight, height, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing, bare = false, selection, onSelectionChange, onFocus, onBlur, fieldRef }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
     <View>
       <TextInput
+        {...(fieldRef ? { ref: fieldRef as never } : {})}
         {...(bare ? { mode: "flat" as const, dense: true, underlineStyle: { height: 0 } } : { mode: "outlined" as const, label: placeholder ? undefined : label, dense })}
         placeholder={placeholder}
         right={trailing ? <TextInput.Icon icon={trailing.icon} accessibilityLabel={trailing.label} onPress={trailing.onPress} /> : undefined}
@@ -57,6 +66,7 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         secureTextEntry={secure}
         multiline={multiline}
         disabled={disabled}
+        {...(readOnly ? { editable: false } : {})}
         testID={testID}
         numberOfLines={numberOfLines}
         autoCapitalize={autoCapitalize}
@@ -73,7 +83,7 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         outlineStyle={{ borderRadius: shape.small }}
         outlineColor={colors.outline}
         activeOutlineColor={colors.primary}
-        style={{ backgroundColor: bare ? "transparent" : colors.surface }}
+        style={{ backgroundColor: bare ? "transparent" : colors.surface, ...(maxHeight === undefined ? {} : { maxHeight }), ...(height === undefined ? {} : { height }) }}
         contentStyle={{
           fontFamily: mono ? monoFamily : sansFamily,
           fontSize: typeScale.bodyMedium.size,

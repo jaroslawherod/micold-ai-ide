@@ -384,6 +384,48 @@ async fn the_queue_file_goes_when_the_queue_empties_and_with_the_session() {
     assert!(!other.queue_file().exists(), "forgotten with the project");
 }
 
+/// #3001 R5: no entry or turn of the run after a restart has an id of the run before, so an edit or
+/// a stop kept open over it can never name another message or turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn ids_after_a_daemon_restart_do_not_repeat() {
+    let case = Case::new();
+    let state = case.daemon();
+    let _sender = queued(&state, case.id(), &[("q1", vec![]), ("q2", vec![])]).await;
+    case.saved_is(Some(&["q1", "q2"])).await;
+    let mut client = conn::connect(&state).await;
+    let (phase, _, before) =
+        input_until(&mut client, case.id(), "queued", |_, _, q| q.len() == 2).await;
+    let TurnPhase::Busy { turn: old_turn, .. } = phase else {
+        panic!("a turn is open: {phase:?}")
+    };
+    state.stop_session(case.id());
+    drop(state);
+
+    let restarted = case.daemon();
+    let mut sender = conn::connect(&restarted).await;
+    input_until(&mut sender, case.id(), "restored", |p, _, q| {
+        *p == TurnPhase::Idle && q.len() == 2
+    })
+    .await;
+    ack(&mut sender, message(1, case.id(), "m2", vec![]), 1).await;
+    let mut client = conn::connect(&restarted).await;
+    let (phase, _, after) = input_until(&mut client, case.id(), "restored, busy", |p, _, q| {
+        q.len() == 2 && matches!(p, TurnPhase::Busy { .. })
+    })
+    .await;
+    let TurnPhase::Busy { turn, .. } = phase else {
+        unreachable!()
+    };
+    assert!(turn > old_turn, "{turn:?} after {old_turn:?}");
+    assert!(
+        after[0].id > before[1].id,
+        "{:?} after {:?}",
+        after[0].id,
+        before[1].id
+    );
+    restarted.stop_session(case.id());
+}
+
 /// FR-021c's rule for the queue: a damaged `.queue` file restores an empty queue, and the session's
 /// events still load.
 #[tokio::test(flavor = "multi_thread")]
@@ -440,6 +482,7 @@ async fn quick_edits_are_saved_in_order() {
                 entry,
                 text: format!("edit {n}"),
                 keep: vec![],
+                pictures: None,
             }))
             .await
             .expect("sent");

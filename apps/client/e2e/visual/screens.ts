@@ -29,6 +29,17 @@ const openFirstSession = async (page: Page, narrow: boolean) => {
   await tid(page, "session-title").waitFor();
 };
 
+const SESSION = "d1-p1-l1-s1";
+const BUSY = { phase: "busy", turn: 7, stop: "none" };
+const waits = (id: number, text: string, ...names: string[]) => ({ id, text, pictures: names.map((name) => ({ name, size: 3 })) });
+const WAITING = [waits(1, "Then run the tests"), waits(2, "A message long enough to be shortened in its row: also update the guide, the changelog and every caller of the old name", "screen.png", "diagram.png"), waits(3, "Commit the result")];
+/** Opens the first session and gives it a turn, a hold and a queue (#3001). */
+const openQueue = async (page: Page, narrow: boolean, turn: object, hold: boolean) => {
+  await openFirstSession(page, narrow);
+  await mock(page, "setSessionInput", SESSION, { turn, hold, queue: WAITING });
+  await tid(page, "queue-card").waitFor();
+};
+
 const openDetails = async (page: Page) => {
   await page.getByRole("button", { name: "New session", exact: true }).first().click();
   await tid(page, "new-session-next").click();
@@ -44,6 +55,19 @@ export const screens: Screen[] = [
   { name: "session-transcript", query: "", steps: async (page, narrow) => { await mock(page, "seedToolRun", "d1-p1-l1-s1"); await openFirstSession(page, narrow); } },
   { name: "session-offline-banner", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await mock(page, "dropConnection"); await tid(page, "session-title").waitFor(); } },
   { name: "session-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); } },
+  { name: "turn-queue", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, BUSY, false); } },
+  { name: "turn-overdue-held", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, { ...BUSY, stop: "overdue" }, true); } },
+  { name: "queue-edit", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, BUSY, false); await page.getByRole("button", { name: /^Edit message: A message/ }).click(); await tid(page, "queue-edit-text").waitFor(); } },
+  {
+    name: "cut-input-dialog",
+    query: "",
+    steps: async (page, narrow) => {
+      await openFirstSession(page, narrow);
+      await mock(page, "askPermission", SESSION, { tool: "Write", input: "const value = 1; // a line of the file the agent wants to write\n".repeat(200), cutAt: 300 });
+      await page.getByRole("button", { name: "Show all of it" }).click();
+      await tid(page, "permission-full-input").waitFor();
+    },
+  },
   { name: "composer-chip-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "model-chip").click(); } },
   {
     name: "changes-worktree",

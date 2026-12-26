@@ -6,15 +6,18 @@
 //! snapshot (a lagging follower), a socket that does not take its messages, or a lost daemon ends
 //! the relay with one `transcript_reset`: the client opens the transcript again. The session's
 //! permission requests and resolutions are relayed as `permission_requested` and
-//! `permission_resolved` (#2061 M3c).
+//! `permission_resolved` (#2061 M3c), and every change of its turn, hold or queue as a
+//! `session_input` that carries the number of the open it belongs to (#3001).
 
 use micold_core::platform::client_api::commands::CommandTracker;
-use micold_core::platform::client_api::content::entries;
+use micold_core::platform::client_api::content::Transcriber;
 use micold_core::platform::client_api::models::ModelTracker;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use micold_core::platform::client_api::messages::{ContentEntry, ServerBody, ServerMessage};
 use micold_core::platform::client_api::permission::PermissionPrompt;
+use micold_core::platform::client_api::session_input::SessionInputView;
 use micold_core::platform::protocol::messages::DaemonMsg;
 use micold_core::sessions::session::SessionId;
 use micold_core::sessions::structured::SequencedEvent;
@@ -27,6 +30,29 @@ use crate::fleet::list::Conversation;
 /// How long a relay waits for room on its socket (shared with the socket's terminals, and not
 /// drained while the socket serves a request) before it gives up for a `transcript_reset`.
 const SEND_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The next open's number ([`next_stream`]).
+static STREAMS: AtomicU64 = AtomicU64::new(1);
+
+/// A number for one opened transcript, unique in this process (#3001 R2): an earlier relay of the
+/// same socket may still have a push queued when the transcript is opened again, and a whole state
+/// that comes late would stay on screen.
+pub fn next_stream() -> u64 {
+    STREAMS.fetch_add(1, Ordering::Relaxed)
+}
+
+/// `session`'s input, when `msg` tells it.
+pub fn input_of(session: SessionId, msg: &DaemonMsg) -> Option<SessionInputView> {
+    match msg {
+        DaemonMsg::StructuredInput {
+            session: s,
+            phase,
+            hold,
+            queue,
+        } if *s == session => Some(SessionInputView::new(*phase, *hold, queue)),
+        _ => None,
+    }
+}
 
 /// A socket's open transcript: its relay runs until this is dropped.
 #[derive(Debug)]
@@ -45,6 +71,7 @@ pub struct Cursor {
     last_event: Option<u64>,
     sent: u64,
     raw: bool,
+    transcriber: Transcriber,
 }
 
 impl Cursor {
@@ -68,7 +95,7 @@ impl Cursor {
         if let Some(last) = events.last() {
             self.last_event = Some(last.seq);
         }
-        let mut out = entries(events, self.raw);
+        let mut out = self.transcriber.entries(events, self.raw);
         for entry in &mut out {
             entry.seq += self.sent;
         }
@@ -131,6 +158,8 @@ pub(crate) struct Relay {
     pub conversation: Conversation,
     /// The session on the daemon.
     pub session: SessionId,
+    /// The open's number, on its `session_input` pushes.
+    pub stream: u64,
     /// Where the opening history left it.
     pub cursor: Cursor,
     /// The session's command list as the opening history left it (#2351).
@@ -188,10 +217,18 @@ impl Relay {
                 {
                     break
                 }
-                Ok(other) => match permission_push(self.session, &name, other) {
-                    Some(body) => vec![body],
-                    None => continue,
-                },
+                Ok(other) => {
+                    let input =
+                        input_of(self.session, &other).map(|input| ServerBody::SessionInput {
+                            session: name.clone(),
+                            stream: self.stream,
+                            input,
+                        });
+                    match input.or_else(|| permission_push(self.session, &name, other)) {
+                        Some(body) => vec![body],
+                        None => continue,
+                    }
+                }
                 Err(_) => break,
             };
             for body in bodies {

@@ -170,6 +170,12 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   task_running: "refusal.queue.taskRunning",
   task_finished: "refusal.queue.taskFinished",
   not_blocked: "refusal.queue.notBlocked",
+  // A session's waiting messages and a cut permission request (#3001).
+  coordinator_session: "refusal.coordinatorSession",
+  queue_gone: "queue.gone",
+  queue_pictures_changed: "refusal.queue.picturesChanged",
+  queue_edit_outdated: "refusal.queue.editOutdated",
+  prompt_closed: "permission.closed",
   // Tasks on hold and first tasks (#2956).
   on_hold: "refusal.hold.onHold",
   waits_for_room: "refusal.hold.waitsForRoom",

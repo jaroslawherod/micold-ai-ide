@@ -960,7 +960,8 @@ pub enum ClientMsg {
         turn: TurnId,
     },
     /// Replace queued message `entry`'s text and keep only its pictures at the indexes `keep`, in
-    /// place (FR-020). `Ack`, or `Refused` when it was sent or removed meanwhile or would be blank.
+    /// place (FR-020). `Ack`, or `Refused` when it was sent or removed meanwhile or would be blank;
+    /// `detail` names why (`QueueRefusal::name`, #3001).
     QueueEdit {
         /// Correlation id.
         req: u64,
@@ -972,6 +973,10 @@ pub enum ClientMsg {
         text: String,
         /// Which of its pictures stay, by index.
         keep: Vec<u32>,
+        /// How many pictures it had when the edit began (#3001): another number is refused.
+        /// `None`, from an older orchestrator, is not checked.
+        #[serde(default)]
+        pictures: Option<u32>,
     },
     /// Remove queued message `entry`: it is never delivered. `Ack`, or `Refused` when gone.
     QueueRemove {

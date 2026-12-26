@@ -1312,6 +1312,7 @@ async fn a_queued_message_edited_into_slash_effort_is_refused() {
         entry: entries[0],
         text: "/effort high".into(),
         keep: vec![],
+        pictures: None,
     };
     let answer = window.request(edit, 3).await;
     let (_, message) = refused(&answer);

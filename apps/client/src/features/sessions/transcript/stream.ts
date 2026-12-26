@@ -2,7 +2,7 @@
 // Pure: the history on open replaces what is held (a new relay numbers from 1 again), live entries
 // append in `seq` order with repeats dropped, and a reset asks the view to open again. Permission
 // prompts (#2061 T057) are held with their resolution once one arrives; the open's list replaces them.
-import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, ReportedModel, TranscriptEvent } from "@micold/protocol";
+import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, ReportedModel, SessionInputView, TranscriptEvent } from "@micold/protocol";
 
 /** A permission prompt as shown: pending while `resolution` is null. */
 export interface HeldPrompt {
@@ -31,7 +31,16 @@ export interface TranscriptState {
   resolvedModel: string | undefined;
   /** A model push that arrived before the history: newer than it, so it wins. */
   earlyModels: { models: ReportedModel[]; resolvedModel: string | undefined } | null;
+  /** The turn, the hold and the waiting messages (#3001); `null` is unknown, which is not empty. */
+  input: SessionInputView | null;
+  /** The number of the open `input` belongs to; a push of another one is late and dropped. */
+  stream: number | null;
+  /** The newest push of each number that arrived before the history. */
+  earlyInputs: { stream: number; input: SessionInputView }[];
 }
+
+/** What an open without an input says: the agent does not run and nothing waits. */
+export const NO_INPUT: SessionInputView = { turn: { phase: "not_running" }, hold: false, queue: [] };
 
 export interface TranscriptStep {
   state: TranscriptState;
@@ -40,11 +49,13 @@ export interface TranscriptStep {
 }
 
 export function initialTranscript(): TranscriptState {
-  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null };
+  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null, input: null, stream: null, earlyInputs: [] };
 }
 
 /** At most this many live entries are held while the history is awaited. */
 const MAX_EARLY = 1000;
+/** How many opens' early inputs are held: more than are ever on the way at once. */
+const MAX_EARLY_INPUTS = 8;
 
 const bySeq = (a: ContentEntry, b: ContentEntry) => a.seq - b.seq;
 
@@ -101,7 +112,16 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
         models: state.earlyModels?.models ?? event.models ?? [],
         resolvedModel: state.earlyModels ? state.earlyModels.resolvedModel : event.resolvedModel,
         earlyModels: null,
+        input: state.earlyInputs.find((e) => e.stream === event.stream)?.input ?? event.input ?? NO_INPUT,
+        stream: event.stream ?? null,
+        earlyInputs: [],
       });
+    case "input": {
+      const push = { stream: event.stream, input: event.input };
+      if (state.connection === "opening") return step({ ...state, earlyInputs: [...state.earlyInputs.filter((e) => e.stream !== push.stream), push].slice(-MAX_EARLY_INPUTS) });
+      if (state.connection !== "live" || push.stream !== state.stream) return step(state);
+      return step({ ...state, input: push.input });
+    }
     case "models":
       if (state.connection === "opening") return step({ ...state, earlyModels: { models: event.models, resolvedModel: event.resolvedModel } });
       if (state.connection !== "live") return step(state);
@@ -136,5 +156,5 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
 
 /** Open again after a loss; the entries stay shown until the history replaces them. */
 export function reopenTranscript(state: TranscriptState): TranscriptState {
-  return { ...state, connection: "opening", refused: null, early: [], earlyPrompts: [], earlyResolutions: [], earlyModels: null };
+  return { ...state, connection: "opening", refused: null, early: [], earlyPrompts: [], earlyResolutions: [], earlyModels: null, stream: null, earlyInputs: [] };
 }

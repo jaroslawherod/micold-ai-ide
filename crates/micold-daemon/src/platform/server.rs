@@ -1689,8 +1689,9 @@ where
                 entry,
                 text,
                 keep,
+                pictures,
             } => {
-                let changed = state.edit_queue(session, entry, text, &keep);
+                let changed = state.edit_queue(session, entry, text, &keep, pictures);
                 answer_queue_change(
                     state,
                     id,
@@ -3943,7 +3944,15 @@ fn answer_queue_change(
                 });
             }
         }
-        Err(why) => state.send(client, ack_or_refused(req, Err(why.to_string()))),
+        Err(why) => state.send(
+            client,
+            DaemonMsg::OperationError {
+                req,
+                kind: ErrorKind::Refused,
+                message: why.to_string(),
+                detail: Some(why.name().to_owned()),
+            },
+        ),
     }
 }
 

@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>3001: turn strip, queue, interrupted mark, cut input</title>
+<style>
+.l{--p:#FAF9F6;--c:#fff;--s:#F2F0EA;--b:#E7E4DC;--t:#2B2925;--m:#5C574F;--a:#456459;--as:#D5E5DD;--w:#A8741A;--on:#fff}
+.d{--p:#1D1C1A;--c:#252421;--s:#2D2C28;--b:#3A3833;--t:#ECE9E2;--m:#C4BFB4;--a:#8FB8A8;--as:#2A3A34;--w:#D4A24E;--on:#1D1C1A}
+body{margin:0;display:flex;flex-wrap:wrap;font:14px/20px Inter,system-ui,sans-serif}
+section{background:var(--p);color:var(--t);padding:16px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box}
+.wide{width:752px}.phone{width:390px}
+.card{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.warn{border-color:var(--w);border-inline-start-width:3px;padding:8px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.li{display:flex;align-items:center;gap:8px;padding:4px 8px}
+.li>div{flex:1;min-width:0}.li p{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g{flex:1}h3{margin:0;font-size:16px;line-height:24px;font-weight:500}.cap{font-size:12px;line-height:16px;color:var(--m);margin:0}
+.btn{border-radius:12px;padding:10px 16px;font-weight:500;background:var(--as)}.txt{background:none;color:var(--a)}
+.pri{background:var(--a);color:var(--on)}.pill{border:1px solid var(--w);color:var(--w);border-radius:8px;padding:0 8px;font-size:12px}
+.i{width:40px;text-align:center;color:var(--m)}.f{border:1px solid var(--a);border-radius:8px;padding:12px}
+.chip{background:var(--s);border-radius:8px;padding:4px 8px;font-size:12px}.end{justify-content:flex-end}
+.code{font:12px/16px ui-monospace,monospace;overflow-wrap:anywhere;margin:0}.comp{border:1px solid var(--b);border-radius:24px;padding:12px 16px;flex:1;color:var(--m)}
+</style>
+<template>
+<p class="cap"><i>◻ The turn was stopped before it finished.</i></p>
+<div class="card">
+  <div class="row"><h3>3 messages wait</h3><span class="pill">⏸ On hold</span><span class="g"></span><span class="btn">Send queued</span></div>
+  <p class="cap">None of these is sent until you press Send queued.</p>
+  <div class="li"><div><p>Then run the login tests again and tell me which of them still fail</p></div><span class="i">✎</span><span class="i">↶</span><span class="i">🗑</span></div>
+  <div class="li"><div style="display:flex;flex-direction:column;gap:8px"><div class="f">Compare it with these two screens</div>
+    <div class="row"><span class="chip">before.png ✕</span><span class="chip">after.png ✕</span></div>
+    <div class="row end"><span class="btn txt">Cancel</span><span class="btn">Save</span></div></div></div>
+  <div class="li"><div><p>Update the changelog</p><p class="cap">notes.png</p></div><span class="i">✎</span><span class="i">↶</span><span class="i">🗑</span></div>
+</div>
+<div class="row"><p class="cap g" style="text-align:end">Stopping…</p><span class="btn">◻ Stop</span></div>
+<div class="card warn"><div>⚠ The turn has not stopped yet.</div>
+  <p class="cap">The conversation and the waiting messages are kept; your next message starts the agent again.</p>
+  <div class="row end"><span class="btn txt">Stop the session</span><span class="btn">Stop again</span></div></div>
+<div class="row" style="flex-wrap:nowrap"><span class="comp">Message the agent</span><span class="btn pri">↑</span></div>
+<div class="card" style="border-color:var(--w);border-inline-start-width:3px"><div class="row"><b class="g">Write asks for permission</b><span class="pill">Needs your answer</span></div>
+  <p class="code">{"file_path":"/work/src/login.ts","content":"import { session } from './session';\n\nexport async function login(…</p>
+  <div class="row"><p class="cap">The input is cut.</p><span class="btn txt">Show all of it</span></div>
+  <div class="row end"><span class="btn">Deny</span><span class="btn">Allow</span></div></div>
+</template>
+<script>
+const t=document.querySelector("template");
+for(const c of ["l wide","d wide","l phone","d phone"]){const s=document.createElement("section");s.className=c;s.append(t.content.cloneNode(true));document.body.append(s)}
+</script>

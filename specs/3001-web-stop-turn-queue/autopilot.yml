@@ -1,0 +1,197 @@
+flow: feature
+issue: 3001
+slug: web-stop-turn-queue
+input: "Spec 3001: Stop a running turn and edit queued messages from the web client (issue #3001)"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:ui"
+  - "effort:default"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-42w8e0
+started: 2026-12-25
+phase: milestones
+next_step: "M1: re-review round 2 (one reviewer for the fixes of A and B, /tmp/scratch-3001/review2-prompt.txt), then PR 3028 title and body, mark ready; tick T046 when Firefox and WebKit are green"
+prs: []
+milestones:
+  - id: M1
+    tasks: T001-T048
+    tier: full
+    deliverable: "Stop a turn, edit, take back, remove and release queued messages, and read a cut permission request in the web client"
+    state: running
+tasks:
+  - id: spec
+    unit: Spec unit
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: run
+        result: round 2 changes fixed, wording only
+  - id: plan
+    unit: Plan unit
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: tasks
+    unit: Tasks unit
+    model: sonnet
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: run
+        result: doc-set and criteria checks green
+      - gate: tasks-review
+        status: run
+        result: CHANGES, all fixed, not re-reviewed
+      - gate: rust-and-jest
+        status: excluded
+        reason: documents only
+  - id: M1
+    unit: Milestone M1
+    model: opus
+    effort: default
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "fmt, workspace clippy, structured_input, ws_turn_queue, api-types green; core tests green but 2 settings tests that fail only as root; workspace tests left to CI"
+      - gate: jest-and-playwright-mock
+        status: run
+        result: "after the round 1 fixes and the merge of main with the new composer (M5.4, M5.5): Jest 3051 passed; Chromium turn-queue, desk, geometry, composer, transcript-state, coordinator-approval 145 passed; red runs in tdd/cycle-log.md"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: the cloud container has only Chromium; CI runs the changed specs in all three engines once the PR is ready (or with run-e2e), T046 stays open until then
+      - gate: visual-pass
+        status: run
+        result: "quickstart B on the mock in Chromium at 1280 and 390 px, light and dark; the folded card's reason of round 1 looked at on the desk at 390x844, light"
+      - gate: ui-review
+        status: run
+        result: "inline, the unit has no Agent tool: 2 found, 2 fixed (Save and Cancel out of view, full input two lines high)"
+      - gate: macos-cross-check
+        status: excluded
+        reason: no target_os arm changes
+      - gate: kind-e2e
+        status: excluded
+        reason: cannot run in a cloud thread, CI runs it
+decisions:
+  - id: D1
+    phase: spec
+    question: "Is Send queued (release a held queue) in scope, though the issue does not name it?"
+    answer: "Yes: a stop puts waiting messages on hold, and without a release the web client could never send them"
+    by: agent-resolved
+    evidence: "specs/941-structured-prompt-input/spec.md FR-022; crates/micold-core/src/sessions/structured/input.rs on_interrupt"
+  - id: D2
+    phase: spec
+    question: "May a viewer open a cut permission request in full?"
+    answer: "Yes: it is information of a session they already read, as the preview is; every change stays refused"
+    by: agent-resolved
+    evidence: "specs/1736-web-viewer-read-only/spec.md FR-004, FR-006, FR-007"
+  - id: D3
+    phase: spec
+    question: "After an overdue stop, offer to stop the session or to end it?"
+    answer: "Stop it: the session, its conversation and its queue are kept. End session would remove them"
+    by: agent-resolved
+    evidence: "specs/941-structured-prompt-input/spec.md FR-015"
+  - id: D4
+    phase: spec
+    question: "What happens when a take-back gets no answer, the service removing the entry before it replies?"
+    answer: "The text goes to the composer when the entry is gone from the queue; lost pictures are named. No new service rule"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/platform/server.rs QueueTake"
+  - id: D5
+    phase: plan
+    question: "How many implementation milestones?"
+    answer: "One, with hand-over points inside it: the owner asked for as few pull requests and CI round trips as the plan allows"
+    by: agent-resolved
+    evidence: "orchestrator prompt of the plan unit; plan.md Complexity Tracking. US4 stays in M1 because the owner asked for one PR"
+  - id: D6
+    phase: plan
+    question: "Do Remove, Stop and Stop the session ask for confirmation (design rule R-BTN-2)?"
+    answer: "Remove does, as it cannot be undone. The stops do not: they delete nothing. No design-rule exception is needed"
+    by: agent-resolved
+    evidence: "docs/development/ui-design-rules.md R-BTN-2; spec.md Clarifications; research.md R8"
+  - id: D7
+    phase: tasks
+    question: "Merge the design PR on its own, or ship design and M1 in one PR?"
+    answer: "One PR: #3028 carries both; it went green on the design alone and is back in draft while M1 is built"
+    by: agent-resolved
+    evidence: "owner 2026-12-20: fewer, larger PRs to cut CI round trips"
+  - id: D8
+    phase: milestones
+    question: "Offer Stop the session in a coordinator's own session (FR-005)?"
+    answer: "No, only Stop again, and the orchestrator refuses it (coordinator_session): the supervisor would start a new session, and the conversation and the queue would be lost"
+    by: agent-resolved
+    evidence: "review A4 round 1; crates/micold-core/src/coordination/coordinator_pod.rs running"
+reviews:
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "0f7ee5f2d06b56f56c39b53d5597a1c41529eb83:0f74910fc3b312d0b661311ab06e2ff78a79a444"
+    head: 0f74910fc3b312d0b661311ab06e2ff78a79a444
+    verdict: pending
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "0f7ee5f2d06b56f56c39b53d5597a1c41529eb83:0f74910fc3b312d0b661311ab06e2ff78a79a444"
+    head: d6c7939050224221985ef8f5fb7d52a97c20322e
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all six fixed"
+  - review: Review spec
+    round: 2
+    scope: design
+    snapshot: "7dc06e82c3721003c9ed3bf3f6775dca5f4cba4c:d6c7939050224221985ef8f5fb7d52a97c20322e"
+    head: d6c7939050224221985ef8f5fb7d52a97c20322e
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, all fixed by the orchestrator; not re-reviewed (wording only)"
+  - review: Review plan
+    round: 1
+    scope: design
+    snapshot: "2910113c32f23159e0510bb06ab2ade5500b49c3:6c1ca0f45f4b17107796951829f6d3eb07020753"
+    head: 6c1ca0f45f4b17107796951829f6d3eb07020753
+    verdict: pending
+  - review: Review plan
+    round: 1
+    scope: design
+    snapshot: "2910113c32f23159e0510bb06ab2ade5500b49c3:6c1ca0f45f4b17107796951829f6d3eb07020753"
+    head: f538e0b1b17c665a08507edf1877491bb58f707f
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all six fixed"
+  - review: Review plan
+    round: 2
+    scope: design
+    snapshot: "1f5d319793949705169fb182d731face489e4eaa:f538e0b1b17c665a08507edf1877491bb58f707f"
+    head: f538e0b1b17c665a08507edf1877491bb58f707f
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR, all fixed; no further plan re-review (orchestrator scope)"
+  - review: Review tasks
+    round: 1
+    scope: design
+    snapshot: "668a81a97a37d044af9a48e50b7fb3e1b09adf8d:9b08ff6ea8f562d68fcf71b2884d03685a14d4b0"
+    head: 9b08ff6ea8f562d68fcf71b2884d03685a14d4b0
+    verdict: "CHANGES, all fixed, not re-reviewed"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "29e68e62e85ecf29e9f1e5343b04b442e4c6df99:b926578e75e2a4997e2e3296ee8bef6609e0ea61"
+    head: dbfefc53ead3a2f8654f8015e625cb87f15435b3
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR, all seven fixed"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "29e68e62e85ecf29e9f1e5343b04b442e4c6df99:b926578e75e2a4997e2e3296ee8bef6609e0ea61"
+    head: dbfefc53ead3a2f8654f8015e625cb87f15435b3
+    verdict: "CHANGES: 4 MAJOR, 2 MINOR, all six fixed"
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "Review round 2 F2: if the reopen after a lost take-back is refused while connected, Send stays disabled until a reconnect or a session switch (TranscriptView.tsx)"

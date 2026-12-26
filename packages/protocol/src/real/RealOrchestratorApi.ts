@@ -84,6 +84,8 @@ import {
   type OrchestratorApi,
   type PermissionChoice,
   type PromptImage,
+  type QueuedEdit,
+  type TakenMessage,
   type ReviewReading,
   type TicketListing,
   type TicketRow,
@@ -138,6 +140,8 @@ const MAX_TRACKED_TERMINAL_REQUESTS = 1024;
 const ADD_PROJECT_TIMEOUT_MS = 70_000;
 /** `create_worktree` has 5 minutes on the server (setup scripts, submodules); wait a little longer. */
 const CREATE_WORKTREE_TIMEOUT_MS = 310_000;
+/** A message taken back comes with its pictures: 30 s on the orchestrator; wait a little longer. */
+const TAKE_QUEUED_TIMEOUT_MS = 35_000;
 /** GitHub reads have 30 s on the orchestrator (contracts/projects-ws.md); wait a little longer. */
 const GITHUB_READ_TIMEOUT_MS = 35_000;
 
@@ -486,6 +490,44 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void> {
     const reply = await this.request({ type: "answer_permission", daemon: ref.daemon, session: ref.session, prompt, choice });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  stopTurn(ref: TerminalRef, turn: number): Promise<void> {
+    return this.drive(ref, { type: "stop_turn", turn });
+  }
+
+  stopSession(ref: TerminalRef): Promise<void> {
+    return this.drive(ref, { type: "stop_session" });
+  }
+
+  editQueued(ref: TerminalRef, entry: number, edit: QueuedEdit): Promise<void> {
+    return this.drive(ref, { type: "edit_queued", entry, ...edit });
+  }
+
+  removeQueued(ref: TerminalRef, entry: number): Promise<void> {
+    return this.drive(ref, { type: "remove_queued", entry });
+  }
+
+  releaseQueue(ref: TerminalRef): Promise<void> {
+    return this.drive(ref, { type: "release_queue" });
+  }
+
+  async takeQueued(ref: TerminalRef, entry: number): Promise<TakenMessage> {
+    const reply = await this.request({ type: "take_queued", daemon: ref.daemon, session: ref.session, entry }, TAKE_QUEUED_TIMEOUT_MS);
+    if (reply.type !== "queued_taken") throw new ApiError("internal");
+    return { text: reply.text, images: reply.images };
+  }
+
+  async readPermissionInput(ref: TerminalRef, prompt: number): Promise<string> {
+    const reply = await this.request({ type: "read_permission_input", daemon: ref.daemon, session: ref.session, prompt });
+    if (reply.type !== "permission_input") throw new ApiError("internal");
+    return reply.text;
+  }
+
+  /** One request about a session that is answered `ok`. */
+  private async drive(ref: TerminalRef, body: { type: string } & Record<string, unknown>): Promise<void> {
+    const reply = await this.request({ ...body, daemon: ref.daemon, session: ref.session });
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
@@ -1421,9 +1463,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
           ...(message.prompts?.length ? { prompts: message.prompts } : {}),
           ...(message.models?.length ? { models: message.models.map(reportedModel) } : {}),
           ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}),
+          ...(message.stream ? { stream: message.stream } : {}),
+          ...(message.input ? { input: message.input } : {}),
         });
         return;
       }
+      case "session_input":
+        this.toTranscript(message.session, { type: "input", stream: message.stream, input: message.input });
+        return;
       case "transcript_models":
         if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "models", models: (message.models ?? []).map(reportedModel), ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}) });

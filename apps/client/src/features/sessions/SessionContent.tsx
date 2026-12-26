@@ -35,6 +35,7 @@ export function SessionContent({
   focus = true,
   wide = true,
   tight = false,
+  onWantsHeight,
 }: {
   sessionId: SessionId;
   /** The header's back arrow, and the breadcrumb's project part: up to the list (2174 FR-006). */
@@ -49,6 +50,8 @@ export function SessionContent({
   wide?: boolean;
   /** Little height is left for it (the phone's desk, #2989): the transcript gives up more of it. */
   tight?: boolean;
+  /** See TranscriptView. */
+  onWantsHeight?: (height: number) => void;
 }) {
   const t = useT();
   const mayChange = useMayChange();
@@ -77,6 +80,7 @@ export function SessionContent({
   const project = snapshot?.projects.find((p) => p.id === location?.projectId);
   const daemon = project?.daemonId;
   const projectId = project?.id;
+  const coordinator = snapshot?.coordinators?.some((c) => c.runtime.session === sessionId) ?? false;
   const terminal = session?.kind === "terminal";
   // A daemon that went away closes the transcript (the client API ends it); back online, a new view opens it.
   const status = snapshot?.daemons.find((d) => d.id === daemon)?.status;
@@ -190,7 +194,7 @@ export function SessionContent({
       />
       {!terminal && daemon && projectId && session ? (
         online ? (
-          <TranscriptView key={sessionId} tight={tight} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} />
+          <TranscriptView key={sessionId} tight={tight} coordinator={coordinator} {...(onWantsHeight ? { onWantsHeight } : {})} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} />
         ) : (
           <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )

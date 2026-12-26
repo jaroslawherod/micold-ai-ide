@@ -2,7 +2,7 @@
 // Structure only, no pixels: the regions exist, nothing overflows the page horizontally, long tree
 // names do not widen the sidebar. Assertions for L1 regions that M5 has not built yet are added by the
 // M5 PR that builds them. Uses the screens of e2e/visual/screens.ts.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openScreen, screens, variants } from "./visual/screens";
 
 const keyScreens = screens.filter((s) => ["overview", "session-transcript", "changes-worktree", "settings-appearance"].includes(s.name));
@@ -74,6 +74,39 @@ test("on a phone the conversation takes the pane's width", async ({ page }) => {
   const column = await page.getByTestId("transcript-scroll").evaluate((el) => ({ width: el.firstElementChild!.getBoundingClientRect().width, scroller: el.clientWidth }));
   expect(column.width).toBe(column.scroller);
 });
+
+// #3001 (contracts/ui.md *Height*): the waiting messages and the turn never push the conversation or the composer away.
+const QUEUE = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, text: `waiting ${i + 1}`, pictures: [] }));
+const setInput = (page: Page, session: string, stop: "none" | "overdue") =>
+  page.evaluate(
+    ([s, q, st]) => (globalThis as unknown as { __micoldMock: { setSessionInput(s: unknown, i: unknown): void } }).__micoldMock.setSessionInput(s, { turn: { phase: "busy", turn: 7, stop: st }, hold: true, queue: q }),
+    [session, QUEUE, stop] as const,
+  );
+const heightInView = (page: Page, id: string) =>
+  page.getByTestId(id).evaluate((n) => {
+    let { top, bottom } = n.getBoundingClientRect();
+    for (let p = n.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY === "visible") continue;
+      const box = p.getBoundingClientRect();
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+    return Math.min(bottom, window.innerHeight) - Math.max(top, 0);
+  });
+
+for (const width of [1280, 390])
+  for (const stop of ["none", "overdue"] as const)
+    test(`20 waiting messages at ${width} (stop ${stop}) leave the conversation and the composer in view`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openScreen(page, screens.find((s) => s.name === "session-transcript")!, width < 600);
+      await setInput(page, "d1-p1-l1-s1", stop);
+      await expect(page.getByTestId("queue-row").first()).toBeInViewport({ ratio: 0.99 });
+      expect((await page.getByTestId("queue-list").boundingBox())!.height).toBeLessThanOrEqual(200);
+      await expect(page.getByTestId("composer-bar")).toBeInViewport({ ratio: 0.99 });
+      await expect(page.getByTestId("composer-actions")).toBeInViewport({ ratio: 0.99 });
+      expect(await heightInView(page, "transcript-scroll")).toBeGreaterThanOrEqual(95);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    });
 
 // The sidebar tree (#2381 M5.1): the levels differ by badge and guide line, rows and row buttons are
 // compact, and the legend names the badges.

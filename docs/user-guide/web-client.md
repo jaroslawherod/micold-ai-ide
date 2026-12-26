@@ -201,7 +201,9 @@ updates live, as it does for anyone, but there is no composer below it (no promp
 effort or mode chips), the header has no ⋮ menu (no **Rename worktree** or **End session**), and a
 permission prompt or a question shows as information with no **Allow** or **Deny**. A terminal
 session shows the notice *You are a viewer: you can read this session, but not use its terminal*
-instead of the terminal; no terminal is opened for a viewer. Until the client knows the role (just
+instead of the terminal; no terminal is opened for a viewer. A viewer sees that a turn has not
+stopped, the waiting messages and whether they are on hold, and can open a cut permission request
+with **Show all of it**, but has no **Stop**, **Send queued**, edit, take back or remove. Until the client knows the role (just
 after it connects) it shows the session the same way.
 
 The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
@@ -300,6 +302,39 @@ already had keep the kind they were created with.
   connection is back, the transcript is read again from the daemon and continues live.
 - **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has
   ended; it opens again when the daemon is back. A session ended elsewhere leaves the list.
+- **Stopping a turn**: while the agent works, a line above the composer offers **Stop**. It asks the
+  agent to end its turn; the session, the conversation and the running agent stay. The line reads
+  **Stopping…** until the turn ends, in every window that shows the session, and the transcript then
+  says **The turn was stopped before it finished.**, also after a reload. A permission request the
+  turn was waiting on can no longer be answered. If the turn has not ended after 10 seconds, a notice
+  says **The turn has not stopped yet.** and offers **Stop again** or **Stop the session**. The
+  second ends the agent's process but keeps the session, its conversation and the waiting messages;
+  your next message starts the agent again. Nothing stops the session on its own. In a coordinator's
+  own chat only **Stop again** is offered, because a coordinator whose session ends gets a new one,
+  without the conversation.
+- **Waiting messages**: a message sent while the agent works waits its turn, and is not yet in the
+  transcript. A card above the composer lists the waiting messages in order, with the names of their
+  pictures, in every window that shows the session. Each row has three actions:
+  - **Edit message**: change the text, or drop pictures, then **Save**. The message keeps its place
+    and the agent gets the new text. A save that leaves no text and no picture, or makes a command
+    that cannot be sent, is refused. If the message was sent or removed meanwhile, the card says so
+    and keeps what you typed until you choose **Discard**.
+  - **Take back into the prompt**: the message leaves the queue, and its text and pictures become
+    your draft. This works only while the prompt is empty, so no draft is overwritten; until the
+    message arrives the prompt cannot be sent. If no answer
+    comes and the message has left the queue, its text is put in the prompt with a notice that it may
+    have been sent already, naming any pictures that were not returned.
+  - **Remove message**: it is never sent. You are asked to confirm.
+
+  A long queue scrolls inside the card. On a phone's coordinator desk the card starts folded to its
+  header, and on a very short screen with a waiting item above the chat its list shows only once the
+  item is answered.
+- **Queue on hold**: stopping a turn, or the agent stopping, puts the waiting messages **On hold**:
+  none is sent on its own. A message you send now is answered first and the queue stays on hold.
+  Press **Send queued** to release it: the waiting messages go out in order, one per turn. While the
+  agent is not running there is no **Send queued**; send a message to start it again first. Editing,
+  taking back and removing work as before. After the background service restarts, waiting messages
+  are shown again, on hold, if **Save terminal history** is on; otherwise the queue is empty.
 - **Permission prompts**: when the agent asks before running a tool, a card shows under that tool
   call with what it wants to run. Choose **Allow**, **Always allow** (when offered; the card says
   which rule it adds for the session) or **Deny**, optionally with a message for the agent. A plan
@@ -309,6 +344,11 @@ already had keep the kind they were created with.
   A card that waits for you is marked **Needs your answer** and has a colored edge, thicker on its
   start side. Its buttons sit at the end of the card, with **Allow**, **Approve and accept
   edits** or **Answer** last.
+  A long input shows as a preview, with **The input is cut.** and **Show all of it** while the
+  request waits. That opens the whole input in a read-only dialog, which you can scroll to its end;
+  closing it leaves your answer and your note as they were. If the request has been answered or
+  withdrawn meanwhile, the dialog says that the input is gone; if it cannot be loaded, it says that
+  the preview is cut and offers **Try again**.
 - **Subagent runs in the transcript**: a subagent the agent starts shows as one group line under its
   call: its type, how many entries it has and its state (running, finished, failed, or ended when
   the CLI exited). **Show the run** opens its entries; **Hide the run** folds them. A permission
