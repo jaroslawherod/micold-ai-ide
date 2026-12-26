@@ -141,7 +141,7 @@ async fn a_stream_that_ended_during_the_drop_gives_its_tail_then_its_end_once(ca
     assert_eq!(output.ended, 1);
 }
 
-/// Edge Cases: a subscribe and an unsubscribe sent while the link is down apply on resume.
+/// Edge Cases: a subscribe and a goodbye sent while the link is down apply on resume.
 async fn subscribe_and_unsubscribe_while_down_apply_on_resume(carrier: Carrier) {
     let rig = Rig::start_on(carrier, BacklogBound::default()).await;
     let session = rig.emitter(1000, 60);
@@ -149,35 +149,32 @@ async fn subscribe_and_unsubscribe_while_down_apply_on_resume(carrier: Carrier) 
     let mut joining = Client::connect(&rig.orchestrator).await;
     joining.open(1).await;
     rig.cut().await;
-    leaving
-        .send(1, &ClientMsg::TerminalLogClose { session })
-        .await;
-    leaving.send(1, &ClientMsg::Ping { nonce: 7 }).await;
+    leaving.send(1, &ClientMsg::Goodbye).await;
     joining.subscribe(1, session).await;
     rig.restore().await;
 
     // Both read at once: a client that stops reading is dropped by the orchestrator.
     let mut output = Output::default();
     let joined = read_until(&mut joining, 1, &mut output, |o| o.last() >= 1000);
+    // What is on its way arrives, then the end: no more output for the client that left.
     let left = async {
-        loop {
-            if let (1, DaemonMsg::Pong { nonce: 7 }) = leaving.next().await {
+        let mut got = Output::default();
+        while let Ok((_, msg)) = tokio::time::timeout(Duration::from_secs(5), leaving.next()).await
+        {
+            if matches!(msg, DaemonMsg::StreamEnded { .. }) {
                 break;
             }
+            got.take(msg);
         }
-        // After the unsubscribe's answer, no more output for the client that left.
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                if let (1, msg @ DaemonMsg::TerminalLogBytes { .. }) = leaving.next().await {
-                    return msg;
-                }
-            }
-        })
-        .await
+        got
     };
-    let ((), late) = tokio::join!(joined, left);
+    let ((), left) = tokio::join!(joined, left);
     all_once(&output.lines, 1000);
-    assert!(late.is_err(), "output after the unsubscribe: {late:?}");
+    assert!(
+        left.last() < 1000,
+        "output after the goodbye: {}",
+        left.last()
+    );
 }
 
 /// Edge Cases: two clients on the same session each resume from their own position.
@@ -233,7 +230,7 @@ async fn an_orchestrator_restart_closes_the_parked_conns() {
     })
     .await;
     assert!(
-        rig.state.live_session(session).is_some(),
+        rig.state.primary_pty(session).is_some(),
         "the session runs on"
     );
     let mut again = Client::connect(&rig.orchestrator).await;
@@ -271,14 +268,14 @@ async fn a_five_minute_outage_ends_no_session_and_dials_no_faster_than_the_cap(c
         OUTAGE - GROWN
     );
     assert!(
-        rig.state.live_session(session).is_some(),
+        rig.state.primary_pty(session).is_some(),
         "the session ran through the outage"
     );
     rig.proxy.restore();
     rig.linked_within(Duration::from_secs(180)).await;
     support::record_when(&rig.orchestrator, "alpha", |r| r["health"] == "online").await;
     assert!(
-        rig.state.live_session(session).is_some(),
+        rig.state.primary_pty(session).is_some(),
         "the session runs on after the relink"
     );
 }

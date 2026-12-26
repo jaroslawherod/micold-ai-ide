@@ -60,7 +60,7 @@ fn round_trip_and_default() {
     let absent = tempfile::tempdir().unwrap();
     std::fs::write(
         absent.path().join("settings.json"),
-        r#"{ "settings_version": 4, "scrollback_lines": 20000 }"#,
+        r#"{ "settings_version": 4, "env_include_timeout_secs": 45 }"#,
     )
     .unwrap();
     assert_eq!(
@@ -94,7 +94,7 @@ fn unknown_type_is_dropped() {
         dir.path().join("settings.json"),
         r#"{
             "settings_version": 4,
-            "scrollback_lines": 12345,
+            "env_include_timeout_secs": 45,
             "issue_label_types": [
                 { "label": "bug", "type": "fix" },
                 { "label": "weird", "type": "bogus" },
@@ -119,7 +119,7 @@ fn unknown_type_is_dropped() {
         "only the entry with the unknown type is dropped; the rest keep their order"
     );
     assert_eq!(
-        loaded.settings.scrollback_lines, 12345,
+        loaded.settings.env_include_timeout_secs, 45,
         "the rest of the document still loads"
     );
     assert!(
@@ -142,11 +142,11 @@ fn other_writers_preserve_the_mapping() {
 
     // The daemon's writes go through `update` and change only the fields it owns.
     store
-        .update(&mut |settings| settings.scrollback_lines = 7777)
+        .update(&mut |settings| settings.env_include_timeout_secs = 17)
         .unwrap();
 
     let loaded = store.load();
-    assert_eq!(loaded.settings.scrollback_lines, 7777);
+    assert_eq!(loaded.settings.env_include_timeout_secs, 17);
     assert_eq!(
         loaded.settings.issue_label_types, mapping,
         "a write that does not touch the mapping keeps it (FR-016)"
@@ -178,39 +178,19 @@ fn other_writers_preserve_the_mapping() {
     assert_eq!(
         keys,
         [
-            "composer_options_open",
-            "cross_session_access",
             "daemons",
-            "default_ai_cli",
             "default_prompt_template",
-            "desktop_notifications",
-            "diff_layout",
-            "dismissed_offers",
             "env_include_enabled",
             "env_include_script_path",
             "env_include_timeout_secs",
-            "filter_open",
-            "folded_origins",
             "github_issues_enabled",
             "issue_label_types",
             "jira_connections",
             "jira_enabled",
-            "long_task_threshold_secs",
             "next_daemon_id",
-            "notification_kinds",
-            "pi_activity_component",
-            "plan_usage_enabled",
-            "plan_usage_warn_percent",
             "pr_status_enabled",
-            "reduce_motion",
-            "review_single_keys",
             "save_terminal_history",
-            "scrollback_lines",
             "settings_version",
-            "show_raw_events",
-            "suggestion_chips",
-            "theme",
-            "tool_server_enabled",
             "worktree_guard_enabled",
         ],
         "settings.json holds these fields and nothing else: no issue content and no GitHub \
@@ -226,7 +206,7 @@ fn a_mapping_that_is_not_a_list_reads_as_the_default() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("settings.json"),
-            format!(r#"{{ "settings_version": 4, "scrollback_lines": 12345, "issue_label_types": {bad} }}"#),
+            format!(r#"{{ "settings_version": 4, "env_include_timeout_secs": 45, "issue_label_types": {bad} }}"#),
         )
         .unwrap();
 
@@ -237,7 +217,7 @@ fn a_mapping_that_is_not_a_list_reads_as_the_default() {
             "{bad} is not a corrupt document"
         );
         assert_eq!(
-            loaded.settings.scrollback_lines, 12345,
+            loaded.settings.env_include_timeout_secs, 45,
             "{bad}: the rest still loads"
         );
         assert_eq!(

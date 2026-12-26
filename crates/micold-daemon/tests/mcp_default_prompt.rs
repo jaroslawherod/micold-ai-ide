@@ -147,7 +147,7 @@ impl Sandbox {
     fn kill_all(&self) {
         for project in self.state.catalog_snapshot().projects {
             for s in project.sessions {
-                if let Some(pty) = self.state.live_session(s.id) {
+                if let Some(pty) = self.state.primary_pty(s.id) {
                     let _ = pty.kill();
                 }
             }

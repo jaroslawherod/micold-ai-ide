@@ -47,8 +47,7 @@ follows describes the version you are reading it from (constitution, Principle V
 ## The session service (daemon)
 
 - [The Micold session daemon](daemon.md) — the background service that hosts your sessions so they
-  survive closing (or crashing) the window: what survives and what doesn't, instant reattach and
-  bounded scrollback, project/worktree operations running through the service, unattended crash
-  supervision, one-window-per-project with deliberate takeover and half-open-connection detection,
-  what a version mismatch looks like, how sessions resume after a restart, the link to the
-  orchestrator, and where the service logs.
+  survive closing (or crashing) the window: what survives and what doesn't, bounded scrollback,
+  project/worktree operations running through the service, unattended crash supervision, how clients
+  reach a session and share it, half-open-connection detection, what a version mismatch looks like, how
+  sessions resume after a restart, the link to the orchestrator, and where the service logs.

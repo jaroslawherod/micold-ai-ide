@@ -143,7 +143,7 @@ fn a_crash_loop_settles_failed_and_drops_the_session() {
         "welcome_payload must carry the give-up reason"
     );
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "a session that gave up has its process dropped (no restart pending)"
     );
     // And the row says it is over (`010` BUG-018). The give-up drops the live entry, and the FSM

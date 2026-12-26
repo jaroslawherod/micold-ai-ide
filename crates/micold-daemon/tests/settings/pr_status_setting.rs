@@ -21,13 +21,13 @@ async fn set(
     client: &mut Client,
     req: u64,
     pr_status_enabled: Option<bool>,
-    scrollback: Option<usize>,
+    history: Option<bool>,
 ) {
     client
         .send(Frame::Control(settings_set(
             req,
             SettingsPatch {
-                scrollback_lines: scrollback,
+                save_terminal_history: history,
                 pr_status_enabled,
                 ..Default::default()
             },
@@ -153,10 +153,10 @@ async fn a_settings_change_that_does_not_name_the_switch_leaves_it_as_it_is() {
     set(&mut a, 1, Some(true), None).await;
     assert!(next_settings_changed(&mut b).await.pr_status_enabled);
 
-    set(&mut a, 2, None, Some(7_000)).await;
+    set(&mut a, 2, None, Some(false)).await;
 
     let pushed = next_settings_changed(&mut b).await;
-    assert_eq!(pushed.scrollback_lines, 7_000, "the other change was made");
+    assert!(!pushed.save_terminal_history, "the other change was made");
     assert!(
         pushed.pr_status_enabled,
         "a change that does not name the switch must not turn it off"

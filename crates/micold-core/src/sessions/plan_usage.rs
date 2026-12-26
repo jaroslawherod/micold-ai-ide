@@ -17,10 +17,6 @@ pub mod user_status_line;
 use crate::platform::local_time::{LocalTime, UtcOffset};
 use serde::{Deserialize, Serialize};
 
-/// Whether **Show Claude plan usage** is on in a fresh install (FR-001, Decision 2). The one
-/// definition of the default.
-pub const DEFAULT_PLAN_USAGE_ENABLED: bool = true;
-
 /// The account's plan usage at one moment (data-model *UsageReading*).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageReading {

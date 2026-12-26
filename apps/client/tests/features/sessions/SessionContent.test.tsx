@@ -150,7 +150,7 @@ describe("SessionContent", () => {
 describe("binding notice", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
   const cases: [BindingNotice, string][] = [
-    [{ kind: "disabled" }, "MCP tools were not added: the tool server is turned off in Settings."],
+    [{ kind: "disabled" }, "MCP tools were not added: this older daemon has its tool server turned off. Updating the daemon turns it on."],
     [{ kind: "unsupported", reason: "too old" }, "MCP tools were not added: too old"],
     [{ kind: "name_taken", file: "mcp.json" }, "MCP tools were not added: mcp.json already defines an MCP server named micold."],
     [{ kind: "server_unavailable" }, "MCP tools were not added: the daemon's tool server is not running."],

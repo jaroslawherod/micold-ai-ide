@@ -160,10 +160,6 @@ pub struct HookReceiver {
     settings_dir: PathBuf,
     /// The executable Claude Code runs as the status-line relay: this daemon (research R3).
     relay_exe: PathBuf,
-    /// The plan-usage switch as last applied, and each prepared session's status context, so
-    /// turning the switch can rewrite its settings file (research R9). One lock over both, held
-    /// while files are written, so a switch, a prepare and a forget never interleave.
-    prepared: Mutex<Prepared>,
     /// A workspace session's deny rules (#2778 FR-093), appended to its settings file by
     /// [`with_workspace_deny`]; set before the session launches and kept across its restarts.
     workspace_deny: Mutex<HashMap<Uuid, Vec<String>>>,
@@ -171,13 +167,6 @@ pub struct HookReceiver {
     /// [`with_permission_rules`]; set before the session launches and kept across its restarts.
     coordinator_rules:
         Mutex<HashMap<Uuid, micold_core::coordination::coordinator_permissions::Rules>>,
-}
-
-/// See [`HookReceiver::prepared`].
-#[derive(Default)]
-struct Prepared {
-    plan_usage: bool,
-    sessions: HashMap<Uuid, StatusContext>,
 }
 
 impl HookReceiver {
@@ -192,10 +181,6 @@ impl HookReceiver {
             tokens: Arc::new(Mutex::new(HashMap::new())),
             settings_dir,
             relay_exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("micold-daemon")),
-            prepared: Mutex::new(Prepared {
-                plan_usage: micold_core::sessions::plan_usage::DEFAULT_PLAN_USAGE_ENABLED,
-                sessions: HashMap::new(),
-            }),
             workspace_deny: Mutex::new(HashMap::new()),
             coordinator_rules: Mutex::new(HashMap::new()),
         };
@@ -247,8 +232,6 @@ impl HookReceiver {
             .lock()
             .expect("hook tokens lock poisoned")
             .remove(&session.0);
-        let mut prepared = self.prepared.lock().expect("hook contexts lock poisoned");
-        prepared.sessions.remove(&session.0);
         let _ = std::fs::remove_file(self.relay_file(session));
     }
 
@@ -280,45 +263,22 @@ impl HookReceiver {
     /// caller, which spawns without hooks rather than failing the session (activity degrades to
     /// `Unknown`, never wrong — H1).
     ///
-    /// While the plan-usage switch is on (feature 490, [`Self::set_plan_usage`]), the file also
-    /// names the status-line relay, and the relay file is written; off, neither is there
-    /// (contract S1).
+    /// The file also names the status-line relay, whose file is written beside it (feature 490,
+    /// contract S1).
     pub fn prepare_settings(
         &self,
         session: SessionId,
         status: StatusContext,
     ) -> io::Result<PathBuf> {
-        let mut prepared = self.prepared.lock().expect("hook contexts lock poisoned");
-        let path = self.write_settings(session, &status, prepared.plan_usage)?;
-        prepared.sessions.insert(session.0, status);
-        Ok(path)
+        self.write_settings(session, &status)
     }
 
-    /// Apply the plan-usage switch: sessions prepared from now on follow it, and the settings file
-    /// of every prepared session is rewritten for it, writing or deleting its relay file (feature
-    /// 490, research R9). A session whose file cannot be written keeps its old one; Claude Code
-    /// picks up the change when it reloads its settings.
-    pub fn set_plan_usage(&self, on: bool) {
-        let mut prepared = self.prepared.lock().expect("hook contexts lock poisoned");
-        prepared.plan_usage = on;
-        for (id, status) in &prepared.sessions {
-            if let Err(e) = self.write_settings(SessionId(*id), status, on) {
-                tracing::warn!(session = %id, error = %e, "could not rewrite hook settings for the plan-usage switch");
-            }
-        }
-    }
-
-    fn write_settings(
-        &self,
-        session: SessionId,
-        status: &StatusContext,
-        plan_usage: bool,
-    ) -> io::Result<PathBuf> {
+    fn write_settings(&self, session: SessionId, status: &StatusContext) -> io::Result<PathBuf> {
         let token = self.token_for(session);
         let url = self.url(session);
         std::fs::create_dir_all(&self.settings_dir)?;
         let relay_file = self.relay_file(session);
-        let block = if plan_usage {
+        let block = {
             let user = UserStatusLine::resolve(&status.locations, &status.cwd);
             let config = RelayConfig {
                 url: self.status_url(session),
@@ -334,7 +294,7 @@ impl HookReceiver {
                 name,
                 &serde_json::to_vec(&config).expect("relay config is always serialisable"),
             )?;
-            Some(StatusLineBlock {
+            StatusLineBlock {
                 kind: "command",
                 command: format!(
                     "{} status-line {}",
@@ -343,18 +303,13 @@ impl HookReceiver {
                 ),
                 padding: user.as_ref().and_then(|line| line.padding),
                 refresh_interval: user.as_ref().and_then(|line| line.refresh_interval),
-            })
-        } else {
-            match std::fs::remove_file(&relay_file) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => None,
             }
         };
         let path = self.settings_file(session);
         let json = settings_json(
             &url,
             &token,
-            block.as_ref(),
+            Some(&block),
             status.guarded,
             status.api_key_helper.as_deref(),
         );
@@ -581,10 +536,6 @@ fn plan_usage(
         rejections.reject(session.0, "no usable window");
         return OK;
     };
-    if !state.plan_usage_enabled() {
-        rejections.reject(session.0, "plan usage is off");
-        return OK;
-    }
     state.offer_plan_usage(session, reading);
     OK
 }

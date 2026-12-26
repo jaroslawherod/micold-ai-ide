@@ -30,7 +30,6 @@ export const SWITCHES: readonly (readonly [Switches, MessageId, SwitchSection])[
   ["githubIssues", "settings.githubIssues", "integrations"],
   ["jira", "settings.jira", "integrations"],
   ["worktreeGuard", "settings.worktreeGuard", "daemons"],
-  ["notifications", "settings.notifications", "daemons"],
   ["saveTerminalHistory", "settings.saveTerminalHistory", "daemons"],
 ];
 

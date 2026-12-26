@@ -223,12 +223,12 @@ fn a5_a_history_longer_than_the_limit_restores_the_most_recent_lines() {
     let id = session.id;
 
     let state = service_saving(project.path(), vec![session.clone()], saved.path());
-    state.set_scrollback(100).unwrap();
+    state.set_scrollback(100);
     run_and_stop(&state, project.path(), id, "lines 400 line \n");
     drop(state);
 
     let state = service_saving(project.path(), vec![session], saved.path());
-    state.set_scrollback(100).unwrap();
+    state.set_scrollback(100);
     script(project.path(), "wait\n");
     state.start_session(id, LaunchMode::Fresh).expect("starts");
 
@@ -260,7 +260,7 @@ fn u60_a_smaller_limit_at_the_restore_shows_the_most_recent_lines_up_to_it() {
     );
 
     let state = service_saving(project.path(), vec![session], saved.path());
-    state.set_scrollback(100).unwrap();
+    state.set_scrollback(100);
     script(project.path(), "wait\n");
     state.start_session(id, LaunchMode::Fresh).expect("starts");
 

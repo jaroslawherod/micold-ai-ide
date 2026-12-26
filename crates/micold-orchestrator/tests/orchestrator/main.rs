@@ -12,6 +12,8 @@ mod mcp;
 mod structured;
 
 // The real linked daemon of the `orchestrator_route` suite, for the client API tests.
+#[path = "../support/daemon_process.rs"]
+mod daemon_process;
 #[path = "../support/linked_daemon.rs"]
 mod linked_daemon;
 mod store_support;
@@ -45,10 +47,12 @@ mod messages;
 mod metrics;
 mod netns;
 mod no_outbound;
+mod old_settings_file;
 mod one_link_per_id;
 mod pr_monitors;
 mod project_registry;
 mod project_repositories;
+mod protocol_senders;
 mod queue;
 mod read_structured_events;
 mod restart;

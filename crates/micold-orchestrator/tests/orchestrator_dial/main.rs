@@ -7,6 +7,8 @@ mod support;
 
 #[path = "../../../micold-daemon/tests/support/conn.rs"]
 mod conn;
+#[path = "../support/daemon_process.rs"]
+mod daemon_process;
 
 mod facts;
 mod host;

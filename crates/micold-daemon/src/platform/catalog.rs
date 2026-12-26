@@ -13,11 +13,10 @@
 //! External-modification detection is out of scope (spec Out of Scope).
 
 use micold_core::sessions::agent_run::AgentSignal;
-use micold_core::sessions::attention::{NotificationKind, NotificationKinds};
 use micold_core::sessions::occupancy::{
     occupancy, refusal_text, Additional, ExistingSession, Occupancy,
 };
-use micold_core::workspaces::attach::{cap_per_location, AttachOutcome, RefuseReason};
+use micold_core::workspaces::attach::cap_per_location;
 use micold_core::workspaces::depth::{Depth, MaxDepth, Standing};
 use std::collections::{BTreeSet, HashSet};
 use std::io;
@@ -26,7 +25,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
-use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, DaemonMsg, DaemonSettings, ProjectSnapshot, SessionSummary,
     WireLifecycle, WorktreeSnapshot, WorktreeStatus,
@@ -48,13 +46,18 @@ use micold_core::workspaces::project_identity::{ProjectIdentity, PROJECT_ID_CONF
 
 use crate::sessions::supervision::{supervise_exit, ExitOutcome, SupervisionAction};
 use micold_core::platform::settings::{
-    clamp_env_include_timeout, clamp_long_task_threshold, clamp_plan_usage_warn_percent,
-    clamp_scrollback, JsonFileSettingsStore, Settings, SettingsStore,
+    clamp_env_include_timeout, JsonFileSettingsStore, Settings, SettingsStore,
 };
 use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
 use micold_core::workspaces::workspace::Workspace;
 use micold_core::workspaces::worktree::worktrees_root;
 use micold_core::workspaces::worktree_parent as wp;
+
+/// The agent a session runs when its create names none.
+pub const DEFAULT_AI_CLI: AiCli = AiCli::ClaudeCode;
+
+/// From how many percent the web client shows Claude's plan usage as a warning.
+const PLAN_USAGE_WARN_PERCENT: u8 = micold_core::sessions::plan_usage::WarnPercent::DEFAULT;
 
 /// Record the durable, provider-side suppression marker for `session` (bugfix BUG-003, FR-020c)
 /// so reconciliation (FR-020b) never reconstructs it again, even if the catalog's own `archived`
@@ -218,9 +221,6 @@ pub struct Catalog {
     /// Project identities read from git config, kept for [`IDENTITY_TTL`] so a snapshot does not
     /// run git for every project each time (#1723).
     identities: Mutex<std::collections::BTreeMap<PathBuf, (Instant, RemoteFacts)>>,
-    /// The SSH host aliases of github.com the user's machine resolved (#1475), shared with
-    /// [`crate::platform::state::DaemonState`], for the repository a project row names (#2126).
-    github_aliases: Arc<Mutex<std::collections::BTreeSet<String>>>,
     /// The per-session record files of a daemon that keeps no catalog on disk (#2309, FR-007).
     records: Option<crate::sessions::session_records::RecordSync>,
 }
@@ -265,28 +265,20 @@ impl ProjectJiraChange<'_> {
 /// send the default settings in its `Welcome`.
 pub fn wire_settings(settings: &Settings) -> DaemonSettings {
     DaemonSettings {
-        scrollback_lines: settings.scrollback_lines,
         env_include_enabled: settings.env_include_enabled,
         env_include_script_path: settings.env_include_script_path.clone(),
         env_include_timeout_secs: settings.env_include_timeout_secs,
-        default_ai_cli: settings.default_ai_cli,
+        default_ai_cli: DEFAULT_AI_CLI,
         default_prompt_template: settings.default_prompt_template.clone(),
-        pi_activity_component: settings.pi_activity_component,
         save_terminal_history: settings.save_terminal_history,
-        tool_server_enabled: settings.tool_server_enabled,
-        cross_session_access: settings.cross_session_access,
         pr_status_enabled: settings.pr_status_enabled,
         worktree_guard_enabled: settings.worktree_guard_enabled,
         jira_enabled: settings.jira_enabled,
         jira_connections: settings.jira_connections.clone(),
         github_issues_enabled: settings.github_issues_enabled,
         jira_base_urls: settings.jira_base_urls.clone(),
-        desktop_notifications: settings.desktop_notifications,
-        notification_kinds: settings.notification_kinds,
-        long_task_threshold_secs: settings.long_task_threshold_secs,
-        diff_layout: settings.diff_layout,
-        plan_usage_enabled: settings.plan_usage_enabled,
-        plan_usage_warn_percent: settings.plan_usage_warn_percent,
+        plan_usage_enabled: true,
+        plan_usage_warn_percent: PLAN_USAGE_WARN_PERCENT,
     }
 }
 
@@ -302,17 +294,6 @@ impl Catalog {
     /// Set the id every projected row carries (#1723).
     pub fn set_daemon_id(&mut self, daemon: WireDaemonId) {
         self.daemon = daemon;
-        self.identities.lock().expect("identity cache").clear();
-    }
-
-    /// The SSH host aliases of github.com this catalog resolves remotes with (#1475, #2126); the
-    /// daemon's state holds the same set.
-    pub fn github_aliases(&self) -> Arc<Mutex<std::collections::BTreeSet<String>>> {
-        Arc::clone(&self.github_aliases)
-    }
-
-    /// Forget every cached identity and repository, so the next snapshot reads git again.
-    pub fn forget_identities(&self) {
         self.identities.lock().expect("identity cache").clear();
     }
 
@@ -353,14 +334,7 @@ impl Catalog {
         };
         let identity =
             ProjectIdentity::derive(&remotes, override_value.as_deref(), &self.daemon, path);
-        let known = self
-            .github_aliases
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let repo = match choose_remote(&crate::platform::state::resolve_ssh_aliases_known(
-            &known, remotes,
-        )) {
+        let repo = match choose_remote(&crate::platform::state::resolve_ssh_aliases(remotes)) {
             RemoteChoice::Github { repo, .. } => Some(repo),
             RemoteChoice::NoGithubRemote => None,
         };
@@ -397,7 +371,6 @@ impl Catalog {
             origin_events: Vec::new(),
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
-            github_aliases: Arc::default(),
             records: None,
         };
         catalog.fill_session_standings();
@@ -428,7 +401,6 @@ impl Catalog {
             origin_events: Vec::new(),
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
-            github_aliases: Arc::default(),
             records: None,
         }
     }
@@ -659,11 +631,6 @@ impl Catalog {
                     daemon: self.daemon.clone(),
                     identity,
                     github_repo,
-                    pane_layout: self
-                        .workspace
-                        .pane_layouts
-                        .get(&p.path)
-                        .map(micold_core::sessions::pane_layout::PaneLayout::to_json),
                     path: p.path.clone(),
                     display_name: p.display_name.clone(),
                     is_git_repo: p.is_git_repo,
@@ -687,15 +654,6 @@ impl Catalog {
         }
     }
 
-    /// Set the service-owned scrollback limit (clamped to the supported range), persisting the
-    /// change atomically (FR-012a). Returns the new value.
-    pub fn set_scrollback(&mut self, lines: usize) -> io::Result<usize> {
-        let clamped = clamp_scrollback(lines);
-        self.settings.scrollback_lines = clamped;
-        self.persist_service_settings()?;
-        Ok(clamped)
-    }
-
     /// Write the service-owned fields (every one `settings_wire` projects) into `settings.json`, leaving every other field as the
     /// file has it.
     ///
@@ -705,8 +663,7 @@ impl Catalog {
     /// the theme, where the service is placed, and the whole sandbox profile — runtime, image,
     /// resource budget, network posture, and the credential opt-ins. `self.settings` is whatever
     /// *this daemon* read at its own boot, which for every field outside `settings_wire` is a
-    /// snapshot that only gets staler. `default_ai_cli` is on the service's side of that line
-    /// (feature 026, FR-003), which is why it is copied across here rather than left to the file.
+    /// snapshot that only gets staler.
     ///
     /// The two calls that reach here both arrive from `SettingsSet`, which the client sends
     /// **immediately after** writing the file — so saving the whole struct reverts the save that
@@ -735,16 +692,11 @@ impl Catalog {
             // that re-read from becoming a weapon when it *fails*, and holds the file against the
             // client for the whole read-modify-write instead of just the rename (FR-010b, FR-010c).
             let write = store.update_reporting(&mut |on_disk| {
-                on_disk.scrollback_lines = self.settings.scrollback_lines;
                 on_disk.env_include_enabled = self.settings.env_include_enabled;
                 on_disk.env_include_script_path = self.settings.env_include_script_path.clone();
                 on_disk.env_include_timeout_secs = self.settings.env_include_timeout_secs;
-                on_disk.default_ai_cli = self.settings.default_ai_cli;
                 on_disk.default_prompt_template = self.settings.default_prompt_template.clone();
-                on_disk.pi_activity_component = self.settings.pi_activity_component;
                 on_disk.save_terminal_history = self.settings.save_terminal_history;
-                on_disk.tool_server_enabled = self.settings.tool_server_enabled;
-                on_disk.cross_session_access = self.settings.cross_session_access;
                 on_disk.pr_status_enabled = self.settings.pr_status_enabled;
                 on_disk.worktree_guard_enabled = self.settings.worktree_guard_enabled;
                 // `jira_enabled` is a service field; `jira_connections` and `jira_base_urls` are
@@ -757,12 +709,6 @@ impl Catalog {
                     on_disk.jira_connections.clone(),
                     on_disk.jira_base_urls.clone(),
                 ));
-                on_disk.desktop_notifications = self.settings.desktop_notifications;
-                on_disk.notification_kinds = self.settings.notification_kinds;
-                on_disk.long_task_threshold_secs = self.settings.long_task_threshold_secs;
-                on_disk.diff_layout = self.settings.diff_layout;
-                on_disk.plan_usage_enabled = self.settings.plan_usage_enabled;
-                on_disk.plan_usage_warn_percent = self.settings.plan_usage_warn_percent;
             });
             // T162: the line that was missing when BUG-025 had to be attributed from the bytes on
             // disk. Written for a refused write too — a save that did not happen is exactly the
@@ -806,43 +752,10 @@ impl Catalog {
         Ok(())
     }
 
-    /// Set the default AI CLI for new sessions, persisting atomically (feature 026, FR-003).
-    ///
-    /// Service-owned for the reason the whole settings file is split by field: a preference the
-    /// client wrote directly would be reverted by the next unrelated settings change, because this
-    /// catalog's `Settings` is the copy it read at its own boot.
-    ///
-    /// It persists through [`Self::persist_service_settings`] like the other four. It did not on
-    /// feature 026's branch — it wrote `self.settings` whole, which was harmless while the four
-    /// service fields and the theme were nearly the whole file, and is not once feature 027 gives
-    /// the client a placement and an entire sandbox profile to own. Writing the struct whole here
-    /// would revert every one of them on a change of AI CLI.
-    ///
-    /// Deliberately **not** validated against availability: keeping a default that names an
-    /// uninstalled CLI is the requirement, not an oversight (FR-004, research R11).
-    pub fn set_default_ai_cli(&mut self, which: AiCli) -> io::Result<()> {
-        self.settings.default_ai_cli = which;
-        self.persist_service_settings()
-    }
-
     /// Set the default prompt template (feature 1161, FR-001). Stored verbatim: text that does not
     /// parse is kept (FR-013); the Settings draft is what refuses it.
     pub fn set_default_prompt_template(&mut self, text: String) -> io::Result<()> {
         self.settings.default_prompt_template = text;
-        self.persist_service_settings()
-    }
-
-    /// Whether a Pi session is started with this application's activity component loaded
-    /// (feature 029, FR-012e). Service-owned for the same reason as the default CLI: the spawn
-    /// reads it, and the spawn is here.
-    pub fn pi_activity_component(&self) -> bool {
-        self.settings.pi_activity_component
-    }
-
-    /// Turn the Pi activity component on or off, persisting atomically (feature 029, FR-012e).
-    /// Applies to the next Pi session started; a running one keeps what it was launched with.
-    pub fn set_pi_activity_component(&mut self, on: bool) -> io::Result<()> {
-        self.settings.pi_activity_component = on;
         self.persist_service_settings()
     }
 
@@ -855,30 +768,6 @@ impl Catalog {
     /// Turn terminal history saving on or off, persisting atomically (feature 041, FR-029).
     pub fn set_save_terminal_history(&mut self, on: bool) -> io::Result<()> {
         self.settings.save_terminal_history = on;
-        self.persist_service_settings()
-    }
-
-    /// Whether sessions started now are bound to the tool server (feature 034, FR-004). Read at
-    /// spawn, so a running session keeps what it was started with.
-    pub fn tool_server_enabled(&self) -> bool {
-        self.settings.tool_server_enabled
-    }
-
-    /// Turn the tool-server binding on or off, persisting atomically (feature 034, FR-004).
-    pub fn set_tool_server_enabled(&mut self, on: bool) -> io::Result<()> {
-        self.settings.tool_server_enabled = on;
-        self.persist_service_settings()
-    }
-
-    /// Whether agents may read and type into other sessions (feature 034, FR-016). Read by the
-    /// tool server on every request, so a change applies to sessions already running.
-    pub fn cross_session_access(&self) -> CrossSessionAccess {
-        self.settings.cross_session_access
-    }
-
-    /// Set the cross-session option, persisting atomically (feature 034, FR-016).
-    pub fn set_cross_session_access(&mut self, access: CrossSessionAccess) -> io::Result<()> {
-        self.settings.cross_session_access = access;
         self.persist_service_settings()
     }
 
@@ -967,96 +856,6 @@ impl Catalog {
             .as_ref()
             .filter(|store| store.store.setup_files().is_some())
             .map(|store| SetupFiles(Arc::clone(store)))
-    }
-
-    /// A project's run groups (feature 483); none for the ephemeral catalog.
-    pub fn load_runs(&self, project: &Path) -> micold_core::coordination::runs::store::RunsFile {
-        self.project_store
-            .as_ref()
-            .map(|store| store.store.load_runs(project))
-            .unwrap_or_default()
-    }
-
-    /// Write a project's run groups (feature 483, W5); the ephemeral catalog keeps nothing.
-    pub fn save_runs(
-        &self,
-        project: &Path,
-        file: &micold_core::coordination::runs::store::RunsFile,
-    ) -> io::Result<()> {
-        match &self.project_store {
-            Some(store) => store.store.save_runs(project, file),
-            None => Ok(()),
-        }
-    }
-
-    /// Set the Changes view's diff layout, persisting atomically (feature 482, R12).
-    pub fn set_diff_layout(
-        &mut self,
-        layout: micold_core::platform::settings::DiffLayout,
-    ) -> io::Result<()> {
-        self.settings.diff_layout = layout;
-        self.persist_service_settings()
-    }
-
-    /// Whether a session that needs attention raises a desktop notification (feature 039,
-    /// FR-026). Read on every claim and every attention event, so a change applies to sessions
-    /// already running (FR-027).
-    pub fn desktop_notifications(&self) -> bool {
-        self.settings.desktop_notifications
-    }
-
-    /// Which notification kinds are on (feature 613). Read live on every call (C16).
-    pub fn notification_kinds(&self) -> NotificationKinds {
-        self.settings.notification_kinds
-    }
-
-    /// Whether an event of `kind` raises a desktop notification now: the master switch and the
-    /// kind's own switch are both on (feature 613, data-model "Effective switch", C16).
-    pub fn notify(&self, kind: NotificationKind) -> bool {
-        self.settings.desktop_notifications && self.settings.notification_kinds.is_on(kind)
-    }
-
-    /// Turn desktop notifications on or off, persisting atomically (feature 039, FR-026).
-    pub fn set_desktop_notifications(&mut self, on: bool) -> io::Result<()> {
-        self.settings.desktop_notifications = on;
-        self.persist_service_settings()
-    }
-
-    /// Set every notification kind's switch at once, persisting atomically (feature 613, T038).
-    pub fn set_notification_kinds(&mut self, kinds: NotificationKinds) -> io::Result<()> {
-        self.settings.notification_kinds = kinds;
-        self.persist_service_settings()
-    }
-
-    /// The long-task threshold: how long a turn must last to finish as **Long task finished**
-    /// (feature 613, FR-025). Read on every turn end, so a change applies to the next one (C2).
-    pub fn long_task_threshold(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(self.settings.long_task_threshold_secs)
-    }
-
-    /// Set the long-task threshold in seconds, clamped into 10–3600 (FR-026), persisting
-    /// atomically (feature 613, T063).
-    pub fn set_long_task_threshold(&mut self, secs: u64) -> io::Result<()> {
-        self.settings.long_task_threshold_secs = clamp_long_task_threshold(secs);
-        self.persist_service_settings()
-    }
-
-    /// Whether the Claude plan's usage is read and shown (feature 490, FR-001).
-    pub fn plan_usage_enabled(&self) -> bool {
-        self.settings.plan_usage_enabled
-    }
-
-    /// Turn plan usage on or off, persisting atomically (feature 490, FR-002).
-    pub fn set_plan_usage_enabled(&mut self, on: bool) -> io::Result<()> {
-        self.settings.plan_usage_enabled = on;
-        self.persist_service_settings()
-    }
-
-    /// Set the plan-usage warning threshold, clamped into 50–100 (FR-005), persisting atomically
-    /// (feature 490).
-    pub fn set_plan_usage_warn_percent(&mut self, percent: u8) -> io::Result<()> {
-        self.settings.plan_usage_warn_percent = clamp_plan_usage_warn_percent(u64::from(percent));
-        self.persist_service_settings()
     }
 
     /// Create a new session in `project` at `worktree_dir` (empty = the project root / `Default`
@@ -1209,24 +1008,6 @@ impl Catalog {
         effort: &micold_core::sessions::structured::effort::EffortChoice,
     ) -> Result<bool, SetModeError> {
         self.change_session(id, effort.clone(), |session| &mut session.effort)
-    }
-
-    /// Switch session `id` to `kind` and persist it (#943 FR-019, FR-020): the one place a kind
-    /// changes (replaces 938 FR-002). `Ok(true)` when it changed, `Ok(false)` when it already was
-    /// `kind` (nothing written). A failed write leaves the earlier kind in place.
-    pub fn set_kind(&mut self, id: SessionId, kind: SessionKind) -> Result<bool, SetModeError> {
-        let changed = self.change_session(id, kind, |session| &mut session.kind)?;
-        // The user asked for the switch, so the turn its old process was in is not cut off
-        // (BUG-2995); nor is an agent run of it, whose stop report cannot arrive any more.
-        if changed {
-            if let Some((_, session)) = self.workspace.find_session_mut(id) {
-                session.stop_agent_runs();
-                if session.end_turn_cleanly() {
-                    self.persist_run_record(id);
-                }
-            }
-        }
-        Ok(changed)
     }
 
     /// Set the field `field` picks of session `id` to `value` and persist it: `Ok(true)` when it
@@ -1463,163 +1244,6 @@ impl Catalog {
         self.persist()
     }
 
-    /// Add `session` to `project` as it is, idle and never started (feature 582, FR-008).
-    ///
-    /// A session the catalog already holds is `AlreadyAttached`, unless it is starting, running or
-    /// restarting, which is refused: a session is resumed in one place at a time (FR-016). A
-    /// location that already has another session refuses it too (feature 776, FR-008b). The
-    /// write is rolled back when it cannot be persisted, so a retry attaches.
-    pub fn attach_session(
-        &mut self,
-        project: &Path,
-        session: Session,
-    ) -> io::Result<AttachOutcome> {
-        self.attach_session_as(project, session, Additional::No)
-            .map(|(outcome, _)| outcome)
-    }
-
-    /// [`Self::attach_session`], where `additional` says the user chose to keep both (FR-008c): the
-    /// session then joins an occupied location as a helper. Without it an occupied location
-    /// refuses with `LocationHasSession`, and the second value names the session it has. The
-    /// occupancy check and the push happen under this one `&mut self` (FR-005).
-    pub fn attach_session_as(
-        &mut self,
-        project: &Path,
-        session: Session,
-        additional: Additional,
-    ) -> io::Result<(AttachOutcome, Option<ExistingSession>)> {
-        let refused = |reason| Ok((AttachOutcome::Refused(reason), None));
-        if self.workspace.unreadable_projects.contains(project) {
-            return refused(RefuseReason::IoFailed);
-        }
-        if let Some(existing) = self
-            .workspace
-            .sessions
-            .get(project)
-            .and_then(|list| list.iter().find(|s| s.id == session.id))
-        {
-            return Ok((
-                if existing.lifecycle.is_live() {
-                    AttachOutcome::Refused(RefuseReason::AlreadyRunning)
-                } else {
-                    AttachOutcome::AlreadyAttached
-                },
-                None,
-            ));
-        }
-        if !additional.is_yes() {
-            if let Occupancy::Taken(existing) = self.occupancy(project, &session.location) {
-                return Ok((
-                    AttachOutcome::Refused(RefuseReason::LocationHasSession),
-                    Some(existing),
-                ));
-            }
-        }
-        self.push_session(project, session)?;
-        Ok((AttachOutcome::Attached, None))
-    }
-
-    /// Push `session` (main when its location is free) and persist, taking the push back when the
-    /// write fails.
-    fn push_session(&mut self, project: &Path, mut session: Session) -> io::Result<()> {
-        let list = self
-            .workspace
-            .sessions
-            .entry(project.to_path_buf())
-            .or_default();
-        claim_main_if_free(list, &mut session);
-        list.push(session);
-        if let Err(e) = self.persist() {
-            if let Some(list) = self.workspace.sessions.get_mut(project) {
-                list.pop();
-            }
-            return Err(e);
-        }
-        Ok(())
-    }
-
-    /// Resume `new` in the place of `old`, the session its location has (feature 776, FR-007,
-    /// research R7). `new` takes `old`'s main role. The caller has stopped `old`'s processes.
-    ///
-    /// In order: `new` is pushed and persisted (a failed write takes the push back and leaves
-    /// `old` listed); only then `old` is archived, with its durable provider marker last. If that
-    /// second write fails both stay listed and the failure is logged. `new`'s id must not be in
-    /// the catalog already.
-    pub fn replace_session(
-        &mut self,
-        project: &Path,
-        old: SessionId,
-        new: Session,
-    ) -> io::Result<AttachOutcome> {
-        if self.workspace.unreadable_projects.contains(project) {
-            return Ok(AttachOutcome::Refused(RefuseReason::IoFailed));
-        }
-        let Some(location) = self
-            .workspace
-            .sessions
-            .get(project)
-            .and_then(|list| list.iter().find(|s| s.id == old && !s.archived))
-            .map(|s| s.location.clone())
-        else {
-            return Ok(AttachOutcome::Refused(RefuseReason::Unavailable));
-        };
-        let was_main = self.workspace.sessions.get(project).is_some_and(|list| {
-            micold_core::sessions::occupancy::main_session(list, &location) == Some(old)
-        });
-        let mut new = new;
-        new.location = location;
-        let list = self
-            .workspace
-            .sessions
-            .entry(project.to_path_buf())
-            .or_default();
-        new.main = was_main;
-        list.push(new);
-        if let Err(e) = self.persist() {
-            if let Some(list) = self.workspace.sessions.get_mut(project) {
-                list.pop();
-            }
-            return Err(e);
-        }
-        // The new record is durable: now the old one goes.
-        let archived = self
-            .workspace
-            .sessions
-            .get_mut(project)
-            .and_then(|list| list.iter_mut().find(|s| s.id == old))
-            .map(|s| {
-                let before = s.archived;
-                s.archive();
-                s.main = false;
-                before
-            });
-        if let Err(err) = self.persist() {
-            tracing::warn!(session = %old.0, %err, "could not archive the replaced session; both stay listed");
-            if let Some(archived) = archived {
-                if let Some(s) = self
-                    .workspace
-                    .sessions
-                    .get_mut(project)
-                    .and_then(|list| list.iter_mut().find(|s| s.id == old))
-                {
-                    // Its process is stopped either way, so it reads idle, not running.
-                    s.archived = archived;
-                    // The old one stays listed as a helper: the new one is the main session.
-                }
-            }
-            return Ok(AttachOutcome::Attached);
-        }
-        if let Some(s) = self
-            .workspace
-            .sessions
-            .get(project)
-            .and_then(|list| list.iter().find(|s| s.id == old))
-        {
-            mark_archived_durable(project, s);
-        }
-        Ok(AttachOutcome::Attached)
-    }
-
     /// The worktrees `project` shows from outside the directory the app creates its own in
     /// (016 BUG-002, FR-030). Empty for a project that has included none, which is most of them.
     pub fn included_worktrees(&self, project: &Path) -> Vec<PathBuf> {
@@ -1628,110 +1252,6 @@ impl Catalog {
             .get(project)
             .cloned()
             .unwrap_or_default()
-    }
-
-    /// Start showing `path` among `project`'s worktrees, persisting it (016 BUG-002, FR-027).
-    ///
-    /// Idempotent: including what is already included writes nothing. Records a location and
-    /// nothing else — no git command runs here, and nothing on disk is touched (FR-028).
-    pub fn include_worktree(&mut self, project: &Path, path: &Path) -> io::Result<()> {
-        let entry = self
-            .workspace
-            .included_worktrees
-            .entry(project.to_path_buf())
-            .or_default();
-        if entry.iter().any(|p| p == path) {
-            return Ok(());
-        }
-        entry.push(path.to_path_buf());
-        self.persist()
-    }
-
-    /// Stop showing `path` (016 BUG-002, FR-030). Idempotent, and equally non-destructive: the
-    /// worktree stays exactly where it is, registered with git exactly as it was.
-    pub fn exclude_worktree(&mut self, project: &Path, path: &Path) -> io::Result<()> {
-        let Some(entry) = self.workspace.included_worktrees.get_mut(project) else {
-            return Ok(());
-        };
-        let before = entry.len();
-        entry.retain(|p| p != path);
-        if entry.len() == before {
-            return Ok(());
-        }
-        if entry.is_empty() {
-            self.workspace.included_worktrees.remove(project);
-        }
-        self.persist()
-    }
-
-    /// Remember which session `project` is currently showing, persisting it (feature 025, FR-001).
-    ///
-    /// Returns whether anything was written. A report naming the session already remembered is not
-    /// a change and writes nothing: attach re-sends the current id and a session start may name the
-    /// session already in front of the user, so writing unconditionally would rewrite a file
-    /// holding every one of that project's session records on every reconnect (FR-001a).
-    ///
-    /// The daemon does this because it is the store's single writer. The client holds the same
-    /// value in memory for its own run and never saves it — `store.rs` has no locking, so a
-    /// client-side write would clobber whatever the daemon had written since the client loaded.
-    ///
-    /// Note what has no method here: *forgetting*. A project's memory is replaced by another
-    /// session becoming current and by nothing else — not by the session it names being closed, nor
-    /// by the client reporting no session at all. The pointer goes to nothing for reasons the user
-    /// never took, and erasing the memory on those would silently cost them the place they would
-    /// have returned to. A memory naming a session that can no longer be shown is harmless, because
-    /// restoring already declines it (feature 008 FR-003a, feature 025 FR-005a).
-    pub fn remember_foreground(&mut self, project: &Path, session: SessionId) -> io::Result<bool> {
-        if self.workspace.foreground_by_project.get(project) == Some(&session) {
-            return Ok(false);
-        }
-        self.workspace
-            .foreground_by_project
-            .insert(project.to_path_buf(), session);
-        self.persist()?;
-        Ok(true)
-    }
-
-    /// Store `project`'s pane layout, or clear it with `None`, persisting (feature 484, FR-013).
-    ///
-    /// Returns whether anything was written. A layout this build cannot honour (the checks of
-    /// `PaneLayout::from_json`) or one for a project the catalog does not know is rejected with
-    /// `InvalidData` and the stored layout is kept: the client sends what it holds, and a bad
-    /// message must not cost the user the layout that was working. A layout equal to the stored one
-    /// writes nothing, because the client re-sends on every change and a reconnect resends its
-    /// current layout.
-    pub fn set_pane_layout(&mut self, project: &Path, layout: Option<&str>) -> io::Result<bool> {
-        if !self.workspace.projects.iter().any(|p| p.path == project) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "pane layout for an unknown project",
-            ));
-        }
-        let parsed = match layout {
-            None => None,
-            Some(json) => Some(
-                micold_core::sessions::pane_layout::PaneLayout::from_json(json).ok_or_else(
-                    || io::Error::new(io::ErrorKind::InvalidData, "unusable pane layout"),
-                )?,
-            ),
-        };
-        if self.workspace.pane_layouts.get(project) == parsed.as_ref() {
-            return Ok(false);
-        }
-        let previous = match parsed {
-            Some(l) => self.workspace.pane_layouts.insert(project.to_path_buf(), l),
-            None => self.workspace.pane_layouts.remove(project),
-        };
-        if let Err(err) = self.persist() {
-            // Keep memory and disk the same, so the client's retry of this layout is not taken
-            // for a repeat.
-            match previous {
-                Some(l) => self.workspace.pane_layouts.insert(project.to_path_buf(), l),
-                None => self.workspace.pane_layouts.remove(project),
-            };
-            return Err(err);
-        }
-        Ok(true)
     }
 
     /// Record `name` as the durable label of the session `id` names, persisting (feature 029,
@@ -1787,16 +1307,6 @@ impl Catalog {
         self.workspace
             .find_session(id)
             .map(|(_project, session)| session.attention_seq)
-    }
-
-    /// Every session's attention sequence now (feature 039, W4.2).
-    pub fn attention_seqs(&self) -> Vec<(SessionId, u64)> {
-        self.workspace
-            .sessions
-            .values()
-            .flatten()
-            .map(|session| (session.id, session.attention_seq))
-            .collect()
     }
 
     /// Count one attention event for session `id` (feature 039, FR-001), in memory only. Returns
@@ -2256,23 +1766,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Make an already-known project the active one and persist it as `last_active` (FR-010, 002
-    /// BUG-003). `Ok(false)` — nothing changed, nothing written — for a path that is not a known
-    /// project or whose folder is gone: availability is rescanned first, so the catalog never comes
-    /// to name as last active a project the next launch could not open (FR-023).
-    pub fn activate_project(
-        &mut self,
-        path: &Path,
-        scanner: &dyn FolderScanner,
-    ) -> io::Result<bool> {
-        self.workspace.refresh_availability(scanner);
-        if !self.workspace.activate(path) {
-            return Ok(false);
-        }
-        self.persist()?;
-        Ok(true)
-    }
-
     /// Forget a known project entirely, returning its session ids (so the caller stops any live
     /// processes) and persisting (T053, feature 014 FR-003). Unlike a worktree/session *delete*, a
     /// forgotten project is dropped, not archived — re-adding it is a fresh open, so there is no
@@ -2295,10 +1788,6 @@ impl Catalog {
             if let Err(err) = store.store.remove_reviews(path) {
                 tracing::warn!(project = %path.display(), %err, "failed to remove the review comments");
             }
-            // Feature 483 (W5): its run groups go with it.
-            if let Err(err) = store.store.remove_runs(path) {
-                tracing::warn!(project = %path.display(), %err, "failed to remove the run groups");
-            }
             // Feature 1786: its sidebar layout (user groups) goes with it.
             if let Err(err) = store.store.remove_layout(path) {
                 tracing::warn!(project = %path.display(), %err, "failed to remove the sidebar layout");
@@ -2311,15 +1800,6 @@ impl Catalog {
             }
         }
         Ok(ids)
-    }
-
-    /// Rename a project's display name (validated by the caller), persisting (T053). Path lookup is
-    /// canonicalized inside `Workspace::rename`; an unknown path is a silent no-op there.
-    pub fn rename_project(&mut self, path: &Path, name: &str) -> io::Result<()> {
-        // The handler already mapped an invalid name to InvalidInput, so the re-validation inside
-        // `rename` cannot fail here — only persistence can.
-        let _ = self.workspace.rename(path, name);
-        self.persist()
     }
 
     /// **Archive** a session by id (durable anti-resurrection marker, `Session::archive`) and
@@ -2370,43 +1850,6 @@ impl Catalog {
         }
     }
 
-    /// Make `id` the main session of its location, clearing the marker on the location's other
-    /// sessions, in one persisted write (FR-021). A no-op (nothing written) for an unknown,
-    /// archived or already-main id. Returns whether the catalog changed.
-    pub fn set_main(&mut self, id: SessionId) -> io::Result<bool> {
-        let (project, location) = match self.workspace.find_session(id) {
-            Some((project, s)) if !s.archived => (project.to_path_buf(), s.location.clone()),
-            _ => return Ok(false),
-        };
-        let project_key = project.clone();
-        let list = self.workspace.sessions.entry(project).or_default();
-        // Already main: nothing to write. A catalog without the marker derives its main as the
-        // first un-archived session; choosing that one stores the marker, so it is a write.
-        if target_marked(list, id) {
-            return Ok(false);
-        }
-        let before: Vec<(SessionId, bool)> = list
-            .iter()
-            .filter(|s| s.location == location)
-            .map(|s| (s.id, s.main))
-            .collect();
-        for s in list.iter_mut().filter(|s| s.location == location) {
-            s.main = s.id == id;
-        }
-        if let Err(err) = self.persist() {
-            // Roll back, so memory, disk and the clients' view stay one thing.
-            if let Some(list) = self.workspace.sessions.get_mut(&project_key) {
-                for s in list.iter_mut() {
-                    if let Some((_, was)) = before.iter().find(|(i, _)| *i == s.id) {
-                        s.main = *was;
-                    }
-                }
-            }
-            return Err(err);
-        }
-        Ok(true)
-    }
-
     /// The worktree directory `session` runs in, or `None` for an unknown session or one that runs
     /// in its project's root (feature 487: that is where its pasted images are kept).
     pub fn session_worktree_dir(&self, session: SessionId) -> Option<PathBuf> {
@@ -2429,66 +1872,6 @@ impl Catalog {
         dirs.sort();
         dirs.dedup();
         dirs
-    }
-
-    /// The non-archived, unnamed sessions of `project` as `(id, cwd)` pairs — the candidates for empty-session
-    /// pruning (T056). Already-archived sessions are skipped (never revived or re-counted — the
-    /// anti-resurrection invariant, main `93a0a08`). The caller checks each cwd for a recorded AI-CLI
-    /// conversation off the state lock, then archives the ones with none via `archive_session_ids`.
-    ///
-    /// A `Named` session is never a candidate (feature 029, FR-008): it had a conversation, so it is
-    /// not empty, and the AI CLI deleting its transcript must not take the row and its name off the
-    /// list.
-    ///
-    /// Nor is a `Derived` one (feature 032, data-model invariant 4): a label is derived from a turn
-    /// the user typed, so that session had a conversation too. This filter stays `Pending`-only
-    /// while the recovery passes widened to "not `Named`" (C6.2) — the two ask different questions:
-    /// recovery asks whether a better name may exist, pruning asks whether anything was ever said.
-    ///
-    /// A `Named`/`Derived` session whose conversation is found gone (store readable, no record) is
-    /// removed by the separate startup pass `DaemonState::remove_gone_sessions_at_startup`
-    /// (026 FR-008a, BUG-1852), not by pruning: the filter stays `Pending`-only.
-    pub fn prunable_session_cwds(&self, project: &Path) -> Vec<(SessionId, PathBuf, AiCli)> {
-        self.workspace
-            .sessions
-            .get(project)
-            .map(|list| {
-                list.iter()
-                    .filter(|s| !s.archived && matches!(s.label, SessionLabel::Pending))
-                    // Each candidate carries its own provider (feature 026): the caller decides
-                    // whether to *archive* it, and one hoisted provider judging a mixed set is how
-                    // every session of the other CLI comes to look empty.
-                    .map(|s| (s.id, s.location.cwd(project), s.provider))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// **Archive** (mark, not delete) the given session ids and persist once (T056). Ids not found or
-    /// already archived are skipped. Returns the ids actually newly archived — so a no-op prune never
-    /// triggers a write. Marking (not deleting) composes with the anti-resurrection invariant: the
-    /// tombstone stays, so reconciliation can't bring a pruned session back.
-    pub fn archive_session_ids(&mut self, ids: &[SessionId]) -> io::Result<Vec<SessionId>> {
-        let mut archived = Vec::new();
-        let mut touched: Vec<PathBuf> = Vec::new();
-        for &id in ids {
-            if let Some((project, session)) = self.workspace.find_session_mut(id) {
-                if !session.archived {
-                    session.archive();
-                    mark_archived_durable(&project, session);
-                    archived.push(id);
-                    touched.push(project);
-                }
-            }
-        }
-        for project in touched {
-            self.promote_after_archive(&project, &archived);
-        }
-        if !archived.is_empty() {
-            self.persist()?;
-            self.queue_removed_children(&archived);
-        }
-        Ok(archived)
     }
 
     /// Apply the restart supervision policy to a session whose child exited (US4, FR-005), mutating
@@ -3034,11 +2417,6 @@ impl PendingWrite {
     }
 }
 
-/// Whether `id`'s record carries the stored marker (a derived main of an older catalog does not).
-fn target_marked(list: &[Session], id: SessionId) -> bool {
-    list.iter().any(|s| s.id == id && s.main)
-}
-
 /// Mark `session` main when no un-archived session of its location is listed yet (FR-020): the
 /// first session of a location, by creation, attach or adoption, is its main.
 fn claim_main_if_free(list: &[Session], session: &mut Session) {
@@ -3229,153 +2607,6 @@ mod summary_tests {
 }
 
 #[cfg(test)]
-mod notify_tests {
-    //! Feature 613, T002: the effective switch per kind, and the service write keeping the kinds.
-
-    use super::*;
-    use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-    use micold_core::workspaces::store::JsonFileStore;
-
-    fn catalog_with(settings: Settings) -> (tempfile::TempDir, Catalog) {
-        let dir = tempfile::tempdir().unwrap();
-        let settings_path = dir.path().join("settings.json");
-        JsonFileSettingsStore::at(settings_path.clone())
-            .save(&settings)
-            .unwrap();
-        let catalog = Catalog::load(
-            Box::new(JsonFileStore::at(dir.path().join("catalog.json"))),
-            Box::new(JsonFileSettingsStore::at(settings_path)),
-        );
-        (dir, catalog)
-    }
-
-    /// Data-model "Effective switch": off for every kind while the master switch is off.
-    #[test]
-    fn notify_is_off_for_every_kind_while_the_master_switch_is_off() {
-        let (_dir, catalog) = catalog_with(Settings {
-            desktop_notifications: false,
-            ..Settings::default()
-        });
-        for kind in NotificationKind::ALL {
-            assert!(!catalog.notify(kind), "{kind:?}");
-        }
-    }
-
-    /// Data-model "Effective switch": with the master switch on, each kind follows its own switch.
-    #[test]
-    fn notify_follows_each_kind_while_the_master_switch_is_on() {
-        let mut kinds = NotificationKinds::default();
-        kinds.set(NotificationKind::NeedsPermission, false);
-        kinds.set(NotificationKind::TurnFinished, true);
-        let (_dir, catalog) = catalog_with(Settings {
-            desktop_notifications: true,
-            notification_kinds: kinds,
-            ..Settings::default()
-        });
-        assert_eq!(catalog.notification_kinds(), kinds);
-        for kind in NotificationKind::ALL {
-            assert_eq!(catalog.notify(kind), kinds.is_on(kind), "{kind:?}");
-        }
-    }
-
-    /// The service's own settings write carries the kinds into the file it writes.
-    #[test]
-    fn the_service_write_keeps_the_notification_kinds() {
-        let mut kinds = NotificationKinds::default();
-        kinds.set(NotificationKind::SessionError, false);
-        kinds.set(NotificationKind::TurnFinished, true);
-        let (dir, mut catalog) = catalog_with(Settings {
-            notification_kinds: kinds,
-            ..Settings::default()
-        });
-        catalog.set_desktop_notifications(false).unwrap();
-        let on_disk = JsonFileSettingsStore::at(dir.path().join("settings.json"))
-            .load()
-            .settings;
-        assert!(!on_disk.desktop_notifications);
-        assert_eq!(on_disk.notification_kinds, kinds);
-    }
-
-    fn stored(dir: &tempfile::TempDir) -> Settings {
-        JsonFileSettingsStore::at(dir.path().join("settings.json"))
-            .load()
-            .settings
-    }
-
-    /// T038: the kinds are stored whole, in memory and in the file.
-    #[test]
-    fn set_notification_kinds_stores_and_persists_them() {
-        let (dir, mut catalog) = catalog_with(Settings::default());
-        let mut kinds = NotificationKinds::default();
-        kinds.set(NotificationKind::LongTaskFinished, false);
-        kinds.set(NotificationKind::TurnFinished, true);
-        catalog.set_notification_kinds(kinds).unwrap();
-        assert_eq!(catalog.notification_kinds(), kinds);
-        assert_eq!(catalog.settings_wire().notification_kinds, kinds);
-        assert_eq!(stored(&dir).notification_kinds, kinds);
-    }
-
-    /// T056: the service clamps the threshold into 10–3600 s (FR-026) and reads it as a duration.
-    #[test]
-    fn set_long_task_threshold_clamps_and_stores_the_value() {
-        let (_dir, mut catalog) = catalog_with(Settings::default());
-        for (given, kept) in [(5, 10), (99999, 3600), (120, 120)] {
-            catalog.set_long_task_threshold(given).unwrap();
-            assert_eq!(
-                catalog.long_task_threshold(),
-                std::time::Duration::from_secs(kept),
-                "set_long_task_threshold({given})"
-            );
-            assert_eq!(catalog.settings_wire().long_task_threshold_secs, kept);
-        }
-    }
-
-    /// T056: the service's settings write carries the threshold into the file, from its own
-    /// setter and from an unrelated one.
-    #[test]
-    fn the_service_write_keeps_the_long_task_threshold() {
-        let (dir, mut catalog) = catalog_with(Settings::default());
-        catalog.set_long_task_threshold(45).unwrap();
-        assert_eq!(stored(&dir).long_task_threshold_secs, 45);
-
-        let (dir, mut catalog) = catalog_with(Settings {
-            long_task_threshold_secs: 300,
-            ..Settings::default()
-        });
-        catalog.set_desktop_notifications(false).unwrap();
-        assert_eq!(stored(&dir).long_task_threshold_secs, 300);
-    }
-
-    /// Feature 1289, A14 (contract C3): a service-settings write keeps a project's setup command
-    /// already in `settings.json`, which the client wrote and this daemon never copies.
-    #[test]
-    fn the_service_write_keeps_a_setup_command() {
-        let command =
-            micold_core::workspaces::setup::SetupCommand::parse("mise trust && mise install")
-                .unwrap();
-        let (dir, mut catalog) = catalog_with(Settings::default());
-        let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
-        store
-            .update(&mut |on_disk| {
-                on_disk
-                    .setup_commands
-                    .insert("/home/me/src/app".to_owned(), command.clone());
-            })
-            .unwrap();
-
-        catalog.set_desktop_notifications(false).unwrap();
-
-        let on_disk = stored(&dir);
-        assert!(!on_disk.desktop_notifications, "the service write happened");
-        assert_eq!(
-            on_disk.setup_commands.get("/home/me/src/app"),
-            Some(&command),
-            "the client's setup command survives the daemon's write"
-        );
-    }
-}
-
-#[cfg(test)]
 mod jira_tests {
     //! Feature 533, T008: the service holds the Jira switch and merges one connection change into
     //! the map on disk; it never copies a boot-time snapshot of the map over another writer's.
@@ -3420,7 +2651,7 @@ mod jira_tests {
         first
             .set_jira_connection(&upsert("/work/a", "ABC"))
             .unwrap();
-        second.set_desktop_notifications(false).unwrap();
+        second.set_save_terminal_history(false).unwrap();
 
         assert!(stored(&dir).jira_connections.contains_key("/work/a"));
     }
