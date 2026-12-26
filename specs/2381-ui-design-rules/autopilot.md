@@ -94,3 +94,5 @@ terminal URL), dialog screenshots before and after. Firefox, WebKit and the Rust
 - User decisions: 1B (full-width section cards, groups in columns, short sections side by side, index as tabs at every
   width, no 960 px limit); `ChoiceGroup` selected uses `primaryContainer`; headings per R-CARD-1, groups are blocks with a
   top divider and a `titleSmall` heading.
+- Part 3 (progress): lint and typecheck of the WIP are clean, no suppression left for this area. Scratch: `/tmp/m56` (logs, before/after
+  screenshots). Left: Jest, Chromium e2e, screenshots, `ui-review`, review A and B, docs (T059), ticks, PR.
