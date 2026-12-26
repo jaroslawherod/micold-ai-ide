@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Round 2 of reviews A and B of M5 (sonnet) on the fix diff from the round-1 snapshot, then M6 (T044-T048)."
+next_step: "M6 (T044-T048): dispatch an autopilot-unit on opus, then reviews A (opus) and B (sonnet). See handover."
 prs:
   - pr: 2997
     purpose: Design
@@ -818,6 +818,18 @@ reviews:
     snapshot: "3b14a86d913c838e7a2ce9937de1b37eef277f03:e510807e04aadce2bb6024cc1729bc4930398d8f"
     head: d5469c6a1032579680e60fe4f05f88bd1e44f1b7
     verdict: "CHANGES: 1 MAJOR (B1 behaviours without a red) 2 MINOR (B2 T071, B3 drift), all fixed; round 2 on the fix diff"
+  - review: Review A M5
+    round: 2
+    scope: M5
+    snapshot: "6ca2441870e5bbb1e38d3fef9587c66767c74b2b:34e4baf5f28fe50faadeebf83baee6ae471a5608"
+    head: 34e4baf5f28fe50faadeebf83baee6ae471a5608
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR (lock order of end against a project deletion), fixed, 35 worker_tuning tests green"
+  - review: Review B M5
+    round: 2
+    scope: M5
+    snapshot: "6ca2441870e5bbb1e38d3fef9587c66767c74b2b:34e4baf5f28fe50faadeebf83baee6ae471a5608"
+    head: 34e4baf5f28fe50faadeebf83baee6ae471a5608
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR (lock order of end against a project deletion), fixed, 35 worker_tuning tests green"
 declined: []
 tokens:
   - phase: M1
@@ -1195,7 +1207,7 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M4, and M5 but for its reviews. Round 1 of both reviews of M5 is fixed. Next: round 2 of them, then M6-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
+handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M5 with their reviews. Next: M6-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
 followups:
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
