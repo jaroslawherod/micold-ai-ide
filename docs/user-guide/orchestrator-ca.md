@@ -2,7 +2,7 @@
 
 An orchestrator started with `--enroll-listen` runs its own certificate authority (CA). It signs the
 short-lived certificates enrolled daemons prove who they are with (see
-[Enrolling a daemon with a token](remote-daemons.md#enrolling-a-daemon-with-a-token)). Every daemon
+[Enrolling a daemon with a token](enrolling-daemons.md#enrolling-a-daemon-with-a-token)). Every daemon
 pins this CA, so the CA key is the one file whose loss strands them all.
 
 ## Where it is

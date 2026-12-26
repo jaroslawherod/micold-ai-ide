@@ -81,8 +81,6 @@ crates/micold-core/src/access/worker_access*|core
 crates/micold-core/src/trackers/github*|core
 crates/micold-core/src/platform/tokens/*|core
 crates/micold-core/src/fleet/daemon_instance/*|provisioning
-crates/micold-core/src/fleet/provision/*|provisioning
-crates/micold-core/src/fleet/kube/*|provisioning
 crates/micold-orchestrator/src/fleet/listener/*|provisioning
 crates/micold-orchestrator/src/fleet/provisioning/*|provisioning
 crates/micold-orchestrator/src/coordination/coordinator_pods.rs|provisioning
@@ -103,7 +101,7 @@ crates/micold-daemon/src/access/git_*|core
 crates/micold-daemon/src/access/task_tokens.rs|core
 crates/micold-daemon/src/fleet/stateless.rs|core
 crates/micold-daemon/src/sessions/session_records.rs|core
-crates/micold-core/src/fleet/sandbox/*|sandbox
+crates/micold-core/src/fleet/basic_image.rs|sandbox
 crates/micold-core/tests/sandbox_real*|sandbox
 packaging/sandbox/*|sandbox
 packaging/basic/*|sandbox

@@ -4,7 +4,7 @@
 # Prints the first 16 hex of a sha256 over every file's name (relative to the directory) and
 # contents, in `LC_ALL=C` name order, so the value depends on the files alone. It is the tag
 # `.github/workflows/basic-image.yml` publishes the basic image under, and the value pinned as
-# `BASIC_IMAGE_CONTENT_HASH` in `crates/micold-core/src/fleet/sandbox/basic_image.rs`.
+# `BASIC_IMAGE_CONTENT_HASH` in `crates/micold-core/src/fleet/basic_image.rs`.
 #
 #   scripts/basic-image-hash.sh           print the hash of the tree
 #   scripts/basic-image-hash.sh --check   print CURRENT when the pin matches the tree, else
@@ -17,7 +17,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="${MICOLD_BASIC_DIR:-$ROOT/packaging/basic}"
-PIN_FILE="${MICOLD_BASIC_PIN_FILE:-$ROOT/crates/micold-core/src/fleet/sandbox/basic_image.rs}"
+PIN_FILE="${MICOLD_BASIC_PIN_FILE:-$ROOT/crates/micold-core/src/fleet/basic_image.rs}"
 
 if [ ! -d "$DIR" ]; then
   echo "basic-image-hash: no directory $DIR" >&2

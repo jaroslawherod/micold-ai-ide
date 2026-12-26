@@ -19,7 +19,7 @@
 
 use std::process::Command;
 
-use micold_core::fleet::sandbox::basic_image::DEV_BASIC_IMAGE;
+use micold_core::fleet::basic_image::DEV_BASIC_IMAGE;
 
 /// What must not be in the image: the daemon and every AI CLI the application offers.
 /// `gemini` is not offered today; it is listed because the spec names it.

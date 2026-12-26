@@ -12,7 +12,7 @@ name: basic image
 #   push to main touching packaging/basic   build, push, and print the `BASIC_IMAGE` pin in the
 #   workflow_dispatch                        run's summary (unless `<hash>` exists already)
 #
-# The pin itself lands in a follow-up PR (`BASIC_IMAGE` in crates/micold-core/src/fleet/sandbox/basic_image.rs),
+# The pin itself lands in a follow-up PR (`BASIC_IMAGE` in crates/micold-core/src/fleet/basic_image.rs),
 # because the digest exists only once this has run on main.
 
 on:
@@ -65,7 +65,7 @@ jobs:
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
           echo "content hash: $hash ($check)"
           if [ "$check" != "CURRENT" ]; then
-            echo "::error::BASIC_IMAGE_CONTENT_HASH in crates/micold-core/src/fleet/sandbox/basic_image.rs is not the tree's hash: $check" >&2
+            echo "::error::BASIC_IMAGE_CONTENT_HASH in crates/micold-core/src/fleet/basic_image.rs is not the tree's hash: $check" >&2
             exit 1
           fi
       # Publishing is for main only: a tag is immutable, so a manual run on an unmerged branch
@@ -195,7 +195,7 @@ jobs:
           {
             echo "## Basic image published"
             echo
-            echo "Pin it in \`crates/micold-core/src/fleet/sandbox/basic_image.rs\`:"
+            echo "Pin it in \`crates/micold-core/src/fleet/basic_image.rs\`:"
             echo
             echo '```rust'
             echo "pub const BASIC_IMAGE: &str = \"$ref@$digest\";"

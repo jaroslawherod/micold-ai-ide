@@ -37,9 +37,8 @@ when you come back.
   focus-gated key routing, resize, scrollback, and copy/paste.
 - Sessions run in a background **session service**, so they survive closing — or crashing — the
   client, and reattach instantly when it comes back.
-- That service can run **in a container** instead of directly on your computer: it then sees only
-  the projects you registered and the credentials you allowed, under limits you set. See
-  [Running the session service in a container](docs/user-guide/sandboxed-daemon.md).
+- That service runs in your **Kubernetes cluster**. See
+  [Running the session service in a Kubernetes cluster](docs/user-guide/kubernetes-daemons.md).
 
 ## Download
 
@@ -70,7 +69,7 @@ The sources are here, and are what a pull request edits — the site is built fr
 other way round: [`docs/README.md`](docs/README.md), including
 [installing](docs/install.md),
 [the session service](docs/daemon.md) and
-[running it in a container](docs/user-guide/sandboxed-daemon.md).
+[running it in a cluster](docs/user-guide/kubernetes-daemons.md).
 How the site is built and published: [`docs/development/docs-site.md`](docs/development/docs-site.md).
 Changes: [`CHANGELOG.md`](CHANGELOG.md)
 (maintained by release-please and embedded in the app).
