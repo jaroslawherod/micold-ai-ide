@@ -96,11 +96,11 @@ The write that is under way (R8), of a confirmation or a revert: `project`, `set
 
 ## Checks of a proposal (pure, `micold-core/src/coordination/worker_tuning.rs`), in order
 
-1. The project is in the coordinator's selection; the orchestrator makes worker pods here.
+1. The project is registered and in the coordinator's selection, and the coordinator is not being removed (all three read again in the transaction that stores the proposal, under the lock of the board, which a deletion takes too); the orchestrator makes worker pods here.
 2. The setting can be changed (FR-025) and is supported by this delivery.
-3. Form of the value: quantity, model and effort known to the CLI, size, total size, name; no credential, no reserved variable, no permission rule (FR-020 to FR-024, FR-039).
+3. Form of the value: quantity, a model of `MODEL_SHORTCUTS` (`sonnet`, `opus`, `haiku`: what every picker of a worker's model offers; the orchestrator has no list of what a worker's CLI reports), an effort level, size, total size, name; no credential, no reserved variable, no permission rule (FR-020 to FR-024, FR-039).
 4. It differs from the value in force.
 5. Memory and CPU: not below the smallest limit, at most double the value in force; above the largest: marked (FR-018).
 6. Same value, reason and evidence as the coordinator's own open one: answered with that one (FR-011).
-7. After a decline, for the same value, or for memory and CPU a value in the same direction: newer evidence or `user_asked` (FR-012). Another value passes. For settings other than memory and CPU, evidence is any failure record.
+7. After a decline, for the same value, or for memory and CPU a value in the same direction: newer evidence or `user_asked` (FR-012); for a raise the newer record is itself one that rule 8 takes. Another value passes. For settings other than memory and CPU, evidence is any failure record.
 8. A raise: evidence under the value in force (FR-013) or `user_asked` (FR-014).

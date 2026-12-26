@@ -29,7 +29,7 @@ use micold_orchestrator::coordination::worker_pods_store::{
     Cluster, Inserted, PodWrite, SqlWorkerPodStore,
 };
 use micold_orchestrator::platform::store::StoreHandle;
-use micold_orchestrator::workspaces::projects_store::{RowDelete, SqlProjectStore};
+use micold_orchestrator::workspaces::projects_store::{Reconcile, RowDelete, SqlProjectStore};
 
 use crate::store_support::dialect_handles;
 
@@ -848,12 +848,61 @@ mod proposals {
     use micold_core::coordination::worker_settings_view::Setting;
     use micold_core::coordination::worker_tuning::proposal::{Draft, Proposal, ProposalState};
     use micold_orchestrator::coordination::worker_proposals_store::{
-        standing, End, SqlWorkerProposalStore, With,
+        standing, Barred, End, SqlWorkerProposalStore, With,
     };
 
     use super::*;
 
+    /// [`super::each`], with the project in the coordinator's selection.
+    fn each(check: impl Fn(&Rig)) {
+        super::each(|rig| {
+            rig.selects(&[PROJECT]);
+            check(rig);
+        });
+    }
+
     impl Rig {
+        fn selects(&self, projects: &[&str]) {
+            let all = projects.iter().map(|project| (*project).to_owned());
+            SqlCoordinatorStore::new(Arc::clone(&self.db), TenantId::default())
+                .set_projects(&CoordinatorId::new(&self.coordinator), all.collect())
+                .unwrap();
+        }
+
+        fn run(&self, sql: &str) {
+            let done = self
+                .db
+                .block_on(async { sqlx::query(sql).execute(self.db.pool()).await });
+            done.unwrap().unwrap();
+        }
+
+        /// What `call` came to, when it began while a transaction with the lock of the board, which
+        /// had done the statements of `sql` already, was not committed.
+        fn during<T: Send>(&self, sql: &str, call: impl FnOnce() -> T + Send) -> T {
+            std::thread::scope(|scope| {
+                let (locked, begin) = std::sync::mpsc::channel();
+                let other = scope.spawn(move || {
+                    let done = self.db.block_on(async {
+                        let mut tx = self.db.pool().begin().await?;
+                        let lock = "INSERT INTO board_versions (tenant_id, version) \
+                                    VALUES ('default', 1) \
+                                    ON CONFLICT (tenant_id) DO UPDATE SET version = 2";
+                        for statement in std::iter::once(lock).chain(sql.split("; ")) {
+                            sqlx::query(statement).execute(&mut *tx).await?;
+                        }
+                        locked.send(()).unwrap();
+                        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                        tx.commit().await
+                    });
+                    done.unwrap().unwrap();
+                });
+                begin.recv().unwrap();
+                let came = call();
+                other.join().unwrap();
+                came
+            })
+        }
+
         fn proposals(&self) -> SqlWorkerProposalStore {
             SqlWorkerProposalStore::new(Arc::clone(&self.db), TenantId::default())
         }
@@ -904,7 +953,7 @@ mod proposals {
             let question = self.said(MessageKind::Question, &new.id);
             let stored = self
                 .proposals()
-                .propose(new, &question, &self.with(&new.id));
+                .propose(new, "web", &question, &self.with(&new.id));
             stored.unwrap().is_some()
         }
 
@@ -1098,12 +1147,136 @@ mod proposals {
             // One that goes by itself.
             rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
             assert!(rig.propose(&rig.proposal("p2", Setting::Memory, None)));
+            rig.selects(&[]);
             assert!(rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
             assert_eq!(rig.states(), []);
             assert_eq!(
                 question_status(&rig.question("p2")),
                 QuestionStatus::Dismissed
             );
+        });
+    }
+
+    /// FR-011: only for a project that is there, of a coordinator that has it and stays.
+    #[test]
+    fn nothing_is_proposed_for_a_project_or_a_coordinator_that_went() {
+        each(|rig| {
+            let store = rig.proposals();
+            let barred = || store.barred(&rig.coordinator, (PROJECT, "web")).unwrap();
+            let new = |id| rig.proposal(id, Setting::Memory, None);
+            assert_eq!(barred(), None);
+            assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            assert_eq!(barred(), Some(Barred::Unregistered), "still selected");
+            assert!(!rig.propose(&new("p1")));
+
+            rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+            rig.selects(&["github.com/acme/other"]);
+            assert_eq!(barred(), Some(Barred::NotSelected));
+            assert!(!rig.propose(&new("p1")));
+
+            rig.selects(&["web"]);
+            assert_eq!(barred(), None, "by its name");
+            for state in [PodState::Removing, PodState::Removed] {
+                rig.coordinator_is(state, Some("prov-c"));
+                assert_eq!(barred(), Some(Barred::Removed));
+                assert!(!rig.propose(&new("p1")));
+            }
+            assert_eq!((rig.states(), rig.audited()), (vec![], 0));
+            rig.coordinator_is(PodState::Running, Some("prov-c"));
+            assert!(rig.propose(&new("p1")));
+        });
+    }
+
+    /// The same when both happen at one moment, whichever is first.
+    #[test]
+    fn a_proposal_does_not_outlive_what_goes_at_the_same_moment() {
+        each(|rig| {
+            let new = |id| rig.proposal(id, Setting::Memory, None);
+            for gone in [
+                "DELETE FROM coordinator_projects",
+                "UPDATE coordinator_runtime SET state = 'removing'",
+                "DELETE FROM project_placements; DELETE FROM project_repositories; \
+                 DELETE FROM project_registry",
+            ] {
+                assert!(!rig.during(gone, || rig.propose(&new("p1"))), "{gone}");
+                rig.selects(&[PROJECT]);
+                rig.coordinator_is(PodState::Running, Some("prov-c"));
+                rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+            }
+
+            // A proposal that is being stored is seen by what ends it.
+            let being_stored = "UPDATE worker_proposals SET project = 'github.com/acme/web', \
+                                state = 'open'";
+            let store = rig.proposals();
+            let elsewhere = |id| {
+                assert!(rig.propose(&new(id)));
+                rig.run("UPDATE worker_proposals SET project = 'x', state = 'withdrawn'");
+            };
+            elsewhere("p1");
+            let open = rig.during(being_stored, || store.open_of(&rig.coordinator).unwrap());
+            assert_eq!(open.len(), 1);
+            rig.selects(&[]);
+            type Goes<'a> = (&'a str, Box<dyn Fn() + Send + Sync + 'a>);
+            let goes: [Goes<'_>; 5] = [
+                (
+                    "drop_placement",
+                    Box::new(|| {
+                        assert!(rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+                    }),
+                ),
+                (
+                    "drop_daemon",
+                    Box::new(|| {
+                        assert_eq!(rig.projects.drop_daemon("d1").unwrap(), 1);
+                    }),
+                ),
+                (
+                    "reconcile",
+                    Box::new(|| {
+                        rig.projects.reconcile("d1", &[], Reconcile::Full).unwrap();
+                    }),
+                ),
+                (
+                    "delete",
+                    Box::new(|| {
+                        rig.projects.delete(PROJECT).unwrap();
+                    }),
+                ),
+                (
+                    "prune",
+                    Box::new(|| {
+                        assert_eq!(rig.projects.prune_empty_unplaced().unwrap(), 1);
+                    }),
+                ),
+            ];
+            for (name, go) in &goes {
+                rig.run("UPDATE worker_proposals SET project = 'x', state = 'withdrawn'");
+                if ["delete", "prune"].contains(name) {
+                    rig.run("DELETE FROM project_placements");
+                }
+                rig.during(being_stored, go);
+                assert_eq!(rig.states(), [], "{name}");
+                rig.selects(&[PROJECT]);
+                rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+                elsewhere(name);
+                rig.selects(&[]);
+            }
+        });
+    }
+
+    /// FR-011: who answers one that was replaced twice is shown the last one.
+    #[test]
+    fn the_successor_is_the_last_of_the_chain() {
+        each(|rig| {
+            for (id, replaces) in [("p1", None), ("p2", Some("p1")), ("p3", Some("p2"))] {
+                assert!(rig.propose(&rig.proposal(id, Setting::Memory, replaces)));
+            }
+            for id in ["p1", "p2"] {
+                let last = rig.proposals().successor(id).unwrap();
+                assert_eq!(last.as_deref(), Some("p3"), "{id}");
+            }
+            assert_eq!(rig.proposals().successor("p3").unwrap(), None);
         });
     }
 }

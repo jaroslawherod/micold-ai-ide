@@ -503,16 +503,10 @@ impl SqlProjectStore {
         path: &str,
     ) -> Result<bool, StoreError> {
         self.db.run(async {
+            let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
-            let gone = drop_in(
-                &mut tx,
-                &self.tenant(),
-                identity,
-                daemon,
-                path,
-                &*self.holds,
-            )
-            .await?;
+            lock_deletion_in(&mut tx, &tenant).await?;
+            let gone = drop_in(&mut tx, &tenant, identity, daemon, path, &*self.holds).await?;
             tx.commit().await?;
             if gone {
                 self.gone.add(vec![identity.to_owned()]);
@@ -535,6 +529,9 @@ impl SqlProjectStore {
         self.db.run(async {
             let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
+            if mode == Reconcile::Full {
+                lock_deletion_in(&mut tx, &tenant).await?;
+            }
             for (identity, path) in listed {
                 ensure_in(&mut tx, &tenant, identity, daemon, path).await?;
             }
@@ -590,6 +587,7 @@ impl SqlProjectStore {
         self.db.run(async {
             let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
+            lock_deletion_in(&mut tx, &tenant).await?;
             let sql = format!(
                 "SELECT p.identity, p.daemon_id, p.path FROM project_placements p \
                  WHERE p.tenant_id = $1 AND ({stale})"
@@ -618,6 +616,7 @@ impl SqlProjectStore {
     pub fn prune_empty_unplaced(&self) -> Result<u64, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
+            lock_deletion_in(&mut tx, &self.tenant()).await?;
             let empty = sqlx::query(&format!(
                 "SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
                  AND {EMPTY} AND {UNPLACED}"
@@ -647,8 +646,7 @@ impl SqlProjectStore {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             let (tenant, identity) = (self.tenant(), identity.to_owned());
-            // The start of a worker reads the project under the same lock.
-            crate::coordination::board_store::lock_board_in(&mut tx, &tenant).await?;
+            lock_deletion_in(&mut tx, &tenant).await?;
             let found: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM project_registry WHERE tenant_id = $1 AND identity = $2",
             )
@@ -698,6 +696,12 @@ impl SqlProjectStore {
 /// A project's kept allowlist. A row that is not a list of names yields none (so no variable is
 /// passed on), and the project is named in the log, never the row's contents.
 type WriteTx = sqlx::Transaction<'static, sqlx::Any>;
+
+/// Takes, first in a transaction that can delete a project, the lock under which the start of a
+/// worker and a proposal for its workers read that there is one (#2915, #2996).
+async fn lock_deletion_in(tx: &mut WriteTx, tenant: &str) -> Result<(), sqlx::Error> {
+    crate::coordination::board_store::lock_board_in(tx, tenant).await
+}
 
 /// [`SqlProjectStore::ensure`] inside `tx`.
 async fn ensure_in(

@@ -1322,7 +1322,8 @@ const TOOLS: &[Tool] = &[
                 "project": {"type": "string", "minLength": 1},
                 "setting": {"type": "string", "minLength": 1},
                 "value": {"type": "string", "minLength": 1,
-                    "description": "A quantity like 8Gi or 500m, a model or an effort level."},
+                    "description": "A quantity like 8Gi or 500m, a model (sonnet, opus or haiku) or an \
+                        effort level."},
                 "remove": {"type": "boolean"},
                 "reason": {"type": "string", "minLength": 1,
                     "description": "Why, for the user; up to 2,000 characters."},

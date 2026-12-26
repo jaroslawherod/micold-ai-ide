@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Reviews A (opus) and B (sonnet) of M5, then M6 (T044-T048)."
+next_step: "Round 2 of reviews A and B of M5 (sonnet) on the fix diff from the round-1 snapshot, then M6 (T044-T048)."
 prs:
   - pr: 2997
     purpose: Design
@@ -254,7 +254,7 @@ tasks:
         result: "green: mcp_audit_log (13), mcp_binding_spawn (27), mcp_read_latency (1). The other suites of the crate are left to CI"
       - gate: orchestrator-tests
         status: run
-        result: "green: --lib (115 of the touched modules); --test orchestrator worker_, messages, coordinator, queue, projects, board, default_models, token, holds, store_migrations (593) on SQLite; worker_pod_store (20) on SQLite and PostgreSQL 16"
+        result: "green: --lib (115 of the touched modules); --test orchestrator worker_, messages, coordinator, queue, projects, board, default_models, token, holds, store_migrations (593) on SQLite; worker_pod_store (20) on SQLite and PostgreSQL 16. After the fixes of round 1: worker_, messages, coordinator, queue, projects, board, default_models, store_ (719) with PostgreSQL 16, --lib workspaces, coordination, trackers (160); core --lib (527) and --test main mcp, role_prompt (150); clippy and fmt of both crates"
       - gate: client
         status: run
         result: "green: typecheck of both packages, tests of @micold/protocol (475), after the types were generated anew. Nothing visible changed: the card of a proposal is M9"
@@ -550,7 +550,7 @@ decisions:
   - id: D48
     phase: milestones
     question: "Which evidence lifts a decline?"
-    answer: "For a raise, evidence that FR-013 takes for it and that is newer than the decline: another failure does not speak for more memory. For a size that is lowered, any newer record; for model and effort, any newer failure. Every decline of the setting counts, not only the last."
+    answer: "For a raise, one record that FR-013 takes for it, so under the value in force, and that is newer than the decline: another failure does not speak for more memory, nor does a newer one under another limit. For a size that is lowered, any newer record; for model and effort, any newer failure. Every decline of the setting counts, not only the last."
     by: agent-resolved
     evidence: "spec.md FR-012, FR-013; worker_tuning/proposal.rs speaks, declined_at"
   - id: D49
@@ -583,6 +583,24 @@ decisions:
     answer: "No. It goes with the project, and its question closes. Only confirmed changes keep a project (D27)."
     by: agent-resolved
     evidence: "projects_store.rs delete_row"
+  - id: D54
+    phase: milestones
+    question: "Which models can be proposed (FR-020, US4.3)?"
+    answer: "MODEL_SHORTCUTS: sonnet, opus and haiku, as the coordinator's worker default and the default of Settings have it. What a CLI reports is only in a session's transcript on its daemon and reaches no store of the orchestrator, so a full model id cannot be proposed; an administrator can still write one in the cluster, and it is in force. M7 (T053) checks with the same list."
+    by: agent-resolved
+    evidence: "tokens.rs set_default_model; core coordination/coordinator.rs listed; proposal.rs proposed; review A of M5, A4"
+  - id: D55
+    phase: milestones
+    question: "The tests of T037, T038, T040, T041 and T043 were written with or after their code, against the order of the tasks. What of it?"
+    answer: "A deviation from test-first, found by review B of M5 (B1). Made up for: every behaviour of them was broken on purpose, its test seen to fail and the code restored (cycle-log.md, cycle 22). M6 on writes the failing test first and logs its red before the code."
+    by: agent-resolved
+    evidence: "tdd/cycle-log.md cycles 19, 20 and 22"
+  - id: D56
+    phase: milestones
+    question: "What keeps a proposal from outliving its project, its selection or its coordinator?"
+    answer: "The lock of the board, as for the start of a worker: propose takes it and reads the registry, the selection and the coordinator's state in its transaction; every path that deletes a project takes it first; withdraw_lost lists the open proposals under it. A project that is gone is refused not_found, a coordinator that is being removed `removed`."
+    by: agent-resolved
+    evidence: "worker_proposals_store.rs barred_in, open_of; projects_store.rs lock_deletion_in; review A of M5, A2"
 reviews:
   - review: Spec review
     round: 1
@@ -1165,7 +1183,7 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M4, and M5 but for its reviews. Next: the reviews of M5, then M6-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
+handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M4, and M5 but for its reviews. Round 1 of both reviews of M5 is fixed. Next: round 2 of them, then M6-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
 followups:
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
@@ -1174,6 +1192,6 @@ followups:
   - "M6 writes worker_changes: the newest change of a setting is the last by `at`, then by id. Two changes of one setting within a second need a rising `at`, else the diagnostics can say `cluster` for a value of the runtime."
   - "M7 (T053, T054): once a start takes the project's model or effort, the diagnostics have to say `project` for it; until then they say `chosen_at_start` or `default` (D43)."
   - "M9: the user guide's agent-tools.md needs the two tools, `worker_failed` and, in its table of refusals, that `worker_queue` is also the refusal of a worker that calls them."
-  - "M6: ProposalAnswer has decline only; confirm, its outcomes and the option of worker_tuning/proposal.rs applied() (which writes a value with its change) are there to be used. A confirmation checks again with the copy of the evidence; answered_at of a confirmed proposal is not a decline. Its project must not be in GoneProjects (D27)."
+  - "M6: ProposalAnswer has decline only; confirm, its outcomes and the option of worker_tuning/proposal.rs applied() (which writes a value with its change) are there to be used. A confirmation checks again with the copy of the evidence; answered_at of a confirmed proposal is not a decline. Its project must not be in GoneProjects (D27). A confirmation has to take the lock of the board and look at `barred` as propose does (D56)."
   - "M8: ProposalAffects.restarts counts the workers whose last failure is a kill for want of memory under less than the new value; keep it equal to what the resize starts again."
   - "M9: until ProposalBody is there, the client shows a proposal as a question whose two options are refused use_the_proposal. A replaced or withdrawn one has the status dismissed and proposal.state says which."

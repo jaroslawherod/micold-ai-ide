@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use micold_core::access::audit::NewAuditEntry;
+use micold_core::coordination::coordinator_pod::PodState;
 use micold_core::coordination::message::{AnsweredBy, NewMessage, StoredMessage};
 use micold_core::coordination::worker_settings_view::Setting;
 use micold_core::coordination::worker_tuning::proposal::{Decline, Draft, Proposal, ProposalState};
@@ -42,6 +43,17 @@ pub enum End {
     },
     /// Its coordinator took it back, was removed, or lost the project.
     Withdrawn,
+}
+
+/// Why a coordinator can propose nothing for a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Barred {
+    /// The project has no registry row any more.
+    Unregistered,
+    /// The coordinator does not select it.
+    NotSelected,
+    /// The coordinator is removed, or is being removed.
+    Removed,
 }
 
 /// The proposals of one tenant.
@@ -92,17 +104,59 @@ impl SqlWorkerProposalStore {
         self.select("coordinator", coordinator)
     }
 
-    /// The id of the proposal that took the place of `id`.
-    pub fn successor(&self, id: &str) -> Result<Option<String>, StoreError> {
-        Ok(self.select("replaces", id)?.pop().map(|next| next.id))
+    /// The open proposals of `coordinator`, the oldest first, once every one that is being stored
+    /// is: what the caller changed before is seen by each that comes after.
+    pub fn open_of(&self, coordinator: &str) -> Result<Vec<Proposal>, StoreError> {
+        self.db.run(async {
+            let tenant = self.tenant();
+            let mut tx = self.db.begin_write().await?;
+            super::board_store::lock_board_in(&mut tx, &tenant).await?;
+            let rows = sqlx::query(&format!(
+                "SELECT {COLUMNS} FROM worker_proposals WHERE tenant_id = $1 AND coordinator = $2 \
+                 AND state = 'open' ORDER BY created_at, id"
+            ))
+            .bind(tenant)
+            .bind(coordinator.to_owned())
+            .fetch_all(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            rows.iter().map(decode).collect()
+        })
     }
 
-    /// Store the open proposal `new` and its `question` to the user, in the place of the open one
-    /// that it names in `replaces`: the messages of `with` that were stored. `None`, and nothing
-    /// stored, when another one is open, or that one is open no more: the caller judges again.
+    /// Why `coordinator` can propose nothing for the project of this identity and name; `None`
+    /// when it can.
+    pub fn barred(
+        &self,
+        coordinator: &str,
+        project: (&str, &str),
+    ) -> Result<Option<Barred>, StoreError> {
+        self.db.run(async {
+            let mut conn = self.db.pool().acquire().await?;
+            barred_in(&mut conn, &self.tenant(), coordinator, project).await
+        })
+    }
+
+    /// The id of the last proposal of those that took, one after the other, the place of `id`.
+    pub fn successor(&self, id: &str) -> Result<Option<String>, StoreError> {
+        let mut last = None;
+        while let Some(next) = self
+            .select("replaces", last.as_deref().unwrap_or(id))?
+            .pop()
+        {
+            last = Some(next.id);
+        }
+        Ok(last)
+    }
+
+    /// Store the open proposal `new` for the project `name` and its `question` to the user, in the
+    /// place of the open one that it names in `replaces`: the messages of `with` that were stored.
+    /// `None`, and nothing stored, when another one is open, that one is open no more, or it is
+    /// [`Self::barred`]: the caller judges again.
     pub fn propose(
         &self,
         new: &Proposal,
+        name: &str,
         question: &NewMessage,
         with: &With,
     ) -> Result<Option<Vec<StoredMessage>>, StoreError> {
@@ -110,6 +164,14 @@ impl SqlWorkerProposalStore {
         self.db.run(async {
             let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
+            // The project, the selection and the coordinator go before this lock or see what is
+            // stored here.
+            super::board_store::lock_board_in(&mut tx, &tenant).await?;
+            let project = (new.project.as_str(), name);
+            let barred = barred_in(&mut tx, &tenant, &new.coordinator, project).await?;
+            if barred.is_some() {
+                return Ok(None);
+            }
             if let Some(old) = &new.replaces {
                 if !end_in(&mut tx, &tenant, old, ProposalState::Replaced, None, now).await? {
                     return Ok(None);
@@ -195,6 +257,49 @@ impl SqlWorkerProposalStore {
             Ok(at.flatten())
         })
     }
+}
+
+/// [`SqlWorkerProposalStore::barred`] on `conn`.
+async fn barred_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    coordinator: &str,
+    (project, name): (&str, &str),
+) -> Result<Option<Barred>, sqlx::Error> {
+    let known: Option<i64> = sqlx::query_scalar(
+        "SELECT CAST(1 AS BIGINT) FROM project_registry WHERE tenant_id = $1 AND identity = $2",
+    )
+    .bind(tenant.to_owned())
+    .bind(project.to_owned())
+    .fetch_optional(&mut *conn)
+    .await?;
+    let state: Option<String> = sqlx::query_scalar(
+        "SELECT state FROM coordinator_runtime WHERE tenant_id = $1 AND coordinator_id = $2",
+    )
+    .bind(tenant.to_owned())
+    .bind(coordinator.to_owned())
+    .fetch_optional(&mut *conn)
+    .await?;
+    let selected: Vec<String> = sqlx::query_scalar(
+        "SELECT project FROM coordinator_projects WHERE tenant_id = $1 AND coordinator_id = $2",
+    )
+    .bind(tenant.to_owned())
+    .bind(coordinator.to_owned())
+    .fetch_all(conn)
+    .await?;
+    let state = state.as_deref().and_then(PodState::parse);
+    let selects = |entry: &String| super::coordinator_calls::names_project(project, name, entry);
+    Ok(
+        if matches!(state, Some(PodState::Removing | PodState::Removed)) {
+            Some(Barred::Removed)
+        } else if known.is_none() {
+            Some(Barred::Unregistered)
+        } else if !selected.iter().any(selects) {
+            Some(Barred::NotSelected)
+        } else {
+            None
+        },
+    )
 }
 
 /// The open proposal for `setting` among `all` of a project, and those that a user declined.

@@ -17,7 +17,7 @@ use crate::fleet::daemon_instance::worker_settings::{
 use crate::fleet::daemon_instance::{DaemonTemplateSpec, SizeRange, WorkerSettingsSpec};
 use crate::fleet::kube_settings::Quantity;
 use crate::sessions::structured::effort::EffortLevel;
-use crate::sessions::structured::model::ModelName;
+use crate::sessions::structured::model::{ModelName, MODEL_SHORTCUTS};
 
 /// The longest reason, in characters (FR-006).
 pub const MAX_REASON_CHARS: usize = 2_000;
@@ -302,6 +302,19 @@ fn read(setting: Setting, value: &str) -> Result<String, Refused> {
     read.ok_or_else(|| refused("unknown_value", format!("the value has to be {form}")))
 }
 
+/// [`read`], for a value that is proposed: a model has one of the names that every picker offers
+/// (FR-020). No list of a worker's CLI reaches the orchestrator.
+fn proposed(setting: Setting, value: &str) -> Result<String, Refused> {
+    let value = read(setting, value)?;
+    if setting == Setting::Model && !MODEL_SHORTCUTS.contains(&value.as_str()) {
+        let known = MODEL_SHORTCUTS.join(", ");
+        let message =
+            format!("{value} is no model that can be proposed: it has to be one of {known}");
+        return Err(refused("unknown_value", message));
+    }
+    Ok(value)
+}
+
 /// The two ends of a change of a size, in bytes or millicpus.
 struct Sizes {
     old: u64,
@@ -444,7 +457,10 @@ pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
         let message = format!("reason must have 1 to {MAX_REASON_CHARS} characters");
         return Err(refused("invalid_argument", message));
     }
-    let new_value = ask.value.map(|value| read(setting, value)).transpose()?;
+    let new_value = ask
+        .value
+        .map(|value| proposed(setting, value))
+        .transpose()?;
     let written = known.spec.and_then(|spec| setting.written(spec));
     let old_value = match setting {
         Setting::Memory | Setting::Cpu => in_force(setting, known.spec, known.template),
@@ -520,22 +536,22 @@ pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
     }
 
     let raise = sizes.as_ref().is_some_and(|sizes| sizes.new > sizes.old);
-    let speaks = |cited: &&Cited| speaks(setting, raise, cited.kind);
+    let in_force = |cited: &Cited| Some(&cited.value_in_force) == old_value.as_ref();
+    // What speaks for a raise has seen the value in force, also after a decline.
+    let supports =
+        |cited: &&Cited| speaks(setting, raise, cited.kind) && (!raise || in_force(cited));
     let declined = declined_at(setting, new_value.as_deref(), sizes.as_ref(), known);
     let newer = |at| {
-        evidence
-            .iter()
-            .filter(speaks)
-            .any(|cited| cited.last_at > at)
+        let mut supporting = evidence.iter().filter(supports);
+        supporting.any(|cited| cited.last_at > at)
     };
-    let in_force = |cited: &Cited| Some(&cited.value_in_force) == old_value.as_ref();
     let missing = if declined.is_some_and(|at| !newer(at)) {
         Some(refused(
             "declined_before",
             "a user declined this change; propose it again with evidence that is newer than that, \
              or when a user asks you for it",
         ))
-    } else if raise && !evidence.iter().filter(speaks).any(in_force) {
+    } else if raise && !evidence.iter().any(|cited| supports(&cited)) {
         Some(refused(
             "needs_evidence",
             match setting {
@@ -993,6 +1009,48 @@ mod tests {
         );
         case.evidence[4].last.at = 161;
         assert_eq!(case.with(Memory, Some("5Gi"), &["error"]).code(), "new");
+    }
+
+    /// FR-012, FR-013: one record is newer than the decline and under the value in force, not two that
+    /// have one of the two each.
+    #[test]
+    fn one_record_lifts_the_decline_of_a_raise() {
+        let mut case = Case::new();
+        case.declines = vec![declined(Some("6Gi"), Some("12Gi"), 150)];
+        case.evidence
+            .push(record("smaller", EvidenceKind::OutOfMemory, "4Gi", 151));
+        assert_eq!(
+            case.with(Memory, Some("12Gi"), &["oom", "smaller"]).code(),
+            "declined_before"
+        );
+        case.evidence
+            .push(record("again", EvidenceKind::OutOfMemory, "6Gi", 151));
+        let lifted = case.with(Memory, Some("12Gi"), &["oom", "again"]);
+        assert_eq!(lifted.code(), "new");
+        // Less memory is not asked for because of the value in force.
+        case.declines = vec![declined(Some("6Gi"), Some("4Gi"), 150)];
+        assert_eq!(case.with(Memory, Some("5Gi"), &["smaller"]).code(), "new");
+    }
+
+    /// FR-020, US4.3.
+    #[test]
+    fn a_model_that_the_cli_does_not_know_is_refused_by_name() {
+        let mut case = Case::new();
+        for name in MODEL_SHORTCUTS {
+            assert_eq!(case.with(Model, Some(name), &[]).code(), "new", "{name}");
+        }
+        for name in ["gpt-9", "default", "Opus"] {
+            let refused = case.with(Model, Some(name), &[]);
+            assert_eq!(refused.code(), "unknown_value", "{name}");
+            assert!(
+                refused.says().contains(name) && refused.says().contains("opus"),
+                "{refused:?}"
+            );
+        }
+        // An administrator can name any model, and that one is in force.
+        case.spec = Some(spec(json!({"model": {"value": "claude-opus-5-5"}})));
+        let changed = case.with(Model, Some("opus"), &[]).draft();
+        assert_eq!(changed.old_value.as_deref(), Some("claude-opus-5-5"));
     }
 
     #[test]

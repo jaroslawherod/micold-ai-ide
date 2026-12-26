@@ -28,7 +28,7 @@ use super::coordinator_calls::{
 };
 use super::messages::{Pointer, WORKER_SETTING};
 use super::worker_diagnostics::{blocking, Cluster};
-use super::worker_proposals_store::{standing, End, With};
+use super::worker_proposals_store::{standing, Barred, End, With};
 use crate::fleet::directory::LinkDirectory;
 use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::ProjectRow;
@@ -198,6 +198,18 @@ impl Asked {
         let record = authorize(store, &self.caller, tool, &self.project)?;
         let coordinator = record.id.as_str();
         let (project, proposals) = (&self.project.identity, &tokens.worker_proposals);
+        let barred = proposals.barred(coordinator, (project, &self.project.name));
+        if let Some(barred) = barred.map_err(internal)? {
+            return Err(match barred {
+                Barred::Unregistered => {
+                    refusal("not_found", "the project is not registered any more")
+                }
+                Barred::NotSelected => {
+                    CallRefusal::ProjectNotAssigned(self.project.name.clone()).into()
+                }
+                Barred::Removed => refusal("removed", "this coordinator is being removed"),
+            });
+        }
         let all = proposals.of_project(project).map_err(internal)?;
         let (open, declines) = standing(&all, setting);
         if open.is_some_and(|open| open.state == ProposalState::Applying) {
@@ -268,7 +280,7 @@ impl Asked {
         }
         let question = self.question(&new);
         let Some(told) = proposals
-            .propose(&new, &question, &with)
+            .propose(&new, &self.project.name, &question, &with)
             .map_err(internal)?
         else {
             return Ok(Look::Again);
@@ -406,12 +418,9 @@ impl TokenService {
     pub(crate) fn withdraw_lost(&self, coordinator: &str, selects: impl Fn(&str) -> bool) {
         let done = || -> Result<bool, CoordinatorCallError> {
             let mut any = false;
-            for own in self
-                .worker_proposals
-                .of_coordinator(coordinator)
-                .map_err(internal)?
-            {
-                if own.state == ProposalState::Open && !selects(&own.project) {
+            let open = self.worker_proposals.open_of(coordinator);
+            for own in open.map_err(internal)? {
+                if !selects(&own.project) {
                     any |= self.end_withdrawn(&own, RUNTIME_SENDER)?;
                 }
             }

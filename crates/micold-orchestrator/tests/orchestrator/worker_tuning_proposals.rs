@@ -3,6 +3,9 @@
 
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
+use micold_orchestrator::coordination::worker_proposals_store::SqlWorkerProposalStore;
+use micold_orchestrator::workspaces::projects_store::RowDelete;
+
 use super::*;
 use crate::ws_support::Ws;
 
@@ -340,8 +343,21 @@ async fn a_newer_proposal_replaces_the_open_one_of_any_coordinator() {
     assert_eq!(question(&mut ws, &newer).await["status"], "pending");
 
     // Its own newer one is no news to a coordinator.
-    stand.proposed(&second, memory("11Gi", &["e1"])).await;
+    let last = stand.proposed(&second, memory("11Gi", &["e1"])).await;
     assert_eq!(stand.answered(&second).await, Vec::<Value>::new());
+    let late = decline(&mut ws, &first, None).await;
+    assert_eq!(
+        late["outcome"],
+        json!({"outcome": "replaced", "by_proposal": last}),
+        "the one that is open: {late}"
+    );
+    let audit = stand.audited_settings().await;
+    let replaced = audit.iter().filter(|a| a.0 == "worker_setting.replaced");
+    let replaced: Vec<_> = replaced.map(|a| a.1.as_str()).collect();
+    assert_eq!(replaced.len(), 2, "{audit:?}");
+    for (detail, id) in replaced.iter().zip([&first, &newer]) {
+        assert!(detail.contains(&format!("proposal={id}")), "{audit:?}");
+    }
 }
 
 /// FR-011: while a confirmation of the open one is being stored, the newer one waits for it.
@@ -445,6 +461,32 @@ async fn a_proposal_is_withdrawn_by_its_coordinator_or_with_it() {
     assert_eq!(withdrawn.count(), 3, "{audit:?}");
 }
 
+/// A project that is deleted while the coordinator still selects it takes no proposal, nor does a
+/// coordinator that is being removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_proposed_for_a_deleted_project_or_by_a_removed_coordinator() {
+    let (stand, office) = Stand::proposing().await;
+    let model = json!({"project": A, "setting": "model", "value": "opus", "reason": "r"});
+    stand.proposed(&office, model.clone()).await;
+    stand.coordinator_is(PodState::Removing).await;
+    let refused = stand.propose(&office, model.clone()).await;
+    assert_eq!(code(refused), "removed");
+    stand.coordinator_is(PodState::Running).await;
+    stand.sql("DELETE FROM project_placements").await;
+    let deleted = read(stand.dir(), |db| {
+        let projects = SqlProjectStore::new(db, TenantId::default());
+        projects.delete(A).unwrap()
+    });
+    assert_eq!(deleted.await, RowDelete::Done);
+    let refused = stand.propose(&office, model).await;
+    assert_eq!(code(refused), "not_found");
+    let left = read(stand.dir(), |db| {
+        let store = SqlWorkerProposalStore::new(db, TenantId::default());
+        store.of_project(A).unwrap()
+    });
+    assert_eq!(left.await, []);
+}
+
 /// FR-014: a coordinator can say that a user asked for it only after a person wrote to it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_users_word_counts_only_after_a_person_wrote_to_the_coordinator() {
@@ -529,6 +571,10 @@ async fn a_proposal_is_refused_at_once_and_says_why() {
             "not_supported_yet",
         ),
         (with("value", json!("much")), "unknown_value"),
+        (
+            json!({"project": A, "setting": "model", "value": "gpt-9", "reason": "r"}),
+            "unknown_value",
+        ),
         (with("value", json!("6Gi")), "no_change"),
         (with("remove", json!(true)), "invalid_argument"),
         (with("reason", json!(" ")), "invalid_argument"),

@@ -18,3 +18,4 @@ tasks.md names it by a short path (`core/`, `orch/`); the `MISSING` lines are th
 | `crates/micold-orchestrator/tests/orchestrator/worker_pod_store.rs` | T037 | the store tests stand beside those of the evidence, which run on both databases, not in `store_suite.rs` |
 | `crates/micold-orchestrator/tests/orchestrator/{worker_pods,worker_pods/room,worker_news,messages}.rs` | T038 to T041 | shared parts of the tests; the refusals without worker pods and of a viewer |
 | `packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts` | T042 | generated |
+| `specs/2996-coordinator-worker-tuning/data-model.md`, `docs/development/api-types.md` | T035, T042 | references only: the tasks name them as what to follow, not as files to change. The review of M5 corrected `data-model.md` |

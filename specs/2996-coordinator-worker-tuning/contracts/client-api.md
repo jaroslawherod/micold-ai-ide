@@ -4,7 +4,7 @@ Generated types (`docs/development/api-types.md`); additive.
 
 - A question in the coordinator feed gets `proposal?`: `{id, project, setting, old_value?, new_value?, diff? (the protocol's FileDiff), reason, evidence[], user_asked, above_limit?, replaces_value?, affects: {workers, restarts}, coordinator, created_at, state, note?}`. `diff?` comes with the texts of delivery 2. `id` is the question's `request_id` too. `affects` is 0 once it
   is not open; `restarts` counts the workers that ran out of memory under less than the new value. `replaces_value` is `default` when the replaced one removed the value. A replaced or withdrawn one has the question's status `dismissed`.
-- `answer_worker_proposal {proposal, answer: "confirm" | "decline", note?}`: owner or operator. Outcomes: `confirmed`; `declined`; `outdated {why}`; `already_answered {by, answer}`; `replaced {by_proposal}`; `withdrawn` (its coordinator took it back, was removed, or lost the project); `not_written {why}` (stays open);
+- `answer_worker_proposal {proposal, answer: "confirm" | "decline", note?}`: owner or operator. Outcomes: `confirmed`; `declined`; `outdated {why}`; `already_answered {by, answer}`; `replaced {by_proposal}` (the newest of those that took its place); `withdrawn` (its coordinator took it back, was removed, or lost the project); `not_written {why}` (stays open);
   `settling` (the write is unclear; it shows as being stored until settled).
   Answered `worker_proposal_answered {outcome, question}`. Refused `not_found`, or `invalid_answer` for a note over 2,000 characters. M5 has `decline` only; `confirm` and its outcomes come with M6.
 - `answer_question` on a proposal: refused with `use_the_proposal`.

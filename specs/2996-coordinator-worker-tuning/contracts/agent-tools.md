@@ -19,7 +19,7 @@ Refusal codes: `out_of_range` (with the allowed range), `needs_evidence`, `decli
 
 `propose_worker_setting`: the same value, reason and evidence as the coordinator's own open proposal is no refusal: the answer names that one, with `already_open`. A size is stored in one form (`12288Mi` is `12Gi`). `remove` of a size is
 judged as the change to the template's size, but for the smallest and the largest limit, which are the administrator's own. Double the value in force can be less than the smallest limit (a small template); then nothing can be proposed, and
-the refusal says so. Evidence speaks for a raise as FR-013 has it, also after a decline. `user_asked` is dropped when named evidence is enough; without it, and where none is needed, it is refused unless a user wrote (FR-014).
+the refusal says so. Evidence speaks for a raise as FR-013 has it, also after a decline: then one record is newer than it and under the value in force. A model is one of `sonnet`, `opus` and `haiku`, else `unknown_value` names it. A project that is not registered any more is `not_found`, and a coordinator that is being removed `removed`. `user_asked` is dropped when named evidence is enough; without it, and where none is needed, it is refused unless a user wrote (FR-014).
 `proposals[]` of `list_worker_settings`: `{proposal, setting, old_value, new_value, above_limit, reason, own, created_at}`, the open ones.
 
 `create_session` and `create_worktree` for a worker: when the project has a value for the model or effort and the call asks for another, the refusal `project_value` names it and `propose_worker_setting`; no unit is made (FR-020).

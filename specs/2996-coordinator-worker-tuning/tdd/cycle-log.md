@@ -189,3 +189,45 @@ the field `worker` that this feature added. No other change of the feature was n
   `a_proposal_is_withdrawn_by_its_coordinator_or_with_it`, `a_users_word_counts_only_after_a_person_wrote_to_the_coordinator`,
   `a_newer_proposal_replaces_the_open_one_of_any_coordinator`, `a_proposal_is_a_question_to_the_user_and_changes_nothing`
 - green on SQLite: `--test orchestrator worker_tuning_` (34)
+
+### Cycle 21: findings of reviews A and B of M5, round 1 (tests first)
+
+- red: `micold-core --lib worker_tuning::proposal`: `14 passed; 2 failed`: `one_record_lifts_the_decline_of_a_raise` (an old kill under 6Gi and a
+  newer one under 4Gi lifted the decline), `a_model_that_the_cli_does_not_know_is_refused_by_name` (`gpt-9` was `new`)
+- red: `--test orchestrator -- worker_pod_store::proposals worker_tuning_proposals` on SQLite: `6 passed; 6 failed`:
+  `nothing_is_proposed_for_a_project_or_a_coordinator_that_went`, `a_proposal_does_not_outlive_what_goes_at_the_same_moment`,
+  `the_successor_is_the_last_of_the_chain` (p2, not p3), `nothing_is_proposed_for_a_deleted_project_or_by_a_removed_coordinator` (it was open),
+  `a_newer_proposal_replaces_the_open_one_of_any_coordinator` (the middle one was named), `a_proposal_is_refused_at_once_and_says_why` (the model)
+- the locks count on PostgreSQL only, since SQLite has one writer. There, without the lock in `propose`, `open_of` or `lock_deletion_in`, each
+  taken away alone, `a_proposal_does_not_outlive_what_goes_at_the_same_moment` fails: a proposal is stored for a project just taken from its
+  coordinator; the open one is not found; the one of the dropped project stays
+- green on SQLite and PostgreSQL 16: `worker_pod_store::`, `worker_tuning_proposals`, `worker_tuning_e2e` (36 with the viewer's test)
+
+### Cycle 22: the behaviours of T037, T038, T040, T041 and T043 that had no red
+
+Their tests were written with or after the code (deviation, in the ledger). For each, the code was broken on purpose, its test run and seen to fail, and the
+code restored; the assertion that failed is named.
+
+| Behaviour | Broken | Test, and what it saw |
+|---|---|---|
+| Decline: told once | no message with the end | `a_declined_proposal_needs_newer_evidence`: 0 answers, not 1 |
+| Decline: ends once | `end_in` takes one that is not open | `a_proposal_ends_once`: a second end is stored; the late answer in `a_declined_proposal_…` is `declined`, not `already_answered` |
+| `declined_before` | `standing` leaves the declines out | `a_declined_proposal_needs_newer_evidence`: the same one is open again; also `a_users_word_counts_…` |
+| Refused `busy` while one is applied | no look for `applying`, and it can be replaced | `a_newer_proposal_waits_for_…`: open, with `replaced` |
+| Waits for the one that is applied | a wait of 0 seconds | the same: `busy` at once |
+| Removal of the project | the proposals are not deleted | `the_proposals_of_a_project_go_with_it`: p1 is there; also `nothing_is_proposed_for_a_deleted_project_…` |
+| One open under calls at one moment | `insert_in` always says stored | `calls_at_the_same_moment_leave_one_open`: 4 stored, not 1 |
+| Audit: proposed | no entry | `a_proposal_is_a_question_…`: 0 entries |
+| Audit: replaced | no entry | `a_newer_proposal_replaces_…`: 0, not 2 (this assertion is new) |
+| Audit: declined | no entry | `a_declined_proposal_…`: `proposed, proposed` |
+| Audit: withdrawn | another action | `a_proposal_is_withdrawn_…`: 0, not 3 |
+| Audit: above the limit | always `false` | `a_proposal_above_the_limit_says_so` |
+| Note of at most 2,000 | nine times that | `a_declined_proposal_…`: a note of 2,001 is taken |
+| A viewer is refused | the request is a read | `a_viewer_lists_questions_…`: `refused`, not `forbidden` |
+| Mark above the limit | not in the answer; not in the question | `a_proposal_above_the_limit_says_so`: `null`, not `8Gi`, for each |
+| Only its own is withdrawn | no look at the coordinator | `a_proposal_is_withdrawn_…`: another one withdrew it |
+| A worker is refused | `not_found` | `a_proposal_is_refused_…`: not `worker_queue` |
+| Refused when the cluster is silent | another code | the same: not `busy` |
+| T043, end to end | no message; closed ones are listed as open | `a_proposal_that_the_user_declines_changes_nothing`: 0 answers; `proposals` is not empty |
+
+Without the look for `applying` alone nothing fails: `end_in` does not end such a one, so the call waits all the same.
