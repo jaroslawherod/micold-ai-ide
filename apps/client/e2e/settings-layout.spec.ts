@@ -8,7 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 
-const SECTIONS = ["account", "appearance", "projects", "daemons", "integrations", "tokens"];
+const SECTIONS = ["account", "appearance", "projects", "coordinators", "daemons", "integrations", "tokens"];
 const APP = "remote:github.com/acme-org/app";
 
 async function open(page: Page) {
@@ -46,7 +46,7 @@ test("the browser's Back leaves Settings in one step after index picks", async (
 
 test("each section and group is a named region with a visible boundary", async ({ page }) => {
   await open(page);
-  const names = { account: "Account", appearance: "Appearance", projects: "Projects", daemons: "Daemons", integrations: "Integrations", tokens: "Tokens" } as const;
+  const names = { account: "Account", appearance: "Appearance", projects: "Projects", coordinators: "Coordinators", daemons: "Daemons", integrations: "Integrations", tokens: "Tokens" } as const;
   for (const id of SECTIONS) {
     const card = page.getByTestId(`settings-body-${id}`);
     await expect(card.getByRole("region", { name: names[id as keyof typeof names] }).first()).toBeVisible();
