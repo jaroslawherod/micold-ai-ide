@@ -73,7 +73,8 @@ Install the tools it names and run it again; it prints `PREFLIGHT-OK` when nothi
 
 The published daemon image, `ghcr.io/jaroslawherod/micold-daemon:<version>`, holds the daemon, the AI
 command-line tools, `mise`, `git`, `gh`, `curl`, `jq` and `python3`. It has no compiler and no
-project-specific library.
+project-specific library. Use a release after 0.18.0: the 0.18.0 image and older ones cannot enrol with
+the orchestrator, and lack `gh`, `jq`, `python3` and `mise`.
 
 A project that declares its toolchain in a `mise.toml` gets it by setting the project's **Setup
 command** (Settings › Project) to
@@ -100,19 +101,21 @@ image keeps the daemon in `/usr/local/bin`, so link it. This one does that and a
 `pkg-config` and `libpq`'s development files:
 
 ```dockerfile
-FROM ghcr.io/jaroslawherod/micold-daemon:0.18.0
+FROM ghcr.io/jaroslawherod/micold-daemon:<version>
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential pkg-config libpq-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN ln -s /usr/local/bin/micold-daemon /micold-daemon
 ```
 
-Save it as `Containerfile` in an empty folder, and build it there with `docker build -t
+Save it as `Containerfile` in an empty folder, put the version of your orchestrator in place of
+`<version>`, and build it there with `docker build -t
 my-project-image -f Containerfile .` or `podman build -t my-project-image -f Containerfile .`. Push it to
-a registry your cluster pulls from and give that reference as
-the daemon's image: **Image** in the dialog, or `daemons.image` in the chart. In a session there,
-`pkg-config --libs libpq` prints `-lpq`. Change `0.18.0` to the version of your orchestrator, then
-rebuild, each time you upgrade it.
+a registry your cluster pulls from and give that reference to the chart as `daemons.image`, or as
+`daemonTemplates.<name>.image` for one template. The **Image** in the dialog is used only when the chart
+sets `provisioner.backend: pod`; with the default, `crd`, the template's image wins. In a session there,
+`pkg-config --libs libpq` prints `-lpq`. Each time you upgrade the orchestrator, change the version,
+rebuild, and give the chart the new reference.
 
 ## Sessions outlive the client
 
@@ -171,10 +174,18 @@ To upgrade an installation:
 
 1. Push your work, and take a backup of the orchestrator's database
    ([Back up and restore](orchestrator-storage.md#back-up-and-restore)).
-2. Take the removed `daemons` values out of your values file, and set what provisioning needs: `link.enabled`,
-   `orchestrator.enroll.enabled` and `daemons.image`
-   ([the prerequisites](daemon-templates.md#install-and-upgrade)).
-3. Apply the CRDs, then upgrade the chart ([Upgrade](kubernetes-install.md#upgrade)). Expect **one restart of every
+2. Take the removed `daemons` values out of your values file, and set what provisioning needs
+   ([the prerequisites](daemon-templates.md#install-and-upgrade)):
+   - `state.mode: postgres`, `orchestrator.enroll.enabled: true` and `link.enabled: true`;
+   - for the default backend, `crd`: `listener.enabled: true` (the default); the orchestrator's CA in a Secret,
+     named by `orchestrator.ca.secret` or `listener.caSecret`; and `daemons.image`, or an `image` on every
+     template.
+
+   Set `provisioner.enabled: true` too. The upgrade then fails and names the first one that is missing; left
+   unset, the chart only skips provisioning and says so in the install notes.
+3. Set `daemons.image`, and any `daemonTemplates.<name>.image`, to a daemon image of the new version: the chart
+   does not change an image you named, so the daemons would stay on the old one. Apply the CRDs, then
+   upgrade the chart ([Upgrade](kubernetes-install.md#upgrade)). Expect **one restart of every
    daemon pod** the listener runs, one after another: this release gives each pod `LANG=C.UTF-8`, which makes it a
    new pod on the same volume. Sessions that were running are interrupted and resumed. A template that sets
    `LANG` in its `env` keeps its value.

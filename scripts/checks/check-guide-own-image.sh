@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # #1439 quickstart B3 (FR-012, SC-005): the own-image example of the Kubernetes page's "Building your
-# own daemon image" section builds as written, `/micold-daemon` is there and executable, and `pkg-config
+# own daemon image" section builds, `/micold-daemon` is there and executable, and `pkg-config
 # --libs libpq` prints `-lpq` there. CI's chart job runs it (.github/workflows/ci.yml).
 #
 #   scripts/checks/check-guide-own-image.sh --print            print the example's Containerfile
 #   scripts/checks/check-guide-own-image.sh <runtime> [<base>] build it with <runtime> (docker or podman),
-#                                                       its FROM image replaced by <base> when
-#                                                       given (a daemon image you built),
-#                                                       and check pkg-config in the image
+#                                                       on <base> (a daemon image you built;
+#                                                       default PUBLISHED_BASE), and check
+#                                                       pkg-config in the image
+#
+# The page writes the tag as `<version>`, so the FROM image is always replaced.
 #
 # MICOLD_GUIDE overrides the page (the test uses it).
 
@@ -15,6 +17,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GUIDE="${MICOLD_GUIDE:-$ROOT/docs/user-guide/kubernetes-daemons.md}"
+
+# A daemon image that is published. 0.18.0 is enough for the build, though the page asks for a later release
+# to run (it cannot enrol). Raise it to a later release once there is one.
+PUBLISHED_BASE="ghcr.io/jaroslawherod/micold-daemon:0.18.0"
 
 # The first ```dockerfile block after the section's heading, up to the next heading. Inside the
 # block a `#` line is a Dockerfile comment, not a heading.
@@ -40,15 +46,11 @@ if [ "${1:-}" = "--print" ]; then
 fi
 
 runtime="${1:?usage: check-guide-own-image.sh --print | <runtime> [<base image>]}"
-base="${2:-}"
+base="${2:-$PUBLISHED_BASE}"
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
-if [ -n "$base" ]; then
-  # Only the first FROM, also when it is the first line (portable; GNU sed's `0,/re/` is not).
-  printf '%s\n' "$text" | awk -v base="$base" '!done && /^FROM / { print "FROM " base; done = 1; next } { print }' >"$dir/Containerfile"
-else
-  printf '%s\n' "$text" >"$dir/Containerfile"
-fi
+# Only the first FROM, also when it is the first line (portable; GNU sed's `0,/re/` is not).
+printf '%s\n' "$text" | awk -v base="$base" '!done && /^FROM / { print "FROM " base; done = 1; next } { print }' >"$dir/Containerfile"
 
 tag="micold-guide-own-image:check"
 (cd "$dir" && "$runtime" build -t "$tag" -f Containerfile .)

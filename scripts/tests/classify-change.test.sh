@@ -259,6 +259,7 @@ kube_case "orchestrator Dockerfile"      true  packaging/orchestrator/Dockerfile
 kube_case "kind harness"                 true  scripts/e2e/e2e-kind.sh
 kube_case "pinned kube tools"            true  scripts/dev/install-kube-tools.sh
 kube_case "chart check"                  true  scripts/checks/chart-check.sh
+kube_case "own-image example check"      true  scripts/checks/check-guide-own-image.sh
 kube_case "chart conformance test"       true  scripts/tests/chart-conformance.test.sh
 kube_case "e2e crate source"             true  crates/micold-e2e/src/lib.rs
 kube_case "e2e crate test"               true  crates/micold-e2e/tests/link/main.rs

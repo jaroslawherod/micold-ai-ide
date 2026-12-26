@@ -240,7 +240,6 @@ jobs:
             echo
             echo "Packaging paths touched: \`${PACKAGING:-unavailable}\`"
             echo
-            echo
             echo "Kube paths touched: \`${KUBE_PATHS:-unavailable}\`"
             echo "Web client paths touched: \`${CLIENT:-unavailable}\`"
             if [ -s "$RUNNER_TEMP/offenders.txt" ]; then
@@ -880,7 +879,7 @@ jobs:
       - name: Lint, validate and conformance-test the chart
         # What `mise run chart-check` runs.
         run: scripts/checks/chart-check.sh
-      # #1439, #2492: the user guide's own-image example builds as written, on the published daemon image.
+      # #1439, #2492: the user guide's own-image example builds, on the last published daemon image.
       - name: Build the user guide's own-image example
         run: scripts/checks/check-guide-own-image.sh docker
       # #2845: the `e2e-images` job runs this check on the image it built. Here only when there is none, or when the
@@ -1329,7 +1328,6 @@ jobs:
           TESTEXTRAS: ${{ needs.test-extras.result }}
           # #2382 M4b: `fail-fast` is information only (the red check it reacted to blocks by name).
           FAILFAST: ${{ needs.fail-fast.result }}
-          # #2623: the archive the two jobs below run from.
           KUBECHART: ${{ needs.kube-chart.result }}
           E2EIMAGES: ${{ needs.e2e-images.result }}
           KUBEE2E: ${{ needs.kube-e2e.result }}

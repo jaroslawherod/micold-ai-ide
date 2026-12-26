@@ -133,6 +133,7 @@ plan "chart: the two kind jobs with the seeded breakages, prod, policy, local" '
   and .e2e.policy and .e2e.local and (.e2e.compose | not) and .e2e.browsers == ["chromium"] and (.e2e.full | not)' deploy/helm/Chart.yaml
 plan "compose example: only compose" '.e2e.compose and (.e2e.prod | not) and .e2e.kube == [] and .e2e.images' deploy/examples/compose.yaml
 plan "a kube path no line names selects every kind job" '.e2e.kube == ["core","provisioning"] and .e2e.breakage and .e2e.prod and .e2e.policy and .e2e.compose and .e2e.local' scripts/checks/chart-check.sh
+plan "the own-image check selects no kind job but the core shard" '.e2e.kube == ["core"] and (.e2e.prod or .e2e.policy or .e2e.compose or .e2e.local | not)' scripts/checks/check-guide-own-image.sh
 plan "an auth suite change runs its tests of both sets" '.e2e.kube == ["core","auth2"] and (.e2e.breakage | not) and (.e2e.prod | not) and .e2e.images' crates/micold-e2e/tests/auth/new.rs
 # #2850: a pull request that changes a full-set test, its harness or its helpers runs that test: a shard of the full set of its suite.
 while IFS=$'\t' read -r suite path; do

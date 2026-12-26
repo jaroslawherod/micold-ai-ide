@@ -604,7 +604,9 @@ daemon keeps its sessions running and dials again every 15 seconds.
 - A daemon the orchestrator made is shown as **Version mismatch** in **Settings > Daemons**, with
   **Replace** to rebuild it on the orchestrator's image
   ([Version mismatch and Replace](user-guide/provisioned-daemons.md#version-mismatch-and-replace)).
-- An upgrade of the chart gives the daemons their new image by itself
+- An upgrade of the chart does not move daemons whose image your values name, and the default backend
+  (`crd`) needs one named: set `daemons.image`, or `daemonTemplates.<name>.image`, to the new version in the
+  same upgrade. The running daemons then restart on it
   ([Template changes](user-guide/daemon-templates.md#template-changes)).
 - A daemon you run yourself needs its image tag changed to the orchestrator's version.
 

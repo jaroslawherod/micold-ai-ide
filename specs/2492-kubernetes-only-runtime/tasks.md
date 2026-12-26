@@ -128,16 +128,16 @@ Done by issue #2838 (PR #2853), outside this run.
 ## Phase M11: Packaging, scripts, CI, release (US3)
 
 - [X] T049 [US3] Update tests first: `scripts/tests/classify-change.test.sh`, `ci-plan.sh` tests and `ci_gate_covers_every_job` for the new job list.
-- [X] T050a [US3] Remove `packaging/sandbox/`, `packaging/basic/`, `.github/workflows/basic-image.yml`.
-- [X] T050b [US3] Remove scripts `basic-image-hash.sh`, `check-guide-own-image.sh`, `remote-daemon-bundle.sh`, `remote-daemon-tailscale-setup.sh` and their `scripts/tests/`, and `mise.toml` tasks `image`, `test-sandbox`, `test-ssh`, cross-build task.
+- [X] T050a [US3] Remove `packaging/sandbox/`, `packaging/basic/`, `.github/workflows/basic-image.yml`. (`packaging/sandbox/` kept: it is the published daemon image; see drift-M11.md.)
+- [X] T050b [US3] Remove scripts `basic-image-hash.sh`, `check-guide-own-image.sh`, `remote-daemon-bundle.sh`, `remote-daemon-tailscale-setup.sh` and their `scripts/tests/`, and `mise.toml` tasks `image`, `test-sandbox`, `test-ssh`, cross-build task. (`check-guide-own-image.sh` and its test kept, with the example they check; see drift-M11.md.)
 - [X] T051a [US3] Docs: remove `linux-daemons`, release `image` jobs from `docs/development/ci-pipeline.md` and other developer docs.
-- [X] T051 [US3] Remove jobs `linux-daemons`, release `image`, `image-manifest`, the `daemon_runtime` classifier output; move the `mise.sha256` pin read by `Dockerfile.orchestrator`.
+- [X] T051 [US3] Remove jobs `linux-daemons`, release `image`, `image-manifest`, the `daemon_runtime` classifier output; move the `mise.sha256` pin read by `Dockerfile.orchestrator`. (Release jobs `image` and `image-manifest` kept: they publish the daemon image; see drift-M11.md.)
 
 ## Phase M12: Docs (US4)
 
 - [x] T052 [US4] Confirm the three deleted guide pages (T041d, T044d) leave no link in `docs/`, README or the site.
 - [x] T053 [P] [US4] Rewrite `docs/daemon.md`, `README.md`, `docs/install.md`, `docs/SUMMARY.md`, the site, and finish `docs/user-guide/kubernetes-daemons.md` and `daemon-configuration.md`; one file per sub-step.
-- [x] T054 [US4] Upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees, the replacement, the `daemons.mode: sidecar` move (R8), and the step to run `micold-daemon config --migrate` before upgrading to the release that carries M6 (FR-015, FR-018).
+- [x] T054 [US4] Upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees, the replacement, the `daemons.mode: sidecar` move (R8), and the step to run `micold-daemon config --migrate` before upgrading to the release that carries M6 (FR-015, FR-018). (Corrected order: migrate after upgrading, not before. The changelog entry is a commit override in the PR body; see drift-M11.md.)
 - [x] T055 [US4] Check SC-006 grep (also over `CLAUDE.md`, `docs/development/`, `.specify/memory/`) and the docs job.
 
 ## Phase M13: Close-out measurement (US3)

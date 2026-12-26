@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #1439 (FR-012), #2492: the Kubernetes page's own-image example starts `FROM` the published daemon image
-# at a release tag; and `scripts/checks/check-guide-own-image.sh` finds the example, and refuses a page
+# at the tag `<version>`, which the check replaces; and `scripts/checks/check-guide-own-image.sh` finds the example, and refuses a page
 # without one. CI's chart job builds the example (quickstart B3).
 
 set -euo pipefail
@@ -12,10 +12,10 @@ fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }
 
 from="$(scripts/checks/check-guide-own-image.sh --print | sed -n 's/^FROM //p' | head -n1)"
-if [[ "$from" =~ ^ghcr\.io/jaroslawherod/micold-daemon:[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [ "$from" = "ghcr.io/jaroslawherod/micold-daemon:<version>" ]; then
   pass "the own-image example starts FROM the published daemon image $from"
 else
-  fail "the own-image example starts FROM '$from', not a release of the published daemon image"
+  fail "the own-image example starts FROM '$from', not the published daemon image at <version>"
 fi
 
 if scripts/checks/check-guide-own-image.sh --print | grep 'apt-get install.*libpq-dev' >/dev/null; then
@@ -34,6 +34,29 @@ fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# A stand-in runtime keeps the Containerfile it is told to build.
+cat >"$tmp/runtime" <<'SH'
+#!/usr/bin/env bash
+case "$1 $*" in
+  build*) cp Containerfile "$BUILT" ;;
+  *pkg-config*) echo "-lpq " ;;
+esac
+SH
+chmod +x "$tmp/runtime"
+built_from() { # [<base>]: the FROM line the check builds with
+  BUILT="$tmp/built" scripts/checks/check-guide-own-image.sh "$tmp/runtime" "$@" >/dev/null && grep '^FROM ' "$tmp/built"
+}
+if [[ "$(built_from)" =~ ^FROM\ ghcr\.io/jaroslawherod/micold-daemon:[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  pass "the check builds the example on a published release"
+else
+  fail "the check does not put a release in place of <version>"
+fi
+if [ "$(built_from local/daemon:dev)" = "FROM local/daemon:dev" ]; then
+  pass "the check builds the example on the base it is given"
+else
+  fail "the check ignores the base it is given"
+fi
+
 sed '/^```dockerfile$/,/^```$/d' docs/user-guide/kubernetes-daemons.md >"$tmp/page.md"
 if MICOLD_GUIDE="$tmp/page.md" scripts/checks/check-guide-own-image.sh --print >/dev/null 2>&1; then
   fail "a page without the example is not refused"

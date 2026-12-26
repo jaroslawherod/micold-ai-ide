@@ -164,6 +164,8 @@ deploy/examples/**                    micold-kube
 scripts/dev/install-kube-tools.sh         micold-kube
 # The chart job's own check and the tests only it runs.
 scripts/checks/chart-check.sh                micold-kube
+# The `kube-chart` job builds the user guide's own-image example with it (#2492).
+scripts/checks/check-guide-own-image.sh      micold-kube
 scripts/tests/chart-conformance.test.sh micold-kube
 scripts/tests/chart-check.test.sh     micold-kube
 scripts/tests/install-kube-tools.test.sh micold-kube

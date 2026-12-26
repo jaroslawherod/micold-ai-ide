@@ -100,6 +100,8 @@ crates/micold-daemon/src/sessions/session_records.rs|core
 # The chart, the images and the kind harness.
 deploy/helm/*|core,breakage,provisioning,prod,policy,local
 deploy/examples/*|compose
+# Run by `kube-chart` alone; a line needs a target, so it takes the smallest one, not every kind job.
+scripts/checks/check-guide-own-image.sh|core
 deploy/e2e/gateway/*|prod
 # What installs all of it into kind (#2913), and its hooks: each hook has its own users.
 deploy/helmfile.yaml.gotmpl|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,workers,prod,policy,local

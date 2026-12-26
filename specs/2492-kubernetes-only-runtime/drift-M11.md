@@ -31,8 +31,9 @@ Changed beside the tasks:
 ## M12
 
 - **Changelog entry (T054)**: `CHANGELOG.md` is release-please's and is not edited by hand. A squash title starting
-  `#2492:` is not a Conventional Commit, so release-please takes no entry from it: the entry half of FR-015 is open and
-  goes to the owner (a commit override in the PR body, or a line in the release notes). The user-guide section is in
+  `#2492:` is not a Conventional Commit, so release-please takes no entry from it. The entry
+  (FR-015) is carried by the commit override block (`BEGIN_COMMIT_OVERRIDE`) in the PR body, which release-please reads
+  instead of the squash message. The user-guide section is in
   `docs/user-guide/kubernetes-daemons.md`, "Upgrading from the removed runtimes", the page the refusal names.
 - **Migrate after upgrading, not before (T054, FR-018)**: the task says before; since M6 the previous release writes
   the retired keys back on every save, so the note and `daemon-configuration.md` say after.
@@ -50,7 +51,7 @@ Changed beside the tasks:
 | Path | Reason |
 |---|---|
 | .cargo/config.toml | musl lint lines only the cross-build used (T050b) |
-| .gitattributes | removed attributes and patterns of deleted paths (T050a, T051) |
+| .gitattributes | removed attributes and patterns of deleted paths (T050a, T051); the own-image check is `micold-kube`, so its PR runs `kube-chart` |
 | .github/actions/extract-real-runtime-archive/action.yml, .github/actions/install-zigbuild/action.yml | actions of the removed jobs and cross-build (T050b, T051) |
 | .github/dependabot.yml | a comment named the sandbox image (T050a) |
 | .github/workflows/basic-image.yml | deleted (T050a) |

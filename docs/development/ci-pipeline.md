@@ -126,7 +126,7 @@ Two rules govern it:
 
 Beyond the docs-only verdict, `classify change` publishes more booleans. The first, `packaging`, is true when
 **any** touched path is declared `micold-packaging` in `.gitattributes` (`packaging/**`, the
-workspace `Cargo.toml` and `Cargo.lock`, `release.yml`, `LICENSE`, `remote-daemon-bundle.sh`,
+workspace `Cargo.toml` and `Cargo.lock`, `release.yml`, `LICENSE`,
 `build-lock.sh` and the toolchain pins). It is written to the run summary; since the Windows ARM64
 package job was removed with Windows support (#1897), no job is gated on it.
 
