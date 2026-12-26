@@ -18,7 +18,7 @@ import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
 import type { AppTheme } from "../../../theme/buildTheme";
 import { COMPOSER_COMMAND_MIN, COMPOSER_NOTES_MAX_SHARE, COMPOSER_NOTES_MIN, COMPOSER_NOTICE_MIN, COMPOSER_ROW_MIN } from "../../../theme/layout";
-import { shape, spacing } from "../../../theme/tokens.generated";
+import { shape, spacing, typeScale } from "../../../theme/tokens.generated";
 import { ActionChip, AppBanner, AppText } from "../../../ui";
 import { ICON_TARGET, IconAction } from "../../../ui/IconAction";
 import { OverflowMenu } from "../../../ui/OverflowMenu";
@@ -56,6 +56,8 @@ const GAP = spacing.xs;
 const NOTES_SHRINK = 1_000_000;
 /** The box's row of controls with the padding and the border under it. */
 const ROW_HEIGHT = ICON_TARGET + spacing.xs + 1;
+/** Paper's line of the field, in whole px: WebKit cuts a scroll area at a whole px, so a part of one took the box's lower border. */
+const LINE_HEIGHT = Math.round(typeScale.bodyLarge.size * 1.2);
 
 export interface ComposerProps {
   daemon: DaemonId;
@@ -393,7 +395,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
             dense
             underlineStyle={{ height: 0 }}
             style={{ backgroundColor: "transparent" }}
-            contentStyle={{ paddingHorizontal: spacing.xs }}
+            contentStyle={{ paddingHorizontal: spacing.xs, lineHeight: LINE_HEIGHT }}
             accessibilityLabel={t("composer.label")}
             placeholder={coordinator === undefined ? t("composer.placeholder") : t("composer.placeholderCoordinator", { name: coordinator })}
             placeholderTextColor={muted}

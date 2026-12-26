@@ -3,7 +3,7 @@
 // coordinator's view and dialog, and never shown for a session that was started before the change.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk, startInLocale } from "./helpers";
+import { createCoordinator, menuHasFocus, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk, startInLocale } from "./helpers";
 
 const coordinators = (page: Page) => page.getByTestId("default-model-coordinator");
 const workers = (page: Page) => page.getByTestId("default-model-worker");
@@ -126,6 +126,7 @@ test("a default is picked by keyboard alone and the focus comes back", async ({ 
   await page.keyboard.press("Enter");
   const opus = page.getByRole("menuitem", { name: "Opus" });
   await expect(opus).toBeVisible();
+  await menuHasFocus(opus);
   await opus.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Coordinators: Opus" })).toBeVisible();

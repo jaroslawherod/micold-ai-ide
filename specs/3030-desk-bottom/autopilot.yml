@@ -73,8 +73,8 @@ tasks:
         status: run
         result: "green; links skipped its link checks (no lychee)"
       - gate: "Playwright, Firefox and WebKit"
-        status: excluded
-        reason: "browsers not installed in the cloud container; CI's client-e2e runs them"
+        status: run
+        result: "CI on 31b949157: Firefox green, WebKit 11 failed and 1 flaky, Chromium 1 failed (E3); fixed (tdd/cycle-log.md, CI round 1), then in the official Playwright image WebKit 114 and Firefox 87 passed on the composer, desk, default-models and workers specs"
       - gate: "pixel spec (e2e/visual)"
         status: excluded
         reason: "baselines are made in CI; its new and changed screens need an update there"
@@ -289,7 +289,8 @@ declined: []
 handover: None.
 escalation: None.
 followups:
-  - "Round 3 minors left open: the row of workers also goes where the coordinator has no message box (stated in research.md R3); E14's title still says Send"
+  - "A menu takes the keyboard only when it has faded in (250 ms, Paper's Menu): keys pressed before that move the focus elsewhere, and it then jumps to the first item. It did before #3030 too, in every menu; the e2e tests now wait for it (menuHasFocus)."
+  - "Round 3 minors left open: the row of workers also goes where the coordinator has no message box (stated in research.md R3)"
   - "In a window lower than about 420 px and at least 600 wide, a waiting item leaves 5 to 68 px for the chat (667x375, 844x390, 1024x420), so the message box is cut or out of view until the item is answered. It did before #3030 too, with less room."
   - "The top bar at 320 px in Polish: the logo and the quick switcher's button overlap. It did before #3030 too."
   - "ChoiceChip's menu does not say which option is current to a screen reader on the web: React Native Web drops accessibilityState. It did before #3030 too; the + menu's choices use aria props."

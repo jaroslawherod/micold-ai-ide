@@ -32,3 +32,12 @@ Browser red: the reviewed build (`5c4720987`), for A-F1 the same with UI-F1's fi
 |---|---|---|
 | UI-F1: a worker's row in a very low window | E14 at the three sizes: `desk-workers-summary` count 1 | E14; `deskNarrow` "in very little height…", written with the fix |
 | A-F1: the box scrolled away from the field while typing | E14: the field 0.68 and 0.10 in view with the command list open | E14 |
+
+## CI round 1 fixes
+
+Red: CI on `31b949157`. WebKit runs locally in the official Playwright image.
+
+| Failure | Cause | Red | Green |
+|---|---|---|---|
+| WebKit: E1, E12, E14 and the long question of `desk.spec.ts`, the box 0.9968 in view | The field's two lines were 19.2 px each, so the box was 116.4 px high; WebKit cuts a scroll area at 116 and took the rest of the lower border | E1 at both sizes, WebKit | `Composer`: a line of whole px; WebKit, 114 passed |
+| Chromium: E3; WebKit, flaky: a default picked by keyboard | The tests moved the focus while the menu faded in; the menu then took it to its first item | E3 `--repeat-each 12` with every core busy: 6 of 24 failed | `menuHasFocus`; the same load, with the two menu tests of `default-models` and `coordinator-workers`: 48 passed |

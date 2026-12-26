@@ -2,7 +2,7 @@
 // below it, the status under the coordinator list, and what waits elsewhere. The rows E1 to E15 are those of
 // specs/3030-desk-bottom/plan.md. The mock holds two daemons and thirteen waiting sessions.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openAllSessions, openDeskPart, pushChange, startInLocale } from "./helpers";
+import { menuHasFocus, openAllSessions, openDeskPart, pushChange, startInLocale } from "./helpers";
 
 const TWO = "/?mock-coordinators=alpha,beta";
 const WIDE = { width: 1440, height: 900 };
@@ -169,6 +169,7 @@ for (const size of [WIDE, PHONE])
         await expect(page.getByTestId(id)).toBeFocused();
       };
       const item = async (id: string) => {
+        await menuHasFocus(page.getByTestId(id));
         for (let i = 0; i < 10 && !(await page.getByTestId(id).evaluate((n) => n === document.activeElement || n.contains(document.activeElement))); i += 1) await page.keyboard.press(tab);
         await page.keyboard.press("Enter");
       };
@@ -531,7 +532,7 @@ test("E14 a full desk in a low window keeps the whole message box in view", asyn
 });
 
 for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 1024, height: 420 }])
-  test(`E14 in a window as low as a phone on its side, a notice, a command and Send are in view, at ${size.width}x${size.height}`, async ({ page }) => {
+  test(`E14 in a window as low as a phone on its side, a notice and Send, or a command and the field, are in view, at ${size.width}x${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     await desk(page);
     const send = page.getByTestId("composer-send");
