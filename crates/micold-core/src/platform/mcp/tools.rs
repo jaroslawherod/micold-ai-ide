@@ -828,6 +828,8 @@ const TOOLS: &[Tool] = &[
             work on it. admit is that verdict, reason the refusal's code (access_missing, \
             several_repositories, no_capacity) and message its text; access has the GitHub token of \
             each of its repositories and the git author, each present, missing or not_verified. \
+            Where workers share hosts, sessions has the workers the hosts that could take it hold \
+            together (limit) and how many run (taken). \
             Where each worker has a pod of its own, places has the limit of pods and how many are \
             taken, and hold says why workers wait although there are places.",
         properties: start_capacity_properties,
