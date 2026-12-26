@@ -203,10 +203,11 @@ default; use `v1` when your Gateway API release serves `TLSRoute` there.
 
 ## Restrict the network
 
-Set `networkPolicy.enabled=true` on a cluster whose CNI enforces NetworkPolicy (Calico, Cilium; kind's
-default does not). The orchestrator may then reach DNS, its database and TCP 443 outside the cluster,
+Set `networkPolicy.enabled=true` on a cluster whose CNI enforces NetworkPolicy (Calico, Cilium, and kind's own
+since kind 0.24). The orchestrator may then reach DNS, its database and TCP 443 outside the cluster,
 and nothing else; only the gateway namespace reaches the API and web, anyone reaches the link port,
-and only the monitoring namespace reaches the ops port. Name those namespaces and your cluster's real
+and only the monitoring namespace reaches the ops port. `networkPolicy.daemons.enabled=true` is a policy of its own, for
+the pods that agents work in ([below](#limit-coordinator-and-worker-pods)). Name those namespaces and your cluster's real
 pod and service ranges:
 
 ```yaml
@@ -219,11 +220,101 @@ networkPolicy:
   monitoring:
     namespaceSelector:
       matchLabels: {kubernetes.io/metadata.name: monitoring}
+  daemons:
+    enabled: true
 ```
 
 `clusterCIDRs` defaults to the three private ranges. If your cluster uses other ranges, set them:
 otherwise pods in those ranges stay reachable on port 443. With `database.existingSecret`, also set
 `networkPolicy.database` (`cidr` or `podSelector`), because the chart cannot read the Secret's URL.
+
+### Limit coordinator and worker pods
+
+An agent reads issues, web pages and code that other people wrote, and a text in them can try to make it act against you. With
+`networkPolicy.daemons.enabled=true` such an agent cannot get from its pod to your private network, the cluster or the cloud's
+metadata address. The setting is off until you choose it, and while it is off and the chart makes daemon pods (the
+provisioner is on), the notes after an install or upgrade warn. It does
+not need `networkPolicy.enabled`, and turning it on or off, or changing its exceptions, restarts no pod.
+
+It covers every daemon pod the orchestrator makes: coordinators, workers and daemons you add in the web client. All follow
+the same rules:
+
+| A daemon pod may connect to | On |
+|---|---|
+| the cluster's DNS (`networkPolicy.dns`) | port 53, UDP and TCP |
+| the orchestrator | its daemon link and enrollment ports only |
+| public IPv4 addresses | TCP port 443 |
+| what an exception names | the ports it names |
+
+Everything else is blocked, among it:
+
+- the private and shared ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` and `169.254.0.0/16`, on every
+  port. No setting takes one off this list. The ranges in `networkPolicy.clusterCIDRs` are blocked besides: if your cluster gives its
+  pods or services addresses that look public, name them there. So the database, other pods, the client API, machines in your
+  network and the cloud's metadata address are out of reach;
+- every other port of a public address: Git over SSH (use HTTPS), plain HTTP on port 80, HTTP/3 (UDP 443);
+- DNS servers outside the cluster;
+- IPv6, on every port;
+- connections from other pods **to** a daemon pod, those of another worker included.
+
+#### Name a service that they need
+
+A Git server or a package registry in your network needs an exception:
+
+```yaml
+networkPolicy:
+  daemons:
+    enabled: true
+    exceptions:
+      - podLabels: {app.kubernetes.io/name: gitea}   # pods in the cluster, by their own labels
+        namespace: tools                             # left out: the namespace of the daemon pods
+        ports: [3000]                                # TCP
+      - cidr: 192.168.1.20/32                        # an address, or a range of them; IPv6 works too
+        ports: [443, {port: 53, protocol: UDP}, {port: 8000, endPort: 8010}]
+```
+
+- For pods, give the port **the pods listen on**. It can differ from the port of the Service in front of them.
+- An entry that is not valid stops the install or upgrade with a message that names it, counted from 0:
+  `networkPolicy.daemons.exceptions[0]: …`.
+- An exception is for all daemon pods. A wide one is your choice: every address on every port is accepted.
+
+Two setups do not work without one:
+
+- **DNS on an address of the node** (NodeLocal DNSCache, often `169.254.20.10`): name that address with port 53, once as
+  `53` and once as `{port: 53, protocol: UDP}`.
+- **An orchestrator that daemon pods reach from outside the cluster**, at a private address or on a port other than 443: name that address
+  and port. A public name that leads to a private address counts as private.
+
+#### Check that it works
+
+A cluster whose network does not enforce NetworkPolicy accepts the policy and ignores it. So check it after you turned it on, and after a change to the
+cluster's network. This needs Helm 3.18 or newer; put your release and namespace in the place of the two `micold`:
+
+```sh
+out=$(helm test micold -n micold --timeout 1m 2>&1); rc=$?; printf '%s\n' "$out"; [ $rc = 0 ] || case $out in *"NOT RESTRICTED"": a daemon pod"*) ;; *) echo "THE TEST DID NOT WORK";; esac; (exit $rc)
+```
+
+It starts a few small pods in the namespace of the daemon pods, for up to three minutes, and removes them. It tries to connect to another pod
+on port 8080: an ordinary pod must get through, and a pod with the label of the daemon pods must not. No daemon is touched.
+
+| It ends with | It means |
+|---|---|
+| exit status 0 | daemon pods are restricted |
+| a line that starts with `NOT RESTRICTED: a daemon pod` | they are not: the policy is off or was deleted, the cluster's network does not enforce it, or an exception opens port 8080 of the pods |
+| a line that starts with `THE TEST DID NOT WORK` | nothing is known: a test pod did not start or did not finish, or the pod they connect to did not answer |
+
+The check does not try the blocked ranges on port 443.
+
+#### What it does not stop
+
+- **Public sites.** An agent can still send data to any public address on port 443, GitHub among them, and in DNS lookups.
+  The policy filters addresses, not names: it cannot allow one site and block another.
+- **The pod's node.** Kubernetes promises nothing about a pod and the node it runs on. In our tests, on Calico and on
+  kind's own network, a daemon pod cannot connect to its node, but a process on the node can connect to a port of the pod. Another
+  network may let the pod through to its node.
+- **Connections that are already open** when you turn the policy on. They can last until they close; new ones are refused.
+- **The first moments of a pod.** On some networks the policy reaches a new pod a little after it starts.
+- **Daemons outside the namespace of the daemon pods**: those you run yourself, in other pods or on other machines.
 
 ## Monitor it
 

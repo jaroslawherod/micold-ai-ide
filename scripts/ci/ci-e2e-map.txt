@@ -38,6 +38,10 @@ crates/micold-e2e/src/*|core
 # What the auth, tokens, coordinator and access tests are made of.
 crates/micold-e2e/src/fleet/daemons.rs|core,tokens2,workers
 crates/micold-e2e/src/platform/mcp_tools.rs|core,tokens2,workers
+# What the tests of the daemon pods' network policy are made of (#3015).
+crates/micold-e2e/src/fleet/network_policy.rs|policy,workers
+crates/micold-e2e/src/fleet/outside.rs|policy,workers
+crates/micold-e2e/src/fleet/probe.rs|policy,workers
 crates/micold-e2e/src/platform/ws.rs|core,auth2,tokens2
 crates/micold-e2e/src/fleet/cluster.rs|core,auth2,tokens2
 crates/micold-e2e/src/platform/env.rs|core,auth2,tokens2
@@ -124,6 +128,7 @@ scripts/e2e/e2e-bindrule-release.sh|core
 scripts/e2e/e2e-kind-daemons.sh|core,tokens2
 scripts/e2e/e2e-kind-prod.sh|prod
 scripts/e2e/e2e-kind-policy.sh|policy
+scripts/e2e/e2e-kind-outside.sh|policy,workers
 scripts/e2e/e2e-kind-listener.sh|provisioning,listener,listener2
 scripts/e2e/e2e-kind-coordinator.sh|provisioning,coordinator
 scripts/e2e/e2e-kind-coordinator-area.sh|provisioning
