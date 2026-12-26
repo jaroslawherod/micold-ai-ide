@@ -806,6 +806,18 @@ reviews:
     snapshot: "83da3055f7912e16b6d7d8613bdc37819d0da022:abb47f03b2931e7129e1126473d7c168a5086646"
     head: abb47f03b2931e7129e1126473d7c168a5086646
     verdict: "CLEAN: MINOR only, fixed, prose only"
+  - review: Review A M5
+    round: 1
+    scope: M5
+    snapshot: "3b14a86d913c838e7a2ce9937de1b37eef277f03:e510807e04aadce2bb6024cc1729bc4930398d8f"
+    head: d5469c6a1032579680e60fe4f05f88bd1e44f1b7
+    verdict: "CHANGES: 2 MAJOR (A1 decline lifted by two records, A2 proposal outlives its project) 2 MINOR (A3 successor, A4 unknown model), all fixed; round 2 on the fix diff"
+  - review: Review B M5
+    round: 1
+    scope: M5
+    snapshot: "3b14a86d913c838e7a2ce9937de1b37eef277f03:e510807e04aadce2bb6024cc1729bc4930398d8f"
+    head: d5469c6a1032579680e60fe4f05f88bd1e44f1b7
+    verdict: "CHANGES: 1 MAJOR (B1 behaviours without a red) 2 MINOR (B2 T071, B3 drift), all fixed; round 2 on the fix diff"
 declined: []
 tokens:
   - phase: M1
