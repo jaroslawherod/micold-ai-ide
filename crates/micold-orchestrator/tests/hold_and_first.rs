@@ -718,3 +718,31 @@ async fn a_held_worker_is_driven_by_nobody_and_reads_later_what_was_said() {
         assert_eq!(bodies.iter().filter(|b| **b == said).count(), 1, "{read:?}");
     }
 }
+
+/// #3000: the web client's prompt and the agent tool that prompts the same session refuse alike,
+/// with the daemon's own reason, for a prompt the daemon does not take.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_web_client_and_the_agent_tools_refuse_a_prompt_alike() {
+    let rig = Rig::start().await;
+    let task = rig.enqueue("one").await;
+    rig.start_worker(&task).await;
+    let session = rig.session(&task).await;
+
+    let mut ws = rig.api.client().await;
+    let web = ws
+        .ask(
+            json!({"id": 8, "type": "send_prompt", "daemon": "d1", "session": session,
+            "text": "/model"}),
+        )
+        .await;
+    assert_eq!(web["reason"], "app_handled", "{web}");
+
+    let agent = rig
+        .call(
+            "send_session_input",
+            json!({"session": session, "text": "/model"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(agent.starts_with("app_handled: "), "{agent}");
+}

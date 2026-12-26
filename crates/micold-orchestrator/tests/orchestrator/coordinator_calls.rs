@@ -52,6 +52,8 @@ struct Fake {
     lifecycle: Mutex<&'static str>,
     /// `provision_workspace` answers `Ack` instead of a provisioned session.
     ack_provision: Mutex<bool>,
+    /// What `end_session` refuses with.
+    end_refusal: Mutex<Option<ApiError>>,
 }
 
 impl Fake {
@@ -159,7 +161,8 @@ impl LinkDirectory for Fake {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.note(format!("end_session {daemon} {session}"));
-        let out = self.check("end_session");
+        let refused = self.end_refusal.lock().unwrap().clone();
+        let out = refused.map_or_else(|| self.check("end_session"), Err);
         async move { out }.boxed()
     }
 
@@ -1078,6 +1081,24 @@ fn a_directory_failure_in_a_tool_reaches_the_coordinator_without_its_detail() {
     }
     let unit = w.units.live_unit(IDENTITY, "feat").unwrap();
     assert!(unit.is_some(), "a failed delete leaves the unit running");
+}
+
+/// #3000: a daemon that refuses to end a session gives `delete_worktree` the reason the web
+/// client's `end_session` is answered with, which is `ApiError::to_message`; the daemon's sentence,
+/// which can name a path, is not passed on, and nothing is removed.
+#[test]
+fn delete_worktree_refuses_an_end_with_the_reason_the_web_client_is_given() {
+    let w = World::new();
+    w.running_unit();
+    let refused = ApiError::refused("busy", "/srv/work is in use");
+    let web = serde_json::to_value(refused.to_message(1)).unwrap();
+    *w.dir.end_refusal.lock().unwrap() = Some(refused);
+    let agent = w.tool(&w.caller(), "delete_worktree", r#"{"ref":"shop / feat"}"#);
+    let agent = agent.unwrap_err();
+    assert_eq!(web["reason"], agent.code.as_str(), "{web}");
+    assert!(!agent.message.contains("/srv/work"), "{}", agent.message);
+    assert_eq!(w.dir.log(), ["end_session d1 s1"]);
+    assert!(w.units.live_unit(IDENTITY, "feat").unwrap().is_some());
 }
 
 /// #2823: a unit whose session is not there ended, or its machine does not answer now; never "no

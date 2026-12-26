@@ -11,6 +11,7 @@ pub mod hook_activity;
 pub mod input;
 pub mod link;
 pub mod markup;
+pub mod naming;
 pub mod occupancy;
 pub mod origin;
 pub mod path_insert;

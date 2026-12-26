@@ -6,6 +6,19 @@ every run read only the principles. Newest report first; prepend the next one he
 ```text
 SYNC IMPACT REPORT
 ==================
+Version change: 4.3.0 -> 4.4.0
+Bump rationale: MINOR -- Principle IX gains five design rules for operations (#3000, the pilot of
+  the architecture review): entry points only translate, a use case names only the interfaces it
+  uses, work over time is a step function in micold-core, platform imports no domain, no interface
+  for one caller and one implementation unless a test needs it. No principle is removed or
+  redefined; existing code moves one operation at a time.
+Templates requiring updates: none.
+Follow-up: whether to move further operations is the owner's decision after the pilot.
+```
+
+```text
+SYNC IMPACT REPORT
+==================
 Version change: 1.8.0 → 2.0.0
 Bump rationale: MAJOR — Principle V is replaced (Rust + iced → TypeScript + React Native
   client over a Rust core) and Principle VI is redefined (three-platform parity → Linux
