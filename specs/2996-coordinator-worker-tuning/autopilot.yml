@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "M8 (T058-T064): dispatch an autopilot-unit on opus, then reviews A (opus) and B (sonnet). See handover."
+next_step: "Reviews A (opus) and B (sonnet) of M8, round 1. Then M9 (T065-T073): dispatch an autopilot-unit on opus. See handover."
 prs:
   - pr: 2997
     purpose: Design
@@ -63,7 +63,7 @@ milestones:
     tasks: T058-T064
     tier: full
     deliverable: "a worker killed for want of memory starts again with the confirmed value after its turn; a pod that finds no room shows as waiting for room."
-    state: queued
+    state: done
   - id: M9
     tasks: T065-T073
     tier: full
@@ -314,6 +314,34 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "no kind here; T057 is a real orchestrator and a real daemon over sockets, with a fake cluster"
+  - id: M8
+    unit: Milestone M8 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on the workspace, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: the whole crate but the 4 that fail here only as root (settings_refuses_save_over_failed_read, settings_write_is_logged, 2 of worktree_leftovers)"
+      - gate: daemon-tests
+        status: run
+        result: "green: --lib (560), hold_resume, auto_resume, sampler, structured_input, structured_resume, structured_lifecycle, stateless_order, one_session_per_worktree, mcp_binding_spawn, main, connection, startup_script, sessions, settings and mcp, but 2 that fail here only as root and with_no_setting_the_view_reports_the_default_mode_warn (load above 4)"
+      - gate: orchestrator-tests
+        status: run
+        result: "green with SQLite: --lib (360), --test orchestrator worker_, board, queue, store_migrations, coordinator, default_models, ws_stateless (497). Not run here: PostgreSQL, the other targets; left to CI"
+      - gate: client
+        status: run
+        result: "green: typecheck of both packages, tests/features/coordination (306), @micold/protocol (476), api-types.sh --check. Text only: a new cause in words that exist beside it"
+      - gate: script-tests
+        status: run
+        result: "green: agent-tools-parent-docs, session-tool-list, documentation-set, check-user-guide-updated, autopilot-coordinator-resume-doc, autopilot-schema-drift, links, api-types. The other suites are left to CI"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here; T064 is a real orchestrator and the process of a real daemon over sockets, with a fake cluster"
 decisions:
   - id: D1
     phase: spec
@@ -723,6 +751,48 @@ decisions:
     answer: "Those of EFFORT_LEVELS, which a start takes. Before, any lowercase word could be."
     by: agent-resolved
     evidence: "worker_tuning/proposal.rs proposed"
+  - id: D69
+    phase: milestones
+    question: "Where are the rules of the resize?"
+    answer: "In core worker_resize.rs, as a part of the pure step of a worker's pod; the orchestrator's worker_resize.rs only reads, asks and suspends. The step and the size are in the worker's row, written with every other change of it."
+    by: agent-resolved
+    evidence: "One owner of the row; a second driver beside it would race for the same transitions."
+  - id: D70
+    phase: milestones
+    question: "What is resize = held?"
+    answer: "A value beyond the data model: the daemon holds its resume and nobody can say yet whether it may go on. The worker counts as away from then on, without a time limit and without worker_unreachable."
+    by: agent-resolved
+    evidence: "FR-028, research R5"
+  - id: D71
+    phase: milestones
+    question: "Is a killed worker started again when the size of its pod is unknown?"
+    answer: "No. Its next pod would be unknown too, and it would be started again without end. The size is that of the listener, else the limit that its daemon reports. ProposalAffects.restarts uses the same rule."
+    by: agent-resolved
+    evidence: "core worker_resize.rs restarts_for"
+  - id: D72
+    phase: milestones
+    question: "Where is the size of WaitingForRoom?"
+    answer: "In the detail of the mark and the cause_detail of the pod, not in BlockCause, which stays Copy and is stored as one word."
+    by: agent-resolved
+    evidence: "tasks.md T062 writes WaitingForRoom {size}"
+  - id: D73
+    phase: milestones
+    question: "Which state has a worker that waits for room?"
+    answer: "The stored state stays unreachable, so discard and places work as in #2915; the coordinator reads waiting_for_room, and the client shows it in words of its own."
+    by: agent-resolved
+    evidence: "FR-030; worker_state.rs"
+  - id: D74
+    phase: milestones
+    question: "What of a daemon that cannot hold?"
+    answer: "It is suspended when none of its sessions shows a turn. A turn that begins in that moment is cut off, and is told as interrupted."
+    by: agent-resolved
+    evidence: "worker-hold/1 is announced from protocol 133 on"
+  - id: D75
+    phase: milestones
+    question: "Is a unit closed in the middle of a resize?"
+    answer: "Its instance is taken out of the suspension first, since what is unsaved in it is still to be read."
+    by: agent-resolved
+    evidence: "#2915 FR-018"
 reviews:
   - review: Spec review
     round: 1
@@ -1401,13 +1471,13 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M6 with their reviews; M7 implemented and pushed, round 1 of its reviews A and B is fixed in 732a2e87, round 2 is due. Next: M8-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
+handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M7 with their reviews; M8 implemented and pushed, its reviews A and B are due. Next: M9 and M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
 followups:
   - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn (micold-daemon) fails while the machine's load is above 4. Not touched by #2996."
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
   - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42); M10 (D21) connects the notices; until then worker_failed and the notices of #2995 are not matched with each other."
-  - "M9: the user guide's agent-tools.md needs the two tools, `worker_failed` and, in its table of refusals, that `worker_queue` is also the refusal of a worker that calls them."
-  - "M8: ProposalAffects.restarts counts the workers whose last failure is a kill for want of memory under less than the new value; keep it equal to what the resize starts again."
+  - "M9: the user guide's agent-tools.md has worker_waiting_for_room and the state waiting_for_room since M8; it still needs the two tools, `worker_failed` and, in its table of refusals, that `worker_queue` is also the refusal of a worker that calls them."
+  - "Delivery 1: a daemon without worker-hold/1 (D74) has no test, nor has input typed into a terminal session while the daemon holds."
   - "M9: until ProposalBody is there, the client shows a proposal as a question whose two options are refused use_the_proposal. A replaced or withdrawn one has the status dismissed and proposal.state says which."

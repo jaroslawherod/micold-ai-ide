@@ -7,6 +7,9 @@ use std::time::Duration;
 
 use micold_core::coordination::unit::StoredUnit;
 use micold_core::coordination::worker_pod::{WorkerCause, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_resize::{
+    answer as resize_answer, Answer, HeldSeen, Resize, SizesSeen,
+};
 use micold_core::coordination::worker_settings_view::{
     in_session, name, size, untold, Project, Setting, SettingView, Source, UNKNOWN,
 };
@@ -326,6 +329,30 @@ async fn diagnostics(
         });
         if let Some(over) = row.and_then(|row| row.over) {
             answer["over"] = over.as_str().into();
+        }
+        if let Some(row) = row {
+            if let (Some(memory), Some(cpu)) = (&row.resize_memory, &row.resize_cpu) {
+                if row.waits_for_room() {
+                    answer["waiting_for_room"] = json!({ "memory": memory, "cpu": cpu });
+                } else {
+                    answer["resize_memory"] = memory.as_str().into();
+                    answer["resize_cpu"] = cpu.as_str().into();
+                }
+            }
+            if row.resize == Resize::Held {
+                let sizes = SizesSeen::of(cluster.in_force(), false, status.as_ref());
+                let sizes = SizesSeen {
+                    limit_mib: last.memory_limit_mib,
+                    ..sizes
+                };
+                let held = HeldSeen {
+                    starts: facts.and_then(|(facts, _)| facts.measured.pod_starts),
+                };
+                // One that may go on or is replaced is not held any more a moment later.
+                if let Answer::Wait(because) = resize_answer(held, Some(&sizes)) {
+                    answer["resume_held"] = json!({ "because": because.words() });
+                }
+            }
         }
         if let Some(failure) = row.and_then(|row| last_failure(row, &health)) {
             answer["last_failure"] = failure;

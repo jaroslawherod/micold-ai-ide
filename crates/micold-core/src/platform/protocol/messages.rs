@@ -1827,6 +1827,24 @@ pub enum ClientMsg {
         #[serde(with = "crate::sessions::structured::attachment::picture_bytes")]
         bundle: Vec<u8>,
     },
+    /// The orchestrator's answer to a worker's daemon that holds the resume of its sessions (#2996
+    /// research R5): `go`, and what ran resumes and turns may start; else it goes on holding. Sent
+    /// only to a daemon announcing `worker-hold/1`, as often as it is not certain that it arrived.
+    /// Answered `OperationOk { Ack }`.
+    WorkerResume {
+        /// Correlation id.
+        req: u64,
+        /// Whether the sessions may go on in this pod.
+        go: bool,
+    },
+    /// The orchestrator is about to stop a worker's pod for one of another size (#2996 research
+    /// R5): from the answer `Held` on no turn runs and none starts, until [`Self::WorkerResume`] or
+    /// the end of the process. Sent only to a daemon announcing `worker-hold/1`. Answered
+    /// [`OperationResult::WorkerHold`].
+    WorkerHold {
+        /// Correlation id.
+        req: u64,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3782,6 +3800,18 @@ pub enum OperationResult {
         /// The area's `state` commit now.
         head: String,
     },
+    /// The answer to [`ClientMsg::WorkerHold`] (#2996).
+    WorkerHold(HoldAnswer),
+}
+
+/// Whether a worker's daemon keeps its sessions from working now (#2996).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldAnswer {
+    /// No turn runs and none starts.
+    Held,
+    /// A turn runs, or a session starts: nothing is held. It is asked again.
+    Busy,
 }
 
 /// One changed file's change id (#2061 M5e3).
@@ -4907,6 +4937,17 @@ mod coordinator_area_tests {
                 }],
             },
         });
+    }
+
+    #[test]
+    fn the_messages_of_a_held_worker_survive_both_wires_and_carry_no_setting() {
+        both_wires(&ClientMsg::WorkerResume { req: 4, go: true });
+        both_wires(&ClientMsg::WorkerHold { req: 5 });
+        for answer in [HoldAnswer::Held, HoldAnswer::Busy] {
+            both_wires(&OperationResult::WorkerHold(answer));
+        }
+        let hold = serde_json::to_value(ClientMsg::WorkerHold { req: 5 }).unwrap();
+        assert_eq!(hold, serde_json::json!({"WorkerHold": {"req": 5}}));
     }
 
     #[test]

@@ -18,5 +18,6 @@ pub mod unit;
 pub mod unit_ladder;
 pub mod work_order;
 pub mod worker_pod;
+pub mod worker_resize;
 pub mod worker_settings_view;
 pub mod worker_tuning;

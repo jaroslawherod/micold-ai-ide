@@ -4,7 +4,7 @@ A worker or a plain session that calls one is refused as with the other coordina
 
 | Tool | Arguments | Answer |
 |---|---|---|
-| `get_worker_diagnostics` | `unit` | `status` (#2995), `last_failure?` `{reason, exit_code?, cause?, at}`, `restarts`, `memory` `{now, peak, peak_at, limit, at}`, `cpu` `{use, limit, at}`, `disk_free`, `startup_script?`, `settings[]` `{setting, value, source, waiting_value?, mark?, allowed?}`, `waiting_for_room?`, `resume_held?` (with `because`). A value never measured is `"unknown"`. A unit of another coordinator: `not_found` |
+| `get_worker_diagnostics` | `unit` | `status` (#2995), `last_failure?` `{reason, exit_code?, cause?, at}`, `restarts`, `memory` `{now, peak, peak_at, limit, at}`, `cpu` `{use, limit, at}`, `disk_free`, `startup_script?`, `settings[]` `{setting, value, source, waiting_value?, mark?, allowed?}`, `resize_memory?` and `resize_cpu?` (the pod that it is getting), `waiting_for_room?` `{memory, cpu}` (in their place while that pod finds no room), `resume_held?` `{because}`. `status.state` is `starting` while its session waits for a pod or an answer, and `waiting_for_room` while the pod does. A value never measured is `"unknown"`. A unit of another coordinator: `not_found` |
 | `propose_worker_setting` | `project`, `setting`, `value` or `remove: true`, `reason` (1 to 2,000), `evidence?` (record ids), `user_asked?` | `{proposal, state: "open", above_limit?, replaced?, already_open?}` or a refusal |
 | `withdraw_worker_proposal` | `proposal` | `{state}`; only its own, else `not_found`; `question_closed` when it is not open |
 | `list_worker_settings` | `project`, `before?` | values in force with source and mark, limits, open proposals, evidence records, changes (newest first, 50 per page) |
@@ -35,6 +35,6 @@ A call that names none gets the project value, before the worker default of the 
 |---|---|
 | `worker_failed` | FR-005: `{unit, task, reason, limit?, exit_code?}`, and that `get_worker_diagnostics` has more. Also `ref`, `cause` and `next`, as every worker event. Not sent where a message of #2915 or #2995 for the same event carries the reason: a start that fails (`worker_start_failed`), and a failure seen in the look that tells `worker_unreachable`. One seen earlier is told at once, and the later `worker_unreachable` names it too. No repeat of the same reason while unread |
 | `worker_proposal_answered` | confirmed, declined (with the note), outdated (with `why`), or replaced by another coordinator's (FR-015) |
-| `worker_waiting_for_room` | FR-030, once, instead of `worker_unreachable` |
+| `worker_waiting_for_room` | FR-030, once, instead of `worker_unreachable`: `{task, ref, cause, next}`, the size in `cause`. The mark of the item has the cause `waiting_for_room` and the size as its `detail` |
 | `worker_back` | exists; also after a resize (FR-029) |
 | `worker_script_failed` | once per change of the script (FR-021), delivery 2 |

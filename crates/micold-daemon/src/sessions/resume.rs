@@ -242,10 +242,25 @@ pub async fn startup(
     data_dir: Option<&Path>,
     launch: Launch<'_>,
 ) -> (bool, usize) {
+    let Some(oom_lost) = begin(state, config, source, data_dir) else {
+        return (false, 0);
+    };
+    let waiting = first_pass(state, config, source, oom_lost, launch).await;
+    (oom_lost, waiting)
+}
+
+/// What [`startup`] does at once: it says which sessions stay down, and flags those that an OOM kill
+/// took. Whether there was one; `None` when the sweep is off.
+pub fn begin(
+    state: &DaemonState,
+    config: ResumeConfig,
+    source: &dyn MemorySource,
+    data_dir: Option<&Path>,
+) -> Option<bool> {
     if !config.enabled {
         tracing::info!("resume after a restart is off (daemon.auto_resume_on_restart)");
         note_skipped(state, false);
-        return (false, 0);
+        return None;
     }
     note_skipped(state, true);
     let snapshot = source.snapshot().ok();
@@ -265,15 +280,22 @@ pub async fn startup(
             "the previous run ended with an oom_kill; sessions flagged"
         );
     }
-    let outcome = pass(
-        state,
-        snapshot.as_ref(),
-        oom_lost,
-        config.max_attempts,
-        launch,
-    )
-    .await;
-    (oom_lost, outcome.waiting.len())
+    Some(oom_lost)
+}
+
+/// The first pass of [`startup`], once the sessions may work (#2996): how many wait for memory.
+pub async fn first_pass(
+    state: &Arc<DaemonState>,
+    config: ResumeConfig,
+    source: &dyn MemorySource,
+    oom_lost: bool,
+    launch: Launch<'_>,
+) -> usize {
+    state.turns_free().await;
+    let snapshot = source.snapshot().ok();
+    let max = config.max_attempts;
+    let outcome = pass(state, snapshot.as_ref(), oom_lost, max, launch).await;
+    outcome.waiting.len()
 }
 
 /// The sweep for the sessions a stateless daemon restored from their records once their project
@@ -287,6 +309,7 @@ pub async fn after_restore(
     launch: Launch<'_>,
 ) -> usize {
     note_skipped(state, config.enabled);
+    state.turns_free().await;
     let ids = state.sweeps().take_restored();
     if !config.enabled || ids.is_empty() {
         return 0;
@@ -369,6 +392,7 @@ async fn run_waiting_once(
 ) {
     while any_waiting(state) {
         tokio::time::sleep(interval).await;
+        state.turns_free().await;
         let snapshot = source.snapshot().ok();
         pass(state, snapshot.as_ref(), true, config.max_attempts, launch).await;
     }

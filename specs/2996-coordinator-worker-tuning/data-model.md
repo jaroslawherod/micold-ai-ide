@@ -85,7 +85,7 @@ The write that is under way (R8), of a confirmation or a revert: `project`, `set
 
 ### Columns
 
-- `worker_pods`: `model_of_project`, `effort_of_project` (0 or 1: the pick of the start was the project's value; the diagnostics say so while the session still has it), `resize` (`none`, `holding`, `suspending`, `starting`, `waiting_for_room`), `resize_memory?`, `resize_cpu?`, `failure` (last failure, JSON), `memory_peak?`, `memory_peak_at?`, `measurements?` (the last measured values with their time, JSON, so that a gone or unreachable worker still shows them, FR-003). Delivery 2, migration `0041`: `script_result?`, `not_in_effect?` (this worker's last report, JSON, for its diagnostics).
+- `worker_pods`: `model_of_project`, `effort_of_project` (0 or 1: the pick of the start was the project's value; the diagnostics say so while the session still has it), `resize` (`none`, `held`: its daemon holds and nobody can say yet whether it may resume, `holding`, `suspending`, `starting`, `waiting_for_room`), `resize_memory?`, `resize_cpu?`, `failure` (last failure, JSON), `memory_peak?`, `memory_peak_at?`, `measurements?` (the last measured values with their time, JSON, so that a gone or unreachable worker still shows them, FR-003). Delivery 2, migration `0041`: `script_result?`, `not_in_effect?` (this worker's last report, JSON, for its diagnostics).
 - Delivery 2, migration `0041`, two tables that outlive `worker_pods`, whose row goes when a unit is released; their rows go with the project:
   - `worker_script_told`: `project`, `coordinator`, `script_hash`, `told_at`; primary key `(tenant_id, project, coordinator, script_hash)`. A row means this failure was told (FR-021). A change of the script (confirmation, revert, or one seen in the cluster) deletes the rows with the new script's hash, so an earlier script taken again is told again.
   - `worker_setting_reports`: `project`, `setting`, `unit`, `reported_at`, `script_result?`, `because?`; primary key `(tenant_id, project, setting)`: the newest report of the project's workers, which the project's worker settings show. Only a report from a pod built with the value in force writes or deletes a row (its `micold.dev/worker-settings-source`, R3, is that of the values in force: the script or setting it reports on is the current one); a report from an older pod changes only that worker's `worker_pods` columns. A newer such report that no longer lists the setting, or a change of that setting, deletes the row.
@@ -93,7 +93,7 @@ The write that is under way (R8), of a confirmation or a revert: `project`, `set
 
 ## On the link (`DaemonFacts`, all optional, additive)
 
-`memory_peak_mib`, `memory_peak_at`, `oom_kills`, `cpu_use_milli`, `cpu_limit_milli`, `cpu_high_since?`, `disk_free_mib`, `process_started_at`, `pod_starts` (starts of the daemon in this pod, R5), `script` (`{hash, result: ok|failed|timed_out, exit_code?, duration_ms, tail}`; masked, 4 KiB; delivery 2), `not_in_effect[]` (`{setting, because}`; delivery 2).
+`memory_peak_mib`, `memory_peak_at`, `oom_kills`, `cpu_use_milli`, `cpu_limit_milli`, `cpu_high_since?`, `disk_free_mib`, `process_started_at`, `pod_starts` (starts of the daemon in this pod, R5), `resume_held?` (true while it keeps its sessions from working, sent at once when it changes), `script` (`{hash, result: ok|failed|timed_out, exit_code?, duration_ms, tail}`; masked, 4 KiB; delivery 2), `not_in_effect[]` (`{setting, because}`; delivery 2).
 
 ## Checks of a proposal (pure, `micold-core/src/coordination/worker_tuning.rs`), in order
 

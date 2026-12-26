@@ -1787,7 +1787,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        132
+        133
     );
 }
 

@@ -463,9 +463,6 @@ pub(crate) fn leave_running_session(
     project: &std::path::Path,
     id: uuid::Uuid,
 ) {
-    use micold_core::sessions::session::{
-        AiCli, Session, SessionId, SessionKind, SessionLabel, SessionLocation, TerminalMode,
-    };
     let ask = concat!(
         "run '",
         env!("CARGO_BIN_EXE_micold-daemon"),
@@ -473,9 +470,24 @@ pub(crate) fn leave_running_session(
     );
     crate::structured::stream_script(project, ask);
     leave_conversation(project, id);
+    let location = micold_core::sessions::session::SessionLocation::Default;
+    leave_record(data, project, location, id);
+}
+
+/// The record of the structured session `id`, running at `location` of `project`, on the volume of a
+/// stateless daemon.
+pub(crate) fn leave_record(
+    data: &std::path::Path,
+    project: &std::path::Path,
+    location: micold_core::sessions::session::SessionLocation,
+    id: uuid::Uuid,
+) {
+    use micold_core::sessions::session::{
+        AiCli, Session, SessionId, SessionKind, SessionLabel, TerminalMode,
+    };
     let mut session = Session::restored_of_kind(
         SessionId::from_uuid(id),
-        SessionLocation::Default,
+        location,
         SessionLabel::Pending,
         TerminalMode::AiCli,
         AiCli::ClaudeCode,

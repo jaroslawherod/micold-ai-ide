@@ -1,8 +1,9 @@
-//! #2996 end to end (T028, T034, T043, T048, T057): a real orchestrator, and the worker's real daemon whose
+//! #2996 end to end (T028, T034, T043, T048, T057, T064): a real orchestrator, and the worker's real daemon whose
 //! sampler reads a cgroup, over their real link.
 
 use micold_core::coordination::worker_tuning::EvidenceKind;
 use micold_core::platform::memory::CgroupSource;
+use micold_core::sessions::session::SessionLocation;
 use micold_daemon::platform::memory::Sampler;
 
 use super::*;
@@ -222,7 +223,8 @@ async fn a_proposal_that_the_user_confirms_is_in_the_projects_resource() {
     let (stand, office, _cgroup) = Stand::with_a_kill().await;
     let row = stand.workers().await.remove(0);
     let named = instance_name(row.instance.as_ref().unwrap());
-    let instances = format!("{:?}", stand.listener.instances.all());
+    let coordinators = instance_name(&office.daemon);
+    let untouched = format!("{:?}", stand.listener.instances.instance(&coordinators));
     let proposal = stand.more_is_proposed(&office).await;
     let mut ws = stand.api.client().await;
     let answer = json!({"id": 1, "type": "answer_worker_proposal", "proposal": proposal,
@@ -290,7 +292,12 @@ async fn a_proposal_that_the_user_confirms_is_in_the_projects_resource() {
         its[0]["body"].as_str().unwrap().contains("confirmed"),
         "{inbox}"
     );
-    assert_eq!(format!("{:?}", stand.listener.instances.all()), instances);
+    until("the killed worker is suspended", async || {
+        stand.is_suspended(&row)
+    })
+    .await;
+    let of_coordinator = stand.listener.instances.instance(&coordinators);
+    assert_eq!(format!("{of_coordinator:?}"), untouched);
 }
 
 /// T057, US3.5, US4.2, SC-005: the user takes a confirmed change back over the client's socket: the
@@ -301,7 +308,12 @@ async fn a_change_is_taken_back_and_a_confirmed_model_binds() {
     let (stand, office, _cgroup) = Stand::with_a_kill().await;
     let mut ws = stand.api.client().await;
     let before = stand.project_settings(&office).await["settings"].clone();
-    let instances = format!("{:?}", stand.listener.instances.all());
+    // The killed worker may be on its way to another pod in between.
+    let instances = || {
+        let all = stand.listener.instances.all().into_iter();
+        all.map(|(name, _)| name).collect::<Vec<_>>()
+    };
+    let there = instances();
     let more = stand.more_is_proposed(&office).await;
     let answer = json!({"id": 1, "type": "answer_worker_proposal", "proposal": more,
         "answer": "confirm"});
@@ -323,7 +335,7 @@ async fn a_change_is_taken_back_and_a_confirmed_model_binds() {
     let changes = shown["settings"]["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 2, "{shown}");
     assert_eq!(changes[0]["reverts"], changes[1]["id"], "{shown}");
-    assert_eq!(format!("{:?}", stand.listener.instances.all()), instances);
+    assert_eq!(instances(), there);
 
     let model = json!({"project": A, "setting": "model", "value": "opus", "reason": "it is hard"});
     stand.confirmed(&office, &mut ws, model).await;
@@ -347,4 +359,91 @@ async fn a_change_is_taken_back_and_a_confirmed_model_binds() {
     .await;
     let runs = crate::ws_default_models::starts::runs_on(&stand.worktree(&row().await));
     assert_eq!(runs, (Some("opus".into()), None));
+}
+
+/// The process of `row`'s daemon in its pod, on the volume and the `tmp` of that pod.
+fn daemon_process(stand: &Stand, row: &WorkerRecord, pod: &Path) -> crate::store_slow::KillOnDrop {
+    let id = row.instance.as_ref().unwrap();
+    let home = stand.listener.home(id).unwrap();
+    let run = pod.join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let private = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    std::fs::set_permissions(&run, private).unwrap();
+    let config = format!(
+        "schema = 1\n[daemon]\nname = \"worker\"\nid = \"{id}\"\nkind = \"kubernetes\"\n\
+         data_dir = \"{}\"\n[orchestrator_link]\nenabled = true\nsocket = \"{}\"\n\
+         [storage]\nclone_root = \"{}\"\n",
+        home.join("data").display(),
+        stand.listener.socket.display(),
+        home.join("projects").display(),
+    );
+    std::fs::write(pod.join("daemon.toml"), config).unwrap();
+    std::fs::write(pod.join("worker.toml"), "hold_resume = true\n").unwrap();
+    let log = std::fs::File::create(pod.join("log")).unwrap();
+    let child = std::process::Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+        .arg("--config")
+        .arg(pod.join("daemon.toml"))
+        .env("TMPDIR", pod)
+        .env("XDG_RUNTIME_DIR", &run)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(log)
+        .spawn()
+        .unwrap();
+    crate::store_slow::KillOnDrop(child)
+}
+
+/// T064, FR-028: the process of a worker's daemon resumes at its first start in a pod. Its container
+/// starts again in that pod while a larger value waits: it links and resumes nothing, until the
+/// value is taken back and the orchestrator says go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_starts_a_second_time_in_its_pod_waits_for_the_orchestrator() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    let at = stand.worktree(&row);
+    let daemon = row.instance.as_ref().unwrap();
+    let runs = || crate::structured::starts(&at);
+    let project = stand.state_of(daemon).catalog_snapshot().projects.remove(0);
+    let session = stand.session(&row).await.parse().unwrap();
+    let applied = super::resize::up(super::resize::FIRST, "4Gi");
+    stand.says(&row, applied);
+    stand.goes_away(&row).await;
+    let pod = tempfile::tempdir().unwrap();
+    let links = async || {
+        until("its process is linked", async || {
+            stand.later(1);
+            tokio::time::sleep(LOOK * 10).await;
+            online(&stand, daemon).await
+        })
+        .await;
+    };
+
+    let first = daemon_process(&stand, &row, pod.path());
+    until("it resumes by itself", async || runs() == 2).await;
+    links().await;
+    stand.project_has("8Gi", None);
+    drop(first);
+    let location = SessionLocation::Worktree(at.file_name().unwrap().to_str().unwrap().to_owned());
+    // What it leaves once the orchestrator owns its projects.
+    let data = stand.listener.home(daemon).unwrap().join("data");
+    crate::ws_stateless_restart::leave_record(&data, &project.path, location, session);
+    stand.goes_offline(daemon).await;
+    let _second = daemon_process(&stand, &row, pod.path());
+    links().await;
+    let because = async || {
+        let shown = stand.diagnostics(&office, &row.unit).await;
+        shown["resume_held"]["because"].as_str().map(str::to_owned)
+    };
+    until("it is held", async || because().await.is_some()).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(runs(), 2, "it resumed in the old pod");
+
+    stand.project_has("4Gi", None);
+    until("it resumes", async || {
+        stand.later(1);
+        tokio::time::sleep(LOOK * 10).await;
+        runs() == 3
+    })
+    .await;
+    assert!(!stand.is_suspended(&row));
 }

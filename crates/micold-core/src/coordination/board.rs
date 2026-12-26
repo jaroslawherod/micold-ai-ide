@@ -262,11 +262,14 @@ pub enum BlockCause {
     PrClosed,
     /// The daemon of its worker's own pod is away for longer than a restart takes (#2915 FR-034).
     Unreachable,
+    /// The next pod of its worker, which asks for more than the last one, finds no room (#2996
+    /// FR-030); the size is the detail of the mark.
+    WaitingForRoom,
 }
 
 impl BlockCause {
     /// Every cause.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Question,
         Self::Dependency,
         Self::ProjectUnselected,
@@ -277,6 +280,7 @@ impl BlockCause {
         Self::WorkspaceLost,
         Self::PrClosed,
         Self::Unreachable,
+        Self::WaitingForRoom,
     ];
 
     /// The stored text.
@@ -292,6 +296,7 @@ impl BlockCause {
             Self::WorkspaceLost => "workspace_lost",
             Self::PrClosed => "pr_closed",
             Self::Unreachable => "unreachable",
+            Self::WaitingForRoom => "waiting_for_room",
         }
     }
 
@@ -1021,6 +1026,9 @@ pub struct Facts {
     pub worker: Worker,
     /// Its worker's pod is there and cannot be reached; what `worker` says still holds.
     pub unreachable: bool,
+    /// The size of its worker's next pod, which is larger and finds no room; it is not `unreachable`
+    /// then.
+    pub waits_for_room: Option<String>,
     /// It has no unit: when it is started, its worker starts, or was claimed and nothing more.
     pub no_unit: bool,
     /// The outcome of its worker's latest `done`.
@@ -1259,6 +1267,10 @@ fn blocks(board: &Board, item: &Item, open: &Open, facts: &Facts) -> BTreeSet<Bl
             BlockCause::PrClosed,
         ),
         (started && facts.unreachable, BlockCause::Unreachable),
+        (
+            started && facts.waits_for_room.is_some(),
+            BlockCause::WaitingForRoom,
+        ),
     ]
     .into_iter()
     .filter_map(|(holds, cause)| holds.then_some(cause))

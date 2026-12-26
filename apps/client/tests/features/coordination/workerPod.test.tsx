@@ -147,6 +147,17 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.getByTestId("task-a")).toHaveTextContent("its worker cannot be reached for now", { exact: false });
   });
 
+  // #2996 FR-030: the pod is there to be discarded, but nothing says that it cannot be reached.
+  it("says that a worker waits for room for a larger pod, and how large", async () => {
+    const waits: WorkerPodView = { ...AWAY, cause: "worker.pod.waiting_for_room", cause_detail: "8Gi, 2 CPU" };
+    const { task, push } = await mounted("kanban");
+    await push({ type: "task", value: task("a", { pod: waits, blocks: [{ cause: "waiting_for_room", detail: "8Gi, 2 CPU" }] }) });
+    const item = screen.getByTestId("task-a");
+    expect(item).toHaveTextContent("Blocked: its worker waits for room for a larger pod (8Gi, 2 CPU)", { exact: false });
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("Its worker waits for room: its next pod is larger and finds none (8Gi, 2 CPU)", { exact: false });
+    expect(item).not.toHaveTextContent("cannot be reached", { exact: false });
+  });
+
   it("offers a viewer nothing, and closes the dialog of one who becomes a viewer", async () => {
     const { mock, child, push } = await mounted("children");
     await push({ type: "child", value: child("u1", KEPT) });

@@ -408,7 +408,10 @@
 /// `WorkspaceProvision` `{model, effort}` (other than Default only to a daemon announcing
 /// `session-picks/1`) and `SessionSummary.reported_model` (defaulted fields;
 /// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 132;
+/// And 132 → 133 for #2996's held worker: `ClientMsg::{WorkerResume, WorkerHold}` (sent only to a
+/// daemon announcing `worker-hold/1`), `OperationResult::WorkerHold` and the fact `resume_held`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 133;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

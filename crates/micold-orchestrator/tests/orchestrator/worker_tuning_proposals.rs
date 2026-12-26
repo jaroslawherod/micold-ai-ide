@@ -163,8 +163,17 @@ async fn a_proposal_is_a_question_to_the_user_and_changes_nothing() {
         row.unit
     );
     stand.run(failure).await;
-    let affects = question(&mut other, &id).await["proposal"]["affects"].clone();
-    assert_eq!(affects, json!({"workers": 1, "restarts": 1}));
+    // As the restart itself is decided: not without the size of its pod, and not for one that has
+    // the memory already (T061).
+    for (limit, restarts) in [(None, 0), (Some(6144), 1), (Some(12_288), 0)] {
+        let measured =
+            json!({"at": 99_999_999_999_i64, "memory_mib": 1, "memory_limit_mib": limit});
+        let sql = format!("UPDATE worker_pods SET measurements = '{measured}'");
+        stand.run(sql).await;
+        let affects = question(&mut other, &id).await["proposal"]["affects"].clone();
+        let want = json!({"workers": 1, "restarts": restarts});
+        assert_eq!(affects, want, "{limit:?}");
+    }
 
     // The copy outlives the record.
     stand.sql("DELETE FROM worker_evidence").await;

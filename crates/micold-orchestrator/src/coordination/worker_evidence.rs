@@ -28,8 +28,15 @@ fn secs(at: u64) -> i64 {
 
 impl WorkerPods {
     /// Look at what `row`'s worker failed of and used, and tell its coordinator, before the change
-    /// is stored that what was `seen` of it makes. `status_age` is kept from look to look.
-    pub(super) async fn measure(&self, row: &WorkerRecord, seen: &Seen, status_age: &mut u32) {
+    /// is stored that what was `seen` of it makes. `status` is that of its instance, when this look
+    /// read it already; `status_age` is kept from look to look.
+    pub(super) async fn measure(
+        &self,
+        row: &WorkerRecord,
+        seen: &Seen,
+        status: Option<DaemonInstanceStatus>,
+        status_age: &mut u32,
+    ) {
         let Some(id) = row.instance.as_deref() else {
             return;
         };
@@ -39,10 +46,9 @@ impl WorkerPods {
         let facts = self.shared.upgrade().and_then(|s| s.facts().of(id));
         let linked = seen.linked == Some(true);
         let away = !linked || row.state != WorkerState::Running || row.unlinked_since.is_some();
-        let status = if away || *status_age == 0 {
-            self.status(id).await
-        } else {
-            None
+        let status = match status {
+            None if away || *status_age == 0 => self.status(id).await,
+            read => read,
         };
         *status_age = (*status_age + 1) % STATUS_LOOKS;
         if facts.is_none() && status.is_none() {

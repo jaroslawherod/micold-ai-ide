@@ -588,6 +588,25 @@ fn a_worker_that_cannot_be_reached_blocks_its_item_beside_what_else_does() {
     assert!(wants_session(&away, Judged::Accepted));
 }
 
+/// #2996 FR-030: the wait for a larger pod is a mark of its own, which goes with it.
+#[test]
+fn a_worker_that_waits_for_room_blocks_its_item() {
+    let facts = Facts {
+        waits_for_room: Some("8Gi, 2 CPU".into()),
+        ..Facts::default()
+    };
+    let item = |phase| item("t", phase);
+    let got = seen(&item(Phase::Implement), &facts);
+    assert_eq!(
+        (got.ending, got.blocks),
+        (None, [BlockCause::WaitingForRoom].into())
+    );
+    assert!(seen(&item(Phase::Todo), &facts).blocks.is_empty());
+    let waits = item(Phase::Implement).blocked(BlockCause::WaitingForRoom);
+    assert!(wants_session(&waits, Judged::Accepted), "it is not parked");
+    assert!(seen(&waits, &Facts::default()).blocks.is_empty());
+}
+
 #[test]
 fn a_closed_pull_request_blocks_until_a_newer_one_replaces_it() {
     let closed = || pr("web", 1, PrState::Closed, Ci::None);

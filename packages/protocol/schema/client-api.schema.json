@@ -168,6 +168,11 @@
           "const": "unreachable",
           "description": "The daemon of its worker's own pod is away for longer than a restart takes (#2915 FR-034).",
           "type": "string"
+        },
+        {
+          "const": "waiting_for_room",
+          "description": "The next pod of its worker, which asks for more than the last one, finds no room (#2996\nFR-030); the size is the detail of the mark.",
+          "type": "string"
         }
       ]
     },

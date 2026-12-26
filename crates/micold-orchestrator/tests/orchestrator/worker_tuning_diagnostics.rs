@@ -36,13 +36,13 @@ fn runs_with(memory: &str, cpu: &str, ended: Option<i64>) -> DaemonInstanceStatu
 }
 
 impl Stand {
-    fn says(&self, row: &WorkerRecord, status: DaemonInstanceStatus) {
+    pub(super) fn says(&self, row: &WorkerRecord, status: DaemonInstanceStatus) {
         let daemon = row.instance.as_ref().unwrap();
         self.listener.play_for(daemon, Play::Refuse(status.into()));
         self.listener.look();
     }
 
-    async fn diagnostics(&self, office: &Office, unit: &str) -> Value {
+    pub(super) async fn diagnostics(&self, office: &Office, unit: &str) -> Value {
         let args = json!({ "unit": unit });
         let read = self.call(office, "get_worker_diagnostics", args).await;
         read.unwrap()
@@ -55,7 +55,7 @@ impl Stand {
     }
 
     /// The project's object has `memory`, as the change `change` of the runtime wrote it.
-    fn project_has(&self, memory: &str, change: Option<&str>) {
+    pub(super) fn project_has(&self, memory: &str, change: Option<&str>) {
         let spec = WorkerSettingsSpec {
             project: A.into(),
             memory: Some(SizeSetting {

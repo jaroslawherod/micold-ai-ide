@@ -76,12 +76,19 @@ impl MemoryHub {
         held.pod_starts = starts;
     }
 
+    /// The daemon keeps its sessions from working, or no more (#2996).
+    pub fn set_resume_held(&self, is: bool) {
+        let mut held = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
+        held.resume_held = is.then_some(true);
+    }
+
     /// Hold what a sample `measured`, beside what is known of the process itself.
     fn measure(&self, measured: Measured) {
         let mut held = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
         *held = Measured {
             process_started_at: held.process_started_at,
             pod_starts: held.pod_starts,
+            resume_held: held.resume_held,
             ..measured
         };
     }

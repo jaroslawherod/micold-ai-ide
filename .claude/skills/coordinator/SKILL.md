@@ -239,7 +239,7 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   pushed is gone. See what is on the `branch` it names, `close_unit`, then queue the rest again. A first prompt that lists units as
   running means that those workers go on: start none of them again.
 - **What a worker does (#2995).** `worker` of a task in `list_queue` has the `state` (`working`, `waiting`, `idle`, `starting`,
-  `unreachable`, `stopped`, `lost`), `parked` and `interrupted`. Each change that needs you comes as one event in `read_inbox`,
+  `unreachable`, `waiting_for_room`, `stopped`, `lost`), `parked` and `interrupted`. Each change that needs you comes as one event in `read_inbox`,
   whose `next` says what to do. `worker_interrupted`: a restart cut off its turn and it does nothing: send it on with
   `send_session_input`. `worker_idle`: it ended its turn with the task unfinished and no question: read its last output, then
   answer or send it on. `worker_waiting`: it stands at a permission prompt or a question for the user: tell the user. On the first
@@ -248,7 +248,9 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   `out_of_memory`, `error`, `evicted` or `could_not_start`; the worker comes back by itself, so do not restart or replace it.
   `get_worker_diagnostics {unit}` then says how it is: its `status`, `last_failure`, `restarts`, its memory, processor use and
   free disk with their limits, and each setting it runs with. `unknown` was never measured, `unavailable` cannot be told here;
-  neither means zero. A `waiting_value` is what its next pod gets: do not restart a worker for it. `list_worker_settings
+  neither means zero. A `waiting_value` is what its next pod gets: do not restart a worker for it.
+  One that was killed for want of memory gets a new pod by itself, after its turn, once a larger value is confirmed: you hear
+  `worker_back`. `worker_waiting_for_room` instead: the cluster has no room for the larger pod; wait and tell the user. `list_worker_settings
   {project}` says what the next workers of a project get, the administrator's limits, and the evidence of 30 days. Tell the user
   the reason with the numbers (peak and limit) when a worker fails again for the same one. Refused `not_found`: the worker is
   another coordinator's, or its pod is released.

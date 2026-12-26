@@ -1,0 +1,629 @@
+//! #2996 T060 to T062: whether a held daemon resumes in its pod, and every transition of a worker that
+//! gets a pod of another size (FR-028 to FR-030, research R4 and R5).
+
+use micold_core::coordination::worker_pod::{
+    step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, Stepped,
+    WorkerCause, WorkerRecord, WorkerState,
+};
+use micold_core::coordination::worker_resize::{
+    answer, restarts_for, Answer, Because, EndSeen, HeldSeen, HoldSeen, Resize, Size, SizesSeen,
+};
+use micold_core::fleet::daemon_instance::{
+    AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason, Termination,
+};
+
+const T0: i64 = 1_000;
+const SMALL: Size = size(4096, 2000);
+const LARGE: Size = size(8192, 2000);
+
+const fn size(memory_mib: u64, cpu_milli: u64) -> Size {
+    Size {
+        memory_mib,
+        cpu_milli,
+    }
+}
+
+fn worker() -> WorkerRecord {
+    let start = Accepted {
+        unit: "u1".into(),
+        coordinator: "c1".into(),
+        project: "p".into(),
+        branch: "feat/x".into(),
+        worktree: "x".into(),
+        task: Some("t1".into()),
+        start_id: "s1".into(),
+        has_prompt: false,
+        session: Default::default(),
+    };
+    WorkerRecord {
+        state: WorkerState::Running,
+        step: None,
+        instance: Some("i1".into()),
+        running_since: Some(T0),
+        ..WorkerRecord::accepted(start, T0)
+    }
+}
+
+fn at(resize: Resize) -> WorkerRecord {
+    WorkerRecord { resize, ..worker() }
+}
+
+/// The worker's pod is up and small, a larger value is in force, and its last failure is a kill
+/// under what it has.
+fn killed(now: i64) -> Seen {
+    Seen {
+        instance: Some(InstanceSeen::Running),
+        linked: Some(true),
+        session: Some(SessionSeen::Idle),
+        killed_mib: Some(SMALL.memory_mib),
+        sizes: Some(SizesSeen {
+            in_force: Some(LARGE),
+            applied: Some(SMALL),
+            bound: true,
+            ..SizesSeen::default()
+        }),
+        ..Seen::nothing(now, "i-next")
+    }
+}
+
+fn with(seen: Seen, change: impl FnOnce(&mut SizesSeen)) -> Seen {
+    let mut sizes = seen.sizes.unwrap();
+    change(&mut sizes);
+    Seen {
+        sizes: Some(sizes),
+        ..seen
+    }
+}
+
+fn unlinked(seen: Seen) -> Seen {
+    Seen {
+        linked: Some(false),
+        session: None,
+        ..seen
+    }
+}
+
+fn run(record: &WorkerRecord, seen: &Seen) -> Stepped {
+    step(record, seen, &Bounds::default())
+}
+
+fn held(starts: u64) -> HeldSeen {
+    HeldSeen {
+        starts: Some(starts),
+    }
+}
+
+/// Research R5, in its order.
+#[test]
+fn a_held_daemon_goes_on_only_when_its_pod_is_right_or_the_reason_was_another() {
+    let end = |out_of_memory, restarts| {
+        Some(EndSeen {
+            out_of_memory,
+            restarts,
+        })
+    };
+    let sizes = |in_force, end| SizesSeen {
+        in_force: Some(in_force),
+        applied: Some(SMALL),
+        bound: true,
+        end,
+        ..SizesSeen::default()
+    };
+    let unknown = Answer::Wait(Because::ReasonUnknown);
+    for (sizes, starts, want, why) in [
+        (
+            sizes(SMALL, end(true, 1)),
+            2,
+            Answer::Go,
+            "1: no larger value",
+        ),
+        (sizes(SMALL, None), 2, Answer::Go, "1: whatever the reason"),
+        (
+            sizes(size(2048, 2000), None),
+            2,
+            Answer::Go,
+            "1: a smaller one",
+        ),
+        (
+            sizes(size(4096, 4000), None),
+            2,
+            Answer::Go,
+            "1: only the processor",
+        ),
+        (
+            sizes(LARGE, end(true, 1)),
+            2,
+            Answer::Restart,
+            "2: killed for want of memory",
+        ),
+        (
+            sizes(LARGE, end(false, 1)),
+            2,
+            Answer::Go,
+            "2: another reason, also a good end",
+        ),
+        (
+            sizes(LARGE, end(true, 5)),
+            3,
+            Answer::Restart,
+            "2: more restarts than starts",
+        ),
+        (
+            sizes(LARGE, None),
+            2,
+            unknown,
+            "3: the listener said nothing",
+        ),
+        (
+            sizes(LARGE, end(true, 1)),
+            3,
+            unknown,
+            "3: the end of an earlier restart",
+        ),
+        (
+            sizes(LARGE, end(false, 0)),
+            2,
+            unknown,
+            "3: the count did not rise",
+        ),
+        (
+            sizes(LARGE, None),
+            1,
+            Answer::Go,
+            "it holds only because it was asked to",
+        ),
+    ] {
+        assert_eq!(answer(held(starts), Some(&sizes)), want, "{why}");
+    }
+    let not_read = Answer::Wait(Because::NotRead);
+    assert_eq!(answer(held(2), None), not_read);
+    let no_values = SizesSeen {
+        in_force: None,
+        ..sizes(LARGE, end(false, 1))
+    };
+    assert_eq!(answer(held(2), Some(&no_values)), not_read);
+    // The listener names no size of a pod from before it told any: the daemon's own limit counts.
+    let of_daemon = SizesSeen {
+        applied: None,
+        limit_mib: Some(SMALL.memory_mib),
+        ..sizes(SMALL, None)
+    };
+    assert_eq!(answer(held(2), Some(&of_daemon)), Answer::Go);
+}
+
+/// FR-028: which workers a larger value starts again.
+#[test]
+fn only_a_kill_under_less_than_the_value_in_force_starts_a_worker_again() {
+    assert!(restarts_for(4096, Some(4096), 8192));
+    assert!(
+        !restarts_for(4096, None, 8192),
+        "it would start again and again"
+    );
+    assert!(!restarts_for(4096, Some(4096), 4096));
+    assert!(!restarts_for(8192, Some(8192), 4096), "a smaller one");
+    assert!(
+        !restarts_for(4096, Some(8192), 8192),
+        "its pod has it already"
+    );
+}
+
+/// The whole way: held, suspended, gone, started, back; each step is asked for again until it is
+/// seen, and no attempt is spent.
+#[test]
+fn a_killed_worker_gets_a_new_pod_and_is_told_as_back() {
+    let holding = run(&worker(), &killed(T0 + 5));
+    assert_eq!(holding.record.resize, Resize::Holding);
+    assert_eq!(holding.effects, [Effect::Hold]);
+    assert_eq!(
+        run(&holding.record, &killed(T0 + 6)).effects,
+        [Effect::Hold]
+    );
+
+    let answered = Seen {
+        hold_answer: Some(HoldSeen::Held),
+        ..killed(T0 + 7)
+    };
+    let suspending = run(&holding.record, &answered);
+    assert_eq!(suspending.record.resize, Resize::Suspending);
+    assert_eq!(suspending.effects, [Effect::Suspend]);
+    assert_eq!(
+        (
+            suspending.record.resize_memory.as_deref(),
+            suspending.record.resize_cpu.as_deref()
+        ),
+        (Some("8Gi"), Some("2"))
+    );
+    assert_eq!(
+        run(&suspending.record, &killed(T0 + 8)).effects,
+        [Effect::Suspend]
+    );
+    let asked = with(killed(T0 + 9), |s| s.suspended = true);
+    let waits = run(&suspending.record, &asked);
+    assert_eq!(
+        (waits.record.resize, waits.effects),
+        (Resize::Suspending, vec![])
+    );
+
+    let gone = with(unlinked(killed(T0 + 20)), |s| {
+        (s.suspended, s.gone, s.bound) = (true, true, false);
+    });
+    let starting = run(&waits.record, &gone);
+    assert_eq!(starting.record.resize, Resize::Starting);
+    assert_eq!(starting.effects, [Effect::Unsuspend]);
+    assert_eq!(
+        starting.record.unlinked_since,
+        Some(T0 + 20),
+        "its time begins now"
+    );
+    assert_eq!(run(&starting.record, &gone).effects, [Effect::Unsuspend]);
+    let made = with(unlinked(killed(T0 + 30)), |s| s.bound = false);
+    let made = run(&starting.record, &made);
+    assert_eq!((made.change, made.effects), (None, vec![]));
+
+    let up = with(killed(T0 + 60), |s| s.applied = Some(LARGE));
+    let back = run(&made.record, &up);
+    assert_eq!(back.change, Some(Change::Back { resumed: true }));
+    assert_eq!(
+        back.record,
+        WorkerRecord {
+            online_at: Some(T0 + 60),
+            updated_at: T0 + 60,
+            ..worker()
+        }
+    );
+    let after = run(&back.record, &up);
+    assert_eq!(
+        (after.record, after.change, after.effects),
+        (back.record, None, vec![])
+    );
+}
+
+/// A turn that runs is not cut off, and its daemon is not asked while it is seen to run.
+#[test]
+fn a_restart_waits_for_the_end_of_the_turn() {
+    let holding = at(Resize::Holding);
+    let busy = Seen {
+        hold_answer: Some(HoldSeen::Busy),
+        ..killed(T0 + 5)
+    };
+    let stays = run(&holding, &busy);
+    assert_eq!((&stays.record, stays.effects), (&holding, vec![]));
+    let in_turn = Seen {
+        session: Some(SessionSeen::InTurn),
+        ..killed(T0 + 5)
+    };
+    let stays = run(&holding, &in_turn);
+    assert_eq!((&stays.record, stays.effects), (&holding, vec![]));
+    assert_eq!(run(&holding, &killed(T0 + 9)).effects, [Effect::Hold]);
+}
+
+/// A value that is taken back, or another failure since, ends a restart that waits for the turn.
+#[test]
+fn a_restart_that_is_not_wanted_any_more_lets_the_sessions_go_on() {
+    let reverted = with(killed(T0 + 5), |s| s.in_force = Some(SMALL));
+    let other = Seen {
+        killed_mib: None,
+        ..killed(T0 + 5)
+    };
+    for seen in [reverted, other] {
+        let ends = run(&at(Resize::Holding), &seen);
+        assert_eq!(ends.record.resize, Resize::None);
+        assert_eq!(ends.effects, [Effect::Resume]);
+    }
+    // What cannot be read decides nothing.
+    let unread = Seen {
+        sizes: None,
+        ..killed(T0 + 5)
+    };
+    let stays = run(&at(Resize::Holding), &unread);
+    assert_eq!((stays.record, stays.effects), (at(Resize::Holding), vec![]));
+}
+
+/// FR-028: only the worker that was killed under less, and only while its unit is not over.
+#[test]
+fn a_worker_without_such_a_kill_is_left_alone() {
+    let never = Seen {
+        killed_mib: None,
+        ..killed(T0 + 5)
+    };
+    let has_it = with(killed(T0 + 5), |s| s.applied = Some(LARGE));
+    for seen in [never, has_it] {
+        let stays = run(&worker(), &seen);
+        assert_eq!((stays.record, stays.effects), (worker(), vec![]));
+    }
+    let closed = Seen {
+        unit_closed: true,
+        ..killed(T0 + 5)
+    };
+    let over = run(&at(Resize::Holding), &closed);
+    assert_eq!(over.record.state, WorkerState::Checking);
+}
+
+/// A daemon that started again in the pod: its session is away for as long as it takes, which is no
+/// end of it and no absence of the worker.
+#[test]
+fn a_held_daemon_waits_without_a_time_limit_and_then_does_what_it_is_told() {
+    let waiting = |now| Seen {
+        held: Some(held(2)),
+        session: Some(SessionSeen::Ended),
+        ..killed(now)
+    };
+    let holds = run(&worker(), &waiting(T0 + 5));
+    assert_eq!(holds.record.resize, Resize::Held);
+    assert_eq!(holds.record.unlinked_since, Some(T0 + 5), "it is away");
+    assert_eq!((holds.change, &holds.effects), (None, &vec![]));
+    let days = run(&holds.record, &waiting(T0 + 1_000_000));
+    assert_eq!((&days.record, days.change), (&holds.record, None));
+
+    let end = |out_of_memory| {
+        with(waiting(T0 + 1_000_001), |s| {
+            s.end = Some(EndSeen {
+                out_of_memory,
+                restarts: 1,
+            });
+        })
+    };
+    let goes = run(&holds.record, &end(false));
+    assert_eq!(goes.effects, [Effect::Resume]);
+    assert_eq!(
+        run(&goes.record, &end(false)).effects,
+        [Effect::Resume],
+        "again"
+    );
+    // It says that it holds no more: its session has the time of any other that comes back.
+    let resuming = Seen {
+        session: Some(SessionSeen::Ended),
+        ..killed(T0 + 1_000_010)
+    };
+    let resuming = Seen {
+        killed_mib: None,
+        ..resuming
+    };
+    let linked = run(&goes.record, &resuming);
+    assert_eq!(linked.record.resize, Resize::None);
+    assert_eq!(
+        (linked.record.online_at, linked.change),
+        (Some(T0 + 1_000_010), None)
+    );
+
+    let restarts = run(&holds.record, &end(true));
+    assert_eq!(
+        restarts.record.resize,
+        Resize::Suspending,
+        "it is held already"
+    );
+    assert_eq!(restarts.effects, [Effect::Suspend]);
+    assert_eq!(restarts.change, None, "its time begins with its pod's end");
+}
+
+/// A container that ends again and again never links, so nobody can ask it: no turn runs in it.
+#[test]
+fn a_daemon_that_cannot_stay_up_is_not_asked() {
+    let down = unlinked(killed(T0 + 5));
+    let away = run(&worker(), &down);
+    assert_eq!((away.record.resize, away.effects), (Resize::None, vec![]));
+    let crashes = with(down, |s| s.crash_loop = true);
+    for record in [worker(), at(Resize::Holding)] {
+        let suspending = run(&record, &crashes);
+        assert_eq!(suspending.record.resize, Resize::Suspending);
+        assert_eq!(suspending.effects, [Effect::Suspend]);
+    }
+}
+
+/// A next pod that stays away without a word of room is reported as before.
+#[test]
+fn a_new_pod_that_stays_away_for_another_reason_is_unreachable() {
+    let starting = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..at(Resize::Starting)
+    };
+    let away = with(unlinked(killed(T0 + 180)), |s| {
+        (s.bound, s.wanted) = (false, Some(LARGE));
+    });
+    let gone = run(&starting, &away);
+    assert_eq!(gone.change, Some(Change::Unreachable));
+    let back = run(&gone.record, &killed(T0 + 300));
+    assert_eq!(back.change, Some(Change::Back { resumed: true }));
+    assert_eq!(back.record.resize, Resize::None);
+}
+
+fn no_room(now: i64) -> Seen {
+    with(unlinked(killed(now)), |s| {
+        (s.bound, s.no_room, s.wanted) = (false, true, Some(LARGE));
+    })
+}
+
+/// FR-030: with or without a restart of ours, a pod that asks for more and finds no room is one
+/// message and one cause, and never unreachable.
+#[test]
+fn a_larger_pod_without_room_waits_for_it_and_is_told_once() {
+    for resize in [Resize::None, Resize::Starting] {
+        let down = WorkerRecord {
+            unlinked_since: Some(T0),
+            ..at(resize)
+        };
+        assert_eq!(run(&down, &no_room(T0 + 179)).change, None);
+        let waits = run(&down, &no_room(T0 + 180));
+        assert_eq!(waits.change, Some(Change::WaitingForRoom));
+        assert_eq!(
+            waits.record.cause.as_deref(),
+            Some(WorkerCause::WaitingForRoom.key())
+        );
+        assert!(waits.record.waits_for_room());
+        assert_eq!(waits.record.resize_memory.as_deref(), Some("8Gi"));
+        assert!(waits.record.is_away());
+        let days = run(&waits.record, &no_room(T0 + 1_000_000));
+        assert_eq!((&days.record, days.change), (&waits.record, None));
+        // Between two pods the listener names no reason.
+        let between = with(no_room(T0 + 1_000_001), |s| s.no_room = false);
+        assert_eq!(run(&waits.record, &between).record, waits.record);
+
+        // Placed: the item is no longer blocked. Back: it is told.
+        let placed = with(unlinked(killed(T0 + 1_000_002)), |s| {
+            s.applied = Some(LARGE)
+        });
+        let placed = run(&waits.record, &placed);
+        assert_eq!(placed.record.state, WorkerState::Running);
+        assert_eq!(
+            (placed.record.resize, placed.change),
+            (Resize::Starting, None)
+        );
+        assert_eq!(placed.record.cause, None);
+        assert_eq!(placed.record.unlinked_since, Some(T0 + 1_000_002));
+        let up = with(killed(T0 + 1_000_050), |s| s.applied = Some(LARGE));
+        let back = run(&placed.record, &up);
+        assert_eq!(back.change, Some(Change::Back { resumed: true }));
+        assert_eq!((back.record.resize_memory, back.record.attempts), (None, 0));
+        // It links before anybody saw it placed.
+        let back = run(&waits.record, &up);
+        assert_eq!(back.change, Some(Change::Back { resumed: true }));
+    }
+}
+
+/// More processor is more, too; a pod of the same size without room is unreachable as before.
+#[test]
+fn only_a_pod_that_asks_for_more_waits_for_room() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    let wants = |wanted| with(no_room(T0 + 180), |s| s.wanted = wanted);
+    let more_cpu = run(&down, &wants(Some(size(4096, 4000))));
+    assert_eq!(more_cpu.change, Some(Change::WaitingForRoom));
+    for wanted in [Some(SMALL), Some(size(2048, 1000)), None] {
+        let gone = run(&down, &wants(wanted));
+        assert_eq!(gone.change, Some(Change::Unreachable), "{wanted:?}");
+    }
+}
+
+/// A revert applies at once: the pod that waited asks for no more than the last one now.
+#[test]
+fn a_revert_ends_the_wait_for_room() {
+    let waits = WorkerRecord {
+        state: WorkerState::Unreachable,
+        cause: Some(WorkerCause::WaitingForRoom.key().into()),
+        unlinked_since: Some(T0),
+        ..at(Resize::WaitingForRoom)
+    };
+    let reverted = with(no_room(T0 + 500), |s| s.wanted = Some(SMALL));
+    let ends = run(&waits, &reverted);
+    assert_eq!(ends.record.state, WorkerState::Running);
+    assert_eq!((ends.record.resize, ends.change), (Resize::Starting, None));
+    assert_eq!(ends.record.unlinked_since, Some(T0 + 500));
+    assert_eq!(run(&ends.record, &reverted).change, None);
+    let later = Seen {
+        now: T0 + 680,
+        ..reverted
+    };
+    assert_eq!(run(&ends.record, &later).change, Some(Change::Unreachable));
+}
+
+/// A unit that ends while its pod is suspended: the pod comes up again, since what is unsaved in it is
+/// still to be read.
+#[test]
+fn a_worker_that_is_closed_while_it_is_suspended_is_started_to_be_checked() {
+    for resize in [Resize::Suspending, Resize::Starting] {
+        let row = WorkerRecord {
+            unlinked_since: Some(T0),
+            ..at(resize)
+        };
+        let closed = row.ended(Ended::Closed, T0 + 5).unwrap();
+        assert_eq!(closed.state, WorkerState::Checking);
+        let suspended = with(unlinked(killed(T0 + 6)), |s| s.suspended = true);
+        assert_eq!(run(&closed, &suspended).effects, [Effect::Unsuspend]);
+        let unread = Seen {
+            sizes: None,
+            ..suspended.clone()
+        };
+        assert_eq!(run(&closed, &unread).effects, []);
+        let started = with(suspended, |s| s.suspended = false);
+        let checks = run(&closed, &started);
+        assert_eq!(
+            (checks.record.resize, checks.effects),
+            (Resize::None, vec![])
+        );
+        assert_eq!(run(&checks.record, &started).effects, [Effect::Check]);
+    }
+    let holding = at(Resize::Holding).ended(Ended::Closed, T0 + 5).unwrap();
+    let ends = run(&holding, &killed(T0 + 6));
+    assert_eq!(ends.effects, [Effect::EndSession]);
+}
+
+/// What the listener's status says of it.
+#[test]
+fn the_sizes_are_read_from_the_status() {
+    let of = |memory: &str| {
+        Some(AppliedSettings {
+            settings_hash: "h".into(),
+            memory: memory.into(),
+            cpu: "2".into(),
+        })
+    };
+    let up = DaemonInstanceStatus {
+        pod_name: Some("a".into()),
+        applied: of("4294967296"),
+        last_termination: Some(Termination {
+            reason: EndReason::OutOfMemory,
+            exit_code: Some(137),
+            finished_at: "x".into(),
+            memory_limit: "4Gi".into(),
+            pod_name: "a".into(),
+            restart_count: 3,
+        }),
+        ..DaemonInstanceStatus::new(Phase::Ready)
+    };
+    let seen = |suspended, status: &DaemonInstanceStatus| {
+        SizesSeen::of(Some(LARGE), suspended, Some(status))
+    };
+    let ready = seen(false, &up);
+    assert_eq!(
+        (ready.applied, ready.bound, ready.no_room),
+        (Some(SMALL), true, false)
+    );
+    let end = ready.end.unwrap();
+    assert_eq!((end.out_of_memory, end.restarts), (true, 3));
+    let other = DaemonInstanceStatus {
+        pod_name: Some("b".into()),
+        ..up.clone()
+    };
+    assert_eq!(seen(false, &other).end, None, "of an earlier pod");
+    let waits = |reason, pod: Option<&str>| {
+        let status = DaemonInstanceStatus {
+            pod_name: pod.map(Into::into),
+            wanted: of("8Gi"),
+            ..up.clone()
+        };
+        seen(false, &status.with_reason(reason))
+    };
+    let pending = waits(Reason::Unschedulable, Some("b"));
+    assert_eq!(
+        (pending.wanted, pending.bound, pending.no_room),
+        (Some(LARGE), false, true)
+    );
+    assert!(waits(Reason::QuotaExceeded, None).no_room);
+    assert!(!waits(Reason::QuotaExceeded, Some("b")).no_room);
+    assert!(!waits(Reason::ImagePull, Some("b")).no_room);
+    assert!(waits(Reason::CrashLoop, Some("b")).crash_loop);
+
+    let suspended = DaemonInstanceStatus {
+        pod_name: None,
+        ..DaemonInstanceStatus::new(Phase::Suspended)
+    };
+    assert!(seen(true, &suspended).gone);
+    assert!(!seen(false, &suspended).gone, "not any more");
+    assert!(!seen(true, &up).gone, "not yet");
+}
+
+#[test]
+fn a_step_is_stored_as_its_word() {
+    for step in [
+        Resize::None,
+        Resize::Held,
+        Resize::Holding,
+        Resize::Suspending,
+        Resize::Starting,
+        Resize::WaitingForRoom,
+    ] {
+        assert_eq!(Resize::parse(step.as_str()), Some(step));
+    }
+}

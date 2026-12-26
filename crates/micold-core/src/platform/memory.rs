@@ -134,6 +134,9 @@ pub struct Measured {
     /// How many times a daemon started in this pod, this one included; only in a pod.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pod_starts: Option<u64>,
+    /// Whether it keeps its sessions from working until the orchestrator answers; only while it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_held: Option<bool>,
 }
 
 /// The use of a limit, in percent, above which it counts as too small (#2996, FR-040).

@@ -372,6 +372,12 @@ pub fn cpu_of(quantity: &str) -> Option<String> {
     parse_cpu_milli(quantity.trim()).map(|milli| cpu_value(milli.into()))
 }
 
+/// The memory of a quantity of the cluster in whole MiB, as [`memory_value`] takes it.
+#[must_use]
+pub fn memory_mib_of(quantity: &str) -> Option<u64> {
+    Some(Quantity::parse_k8s(quantity.trim())?.0 >> 20)
+}
+
 /// `quantity` of memory, as the cluster writes it, as [`memory_value`] does.
 #[must_use]
 pub fn memory_of(quantity: &str) -> Option<String> {

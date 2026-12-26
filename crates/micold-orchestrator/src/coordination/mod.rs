@@ -43,6 +43,7 @@ pub mod worker_pods;
 pub mod worker_pods_store;
 pub(crate) mod worker_proposals;
 pub mod worker_proposals_store;
+mod worker_resize;
 pub(crate) mod worker_settings;
 pub mod worker_settings_store;
 mod worker_state;

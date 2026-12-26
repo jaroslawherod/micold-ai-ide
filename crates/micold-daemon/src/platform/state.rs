@@ -21,8 +21,8 @@ use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientIdentity, ClientInstance, DaemonMsg, DaemonSettings,
-    EnvIncludeFailure, RefusalReason, SessionProcess, SessionSummary, TerminalRef, TurnPhase,
-    WindowView, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
+    EnvIncludeFailure, HoldAnswer, RefusalReason, SessionProcess, SessionSummary, TerminalRef,
+    TurnPhase, WindowView, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::sessions::attention::{NotificationKind, NotificationKinds, TurnClock};
 use micold_core::sessions::cli_reason::{AttemptDir, Place, SpawnEnv};
@@ -180,6 +180,8 @@ pub struct DaemonState {
     claude_state: Arc<crate::sessions::claude_state::ClaudeStateHub>,
     /// What the resume sweeps of this run share (#2479).
     sweeps: crate::sessions::resume::Sweeps,
+    /// Told when [`Inner::turns_held`] ends (#2996).
+    turns_released: tokio::sync::Notify,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
     /// Its own mutex rather than a field on `Inner`, because it is read on a timer by the idle
@@ -479,6 +481,11 @@ struct Inner {
     /// The sessions switching kind, each with the kind it switches to (#943 R8, FR-025): set for
     /// the whole switch, so a second request and the messages sent meanwhile see it.
     switching: HashMap<SessionId, SessionKind>,
+    /// No session may start or begin a turn (#2996). Under this lock, so that a turn begins either
+    /// before a hold, which then answers busy, or not at all.
+    turns_held: bool,
+    /// What was typed for a terminal's AI process while they are held, in the order it came.
+    typed_while_held: Vec<(SessionId, HeldInput)>,
     /// What each connected window has in view (feature 039, W1.2). Under this lock because
     /// [`DaemonState::note_activity`] reads it in the same step as the change it judges.
     views: Views,
@@ -846,6 +853,9 @@ struct LiveSession {
     /// it, nor does a shell tab or a respawn between two turns.
     state_since: i64,
 }
+
+/// How long after something was typed into a terminal its CLI may take to report the turn.
+const TYPED_BEFORE_A_TURN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A respawn waiting for its backoff: when it is due, and the plan `respawn_primary` takes.
 type DeferredRespawn = (
@@ -1528,6 +1538,8 @@ impl DaemonState {
                 model_picks: HashMap::new(),
                 effort_picks: HashMap::new(),
                 switching: HashMap::new(),
+                turns_held: false,
+                typed_while_held: Vec::new(),
                 views: Views::default(),
                 attention_unsaved: false,
                 write_wanted: Arc::default(),
@@ -1561,6 +1573,7 @@ impl DaemonState {
             memory: crate::platform::memory::MemoryHub::default(),
             claude_state: Arc::default(),
             sweeps: crate::sessions::resume::Sweeps::default(),
+            turns_released: tokio::sync::Notify::new(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::platform::clock::now())),
@@ -5726,6 +5739,89 @@ impl DaemonState {
         working.map(|(id, _)| *id).collect()
     }
 
+    /// Whether the sessions are kept from working (#2996).
+    pub fn turns_held(&self) -> bool {
+        self.lock().turns_held
+    }
+
+    /// Hold the resume of what ran before this start of the daemon, until the orchestrator answers.
+    /// Called before anything starts.
+    pub fn hold_resume(&self) {
+        self.lock().turns_held = true;
+        self.memory.set_resume_held(true);
+    }
+
+    /// Keep every session from starting and from beginning a turn, unless one does either now.
+    pub fn hold_turns(&self) -> HoldAnswer {
+        {
+            let mut inner = self.lock();
+            if !inner.turns_held && Self::works(&inner) {
+                return HoldAnswer::Busy;
+            }
+            inner.turns_held = true;
+        }
+        self.memory.set_resume_held(true);
+        HoldAnswer::Held
+    }
+
+    /// Whether a session starts or is in a turn. A terminal's turn is known only once its CLI
+    /// reports it, so what was typed a moment ago counts as one.
+    fn works(inner: &Inner) -> bool {
+        let now = micold_core::platform::clock::now();
+        !inner.starting.is_empty()
+            || inner.sessions.iter().any(|(id, live)| {
+                let in_turn = match Self::structured_primary(inner, *id) {
+                    Some(child) => child.is_running() && !child.turn().is_idle(),
+                    None => now.saturating_sub(live.last_active) < TYPED_BEFORE_A_TURN,
+                };
+                in_turn || live.activity.signal() == &ActivitySignal::Working
+            })
+    }
+
+    /// The sessions may work again: what waited goes out, in its order. **Blocking**: it writes to
+    /// the CLIs.
+    pub fn release_turns(&self) {
+        let (deliveries, typed) = {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            if !std::mem::take(&mut inner.turns_held) {
+                return;
+            }
+            let sessions: Vec<SessionId> = inner.sessions.keys().copied().collect();
+            let mut deliveries = Vec::new();
+            for session in sessions {
+                if let Some(delivery) = Self::pump_locked(inner, session) {
+                    deliveries.push((delivery, Self::follow_turn(inner, session, true, false)));
+                    Self::save_queue_locked(inner, session);
+                    Self::broadcast_input(inner, session);
+                }
+            }
+            (deliveries, std::mem::take(&mut inner.typed_while_held))
+        };
+        self.memory.set_resume_held(false);
+        self.turns_released.notify_waiters();
+        for (delivery, activity) in deliveries {
+            self.after_turn_activity(activity);
+            let _ = self.deliver(delivery);
+        }
+        for (session, (serial, bytes, process)) in typed {
+            self.apply_input(session, serial, &bytes, process);
+        }
+    }
+
+    /// Resolves once the sessions may work.
+    pub async fn turns_free(&self) {
+        loop {
+            let released = self.turns_released.notified();
+            tokio::pin!(released);
+            released.as_mut().enable();
+            if !self.turns_held() {
+                return;
+            }
+            released.await;
+        }
+    }
+
     /// The roots of the projects, without the state areas of coordinators.
     pub fn repository_roots(&self) -> Vec<PathBuf> {
         let projects = self.catalog_snapshot().projects.into_iter();
@@ -9738,8 +9834,15 @@ impl DaemonState {
         launch: LaunchMode,
         additional: micold_core::sessions::occupancy::Additional,
     ) -> io::Result<()> {
-        if self.lock().sessions.contains_key(&id) {
-            return Ok(()); // already running — Start is idempotent
+        {
+            let inner = self.lock();
+            if inner.sessions.contains_key(&id) {
+                return Ok(()); // already running — Start is idempotent
+            }
+            if inner.turns_held {
+                let held = "it starts once the orchestrator decided about this worker's workspace";
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, held));
+            }
         }
         if let Some(refusal) = self.start_refusal(id, additional) {
             tracing::warn!(session = %id.0, "start refused: another session of its location is live");
@@ -12107,7 +12210,7 @@ impl DaemonState {
     /// process runs and the queue is not on hold (#941 R2: called at the end of every lock section
     /// that changes the queue, the hold or the turn). The caller writes it off the lock.
     fn pump_locked(inner: &mut Inner, session: SessionId) -> Option<Delivery> {
-        if inner.switching.contains_key(&session) {
+        if inner.turns_held || inner.switching.contains_key(&session) {
             return None;
         }
         let child = Arc::clone(Self::structured_primary(inner, session)?);
@@ -12207,10 +12310,11 @@ impl DaemonState {
             None => return Err(UserMessageRefusal::NotRunning),
         };
         let running = child.is_running();
+        let held = inner.turns_held;
         let input = inner.structured_inputs.entry(session).or_default();
         let mut delivery = {
             let mut turn = child.turn();
-            match input.submit(message, client, !turn.is_idle(), running)? {
+            match input.submit(message, client, held || !turn.is_idle(), running)? {
                 Submit::Deliver(id, message) => {
                     turn.accept(id, running)?;
                     Some(Delivery {
@@ -12875,6 +12979,13 @@ impl DaemonState {
             }
             if let Some(held) = inner.starting.get_mut(&session) {
                 held.push((serial, bytes.to_vec(), process));
+                return;
+            }
+            let ai = SessionProcess::Primary;
+            let to = |live: &LiveSession| process.unwrap_or(live.attached) == ai;
+            if inner.turns_held && inner.sessions.get(&session).is_some_and(to) {
+                let typed = (serial, bytes.to_vec(), process);
+                inner.typed_while_held.push((session, typed));
                 return;
             }
         }

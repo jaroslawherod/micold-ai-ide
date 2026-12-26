@@ -61,6 +61,7 @@ mod away;
 mod done;
 mod hold;
 mod merged;
+mod resize;
 mod room;
 mod settings;
 #[path = "worker_tuning_changes.rs"]
@@ -75,6 +76,8 @@ mod worker_tuning_e2e;
 mod worker_tuning_evidence;
 #[path = "worker_tuning_proposals.rs"]
 mod worker_tuning_proposals;
+#[path = "worker_tuning_resume.rs"]
+mod worker_tuning_resume;
 #[path = "worker_tuning_write.rs"]
 mod worker_tuning_write;
 

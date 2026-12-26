@@ -15,6 +15,7 @@ use micold_core::coordination::unit::{CoordinatorId, NewUnit};
 use micold_core::coordination::worker_pod::{
     Accepted, Ended, Over, StartStep, WorkerRecord, WorkerState,
 };
+use micold_core::coordination::worker_resize::Resize;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{CoordinatorStore as _, UnitStore as _};
 use micold_orchestrator::access::audit_store::SqlAuditStore;
@@ -238,6 +239,9 @@ fn a_row_reads_back_as_it_was_written() {
             confirmed_by: Some("ada".into()),
             unsaved: Some("{}".into()),
             checked_at: Some(214),
+            resize: Resize::WaitingForRoom,
+            resize_memory: Some("8Gi".into()),
+            resize_cpu: Some("2".into()),
             updated_at: 215,
             ..rig.row("u1", None)
         };

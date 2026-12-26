@@ -10,13 +10,13 @@ use std::time::Duration;
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::message::{MessageKind, NewMessage, StoredMessage, RUNTIME_SENDER};
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
+use micold_core::coordination::worker_resize::restarts_for;
 use micold_core::coordination::worker_settings_view::{Setting, CLI_DEFAULT};
+use micold_core::coordination::worker_tuning::memory_mib_of;
 use micold_core::coordination::worker_tuning::proposal::{
     judge, recheck, setting_of, Ask, Draft, Judged, Known, Proposal, ProposalState, Refused,
     MAX_NOTE_CHARS,
 };
-use micold_core::coordination::worker_tuning::EvidenceKind;
-use micold_core::fleet::kube_settings::Quantity;
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::messages::{
     ProposalAffects, ProposalOutcome, QuestionRow, WorkerProposal,
@@ -32,6 +32,7 @@ use super::messages::{Pointer, WORKER_SETTING};
 use super::worker_diagnostics::{blocking, Cluster};
 use super::worker_pods::WorkerPods;
 use super::worker_proposals_store::{standing, Barred, End, With};
+use super::worker_resize::killed_mib;
 use super::worker_settings::Stored;
 use super::worker_settings_store::{self, Begun, Write};
 use crate::fleet::directory::LinkDirectory;
@@ -677,9 +678,8 @@ impl TokenService {
         proposal: &Proposal,
         all: &[WorkerRecord],
     ) -> Result<ProposalAffects, StoreError> {
-        let bytes = |value: &Option<String>| Some(Quantity::parse_k8s(value.as_deref()?)?.0);
         let new = match proposal.setting {
-            Setting::Memory => bytes(&proposal.draft.new_value),
+            Setting::Memory => proposal.draft.new_value.as_deref().and_then(memory_mib_of),
             _ => None,
         };
         let mut affects = ProposalAffects::default();
@@ -690,10 +690,12 @@ impl TokenService {
             }
             affects.workers += 1;
             let Some(new) = new else { continue };
-            let failure = self.worker_evidence.health(&row.unit)?;
-            let failure = failure.and_then(|health| health.failure);
-            let killed = failure.filter(|failure| failure.kind == EvidenceKind::OutOfMemory);
-            if killed.is_some_and(|killed| bytes(&killed.limit).is_some_and(|had| had < new)) {
+            let Some(health) = self.worker_evidence.health(&row.unit)? else {
+                continue;
+            };
+            let killed = health.failure.as_ref().and_then(killed_mib);
+            let has = health.measurements.memory_limit_mib;
+            if killed.is_some_and(|killed| restarts_for(killed, has, new)) {
                 affects.restarts += 1;
             }
         }

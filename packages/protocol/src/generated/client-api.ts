@@ -2962,7 +2962,8 @@ export type BlockCause =
   | "worker_stopped"
   | "workspace_lost"
   | "pr_closed"
-  | "unreachable";
+  | "unreachable"
+  | "waiting_for_room";
 /**
  * What was decided about an item in REVIEW/SHIP.
  */

@@ -1289,7 +1289,9 @@ const TOOLS: &[Tool] = &[
             or does not answer, until its pod is released: its status, why it failed last, its \
             restarts, its memory, processor use and free disk with their limits and the time of the \
             measurement, and each setting it runs with (its value, where that comes from, the value \
-            that waits for its next pod, the range the administrator allows). unit is the unit or \
+            that waits for its next pod, the range the administrator allows). While it changes to a \
+            pod of another size: that size, whether that pod waits for room, and why its session \
+            does not resume yet. unit is the unit or \
             project / worktree. unknown means never measured, unavailable that this installation \
             cannot tell. Call it after a worker_failed event.",
         properties: || json!({"unit": {"type": "string", "minLength": 1}}),

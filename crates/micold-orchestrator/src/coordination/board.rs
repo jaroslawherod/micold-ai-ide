@@ -530,11 +530,13 @@ fn tell_mark(
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
     let next = match cause {
         BlockCause::BounceLimit => return ask_about_bounces(env, task),
-        // The last is told with the change that sets it, as `worker_unreachable` (#2915).
+        // The last two are told with the change that sets them, as `worker_unreachable` (#2915) and
+        // `worker_waiting_for_room` (#2996).
         BlockCause::Question
         | BlockCause::ProjectUnselected
         | BlockCause::ProjectRemoved
-        | BlockCause::Unreachable => return Ok(None),
+        | BlockCause::Unreachable
+        | BlockCause::WaitingForRoom => return Ok(None),
         BlockCause::WorkspaceLost if told_lost(env, task)? => return Ok(None),
         BlockCause::Dependency => {
             "the task it comes after ended without being done: change or clear the edge with \
@@ -1089,7 +1091,7 @@ fn blocked_next(cause: BlockCause) -> &'static str {
             "a pull request of it was closed unmerged. Open it again, or report the one that \
              replaces it"
         }
-        BlockCause::Unreachable => {
+        BlockCause::Unreachable | BlockCause::WaitingForRoom => {
             "you could not be reached for a while. The mark goes by itself now that you are back; \
              end your turn"
         }

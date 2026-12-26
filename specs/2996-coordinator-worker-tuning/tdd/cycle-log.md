@@ -326,3 +326,49 @@ within the revert reaches it.
   `a_start_reads_no_values_of_a_project_that_is_not_there` (three objects were asked for, not one: also those of an unknown project and of an unknown
   task) and `what_was_seen_of_a_removed_project_is_forgotten` (the project that was added again had a mark)
 - green: `--test orchestrator -- board_sessions worker_ coordinator_calls queue default_models`: `307 passed`
+
+## M8: resize and room
+
+### Cycle 32: the hold in the daemon, its two messages and the capability (T058, T059; tests before the code)
+
+- red, the messages and the functions being stubs: `-p micold-daemon --test hold_resume`: `1 passed; 5 failed`: `a_daemon_holds_from_its_second_start_in_a_pod_when_its_file_says_so`
+  (false), `the_resume_waits_for_the_orchestrator` (the fact was absent), `a_hold_and_a_turn_at_the_same_moment_do_not_both_win` (both won),
+  `a_turn_that_runs_is_not_held` (`Held`, not `Busy`), `a_held_daemon_begins_no_turn_until_it_may_go_on` (a turn began)
+- `a_client_cannot_hold_a_daemon` was never red: the messages were for the link alone from the stub on. The wire tests of the core were written with the messages
+- green: `hold_resume` 6, `auto_resume` 20, `sampler` 9, `structured_input` 21
+- not tested: input that is typed into a terminal session while the daemon holds
+
+### Cycle 33: the rules of a held daemon and of a resize (core of T060 to T062; tests before the code)
+
+- red, `answer`, `restarts_for` and the two hooks of `step` being stubs: `-p micold-core --test main worker_resize`: `3 passed; 12 failed`: among them
+  `a_held_daemon_goes_on_only_when…` (`Wait(NotRead)`, not `Go`), `a_killed_worker_gets_a_new_pod_and_is_told_as_back` (`none`, not `holding`),
+  `a_larger_pod_without_room_waits_for_it_and_is_told_once` (`Unreachable`, not `WaitingForRoom`), `a_revert_ends_the_wait_for_room` (`Unreachable`)
+- never red: the words of the steps, the reading of the status (both written with the types) and `a_worker_without_such_a_kill_is_left_alone`
+- changed on the way: a pod whose size is unknown is not started again. With the first rule its next pod would have been started again, too, without end
+- green: `--test main worker_`: 54
+
+### Cycle 34: the driver, the wait for room and the answer to a held daemon (T060 to T062; tests before the code)
+
+- red, the effects doing nothing and nothing being read for the rules: `--test orchestrator -- worker_pods::resize worker_tuning_resume` (SQLite): `10 failed`: nothing was
+  `Suspending`, `Held` or `WaitingForRoom` within 20 s, and the held daemon that may go on was not told so. One of the ten,
+  `a_restart_waits_for_the_turn_and_leaves_the_others_alone`, failed of a mistake of its own (a unit in place of a session), so its rule was not seen red here; the
+  core's `a_restart_waits_for_the_end_of_the_turn` was, in cycle 33
+- red: `-p micold-core --lib board::returns`: `a_worker_that_waits_for_room_blocks_its_item`: no mark
+- changed on the way, without a red: the count of `ProposalAffects.restarts` uses the rule of the restart (`restarts_for`); its test has two more cases. The words of
+  `worker_state` were written with their test. The three columns read back by `a_row_reads_back_as_it_was_written` were green at once, being plumbing
+- red after the code was there: `a_proposal_that_the_user_confirms_is_in_the_projects_resource` (M6) held that no instance changes, and now the killed worker's is suspended;
+  it says that now, and that the coordinator's is untouched
+- `a_worker_that_is_closed_in_between_is_not_left_suspended` was made stricter after it was green in its first form: its daemon is away when the unit is closed
+
+### Cycle 35: the client (T063; tests before the code)
+
+- red: `workerPod.test` and `board.test`: `3 failed; 47 passed`: the cause had no words, in both languages; typecheck: `waiting_for_room` missing in `BLOCK_KEY`
+- green: `tests/features/coordination` 306, `@micold/protocol` 476, both typechecks
+- the fields `waiting_for_room`, `resize_*` and `resume_held` of the diagnostics are read by the tests of cycle 34, whose red came before those lines
+
+### Cycle 36: end to end (T064; written after the code)
+
+- `a_daemon_that_starts_a_second_time_in_its_pod_waits_for_the_orchestrator` runs the process of the daemon twice in one played pod (its `TMPDIR`, `daemon.toml` and `worker.toml`),
+  so the start in `server.rs` is covered, which no other test does. Broken on purpose with `hold_resume = false`: `it resumed in the old pod` (3 starts, not 2); restored
+- not tested: a daemon without `worker-hold/1`, input typed into a terminal session while the daemon holds, and the real listener or kubelet (M10)
+- found by the whole crate, not by a red: the two pins of the protocol version (133)

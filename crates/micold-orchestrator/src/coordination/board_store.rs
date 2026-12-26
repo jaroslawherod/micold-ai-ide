@@ -1110,7 +1110,11 @@ impl SqlQueueStore {
                     Some(UnitState::Failed) => Worker::Failed,
                 };
                 let pod = pods.iter().find(|row| row.unit == *unit);
-                f.unreachable = pod.is_some_and(|row| row.state == WorkerState::Unreachable);
+                f.waits_for_room = pod
+                    .filter(|row| row.waits_for_room())
+                    .map(|row| row.cause_detail.clone().unwrap_or_default());
+                f.unreachable = f.waits_for_room.is_none()
+                    && pod.is_some_and(|row| row.state == WorkerState::Unreachable);
                 let lost = pod.is_some_and(|row| row.is_lost());
                 let lost = lost
                     || reads.lost.map_or_else(

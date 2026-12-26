@@ -4,6 +4,7 @@
 use micold_core::coordination::board::BlockCause;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{WorkerCause, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_resize::Resize;
 use micold_core::platform::client_api::messages::{Session, Snapshot};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -22,6 +23,8 @@ struct Facts {
     parked: bool,
     /// The state of the pod it has of its own.
     pod: Option<WorkerState>,
+    /// How far the change of that pod to another size is (#2996).
+    resize: Resize,
     session: Seen,
     /// A question of it is unanswered.
     asks: bool,
@@ -32,6 +35,10 @@ struct Facts {
 /// The first that holds of `f`.
 fn state(f: &Facts) -> &'static str {
     let ended = matches!(f.unit, Some(UnitState::Stopped | UnitState::Failed));
+    let away = matches!(
+        f.resize,
+        Resize::Held | Resize::Suspending | Resize::Starting
+    );
     if f.lost {
         "lost"
     } else if f.unit.is_none() {
@@ -39,7 +46,13 @@ fn state(f: &Facts) -> &'static str {
             None | Some(WorkerState::Starting) => "starting",
             Some(_) => "stopped",
         }
-    } else if ended || f.parked || f.session == Seen::Down {
+    } else if ended || f.parked {
+        "stopped"
+    } else if f.resize == Resize::WaitingForRoom {
+        "waiting_for_room"
+    } else if away && f.pod == Some(WorkerState::Running) {
+        "starting"
+    } else if f.session == Seen::Down {
         "stopped"
     } else if f.pod == Some(WorkerState::Unreachable) || f.session == Seen::Unknown {
         "unreachable"
@@ -92,6 +105,7 @@ fn does(
         unit: unit.map(|u| u.record.state),
         parked: unit.is_some_and(StoredUnit::is_parked),
         pod: pod.map(|p| p.state),
+        resize: pod.map_or(Resize::None, |p| p.resize),
         session: unit.map_or(Seen::Starting, |u| seen(snapshot, u, session)),
         asks: id.is_some_and(asks),
         paused: session.is_some_and(|s| s.paused_on_user),
@@ -162,6 +176,7 @@ mod tests {
                 unit: Some(UnitState::Running),
                 parked: false,
                 pod: Some(WorkerState::Running),
+                resize: Resize::None,
                 session: Seen::Live { idle: true },
                 asks: false,
                 paused: false,
@@ -193,6 +208,21 @@ mod tests {
             of(&|f| (f.parked, f.session) = (true, Seen::Unknown)),
             "stopped"
         );
+        // #2996: its pod changes its size.
+        for (resize, says) in [
+            (Resize::Holding, "stopped"),
+            (Resize::Held, "starting"),
+            (Resize::Suspending, "starting"),
+            (Resize::Starting, "starting"),
+        ] {
+            let down = of(&|f| (f.resize, f.session) = (resize, Seen::Down));
+            assert_eq!(down, says, "{resize:?}");
+            let parked = of(&|f| (f.resize, f.parked) = (resize, true));
+            assert_eq!(parked, "stopped");
+            assert_eq!(of(&|f| (f.resize, f.pod) = (resize, gone)), "unreachable");
+        }
+        let waits = |f: &mut Facts| (f.resize, f.pod) = (Resize::WaitingForRoom, gone);
+        assert_eq!(of(&waits), "waiting_for_room");
         for ended in [UnitState::Failed, UnitState::Stopped] {
             assert_eq!(
                 of(&|f| (f.unit, f.session) = (Some(ended), working)),

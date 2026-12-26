@@ -12,6 +12,7 @@ use micold_core::coordination::coordinator::{OfProject, SessionPicks, WorkerSess
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::places::{Asks, Book, Claim, Refused, Waiting};
 use micold_core::coordination::worker_pod::{Over, StartStep, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_resize::Resize;
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::worker_settings::settings_name;
 use micold_core::fleet::provisioning::{ProvisionKind, ProvisionState, Step};
@@ -28,7 +29,8 @@ use crate::platform::store::StoreHandle;
 const COLUMNS: &str = "unit_id, coordinator, project, branch, worktree, task_id, start_id, state, \
      step, instance, attempts, cause, cause_detail, online_at, briefed, running_since, \
      on_node, unlinked_since, over, over_at, confirmed_by, unsaved, checked_at, model, effort, \
-     terminal, model_of_project, effort_of_project, created_at, updated_at";
+     terminal, model_of_project, effort_of_project, resize, resize_memory, resize_cpu, created_at, \
+     updated_at";
 
 /// The minutes without an announcement after a start that found no room, by step (research R7).
 const QUIET_MINUTES: [i64; 5] = [5, 10, 20, 40, 60];
@@ -168,7 +170,7 @@ impl SqlWorkerPodStore {
             if let Err(refused) = book.judge(Asks::Worker) {
                 return Ok(Inserted::NoPlace(refused));
             }
-            let places: Vec<String> = (1..=31).map(|n| format!("${n}")).collect();
+            let places: Vec<String> = (1..=34).map(|n| format!("${n}")).collect();
             let sql = format!(
                 "INSERT INTO worker_pods (tenant_id, {COLUMNS}) VALUES ({})",
                 places.join(", ")
@@ -362,16 +364,16 @@ pub(super) async fn write_in(
             let sets: Vec<String> = COLUMNS
                 .split(", ")
                 .skip(1)
-                .take(27)
+                .take(30)
                 .zip(3..)
                 .map(|(column, n)| format!("{} = ${n}", column.trim()))
                 .collect();
             // The pod of the last attempt is gone.
             node_free_in(&mut *conn, tenant, &row.unit, Some(row.instance.as_deref())).await?;
             let sql = format!(
-                "UPDATE worker_pods SET {}, updated_at = $30 \
-                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $31 \
-                 AND COALESCE(instance, '') = $32",
+                "UPDATE worker_pods SET {}, updated_at = $33 \
+                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $34 \
+                 AND COALESCE(instance, '') = $35",
                 sets.join(", ")
             );
             let done = bound(sqlx::query(&sql), tenant, row)
@@ -459,7 +461,7 @@ pub(super) async fn placed_in(conn: &mut AnyConnection, tenant: &str) -> Result<
         .map(|_| ())
 }
 
-/// `query` with the tenant and the fields of `row` as `$1` to `$29`: [`COLUMNS`] without the two
+/// `query` with the tenant and the fields of `row` as `$1` to `$32`: [`COLUMNS`] without the two
 /// times of the row itself.
 fn bound<'q>(
     query: sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments<'q>>,
@@ -497,6 +499,9 @@ fn bound<'q>(
         .bind(i64::from(row.session.terminal))
         .bind(i64::from(row.session.of_project.model))
         .bind(i64::from(row.session.of_project.effort))
+        .bind(row.resize.as_str())
+        .bind(row.resize_memory.clone())
+        .bind(row.resize_cpu.clone())
 }
 
 fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {
@@ -542,6 +547,9 @@ fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {
                 effort: row.try_get::<i64, _>("effort_of_project")? != 0,
             },
         },
+        resize: known(Some(row.try_get("resize")?), Resize::parse)?.unwrap_or_default(),
+        resize_memory: row.try_get("resize_memory")?,
+        resize_cpu: row.try_get("resize_cpu")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })

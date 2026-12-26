@@ -62,6 +62,7 @@ pub struct StructuralKey {
     has_memory: bool,
     git_author: bool,
     oom_kills: Option<u64>,
+    resume_held: Option<bool>,
 }
 
 impl DaemonFacts {
@@ -112,6 +113,7 @@ impl DaemonFacts {
             has_memory: self.memory.is_some(),
             git_author: self.git_author,
             oom_kills: self.measured.oom_kills,
+            resume_held: self.measured.resume_held,
         }
     }
 }
@@ -256,6 +258,9 @@ mod tests {
         assert_eq!(got.structural_key(), facts().structural_key());
         got.measured.oom_kills = Some(1);
         assert_ne!(got.structural_key(), facts().structural_key());
+        let mut held = facts();
+        held.measured.resume_held = Some(true);
+        assert_ne!(held.structural_key(), facts().structural_key(), "at once");
         let report = serde_json::to_value(got).unwrap();
         assert_eq!(
             (&report["memory_peak_mib"], &report["oom_kills"]),

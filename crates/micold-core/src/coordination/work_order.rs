@@ -118,6 +118,11 @@ pub const CAP_WORKSPACE_ACCESS: &str = "workspace-access/1";
 /// only: not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_SESSION_PICKS: &str = "session-picks/1";
 
+/// A worker's daemon that keeps its sessions from working while the orchestrator decides about its
+/// pod (#2996): the orchestrator sends `WorkerHold` and `WorkerResume` only to one that announced
+/// it. Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_WORKER_HOLD: &str = "worker-hold/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,
@@ -914,6 +919,8 @@ mod tests {
         assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_WORKSPACE_PROVISION));
         assert_eq!(CAP_UNSAVED_WORK, "unsaved-work/1");
         assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_UNSAVED_WORK));
+        assert_eq!(CAP_WORKER_HOLD, "worker-hold/1");
+        assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_WORKER_HOLD));
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_CALL));
         assert_eq!(CAP_COORDINATOR_AREA_BACKUP, "coordinator-area-backup/1");
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_AREA_BACKUP));

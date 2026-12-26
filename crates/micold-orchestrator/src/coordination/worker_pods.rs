@@ -20,6 +20,7 @@ use micold_core::coordination::worker_pod::{
     step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Over, Seen,
     SessionSeen, StartSeen, StartStep, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
 };
+use micold_core::coordination::worker_resize::Resize;
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::spec::Role as InstanceRole;
 use micold_core::fleet::provisioning::{ProvisionState, Room, RoomWait, Step};
@@ -67,6 +68,8 @@ pub const KEPT_EVENT: &str = "worker_kept";
 
 /// The event of a worker whose daemon is away longer than the relink bound.
 pub const UNREACHABLE_EVENT: &str = "worker_unreachable";
+/// The event of a worker whose larger pod finds no room (#2996 FR-030).
+pub const WAITING_EVENT: &str = "worker_waiting_for_room";
 /// The event of an unreachable worker that is back.
 pub const BACK_EVENT: &str = "worker_back";
 /// The event of a worker that ran and failed (#2996 FR-005).
@@ -490,7 +493,9 @@ impl WorkerPods {
         };
         let mut started = None;
         let mut seen = self.observe(&row, memory, &mut started).await;
-        self.measure(&row, &seen, &mut memory.status_age).await;
+        let status = self.size_up(&row, &mut seen, memory.status_age).await;
+        self.measure(&row, &seen, status, &mut memory.status_age)
+            .await;
         for _ in 0..STEPS {
             let stepped = step(&row, &seen, &self.bounds);
             if stepped.record != row || stepped.change.is_some() {
@@ -510,7 +515,7 @@ impl WorkerPods {
                 row = stepped.record;
             }
             (seen.start, seen.prompt_sent, seen.unsaved) = (None, false, None);
-            seen.turn_ended = false;
+            (seen.turn_ended, seen.hold_answer) = (false, None);
             let mut fed = false;
             for effect in stepped.effects {
                 fed |= self.perform(&row, effect, &mut seen, &mut started).await;
@@ -628,7 +633,7 @@ impl WorkerPods {
     }
 
     /// The sessions on `daemon`, as [`sessions_of`] tells them.
-    async fn sessions(&self, daemon: &str) -> Option<SessionSeen> {
+    pub(super) async fn sessions(&self, daemon: &str) -> Option<SessionSeen> {
         let directory = self.hands.directory().ok()?;
         sessions_of(&directory.list().await, daemon)
     }
@@ -812,6 +817,13 @@ impl WorkerPods {
                 seen.prompt_sent = self.brief(row, started.as_ref()).await;
                 return seen.prompt_sent;
             }
+            Effect::Hold => {
+                seen.hold_answer = self.hold_turns(row).await;
+                return seen.hold_answer.is_some();
+            }
+            Effect::Resume => self.release_turns(row).await,
+            Effect::Suspend => self.suspend(row, true).await,
+            Effect::Unsuspend => self.suspend(row, false).await,
             Effect::EndSession => {
                 if let Some(daemon) = &row.instance {
                     self.end_sessions(daemon).await;
@@ -1456,6 +1468,7 @@ pub(super) fn cause_text(row: &WorkerRecord) -> String {
         Some(WorkerCause::NoNode) => "no node of the cluster has room for its pod",
         Some(WorkerCause::Quota) => "the quota of the cluster is used up",
         Some(WorkerCause::ListenerNotRunning) => "the service that makes pods is not running",
+        Some(WorkerCause::WaitingForRoom) => "its next pod is larger and finds no room",
         // The last two belong to a worker that has run, whose messages say it themselves.
         Some(WorkerCause::Failed | WorkerCause::Unreachable | WorkerCause::Lost) | None => {
             "its pod failed"
@@ -1619,7 +1632,12 @@ fn store_change(
                     format!("{absence}:back"),
                     BACK_EVENT,
                     "a worker is back",
-                    "its workspace answers again",
+                    match old.resize {
+                        Resize::Starting | Resize::WaitingForRoom => {
+                            "its workspace is up again, with the size it has now"
+                        }
+                        _ => "its workspace answers again",
+                    },
                     if kind == (Change::Back { resumed: true }) {
                         "its conversation goes on where it was; you are told when its turn was cut off"
                     } else {
@@ -1636,6 +1654,11 @@ fn store_change(
             });
             let message = of_worker(&new, &key, event, subject, &body);
             beside.messages.push(message);
+        }
+        Some(Change::WaitingForRoom) => {
+            beside
+                .messages
+                .push(super::worker_resize::waits_for_room(tokens, old, &new));
         }
         Some(Change::Lost) => tell_lost(tokens, &mut beside, &new),
     }
