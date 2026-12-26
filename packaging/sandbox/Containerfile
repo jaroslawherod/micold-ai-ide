@@ -9,7 +9,7 @@
 # no older than the one the host toolchain linked against — bookworm ships 2.36, and a binary built
 # on a current distribution needs 2.39. That mismatch does not fail the build; it fails the first
 # time the daemon is executed, with `version GLIBC_2.39 not found`, which is a terrible place to
-# find out. `mise run image` now runs the binary inside the image so it cannot ship silently again.
+# find out. The release workflow runs the binary inside the image so it cannot ship silently again.
 #
 # The durable fix is a static musl build, which removes the dependency entirely. It needs a musl
 # target and linker that are not assumed present here, so it is left for when publishing is set up —
@@ -146,7 +146,7 @@ EXPOSE 7727
 # different until the manifest is corrected.
 #
 # `image.version` and `image.revision` are supplied at build time by the release workflow, which
-# knows the tag and the commit; there is nothing sensible to bake in for a local `mise run image`.
+# knows the tag and the commit; there is nothing sensible to bake in for a local build.
 LABEL org.opencontainers.image.source="https://github.com/jaroslawherod/micold-ai-ide"
 LABEL org.opencontainers.image.title="micold-daemon"
 LABEL org.opencontainers.image.description="Session daemon for Micold AI IDE, with the AI CLIs the application offers (feature 027)."

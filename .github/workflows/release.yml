@@ -166,8 +166,7 @@ jobs:
             --label "org.opencontainers.image.revision=${{ github.sha }}" \
             -t "$REF" packaging/sandbox
 
-      # The same check `mise run image` runs locally, for the same reason: a successful build
-      # proves the binary was copied, not that it can be executed. A loader failure here would
+      # A successful build proves the binary was copied, not that it can be executed. A loader failure here would
       # otherwise reach users as `version GLIBC_x.yy not found` on their first session.
       # The daemon exits on its own terms in this environment -- no token, no endpoint -- and that
       # is correct; only loader failures are fatal.

@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
 - **Phase**: milestone M11 and M12 (one PR)
-- **Next step**: M12 (T052-T055), see Handover
+- **Next step**: review A and B of M11 and M12 (round 1), then open the PR
 
 ## Pull requests
 
@@ -71,6 +71,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T036 | M6 unit | opus, high | unit | done | - | page-set and documentation checks ok | Rust build: docs only |
 | T040-T048 | M8 to M10 unit (parts 1 and 2) | opus, high | unit | done | - | clippy workspace `-D warnings` green; T043 red then green (cycle 9); core, daemon and orchestrator tests: see the PR body; plan-drift M8, M9, M10 none; script suites guide-own-image, image-smoke, ci-plan, classify-change, documentation-set, e2e-images, check-ci-paths green | full gate, kube-e2e: CI; T042, T042a deferred to M11 (T050b) |
 | T039a | M7 unit | opus, high | unit | done | - | `mise run client-e2e` here: 742 failed, every one `browserType.launch` (headless shell exit 127: no browser libraries on this host), not the diff; user guide Runs note updated | client-e2e: CI job `client-e2e` |
+| T052-T055 | M12 unit | opus, default | unit | done | - | SC-006 grep over docs, README, site, CLAUDE.md, .specify/memory: nothing starts a daemon outside Kubernetes; internal links and anchors ok (script); page-set, media-references, check-ci-paths, guide-own-image, local-stack-docs, documentation-set, classify-change, e2e-images, check-doc-set-complete, shared-build-doc, chart-secrets green; core `protocol_auth` 10 ok | `links.sh`: lychee is not installed here, CI's docs check runs it; full gate, kube jobs: CI |
 
 ## Decisions
 
@@ -154,22 +155,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M11 is implemented (drift-M11.md). Next, M12:
-
-1. `docs/user-guide/kubernetes-daemons.md` still describes pods the desktop client created over SSH. Rewrite it from today's
-   behaviour, or cut it to what `provisioned-daemons.md` (the current page for pods) does not cover. Keep "Building
-   your own daemon image", with its anchor and its `dockerfile` block: `check-guide-own-image.sh`, `CONTRIBUTING.md` and
-   `packaging/sandbox/README.md` use them. The "The image" section's basic image and SSH server text is wrong now.
-2. `docs/daemon.md`: desktop client, sandbox and SSH text; also check `README.md`, `docs/README.md`, `docs/install.md`,
-   `docs/SUMMARY.md`, `edge.md`, `orchestrator-mode.md`, `web-client.md`, `site/media.toml`.
-3. T054 upgrade note: a user-guide section from `upgrade-note-draft.md`. `config --migrate` runs AFTER upgrading: an
-   older daemon writes a retired key back (`daemon-configuration.md`). The changelog is release-please's: no hand edit.
-4. T055: the SC-006 grep. Left after M11: `docs/daemon.md`, a comment in `second_daemon_exits.rs`.
-5. Then review (prompt file, return REVIEW-NEEDED), `pr-title` and `pr-body` in `/tmp/scratch-2492/`, push.
-
-M11 checks green: clippy and the `ci_gate`/`release_publishes` tests of micold-core, `cargo fmt --check`, and the suites
-classify-change, ci-plan, ci-plan-select, ci-plan-miss, ci-complete-verdict, e2e-images, guide-own-image, image-smoke,
-check-ci-paths, chart-secrets. Not run here (no container daemon): building the own-image example; CI's `kube-chart` job does it.
+None.
 
 ## Open escalation
 
@@ -191,7 +177,9 @@ None.
 - After M10: `[listen] tcp` is accepted and never served, and `Transport::Loopback` with its tests exists only for the handshake-timeout test; the `MICOLD_IMAGE_REFERENCE` warning still names `daemon.image`, which is ignored.
 - After M10: `[[ai.cli]]` keys `settings_file` and `place` are documented and validated, but nothing applies them in a pod: only the host and SSH seeding did, unused since M6 and now deleted. Apply them in a pod or refuse them. `ai_cli::place_target` and `settings_file_name` are kept for that.
 - After M10: `sessions/link` and `path_insert::plan_insertion` have no production caller (desktop leftovers).
-- M12: `docs/user-guide/kubernetes-daemons.md` still describes the client creating pods over SSH; `docs/daemon.md` still has desktop client text.
+- M12: FR-015's changelog entry is open: release-please takes none from a title starting `#2492:` (drift-M12.md). Owner to choose.
+- M12: `.claude/skills/speckit-autopilot/tasks/gate.md` (lines 9, 42-43) still names the real-runtime sandbox job.
+- M12: `[ssh] dir` in `daemon.toml` is accepted and used for nothing; remove the key.
 - After M11: a pod the orchestrator creates runs `/micold-daemon`, but the published `micold-daemon` image has it only in `/usr/local/bin`, so `daemons.image` cannot name that image as it is. Put the daemon at both paths, or publish `packaging/orchestrator/Dockerfile --target daemon`.
 - After M11: neither daemon image has `git-lfs`, which the basic image had.
 

@@ -22,5 +22,4 @@ Changed beside the tasks:
 - **`install-zigbuild` action, the musl lint lines of `.cargo/config.toml`**: only the cross-build used them.
 - **`gitconfig.rs`**: the lfs test no longer reads the basic image's Containerfile.
 - **`linux-daemons`** was already removed before M11.
-- **`CLAUDE.md`** still names `mise run image` and `mise run test-sandbox` (both removed), and `.claude/skills/speckit-autopilot/tasks/gate.md`
-  still names the sandbox job: left to the owner.
+- **`.claude/skills/speckit-autopilot/tasks/gate.md`** still names the sandbox job: left to the owner. `CLAUDE.md` is done in M12.

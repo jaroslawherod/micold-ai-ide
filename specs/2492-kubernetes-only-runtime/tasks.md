@@ -135,10 +135,10 @@ Done by issue #2838 (PR #2853), outside this run.
 
 ## Phase M12: Docs (US4)
 
-- [ ] T052 [US4] Confirm the three deleted guide pages (T041d, T044d) leave no link in `docs/`, README or the site.
-- [ ] T053 [P] [US4] Rewrite `docs/daemon.md`, `README.md`, `docs/install.md`, `docs/SUMMARY.md`, the site, and finish `docs/user-guide/kubernetes-daemons.md` and `daemon-configuration.md`; one file per sub-step.
-- [ ] T054 [US4] Upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees, the replacement, the `daemons.mode: sidecar` move (R8), and the step to run `micold-daemon config --migrate` before upgrading to the release that carries M6 (FR-015, FR-018).
-- [ ] T055 [US4] Check SC-006 grep (also over `CLAUDE.md`, `docs/development/`, `.specify/memory/`) and the docs job.
+- [x] T052 [US4] Confirm the three deleted guide pages (T041d, T044d) leave no link in `docs/`, README or the site.
+- [x] T053 [P] [US4] Rewrite `docs/daemon.md`, `README.md`, `docs/install.md`, `docs/SUMMARY.md`, the site, and finish `docs/user-guide/kubernetes-daemons.md` and `daemon-configuration.md`; one file per sub-step.
+- [x] T054 [US4] Upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees, the replacement, the `daemons.mode: sidecar` move (R8), and the step to run `micold-daemon config --migrate` before upgrading to the release that carries M6 (FR-015, FR-018).
+- [x] T055 [US4] Check SC-006 grep (also over `CLAUDE.md`, `docs/development/`, `.specify/memory/`) and the docs job.
 
 ## Phase M13: Close-out measurement (US3)
 

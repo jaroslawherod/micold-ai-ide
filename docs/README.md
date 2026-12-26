@@ -19,15 +19,17 @@ follows describes the version you are reading it from (constitution, Principle V
   the app's tool server, and which AI CLIs report their sub-agent runs (Claude Code does; Copilot,
   Pi, Codex and OpenCode have no known signal, and `claude --bg` is not covered).
 - [The daemon configuration file](user-guide/daemon-configuration.md) — every key of a daemon's
-  `daemon.toml`, its default per kind, the rules a file must meet, and `micold-daemon config check`.
+  `daemon.toml`, its default, the rules a file must meet, and `micold-daemon config check`.
 - [Running the session service in a Kubernetes cluster](user-guide/kubernetes-daemons.md) — the pod, its
-  image and credentials, and what to do when it will not start.
+  image and configuration, what to do when it will not start, and
+  [how to upgrade](user-guide/kubernetes-daemons.md#upgrading-from-the-removed-runtimes) from a release that
+  ran daemons in other ways.
 - [Enrolling daemons with certificates](user-guide/enrolling-daemons.md) — tokens, renewal and revoking.
 
 ## Installing
 
-- [Installing Micold AI IDE](install.md) — building the daemon from source (Linux is the only
-  supported platform).
+- [Installing Micold AI IDE](install.md) — the local stack, a cluster install, and building the binaries
+  from source (Linux is the only supported platform).
 
 ## Development
 
@@ -48,8 +50,5 @@ follows describes the version you are reading it from (constitution, Principle V
   survive closing (or crashing) the window: what survives and what doesn't, instant reattach and
   bounded scrollback, project/worktree operations running through the service, unattended crash
   supervision, one-window-per-project with deliberate takeover and half-open-connection detection,
-  what a version mismatch looks like and how restart-and-resume behaves, why a service running
-  directly on this computer does not survive a logout and what does, where the service logs, and **where the service runs** — the placement model (on this computer, in
-  a container, or reserved for remote), why the container is reached over authenticated loopback TCP
-  rather than a socket, and who answers "is this a git repository?" once it is. Also how a daemon behind SSH is provisioned (feature 806): the one start sequence, the basic
-  image, the AI CLI install and its relay.
+  what a version mismatch looks like, how sessions resume after a restart, the link to the
+  orchestrator, and where the service logs.
