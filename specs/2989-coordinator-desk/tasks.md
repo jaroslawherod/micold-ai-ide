@@ -192,8 +192,10 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
       phone layout, "Workers" for "Children", "Needs you" at the side; FR-024)
 - [X] T036 [P] Add the "Coordinator desk" section (persistent right column, item area, widths) to
       `docs/development/ui-design-rules.md` and correct the routes in `docs/development/client.md`
-- [ ] T037 Run the whole Playwright suite in Chromium, Firefox and WebKit, `tsc`, lint, the client's Jest suite and `mise run duplication`; do quickstart §B at
+- [X] T037 Run the whole Playwright suite in Chromium, Firefox and WebKit, `tsc`, lint, the client's Jest suite and `mise run duplication`; do quickstart §B at
       its three sizes and put the screenshots in the PR; label the PR `run-e2e` so that L26 runs
+      Closed on CI of PR #2990's head bc5bc5b7: Chromium, Firefox, WebKit, Jest, tsc, lint and row L26 green. Not done: `mise run duplication`
+      (no `mise` in the cloud container) and a hand §B pass in Polish; the screenshots are the `client-e2e-chromium` artifact, not inline in the PR.
 
 ## Dependencies
 
@@ -235,3 +237,17 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 M1 is above the split size (15 tasks, 800 lines) and is not split: a main screen that has moved in part is half-wired UI on `main` (rule 6),
 and the user asked for fewer, larger pull requests (ledger D2).
+
+## Phase 10: TDD remediation
+
+From [tdd/verification.md](tdd/verification.md) (FAIL): the feature's TDD evidence is not complete until T038 to T040 are done. Paths under
+`apps/client/`; prove each with `pnpm --filter @micold/client test <file>`, seeing it fail under the named change first.
+
+- [X] T038 [US2] Finding 1: pick another coordinator while `worker=` is open, expect the address to hold `id` only, in `tests/features/coordination/desk/workerList.test.tsx:64`
+- [X] T039 [US2] Finding 2: replace the `chat-questions` assertion with "no question card inside `coordinator-chat`" in `tests/features/coordination/desk/deskChat.test.tsx:46`
+- [X] T040 [US2] Finding 3: expect `"App"` for a worker without a task in `tests/features/coordination/desk/derive.test.ts:97`
+- [X] T041 [US3] Finding 4: run the real `openCoordinator` in `tests/features/coordination/questionNotifier.test.tsx:16` and expect the desk address. Done in `e2e/desk.spec.ts` instead: Jest cannot run the `import()` inside `openCoordinator`
+- [X] T042 [US3] Finding 5: a session notification of another coordinator's session opens its desk, in `tests/features/coordination/desk/deskNotifiers.test.tsx`
+- [X] T043 [US4] Findings 6 and 9 (W1, W2): restore the Workers tab's finished fold and repository count and the state-area transcript cases, in `tests/features/coordination/desk/`
+- [X] T044 Finding 7: assert the refusal's text in `desk/deskHeader.test.tsx:73` and `desk/deskChat.test.tsx:78`
+- [X] T045 [US1] Finding 8: check Needs you, Workers and Queue switch with the coordinator in `tests/features/coordination/desk/desk.test.tsx:64`

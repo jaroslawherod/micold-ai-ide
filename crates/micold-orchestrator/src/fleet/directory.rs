@@ -5405,6 +5405,14 @@ impl LinkDirectory for InProcess {
                 }
                 None => Some(Vec::new()),
             };
+            // #2992 FR-012: the default models of Settings; `None` keeps the last.
+            let default_models = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => tokio::task::spawn_blocking(move || tokens.default_models().ok())
+                    .await
+                    .ok()
+                    .flatten(),
+                None => None,
+            };
             // #2778 SC-014: each registry project's repositories; `None` keeps the last.
             let project_repositories = match LinkDirectory::github_token_store(self) {
                 Some(tokens) => {
@@ -5464,6 +5472,9 @@ impl LinkDirectory for InProcess {
             let mut next = snapshot_of(&records, &answered, &last);
             next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
             next.coordinators = coordinators.unwrap_or_else(|| last.coordinators.clone());
+            next.default_models = default_models
+                .map(|pair| (&pair).into())
+                .or_else(|| last.default_models.clone());
             next.project_repositories =
                 project_repositories.unwrap_or_else(|| last.project_repositories.clone());
             next.questions = questions.unwrap_or_else(|| last.questions.clone());

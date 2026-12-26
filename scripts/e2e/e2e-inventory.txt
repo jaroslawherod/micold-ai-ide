@@ -9,6 +9,7 @@ S2|local-a|local-stack-kind.test.sh: kind mode with stub tools
 S3|local-a|local-stack-probe.test.sh
 S4|local-a|dockerfile-web.test.sh
 L01|local-a|up on a new cluster reaches the summary within 300 s (SC-004); the fresh baseline
+L27|local-a|the start says that daemon pods are restricted (checked); with the policy deleted the check warns and exits 1; the rerun of L08 puts it back (#3015)
 L02|local-a|probe: link sign-in, list_sessions answered, web root 200 within 120 s
 L06|local-a|the session probe against a provisioned daemon pod: the real claude, the worktree-session-push flow, the client API, permission modes, a daemon restart restores the session (#2838)
 L07|local-a|state survives the orchestrator, web and database pod deletes (the marker row), and the ports the node publishes on 127.0.0.1 answer after them with no port forward (BUG-2925)
@@ -23,7 +24,7 @@ L16|local-a|the provisioner (backend crd): the listener Ready, an added daemon's
 L19|local-a|the db-dump CronJob dumps: its Job completes, the dump exists, server and pg_dump are the same major, and the CronJob runs the Cluster's pinned image (#2824)
 L18|local-a|the stack has no fixed daemon pods, answers on the web port, a coordinator gets its own pod and runs a session, and TERM of an ephemeral stack deletes the cluster
 L17|local-a|a coordinator created through the client API: its own DaemonInstance (role coordinator) and pod, enrolled, running with a session, then removed and its instance released (#2460, #2722)
-L26|local-a|the coordinator desk in Chromium against the real stack: create two coordinators in the page, a reload keeps the second selected, All sessions and back, each runs with a composer (the second once the first is removed: one pod fits the runner), remove both (#2989)
+L26|local-a|the coordinator desk in Chromium against the real stack: pick both default models in Settings and see them in the first coordinator's header (#2992), create two coordinators in the page, a reload keeps the second selected, All sessions and back, each runs with a composer (the second once the first is removed: one pod fits the runner), remove both (#2989)
 L20|local-c|a rerun keeps a coordinator's daemon, claim, Claude login file, conversation and its worker's session record (BUG-2829)
 L21|local-c|the coordinator's pod stopped for three times relinkSeconds: the same daemon and claim, all of L20 kept
 L22|local-d|the node stopped and started: the same daemon and claim, all of L20 kept

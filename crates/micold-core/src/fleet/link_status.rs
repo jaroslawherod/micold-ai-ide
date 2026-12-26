@@ -1,12 +1,11 @@
 //! The `status.json` a daemon writes beside its lock file, and the `link` object inside it
-//! (feature 489, #1725). Moved out of `ssh::status` (feature 2492, K2): the orchestrator link
-//! reports through it when `ssh` is removed; the old path re-exports it.
+//! (feature 489, #1725).
 
 use serde::{Deserialize, Serialize};
 
 use crate::fleet::dial::LinkStatus;
 
-/// The shape version of `RemoteStatus`; a reader that meets another one believes nothing of it.
+/// The shape version of `DaemonStatus`; a reader that meets another one believes nothing of it.
 pub const STATUS_VERSION: u32 = 1;
 /// The file's name, beside the daemon's lock file.
 pub const STATUS_FILE: &str = "status.json";
@@ -49,6 +48,36 @@ impl LinkStatusReport {
             carrier: Some(carrier.to_owned()),
             ..self
         }
+    }
+}
+
+/// The `status.json` shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DaemonStatus {
+    /// [`STATUS_VERSION`].
+    pub status_version: u32,
+    /// The daemon's process id.
+    pub pid: u32,
+    /// The daemon's package version.
+    pub package_version: String,
+    /// The daemon's build fingerprint.
+    pub build: String,
+    /// The daemon's protocol version.
+    pub protocol_version: u32,
+    /// How many sessions run on it.
+    pub running_sessions: u32,
+    /// The endpoint it listens on.
+    pub endpoint: String,
+    /// Where its orchestrator link stands (#1725, FR-012); absent when `[orchestrator_link]` is
+    /// not enabled, and in a file an older build wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkStatusReport>,
+}
+
+impl DaemonStatus {
+    /// The file's one-line JSON.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
     }
 }
 

@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
-- **Phase**: milestone M6
-- **Next step**: M6 PR #3013 open, red CI round 1 fixed (0644 `url_file` fixture in store_slow, V14): wait for CI and merge, then M8 to M10
+- **Phase**: milestone M11 and M12 (one PR)
+- **Next step**: M11 and M12 PR open: wait for CI and merge, then M13 (three `main` runs, close PR)
 
 ## Pull requests
 
@@ -26,6 +26,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2595 | M5a | merged | 838fe99355b7bd4923dbbb5dde7476718d16f273 |
 | #2613 | M7 | merged | 35cf4f489d70fe0c76ad5b1c09066d1a054c0b17 |
 | #2853 | M5b (issue #2838) | merged | fadcc0e604c75e5d7881c10242927b06ac382b77 |
+| #3013 | M6 (owner approved the merge by card) | merged | cf7db6380cc663176de5efe22c46f2769955ba58 |
+| #3023 | M8 to M10 (owner approved the merge by card) | merged | a6bff5c9b |
 
 ## Milestones
 
@@ -38,13 +40,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | merged |
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | #2595 | merged |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode; done by issue #2838, not by this run | #2853 | merged |
-| M6 | T032-T036, T033a, T034a | full | start only as kubernetes (G2 waived, decision 7) | - | running |
+| M6 | T032-T036, T033a, T034a | full | start only as kubernetes (G2 waived, decision 7) | #3013 | merged |
 | M7 | T037-T039, T039a | full | client surface | #2613 | merged |
-| M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | todo |
-| M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | todo |
-| M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | todo |
-| M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | todo |
-| M12 | T052-T055 | docs | docs, upgrade note | - | todo |
+| M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | #3023 | merged |
+| M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | #3023 | merged |
+| M10 | T046-T048, T047a-b | full | remove provision/, kube/ | #3023 | merged |
+| M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | running |
+| M12 | T052-T055 | docs | docs, upgrade note | - | running |
 | M13 | T056-T057 | docs | close-out measurement (close unit) | - | todo |
 
 ## Tasks
@@ -67,7 +69,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T035 | M6 unit | opus, high | unit | done | - | core `settings_*` 103 ok (2 root-only failures); `documentation-set.test.sh` ok | full gate, workspace tests: CI |
 | T034a | M6 unit | opus, high | unit | done | - | core `runtime_variants::kubernetes_is_the_only_kind_and_runtime` ok, not ignored | full gate, workspace tests: CI |
 | T036 | M6 unit | opus, high | unit | done | - | page-set and documentation checks ok | Rust build: docs only |
+| T040-T048 | M8 to M10 unit (parts 1 and 2) | opus, high | unit | done | - | clippy workspace `-D warnings` green; T043 red then green (cycle 9); core, daemon and orchestrator tests: see the PR body; plan-drift M8, M9, M10 none; script suites guide-own-image, image-smoke, ci-plan, classify-change, documentation-set, e2e-images, check-ci-paths green | full gate, kube-e2e: CI; T042, T042a deferred to M11 (T050b) |
 | T039a | M7 unit | opus, high | unit | done | - | `mise run client-e2e` here: 742 failed, every one `browserType.launch` (headless shell exit 127: no browser libraries on this host), not the diff; user guide Runs note updated | client-e2e: CI job `client-e2e` |
+| T049-T051, T050a-b, T051a (with T042, T042a) | M11 unit | opus, default | unit | done | - | micold-core clippy, `ci_gate`, `release_publishes` tests; `cargo fmt --check`; suites classify-change, ci-plan, ci-plan-select, ci-plan-miss, ci-complete-verdict, e2e-images, guide-own-image, image-smoke, check-ci-paths, chart-secrets green | own-image build: no container daemon here, CI `kube-chart` runs it; full gate, kind jobs: CI |
+| T052-T055 | M12 unit | opus, default | unit | done | - | SC-006 grep over docs, README, site, CLAUDE.md, .specify/memory: nothing starts a daemon outside Kubernetes; internal links and anchors ok (script); page-set, media-references, check-ci-paths, guide-own-image, local-stack-docs, documentation-set, classify-change, e2e-images, check-doc-set-complete, shared-build-doc, chart-secrets green; core `protocol_auth` 10 ok | `links.sh`: lychee is not installed here, CI's docs check runs it; full gate, kube jobs: CI |
 
 ## Decisions
 
@@ -134,6 +139,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 2 | M6 | cd021178087acea0ec94a848cc55874a8c438542 | 7973784a3279bd79e7d918c36d068afba3187327:cd021178087acea0ec94a848cc55874a8c438542 | CLEAN |
 | A | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | CLEAN (fix diff) |
 | B | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | MINOR-ONLY (drift row for main.rs, added) |
+| A | 4 | M6 | 5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | 35a46b9c97705a0ab3a7905a1a4e0c6d8ef095cb:5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | CLEAN (CI fix: test fixture, one test, one doc sentence) |
+| B | 4 | M6 | 5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | 35a46b9c97705a0ab3a7905a1a4e0c6d8ef095cb:5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | CLEAN (CI fix: test fixture, one test, one doc sentence) |
+| A | 1 | M8 | dbba9d3f3dd5619325706e587eb37c452e6f01ff | e87630b36d70744c1c442d12dcb5e5c1b0f96eaf:dbba9d3f3dd5619325706e587eb37c452e6f01ff | CHANGES: 2 MAJOR, 1 MINOR (fixed) |
+| B | 1 | M8 | dbba9d3f3dd5619325706e587eb37c452e6f01ff | e87630b36d70744c1c442d12dcb5e5c1b0f96eaf:dbba9d3f3dd5619325706e587eb37c452e6f01ff | MINOR-ONLY (3, fixed) |
+| A | 2 | M8 | bbd457360ac0b478b2bcabb1bf7ac356c4ed19d3 | dbba9d3f3dd5619325706e587eb37c452e6f01ff:bbd457360ac0b478b2bcabb1bf7ac356c4ed19d3 | CLEAN (fix diff) |
+| B | 2 | M8 | bbd457360ac0b478b2bcabb1bf7ac356c4ed19d3 | dbba9d3f3dd5619325706e587eb37c452e6f01ff:bbd457360ac0b478b2bcabb1bf7ac356c4ed19d3 | CLEAN (fix diff) |
+| A | 1 | M11 | ec525a3c0674a477263228caf80d243f81a6171a | 847fd92df99a16f7aeb5ac90a3f7980f2388d929:ec525a3c0674a477263228caf80d243f81a6171a | CHANGES: 4 MAJOR, 1 MINOR (fixed) |
+| B | 1 | M11 | ec525a3c0674a477263228caf80d243f81a6171a | 847fd92df99a16f7aeb5ac90a3f7980f2388d929:ec525a3c0674a477263228caf80d243f81a6171a | CHANGES: 1 MAJOR, 3 MINOR (fixed) |
+| A | 2 | M11 | 4da86621436b2dea6409db9aed96be6993fc75ef | ec525a3c0674a477263228caf80d243f81a6171a:4da86621436b2dea6409db9aed96be6993fc75ef | CLEAN (fix diff) |
+| B | 2 | M11 | 4da86621436b2dea6409db9aed96be6993fc75ef | ec525a3c0674a477263228caf80d243f81a6171a:4da86621436b2dea6409db9aed96be6993fc75ef | MINOR-ONLY (upgrade section sentence, added) |
 
 ## Declined review findings
 
@@ -156,19 +171,22 @@ None.
 - #2459 and #2457 are still open on GitHub although #2853 merged the sidecar removal: check and close them at the latest in M13 (T057).
 - M4 local only: orchestrator binary `restart::the_orchestrator_hosts_no_session_and_writes_only_its_registry`, `ws_review::an_unchanged_file_cannot_be_marked...`, `ws_review_pr::a_comment_is_anchored...` fail locally on the M4 base and branch alike, but PASS on origin/main in CI (run 49505676001, 70c51dcf7): a local-environment failure, not M4's and not main's. 4 client-spawn tests fail locally only with MICOLD_DAEMON_CONFIG set in the session env.
 
-- M8/M10: `micold-daemon/src/state.rs` `with_sandbox_env` calls `sandbox::toolchain_path` and `provision::ai_cli` (not in K2); test `daemons_kube` still imports `kube::names::ResourceNames`, `sandbox::image::ImageRef`.
-- M11: pod_unreachable's rendered cases skip without helm; run `MICOLD_CHART_REQUIRED=1 cargo test -p micold-daemon --test main pod_unreachable` in a CI job that has helm (review A M2 F1, declined for M2).
 - Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
-- M8/M10: `ai_cli_sign_in.rs` still imports `sandbox::{CredentialShare, CONTAINER_SECRETS_DIR}`; `kube_settings.rs` still imports `kube::credentials` and `sandbox::image::ImageRef` (research.md R4 verdict). Untangle before deleting those modules.
 - Env-only test failures here, unrelated: `terminal_history_store` 0700 mode, daemon `git_credential` get test, daemon cold-start and journald tests.
 - Not in M5a's tasks (T028c-T028d), carried to M5b: the `pod` shard of `kube-e2e` installs pod mode with `daemons.count=0` (orchestrator side only). A daemon pod needs an enrollment token the orchestrator issued (client API `CreateEnrollmentToken`; a random Secret is refused, review A M3 F1). Mint one in `scripts/e2e-kind.sh`, create `micold-daemon-tokens`, scale to 1 and wait, so a session runs in a daemon pod (US2.4). T024 note: the relay posts only to loopback, pinned by `a_url_that_is_not_loopback_is_never_posted_to` (no red phase: pins existing behaviour).
 
 - M5a review A+B (one sonnet reviewer, snapshot 60873d2b:e26151e39): CLEAN; one MINOR (README whitespace) fixed.
 
 - M6: PR #3002 (#2998) merged before this one and deleted the `sandbox_real_*` daemon suites, `ssh_real*` and `test-ssh`; part of T041c is done there.
-- M8: the write path of `startup_edit` and `env_allowlist_edit` has no caller that can succeed (a pod's file is provisioned, so `editable` is always false), nor have the web client's edit forms for them. Remove both, or give pods a way to save.
-- M8: `ai_cli_seed` and `prepare_host_config_dir` have no caller at start-up any more; `[listen] tcp` is accepted and never served; the `MICOLD_IMAGE_REFERENCE` warning still names `daemon.image`, which is ignored.
-- M12: `sandboxed-daemon.md`, `remote-daemons.md` and `remote-daemon-tailscale.md` only carry a "Removed" note so far.
+- After M10: the write path of `startup_edit` and `env_allowlist_edit` has no caller that can succeed (a pod's file is provisioned, so `editable` is always false), nor have the web client's edit forms for them. Remove both, or give pods a way to save.
+- After M10: `[listen] tcp` is accepted and never served, and `Transport::Loopback` with its tests exists only for the handshake-timeout test; the `MICOLD_IMAGE_REFERENCE` warning still names `daemon.image`, which is ignored.
+- After M10: `[[ai.cli]]` keys `settings_file` and `place` are documented and validated, but nothing applies them in a pod: only the host and SSH seeding did, unused since M6 and now deleted. Apply them in a pod or refuse them. `ai_cli::place_target` and `settings_file_name` are kept for that.
+- After M10: `sessions/link` and `path_insert::plan_insertion` have no production caller (desktop leftovers).
+- M12: FR-015's changelog entry is open: release-please takes none from a title starting `#2492:` (drift-M12.md). Owner to choose.
+- M12: `.claude/skills/speckit-autopilot/tasks/gate.md` (lines 9, 42-43) still names the real-runtime sandbox job.
+- M12: `[ssh] dir` in `daemon.toml` is accepted and used for nothing; remove the key.
+- After M11: a pod the orchestrator creates runs `/micold-daemon`, but the published `micold-daemon` image has it only in `/usr/local/bin`, so `daemons.image` cannot name that image as it is. Put the daemon at both paths, or publish `packaging/orchestrator/Dockerfile --target daemon`.
+- After M11: neither daemon image has `git-lfs`, which the basic image had.
 
 ## Tokens
 

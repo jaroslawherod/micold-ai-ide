@@ -5,7 +5,8 @@ import React, { type ReactNode } from "react";
 import { View } from "react-native";
 import { useTheme } from "react-native-paper";
 import type { AppTheme } from "../theme/buildTheme";
-import { elevation, shape, spacing } from "../theme/tokens.generated";
+import { shape, spacing } from "../theme/tokens.generated";
+import { floatingShadow } from "./floating";
 
 export type CardTone = "surface" | "raised" | "outlined";
 export interface AppCardProps {
@@ -23,12 +24,10 @@ export interface AppCardProps {
 }
 
 const ATTENTION_EDGE = 4;
-const LEVEL_2 = elevation.levels[2].shadow;
 
 export function AppCard({ tone = "surface", padding = "md", gap, status, label, children, testID }: AppCardProps) {
   const theme = useTheme<AppTheme>();
   const fill = { surface: theme.extraColors.surfaceContainerLow, raised: theme.extraColors.surfaceContainer, outlined: theme.colors.surface }[tone];
-  const shadow = theme.dark ? LEVEL_2.alpha.dark : LEVEL_2.alpha.light;
   const edge = status === "error" ? theme.colors.error : status === "warning" ? theme.extraColors.warning : theme.colors.outlineVariant;
   return (
     <View
@@ -39,9 +38,7 @@ export function AppCard({ tone = "surface", padding = "md", gap, status, label, 
         gap ? { gap: spacing[gap] } : null,
         padding === "none" ? { overflow: "hidden" } : null,
         status === "warning" ? { borderStartWidth: ATTENTION_EDGE } : null,
-        tone === "raised"
-          ? { shadowColor: theme.colors.shadow, shadowOffset: { width: 0, height: LEVEL_2.offsetY }, shadowRadius: LEVEL_2.blur, shadowOpacity: shadow }
-          : null,
+        tone === "raised" ? floatingShadow(theme, 2) : null,
       ]}
     >
       {children}

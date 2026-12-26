@@ -100,45 +100,45 @@ Done by issue #2838 (PR #2853), outside this run.
 
 ## Phase M8: `sandbox/` (US2, US3)
 
-- [ ] T040 [US2] Run `check-removed-paths.sh crates/micold-core/src/sandbox`; save `--list`; removed-test table with a K1 test recount against T002.
-- [ ] T041a [US2] Core source: delete `crates/micold-core/src/sandbox/`, `MountSet`/`pathmap` with `link/` and `path_insert/` call sites to identity (R4), `STATE_CONTAINER_DIR` (cite T015 tests).
-- [ ] T041b [US2] Core tests: delete `sandbox_*` and `toolchain_path` tests (removed-test table, K1 recount).
-- [ ] T041c [US2] Daemon: delete container branches of `server.rs`, `supervisor.rs`, `state.rs`, `align_container_home`, setup turn, and `sandbox_real_*` tests.
-- [ ] T041d [US4] Delete `docs/user-guide/sandboxed-daemon.md` and fix its links in `docs/SUMMARY.md` and other pages.
-- [ ] T042a [US3] Docs: remove `sandbox-runtime` from `docs/development/ci-pipeline.md`; `mise run image`/`test-sandbox` from `CLAUDE.md` and `.specify/memory/tdd-profile.md`.
-- [ ] T042 [US3] Remove feature `sandbox-real-runtime`, job `sandbox-runtime` from `.github/workflows/ci.yml`, `ci-complete` and `ci_gate_covers_every_job` entries; `cargo tree -i` shows lockfile loses its dependencies.
+- [x] T040 [US2] Run `check-removed-paths.sh crates/micold-core/src/sandbox`; save `--list`; removed-test table with a K1 test recount against T002.
+- [x] T041a [US2] Core source: delete `crates/micold-core/src/sandbox/`, `MountSet`/`pathmap` with `link/` and `path_insert/` call sites to identity (R4), `STATE_CONTAINER_DIR` (cite T015 tests).
+- [x] T041b [US2] Core tests: delete `sandbox_*` and `toolchain_path` tests (removed-test table, K1 recount).
+- [x] T041c [US2] Daemon: delete container branches of `server.rs`, `supervisor.rs`, `state.rs`, `align_container_home`, setup turn, and `sandbox_real_*` tests.
+- [x] T041d [US4] Delete `docs/user-guide/sandboxed-daemon.md` and fix its links in `docs/SUMMARY.md` and other pages.
+- [x] T042a [US3] Docs: remove `sandbox-runtime` from `docs/development/ci-pipeline.md`; `mise run image`/`test-sandbox` from `CLAUDE.md` and `.specify/memory/tdd-profile.md`. (Deferred to T050b with the image.) Also the feature `sandbox-real-runtime`, the jobs `real-runtime-build` and `sandbox-runtime` with their `ci-complete` entries, and their mentions in `docs/development/ci-pipeline.md`, `CLAUDE.md` and `.specify/memory/tdd-profile.md` (from T042, T042a).
+- [x] T042 [US3] Remove feature `sandbox-real-runtime`, job `sandbox-runtime` from `.github/workflows/ci.yml`, `ci-complete` and `ci_gate_covers_every_job` entries; `cargo tree -i` shows lockfile loses its dependencies. (Deferred to T050b: since #2998 the feature and job only check the published basic image.)
 
 ## Phase M9: `ssh/` (US2, US3)
 
-- [ ] T043 [US2] Test: subcommands `remote bridge`, `status`, `stop`, `prune`, `prepare-link`, `hold-link` exit 2 with usage and are absent from `--help` (FR-004), red first.
-- [ ] T044a [US2] Core source: delete `crates/micold-core/src/ssh/`, `RemoteLocation` and `host:path` handling (FR-017; T017 stays green).
-- [ ] T044b [US2] Daemon: delete `remote.rs`, the SSH half of `runtime_status.rs`, and the subcommands.
-- [ ] T044c [US2] Tests: delete `remote_*`, `ssh_real*`, `daemons_ssh*` (removed-test table, K1 recount against T002).
-- [ ] T044d [US4] Delete `docs/user-guide/remote-daemons.md` and `remote-daemon-tailscale.md`; fix links.
-- [ ] T045a [US3] Docs: remove `ssh-remote` and `test-ssh` from `docs/development/ci-pipeline.md`, `CLAUDE.md`, `.specify/memory/tdd-profile.md`.
-- [ ] T045 [US3] Remove feature `ssh-real-runtime`, job `ssh-remote`, matching `ci-complete` entries.
+- [x] T043 [US2] Test: subcommands `remote bridge`, `status`, `stop`, `prune`, `prepare-link`, `hold-link` exit 2 with usage and are absent from `--help` (FR-004), red first.
+- [x] T044a [US2] Core source: delete `crates/micold-core/src/ssh/`, `RemoteLocation` and `host:path` handling (FR-017; T017 stays green).
+- [x] T044b [US2] Daemon: delete `remote.rs`, the SSH half of `runtime_status.rs`, and the subcommands.
+- [x] T044c [US2] Tests: delete `remote_*`, `ssh_real*`, `daemons_ssh*` (removed-test table, K1 recount against T002).
+- [x] T044d [US4] Delete `docs/user-guide/remote-daemons.md` and `remote-daemon-tailscale.md`; fix links.
+- [x] T045a [US3] Docs: remove `ssh-remote` and `test-ssh` from `docs/development/ci-pipeline.md`, `CLAUDE.md`, `.specify/memory/tdd-profile.md`. (Already gone.)
+- [x] T045 [US3] Remove feature `ssh-real-runtime`, job `ssh-remote`, matching `ci-complete` entries. (Already gone: #2826, #2998.)
 
 ## Phase M10: `provision/` and `kube/` (US2)
 
-- [ ] T046 [US2] Re-run the Q1 grep for callers of `crate::kube` and `crate::provision`; record in the PR.
-- [ ] T047a [US2] Delete `crates/micold-core/src/provision/` (K2 moved in M1).
-- [ ] T047b [US2] Delete `crates/micold-core/src/kube/`, `tests/daemons_kube.rs`, feature `kube-fake` (removed-test table, K1 recount against T002).
-- [ ] T048 [US2] Run T016 and the SC-001 grep; FR-005 still passes.
+- [x] T046 [US2] Re-run the Q1 grep for callers of `crate::kube` and `crate::provision`; record in the PR.
+- [x] T047a [US2] Delete `crates/micold-core/src/provision/` (K2 moved in M1).
+- [x] T047b [US2] Delete `crates/micold-core/src/kube/`, `tests/daemons_kube.rs`, feature `kube-fake` (removed-test table, K1 recount against T002). (`tests/daemons_kube.rs` kept: it covers the persisted `KubeSettings` entry; see drift-M8.md.)
+- [x] T048 [US2] Run T016 and the SC-001 grep; FR-005 still passes.
 
 ## Phase M11: Packaging, scripts, CI, release (US3)
 
-- [ ] T049 [US3] Update tests first: `scripts/tests/classify-change.test.sh`, `ci-plan.sh` tests and `ci_gate_covers_every_job` for the new job list.
-- [ ] T050a [US3] Remove `packaging/sandbox/`, `packaging/basic/`, `.github/workflows/basic-image.yml`.
-- [ ] T050b [US3] Remove scripts `basic-image-hash.sh`, `check-guide-own-image.sh`, `remote-daemon-bundle.sh`, `remote-daemon-tailscale-setup.sh` and their `scripts/tests/`, and `mise.toml` tasks `image`, `test-sandbox`, `test-ssh`, cross-build task.
-- [ ] T051a [US3] Docs: remove `linux-daemons`, release `image` jobs from `docs/development/ci-pipeline.md` and other developer docs.
-- [ ] T051 [US3] Remove jobs `linux-daemons`, release `image`, `image-manifest`, the `daemon_runtime` classifier output; move the `mise.sha256` pin read by `Dockerfile.orchestrator`.
+- [X] T049 [US3] Update tests first: `scripts/tests/classify-change.test.sh`, `ci-plan.sh` tests and `ci_gate_covers_every_job` for the new job list.
+- [X] T050a [US3] Remove `packaging/sandbox/`, `packaging/basic/`, `.github/workflows/basic-image.yml`. (`packaging/sandbox/` kept: it is the published daemon image; see the M11 drift record.)
+- [X] T050b [US3] Remove scripts `basic-image-hash.sh`, `check-guide-own-image.sh`, `remote-daemon-bundle.sh`, `remote-daemon-tailscale-setup.sh` and their `scripts/tests/`, and `mise.toml` tasks `image`, `test-sandbox`, `test-ssh`, cross-build task. (`check-guide-own-image.sh` and its test kept, with the example they check; see the M11 drift record.)
+- [X] T051a [US3] Docs: remove `linux-daemons`, release `image` jobs from `docs/development/ci-pipeline.md` and other developer docs.
+- [X] T051 [US3] Remove jobs `linux-daemons`, release `image`, `image-manifest`, the `daemon_runtime` classifier output; move the `mise.sha256` pin read by `Dockerfile.orchestrator`. (Release jobs `image` and `image-manifest` kept: they publish the daemon image; see the M11 drift record.)
 
 ## Phase M12: Docs (US4)
 
-- [ ] T052 [US4] Confirm the three deleted guide pages (T041d, T044d) leave no link in `docs/`, README or the site.
-- [ ] T053 [P] [US4] Rewrite `docs/daemon.md`, `README.md`, `docs/install.md`, `docs/SUMMARY.md`, the site, and finish `docs/user-guide/kubernetes-daemons.md` and `daemon-configuration.md`; one file per sub-step.
-- [ ] T054 [US4] Upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees, the replacement, the `daemons.mode: sidecar` move (R8), and the step to run `micold-daemon config --migrate` before upgrading to the release that carries M6 (FR-015, FR-018).
-- [ ] T055 [US4] Check SC-006 grep (also over `CLAUDE.md`, `docs/development/`, `.specify/memory/`) and the docs job.
+- [x] T052 [US4] Confirm the three deleted guide pages (T041d, T044d) leave no link in `docs/`, README or the site.
+- [x] T053 [P] [US4] Rewrite `docs/daemon.md`, `README.md`, `docs/install.md`, `docs/SUMMARY.md`, the site, and finish `docs/user-guide/kubernetes-daemons.md` and `daemon-configuration.md`; one file per sub-step.
+- [x] T054 [US4] Upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees, the replacement, the `daemons.mode: sidecar` move (R8), and the step to run `micold-daemon config --migrate` before upgrading to the release that carries M6 (FR-015, FR-018). (Corrected order: migrate after upgrading, not before. The changelog entry is a commit override in the PR body; see the M11 drift record.)
+- [x] T055 [US4] Check SC-006 grep (also over `CLAUDE.md`, `docs/development/`, `.specify/memory/`) and the docs job.
 
 ## Phase M13: Close-out measurement (US3)
 

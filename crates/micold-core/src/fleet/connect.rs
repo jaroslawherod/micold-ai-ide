@@ -20,7 +20,6 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::codec::Framed;
 
 use crate::fleet::endpoint::{DialAddress, Endpoint};
-use crate::fleet::sandbox::placement::Placement;
 use crate::platform::protocol::codec::{ClientCodec, Frame};
 use crate::platform::protocol::messages::{
     CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, RefusalReason,
@@ -33,17 +32,13 @@ use crate::platform::protocol::version::{
 ///
 /// An enum rather than a generic parameter, because `DaemonConnection` is a concrete type the
 /// client's subscription holds across awaits, and making it generic would push a type parameter
-/// through every one of those call sites for no gain. Two variants is the whole space: there are
-/// two transports, and the second exists because a bind-mounted Unix socket does not survive
-/// Docker Desktop's file sharing (research R1).
+/// through every one of those call sites for no gain.
 #[derive(Debug)]
 pub enum Transport {
-    /// The Unix socket or Windows named pipe: the host-process placement, unchanged.
+    /// The Unix socket or Windows named pipe: a daemon on this machine.
     Local(Stream),
-    /// Loopback TCP: the sandbox placement.
+    /// Loopback TCP.
     Loopback(tokio::net::TcpStream),
-    /// The stdio of an `ssh` child that runs the remote helper's bridge (feature 489).
-    Ssh(crate::fleet::ssh::SshStdio),
     /// One routed conn of the client's orchestrator connection (#1726, R6): an in-memory pipe whose
     /// other end the client's orchestrator multiplexer reads and writes.
     Routed(tokio::io::DuplexStream),
@@ -54,7 +49,6 @@ macro_rules! delegate {
         match $self.get_mut() {
             Transport::Local(s) => Pin::new(s).$method($($arg),*),
             Transport::Loopback(s) => Pin::new(s).$method($($arg),*),
-            Transport::Ssh(s) => Pin::new(s).$method($($arg),*),
             Transport::Routed(s) => Pin::new(s).$method($($arg),*),
         }
     };
@@ -191,8 +185,6 @@ pub async fn dial_address(address: &DialAddress) -> io::Result<Option<Transport>
                 Err(e) => Err(e),
             }
         }
-        // Reaching a remote host is provisioning plus a bridge, not a dial: `ssh::provision::connect`.
-        DialAddress::Ssh(_) => Ok(None),
         DialAddress::Loopback { .. } => {
             let addr = address.socket_addr().expect("loopback has an address");
             match tokio::net::TcpStream::connect(addr).await {
@@ -372,55 +364,6 @@ async fn connect_at_within(
             Err(e) => Err(e),
         },
         None => Ok(None),
-    }
-}
-
-/// Connect for a resolved [`Placement`], starting the daemon if none is listening.
-///
-/// Replaces the old `connect_or_spawn`, whose name encoded the assumption this feature removes:
-/// that starting a daemon means spawning a host process. Only the host placement is startable from
-/// here — a sandbox has to be created, image-acquired and started, which is a multi-stage operation
-/// with progress the user watches, so it belongs to the client's sandbox lifecycle rather than to a
-/// one-shot connect.
-///
-/// **It never substitutes one placement for another** (rule P-2). A sandbox placement with nothing
-/// listening returns [`io::ErrorKind::NotConnected`], not a host-process daemon. That is FR-035's
-/// guarantee, and it is enforced here because here is where it would be easiest to break.
-pub async fn connect_or_start(
-    placement: &Placement,
-    address: &DialAddress,
-    client_build: &str,
-    credentials: &Credentials,
-    timeout: Duration,
-) -> io::Result<Connected> {
-    if let Some(connected) = connect_at(address, client_build, credentials).await? {
-        return Ok(connected);
-    }
-
-    match placement {
-        Placement::HostProcess => {
-            let endpoint = match address {
-                DialAddress::Local(e) => e.clone(),
-                DialAddress::Loopback { .. } | DialAddress::Ssh(_) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "the host placement is reached over its local endpoint",
-                    ))
-                }
-            };
-            connect_or_spawn(&endpoint, client_build, timeout).await
-        }
-        Placement::LocalSandbox(_) => Err(io::Error::new(
-            io::ErrorKind::NotConnected,
-            format!(
-                "no sandboxed daemon is listening on {} — the sandbox must be started first",
-                address.describe()
-            ),
-        )),
-        Placement::Remote(_) => Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "a remote daemon cannot be started from here",
-        )),
     }
 }
 

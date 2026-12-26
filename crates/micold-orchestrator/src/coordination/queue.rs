@@ -708,12 +708,24 @@ pub fn link_start(
     task: &str,
     started: Result<String, CoordinatorCallError>,
 ) -> Result<String, CoordinatorCallError> {
+    // Refused for want of host room after the claim: its coordinator hears when there is some
+    // (#2937).
+    let no_room = started
+        .as_ref()
+        .is_err_and(|r| matches!(&*r.code, "no_capacity" | "kept_for_first"));
     let linked = started.and_then(|unit| match env.queue.link_unit(task, &unit) {
         Ok(true) => Ok(unit),
         Ok(false) => Err(internal("the started unit could not be linked to its task")),
         Err(error) => Err(internal(error)),
     });
     if linked.is_err() {
+        if no_room {
+            if let Some(refused) = env.queue.get(task).map_err(internal)? {
+                env.queue
+                    .mark_capacity_refused(&refused.task.coordinator, env.now)
+                    .map_err(internal)?;
+            }
+        }
         if let Err(error) = unclaim(env, task) {
             tracing::warn!(error = %error.message, task, "queue: a failed start not undone");
         }
@@ -768,25 +780,38 @@ pub fn emit_capacity_free(
         .filter(|c| refused.contains(c))
         .cloned()
         .collect();
+    let units = env.units.units().map_err(internal)?;
     let mut pointers = Vec::new();
     for (coordinator, list) in capacity_free_for(&waiting, &loaded.board, &tasks) {
-        let undelivered = env
+        // Room on a host that cannot take the project is none: the start would be refused again, and
+        // two such coordinators would wake each other without end (#2937).
+        let room = |t: &micold_core::coordination::queue::TaskSummary| {
+            env.queue.host_room_for(&t.project, &units).unwrap_or(true)
+        };
+        if !list.iter().any(room) {
+            continue;
+        }
+        let version = capacity.of(&coordinator);
+        let key = format!("{CAPACITY_FREE_EVENT}:{coordinator}:v{version}");
+        // Not told: one is still unread, or this version was used, and it stays marked.
+        let untold = env
             .messages
             .list(&coordinator)
             .map_err(internal)?
             .iter()
             .any(|(m, s)| {
-                m.message.event_type.as_deref() == Some(CAPACITY_FREE_EVENT) && s.acked_at.is_none()
+                m.message.request_id == key
+                    || m.message.event_type.as_deref() == Some(CAPACITY_FREE_EVENT)
+                        && s.acked_at.is_none()
             });
-        if undelivered {
+        if untold {
             continue;
         }
         let body = json!({ "tasks": list }).to_string();
-        let version = capacity.of(&coordinator);
         pointers.extend(store_event(
             &env.message_env(),
             &coordinator,
-            &format!("{CAPACITY_FREE_EVENT}:{coordinator}:v{version}"),
+            &key,
             CAPACITY_FREE_EVENT,
             "capacity free: you can start a queued task",
             &body,
@@ -1097,6 +1122,7 @@ fn sessions_looked_at(
         handle,
         looks: &tokens.looks,
         room,
+        worker_model: &|coordinator| tokens.worker_model(coordinator),
         came_up,
     };
     match super::board_sessions::run(&env) {
@@ -1642,17 +1668,29 @@ mod tests {
     //! The user's changes (`cancel_as_user` and its kin) keep the pointers their caller cannot take
     //! (#2814): one is returned, the others wait in the outbox for the next tick.
 
+    use futures_util::future::{BoxFuture, FutureExt};
+    use micold_core::coordination::coordinator::{CoordinatorChoices, NewCoordinator};
     use micold_core::coordination::queue::TaskState;
+    use micold_core::coordination::unit::{CoordinatorId, NewUnit};
+    use micold_core::fleet::store::CoordinatorStore as _;
+    use micold_core::platform::client_api::messages::{
+        ContentEntry, CoordinatorChoicesWire, DefaultModelRole, NewSessionKind, Snapshot,
+    };
 
     use super::*;
+    use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
     use crate::platform::test_world::service;
     use crate::trackers::tokens::TokenService;
 
     fn enqueue(tokens: &TokenService, title: &str) -> String {
+        enqueue_for(tokens, "c1", title)
+    }
+
+    fn enqueue_for(tokens: &TokenService, coordinator: &str, title: &str) -> String {
         let args = json!({"project": "p", "title": title, "brief": "go"}).to_string();
         let (made, _) = serve(
             &tokens.queue_env(),
-            "c1",
+            coordinator,
             &["p".to_owned()],
             &|p| Some(p.to_owned()),
             &|_| vec!["repo".to_owned()],
@@ -1718,5 +1756,93 @@ mod tests {
         // never lost.
         let kept = tokens.outbox.parked().len() + usize::from(first.is_some());
         assert!(kept >= 1, "the blocked dependent's event is told");
+    }
+
+    /// One workspace, on the branch of `worktree`, and no session in it. Keeps what a session made
+    /// there was asked to run on.
+    struct OneWorkspace {
+        worktree: String,
+        on: std::sync::Mutex<Vec<Option<String>>>,
+    }
+
+    impl LinkDirectory for OneWorkspace {
+        fn list(&self) -> BoxFuture<'_, Snapshot> {
+            let rows = json!({"epoch": 1, "seq": 1, "sessions": [],
+                "daemons": [{"id": "d1", "name": "one", "status": "online"}],
+                "projects": [{"id": "d1:p", "daemon_id": "d1", "name": "p", "identity": "p"}],
+                "locations": [{"id": "l1", "project_id": "d1:p", "name": "one",
+                    "branch": self.worktree, "is_default": false, "status": "clean"}]});
+            async move { serde_json::from_value(rows).unwrap() }.boxed()
+        }
+        fn read_session<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: &'a str,
+            _: bool,
+        ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
+            async { Ok(Vec::new()) }.boxed()
+        }
+        fn changed(&self) -> BoxFuture<'_, ()> {
+            futures_util::future::pending().boxed()
+        }
+        fn create_session<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: &'a str,
+            _: &'a NewSessionKind,
+            options: CreateOptions<'a>,
+        ) -> BoxFuture<'a, Result<String, ApiError>> {
+            let picks = options.picks.expect("what it runs on");
+            self.on.lock().unwrap().push(picks.to_stored().0);
+            async { Ok("s-new".to_owned()) }.boxed()
+        }
+    }
+
+    /// #2992 (FR-005): the tick's look at the sessions hands a replacement the model of the service:
+    /// its coordinator's choice for its workers, else the workers' default of Settings.
+    #[test]
+    fn default_models_reach_a_replacement_through_the_look_at_the_sessions() {
+        for (choice, want) in [(None, "haiku"), (Some("sonnet"), "sonnet")] {
+            let dir = tempfile::tempdir().unwrap();
+            let tokens = service(dir.path());
+            let choices = CoordinatorChoicesWire {
+                worker_model: choice.map(str::to_owned),
+                ..Default::default()
+            };
+            let projects = vec!["p".to_owned()];
+            let new = NewCoordinator::new("api", projects.clone()).unwrap();
+            let new = new.with_choices(CoordinatorChoices::parse(&choices).unwrap());
+            let coordinator = tokens.coordinators.create(new, "me").unwrap().id;
+            let coordinator = coordinator.as_str();
+            tokens
+                .set_default_model("me", DefaultModelRole::Worker, "haiku")
+                .unwrap();
+            let task = enqueue_for(&tokens, coordinator, "one");
+            claim(&tokens.queue_env(), coordinator, &projects, &task, false).unwrap();
+            let new = NewUnit::new("p", task_branch(&task), "d1")
+                .unwrap()
+                .for_coordinator(CoordinatorId::new(coordinator))
+                .with_session("s-gone");
+            let unit = tokens.units.start_unit(new).unwrap().record.id;
+            tokens.queue.link_unit(&task, unit.as_str()).unwrap();
+            crate::coordination::board::record_plan(&tokens.queue_env(), unit.as_str(), "this")
+                .unwrap();
+            // Parked, and its session was not brought back in as many tries as are made.
+            assert!(tokens.queue.park_unit(&unit, 1).unwrap());
+            for at in 1..=3 {
+                assert!(tokens.queue.claim_resume(&unit, at).unwrap());
+                assert!(tokens.queue.resume_failed(&unit, at).unwrap());
+            }
+            let directory = OneWorkspace {
+                worktree: task_branch(&task),
+                on: Default::default(),
+            };
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            sessions_looked_at(&tokens, &directory, runtime.handle(), &|_| true, &|_| {});
+            let on = directory.on.lock().unwrap().clone();
+            assert_eq!(on, [Some(want.to_owned())], "{choice:?}");
+        }
     }
 }

@@ -17,14 +17,24 @@ export interface AppTextFieldProps {
   multiline?: boolean;
   mono?: boolean;
   disabled?: boolean;
+  /** Shown in the empty field in place of the floating label; `label` then only names the field. */
+  placeholder?: string;
+  /** An icon button at the field's end, such as a clear button. */
+  trailing?: { icon: string; label: string; onPress(): void };
+  /** The lower field, for a toolbar or the sidebar. */
+  dense?: boolean;
   testID?: string;
+  /** The text under the field; `<testID>-note` unless given. */
+  noteTestID?: string;
+  numberOfLines?: number;
+  autoCapitalize?: TextInputProps["autoCapitalize"];
+  autoCorrect?: boolean;
+  keyboardType?: TextInputProps["keyboardType"];
   autoFocus?: boolean;
   onKeyPress?: TextInputProps["onKeyPress"];
   onSubmitEditing?: TextInputProps["onSubmitEditing"];
   /** No outline, fill or floating label: the surface around it shows the edge and the focus. `label` stays the accessible name. */
   bare?: boolean;
-  placeholder?: string;
-  numberOfLines?: number;
   /** Where to put the caret; absent leaves it to the field. */
   selection?: TextInputProps["selection"];
   onSelectionChange?: TextInputProps["onSelectionChange"];
@@ -32,13 +42,15 @@ export interface AppTextFieldProps {
   onBlur?: TextInputProps["onBlur"];
 }
 
-export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, testID, autoFocus, onKeyPress, onSubmitEditing, bare = false, placeholder, numberOfLines, selection, onSelectionChange, onFocus, onBlur }: AppTextFieldProps) {
+export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing, bare = false, selection, onSelectionChange, onFocus, onBlur }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
     <View>
       <TextInput
-        {...(bare ? { mode: "flat" as const, dense: true, underlineStyle: { height: 0 } } : { mode: "outlined" as const, label })}
+        {...(bare ? { mode: "flat" as const, dense: true, underlineStyle: { height: 0 } } : { mode: "outlined" as const, label: placeholder ? undefined : label, dense })}
+        placeholder={placeholder}
+        right={trailing ? <TextInput.Icon icon={trailing.icon} accessibilityLabel={trailing.label} onPress={trailing.onPress} /> : undefined}
         value={value}
         onChangeText={onChangeText}
         error={!!error}
@@ -46,8 +58,10 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         multiline={multiline}
         disabled={disabled}
         testID={testID}
-        placeholder={placeholder}
         numberOfLines={numberOfLines}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
+        keyboardType={keyboardType}
         {...(selection ? { selection } : {})}
         onSelectionChange={onSelectionChange}
         onFocus={onFocus}
@@ -68,7 +82,7 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         }}
       />
       {note ? (
-        <HelperText type={error ? "error" : "info"} visible testID={testID ? `${testID}-note` : undefined}>
+        <HelperText type={error ? "error" : "info"} visible accessibilityRole={error ? "alert" : undefined} testID={noteTestID ?? (testID ? `${testID}-note` : undefined)}>
           {note}
         </HelperText>
       ) : null}

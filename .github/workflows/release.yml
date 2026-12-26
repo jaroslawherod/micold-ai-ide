@@ -5,16 +5,13 @@ name: release
 #     bumping the Cargo version + Cargo.lock and updating CHANGELOG.md.
 #  2. When that PR is merged, release-please creates a DRAFT GitHub release and its tag (drafts
 #     are mutable, so this works even with immutable releases enabled); the
-#     `image` jobs build and push the sandbox image for amd64 and arm64; the `publish` job
+#     `image` jobs build and push the daemon image for amd64 and arm64; the `publish` job
 #     then flips the draft to published, freezing it immutably.
 #
-# Why the image is part of the *release* and not of CI (FR-024): the client ships a compiled-in
-# default of `ghcr.io/jaroslawherod/micold-daemon:<its own version>`, so the reference a user's
-# first sandboxed run resolves is decided at the moment this release is cut. Publishing it anywhere
-# else -- on a schedule, on merge to main, by hand -- puts the two on separate clocks, and the way
-# that failure shows up is a released client asking for a tag that does not exist. It shipped in
-# exactly that state through 0.11.0: nothing pushed an image at all, and because the sandbox is
-# opt-in, no test and no green pipeline said so.
+# Why the daemon image is part of the *release* and not of CI: a daemon in a pod runs
+# `ghcr.io/jaroslawherod/micold-daemon:<version>` (deploy/examples/daemon-statefulset.yaml, and the base of
+# the user guide's own-image example), at the version of the orchestrator it links to. Publishing it on
+# another clock would name a tag that does not exist.
 #
 # `publish` therefore waits for the image. A draft release with no image behind its version is
 # recoverable -- re-run the job -- while a published one is immutable and permanently names
@@ -136,12 +133,6 @@ jobs:
             exit 1
           fi
           repo="ghcr.io/${{ github.repository_owner }}/micold-daemon"
-          src=crates/micold-core/src/fleet/sandbox/image.rs
-          if ! grep -q "\"$repo\"" "$src"; then
-            echo "::error::$src does not name $repo, so the client will not pull what this job pushes" >&2
-            grep -n 'ghcr.io' "$src" >&2 || true
-            exit 1
-          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "ref=$repo:$version-${{ matrix.arch }}" >> "$GITHUB_OUTPUT"
 
@@ -175,9 +166,8 @@ jobs:
             --label "org.opencontainers.image.revision=${{ github.sha }}" \
             -t "$REF" packaging/sandbox
 
-      # The same check `mise run image` runs locally, for the same reason: a successful build
-      # proves the binary was copied, not that it can be executed. A loader failure here would
-      # otherwise reach users as `version GLIBC_x.yy not found` on their first sandboxed session.
+      # A successful build proves the binary was copied, not that it can be executed. A loader failure here would
+      # otherwise reach users as `version GLIBC_x.yy not found` on their first session.
       # The daemon exits on its own terms in this environment -- no token, no endpoint -- and that
       # is correct; only loader failures are fatal.
       - name: The daemon must be able to execute inside the image
@@ -227,7 +217,7 @@ jobs:
       packages: write
     steps:
       # The per-architecture tags above exist so this step has something to point at, and they stay
-      # in the registry deliberately: when a sandbox misbehaves on one architecture only, being
+      # in the registry deliberately: when a daemon misbehaves on one architecture only, being
       # able to pull that half by name is the difference between a reproduction and a guess.
       #
       # `:<version>` -- the tag the client compiles in -- is the multi-architecture index built

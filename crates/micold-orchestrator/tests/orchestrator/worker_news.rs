@@ -347,3 +347,86 @@ async fn workers_that_cannot_be_reached_are_told_beside_a_state_area_that_was_le
     })
     .await;
 }
+
+/// The memory of a host that holds one worker.
+fn one_worker() -> micold_core::platform::memory::MemorySnapshot {
+    micold_core::platform::memory::MemorySnapshot {
+        // Above the memory floor, and too little for a second worker.
+        limit_mib: 2_000,
+        current_mib: 0,
+        reclaimable_mib: 0,
+        available_mib: 2_000,
+        percent_used: 0,
+        events: Default::default(),
+        taken_at: 0,
+    }
+}
+
+/// #2937: the board has room and the host is at its session limit. The refusal names the limit and
+/// where to change it, `start_capacity` shows the count, and `capacity_free` follows when a session
+/// ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_refused_by_a_full_host_names_the_limit_and_is_told_when_it_frees() {
+    let _quiet = children_quiet().await;
+    let crew = Crew::start().await;
+    // The workers' host holds one worker.
+    crew.d2.state.memory().replace(&Some(one_worker()));
+    // The coordinator's host has no memory for a worker.
+    let mut full = one_worker();
+    (full.limit_mib, full.available_mib) = (1_000, 1_000);
+    crew.d1.state.memory().replace(&Some(full));
+    let (first, _, _) = crew.at_work("first").await;
+    // A changed limit is reported at most once a second.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    crew.events().await;
+    let args = json!({"project": PROJECT, "title": "second", "brief": "go"});
+    let made = crew.call("enqueue_task", args).await.unwrap();
+    let second = made["id"].as_str().unwrap().to_owned();
+
+    let refused = crew
+        .call("start_task", json!({"task": second}))
+        .await
+        .unwrap_err();
+    assert!(refused.starts_with("no_capacity: "), "{refused}");
+    assert!(refused.contains("1 of 1 worker sessions"), "{refused}");
+    assert!(refused.contains("[session.start_gate]"), "{refused}");
+    let asked = crew
+        .call("start_capacity", json!({"project": PROJECT}))
+        .await;
+    let room = asked.unwrap();
+    assert_eq!(room["sessions"], json!({"limit": 1, "taken": 1}), "{room}");
+
+    // A host that cannot take the project gets room: the refused coordinator is not told, since its
+    // start would be refused again.
+    let mut roomy = one_worker();
+    (roomy.limit_mib, roomy.available_mib) = (100_000, 100_000);
+    crew.d1.state.memory().replace(&Some(roomy));
+    // The change of memory goes with the daemon's next report.
+    tokio::time::sleep(micold_core::fleet::facts::FACTS_INTERVAL).await;
+    for _ in 0..4 {
+        crew.passes(3).await;
+        let told = crew.events().await;
+        assert!(
+            !told.iter().any(|e| e["type"] == "capacity_free"),
+            "{told:?}"
+        );
+    }
+
+    let listed = crew.call("list_queue", json!({})).await.unwrap();
+    let mut tasks = listed["tasks"].as_array().unwrap().iter();
+    let unit = tasks.find(|t| t["id"] == first.as_str()).unwrap()["unit"].clone();
+    crew.call("close_unit", json!({"session": unit}))
+        .await
+        .unwrap();
+    // The event on the close may run ahead of the host's next report; one follows it then.
+    until("capacity_free, then a start", async || {
+        crew.passes(3).await;
+        let told = crew.events().await;
+        told.iter().any(|e| e["type"] == "capacity_free")
+            && crew
+                .call("start_task", json!({"task": second}))
+                .await
+                .is_ok()
+    })
+    .await;
+}

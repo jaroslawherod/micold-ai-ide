@@ -3,9 +3,8 @@
 // closes it alone, and a dialog under it stays open.
 import React from "react";
 import type { View } from "react-native";
-import { Menu } from "react-native-paper";
-import { shape } from "../../../theme/tokens.generated";
 import { AppChip } from "../../../ui/AppChip";
+import { AppMenu } from "../../../ui/AppMenu";
 import { useMenuOverlay } from "../../../ui/useMenuOverlay";
 
 export interface ChoiceChipOption {
@@ -37,10 +36,11 @@ export function ChoiceChip({ label, value, options, onChange, repick = false, di
   const chip = <AppChip ref={chipRef} testID={testID} label={label} disabled={disabled} expanded={open} onPress={() => setOpen(true)} />;
   if (!open) return chip;
   return (
-    <Menu visible onDismiss={() => setOpen(false)} anchor={chip} contentStyle={{ borderRadius: shape.medium }}>
-      {options.map((o) => (
-        <Menu.Item key={o.value} testID={testID ? `${testID}-${o.value}` : undefined} title={o.label} onPress={() => pick(o.value)} accessibilityState={{ selected: o.value === value }} />
-      ))}
-    </Menu>
+    <AppMenu
+      placement="over"
+      onDismiss={() => setOpen(false)}
+      anchor={chip}
+      items={options.map((o) => ({ key: o.value, testID: testID ? `${testID}-${o.value}` : undefined, label: o.label, selected: o.value === value, onPress: () => pick(o.value) }))}
+    />
   );
 }

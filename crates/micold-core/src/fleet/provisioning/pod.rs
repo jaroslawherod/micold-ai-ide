@@ -337,7 +337,9 @@ fn main_container(inputs: &PodInputs<'_>) -> Value {
     json!({
         "name": "daemon", "image": settings.image, "imagePullPolicy": "IfNotPresent",
         "command": ["/micold-daemon", "--config", format!("{DATA_DIR}/daemon.toml")],
-        "env": [{"name": "MICOLD_LOG_STDERR", "value": "1"}, {"name": "HOME", "value": format!("{DATA_DIR}/home")}],
+        // No image is required to set a locale; a template's `env` may replace `LANG`.
+        "env": [{"name": "MICOLD_LOG_STDERR", "value": "1"}, {"name": "HOME", "value": format!("{DATA_DIR}/home")},
+            {"name": "LANG", "value": "C.UTF-8"}],
         "securityContext": container_security(),
         "resources": {"requests": {"cpu": cpu, "memory": memory}, "limits": {"memory": memory}},
         "volumeMounts": mounts,
@@ -679,6 +681,13 @@ mod tests {
             .find(|v| v["name"] == "signin-claude")
             .unwrap();
         assert_eq!(mount["readOnly"], true);
+    }
+
+    #[test]
+    fn the_daemon_container_has_a_utf8_locale() {
+        let m = manifest(&settings(), true);
+        let env = m.pod["spec"]["containers"][0]["env"].as_array().unwrap();
+        assert!(env.contains(&json!({"name": "LANG", "value": "C.UTF-8"})));
     }
 
     #[test]

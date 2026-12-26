@@ -19,6 +19,14 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 | `packages/protocol/` | `@micold/protocol`: the API types and interface, and the mock under `@micold/protocol/mock` |
 | `scripts/checks/bundle-check.mjs` | fails on the mock, or a terminal emulator other than the reviewed xterm.js pins (#2061), in the export or `pnpm-lock.yaml` |
 
+## The sidebar tree
+
+`features/platform/sidebar/`: daemon › project › worktree › session. Levels differ by a D, P or W badge
+(`LevelBadge`), weight, indent and a guide line, and a legend under the tree names the badges. `TreeView`
+keeps its own row, not `AppListRow`, because it carries the tree ARIA and keyboard behaviour and any depth;
+it takes the same height, radius, selection colour and state layers from the kit and tokens. Row icon
+buttons are compact (32 px).
+
 ## Tasks
 
 | Task | Does |
@@ -87,6 +95,13 @@ radii, colour roles and per-component rules. Read them before changing anything 
 
 The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
 `apps/client/src/ui/` and is imported from `src/ui`; see [Primitives kit](ui-design-rules.md#primitives-kit).
+
+### Dialogs and menus
+
+A dialog is an `AppDialog` with `title` and `actions` props and its content as direct children; a part that may be
+taller than the window goes in an `AppDialogScroll`. `ConfirmDialog` asks for a confirmation (`destructive` when it
+removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a value), never Paper's `Menu`. The
+composer's large editor is the one dialog still built on Paper's `Dialog` (`tests/lint/kitOnly.test.ts`).
 
 ### Shell chrome
 

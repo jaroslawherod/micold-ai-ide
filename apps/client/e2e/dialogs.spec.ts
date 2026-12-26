@@ -94,3 +94,35 @@ test("the New session location search narrows the locations and says when none m
   await search.fill("");
   await expect(options).toHaveCount(all);
 });
+
+// 2381 T067 (R-DIALOG-1, R-MENU-1): every dialog is one surface, and a menu is another; its confirm button is last.
+for (const d of dialogs) {
+  test(`the ${d.name} dialog has the kit's surface, title and action row`, async ({ page }) => {
+    await signIn(page);
+    await d.open(page);
+    const surface = page.getByTestId(`${d.testID}-surface`);
+    await expect(surface).toHaveCSS("border-radius", "16px");
+    await expect(surface).toHaveCSS("border-top-width", "1px");
+    const title = surface.getByRole("heading").first();
+    await expect(title).toHaveCSS("font-size", "20px");
+    // The title, the content and the last button share the surface's 20 px padding.
+    const box = (await surface.boundingBox())!;
+    const heading = (await title.boundingBox())!;
+    const last = (await surface.getByRole("button").last().boundingBox())!;
+    expect(Math.round(heading.x - box.x)).toBe(21);
+    expect(Math.round(box.x + box.width - (last.x + last.width))).toBe(21);
+    expect(Math.round(box.y + box.height - (last.y + last.height))).toBe(21);
+  });
+}
+
+test("a menu's items are 40 px tall on a rounded surface, and picking none changes nothing", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("project-actions").first().click();
+  const item = page.getByTestId("forget-project-action");
+  await expect(item).toBeVisible();
+  await expect.poll(async () => Math.round((await item.boundingBox())!.height)).toBe(40);
+  await expect(page.getByTestId("app-menu-surface")).toHaveCSS("border-radius", "10px");
+  await page.keyboard.press("Escape");
+  await expect(item).toHaveCount(0);
+  await expect(page.getByTestId("forget-project-dialog")).toHaveCount(0);
+});

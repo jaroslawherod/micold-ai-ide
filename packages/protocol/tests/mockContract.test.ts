@@ -2,12 +2,14 @@
 // daemon's wire reply (typed by the generated contract, so a field the contract drops or renames fails
 // the typecheck), decoded by the real client, and must come out equal to what the mock returns.
 import type { UserRow as WireUserRow, ChangedFile as WireChangedFile, FileDiff as WireFileDiff, Hunk as WireHunk } from "../src/generated/client-api";
-import type { FileDiff, Hunk } from "../src/api";
+import { ApiError, type FileDiff, type Hunk } from "../src/api";
 import { createMockApi } from "../src/mock";
 import { buildFixture, mockChanges, mockDiff, mockPrChanges } from "../src/mock/fixture";
 import { RealOrchestratorApi } from "../src/real/RealOrchestratorApi";
 import { daemonId, locationId, projectId } from "../src/types";
 import { FakeClock, FakeTransport } from "./fakes";
+import frames from "./vectors/default-models-frames.json";
+import resolution from "./vectors/default-models.json";
 
 const d1 = daemonId("d1");
 const p1 = projectId("d1:p1");
@@ -95,5 +97,54 @@ describe("the mock keeps the real API contract's shapes (#2121)", () => {
     expect(worktrees.some((l) => l.parentId !== undefined && !ids.has(l.parentId))).toBe(true);
     expect(worktrees.some((l) => l.parentId === undefined)).toBe(true);
     expect(snap.locations.filter((l) => l.isDefault).every((l) => l.parentId === undefined)).toBe(true);
+  });
+});
+
+describe("the mock's default models (#2992)", () => {
+  const ofRole = { owner: "owner", operator: "operator", viewer: "viewer" } as const;
+
+  it("answers and pushes every shared frame as the orchestrator does", async () => {
+    const { api, control } = createMockApi();
+    const o = api.orchestrator;
+    expect((await o.getSnapshot()).defaultModels).toEqual(frames.first);
+    const seen: unknown[] = [];
+    o.subscribe(0, (batch) => seen.push(...batch));
+    for (const step of frames.steps) {
+      seen.length = 0;
+      control.setRole(ofRole[step.role as keyof typeof ofRole]);
+      const call = o.setDefaultModel(step.send.role as "coordinator" | "worker", step.send.model === "default" ? null : step.send.model);
+      if (step.answer.type === "default_models") await expect(call).resolves.toEqual(step.answer.default_models);
+      else await expect(call).rejects.toEqual(new ApiError(step.answer.code as "refused", (step.answer as { reason?: string }).reason));
+      expect(seen).toEqual(step.changes.map((c) => ({ seq: expect.any(Number), kind: "default-models", defaultModels: c.default_models })));
+    }
+    expect((await o.getSnapshot()).defaultModels).toEqual(frames.last);
+  });
+
+  it.each(resolution.map((row) => [row.name, row] as const))("%s", async (_name, row) => {
+    const { api, control } = createMockApi();
+    const o = api.orchestrator;
+    await o.setDefaultModel("coordinator", row.defaults.coordinator);
+    await o.setDefaultModel("worker", row.defaults.worker);
+    const project = (await o.listProjectRegistry())[0]!.identity;
+    const { id } = await o.createCoordinator("api", [project], row.choices);
+    await o.startCoordinatorSession(id);
+    if (row.session === "worker") control.startWorker(id, row.named);
+    const snap = await o.getSnapshot();
+    const started = row.session === "worker" ? snap.children!.find((c) => c.coordinator === id)!.session : snap.coordinators!.find((c) => c.id === id)!.runtime.session;
+    const session = snap.sessions.find((s) => s.id === started)!;
+    expect({ model: session.model ?? null, effort: session.effort ?? null }).toEqual({ model: row.model, effort: row.effort });
+  });
+
+  it("a running session keeps its model when a default changes", async () => {
+    const { api } = createMockApi();
+    const o = api.orchestrator;
+    await o.setDefaultModel("coordinator", "opus");
+    const project = (await o.listProjectRegistry())[0]!.identity;
+    const { id } = await o.createCoordinator("api", [project]);
+    await o.startCoordinatorSession(id);
+    const before = (await o.getSnapshot()).sessions;
+    await o.setDefaultModel("coordinator", "haiku");
+    await o.startCoordinatorSession(id);
+    expect((await o.getSnapshot()).sessions).toEqual(before);
   });
 });

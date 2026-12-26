@@ -393,7 +393,9 @@ choose how the new session starts, as the new-session dialog does:
 - `effort`: `low`, `medium`, `high`, `xhigh`, `max`, or `default`.
 
 In a coordinator's `create_worktree` and `start_task`, a `model` or `effort` that is not given is the
-[workers' default](coordinators.md#choosing-the-model-and-effort) chosen for that coordinator.
+[workers' default](coordinators.md#choosing-the-model-and-effort) chosen for that coordinator. Where
+no model was chosen there either, the worker runs on the default model for workers in **Settings**, and
+without one on the CLI's own. An explicit `default` is always the CLI's own.
 - `permission_mode`: `auto`, `default`, `accept_edits`, `plan` or `bypass`.
 - `confirm_bypass`: must be `true` with `permission_mode: "bypass"`, which never asks before using a
   tool; the call is refused without it. With any other mode it has no effect.
@@ -871,9 +873,8 @@ when the session is deleted (directly or with its worktree), and is never reused
 restarts. The tool server listens only on your own computer (`127.0.0.1`) and refuses a request
 without a valid key; the key file is readable only by you.
 
-When the session service runs [in a container](sandboxed-daemon.md), the sessions run there too, and
-so does the tool server: it listens inside the container, its port is not published, and nothing
-on your computer outside the container can reach it. The assistant sees the same tools either way.
+The sessions run in the daemon's pod, and so does the tool server: it listens inside the pod, its port
+is not published, and nothing outside the pod can reach it.
 
 ### How deep a tree of worktrees can grow
 
@@ -1020,8 +1021,7 @@ orchestrator and other daemons of the same project are too, the AI sees the sess
   other daemon is asked.
 
 Without an orchestrator, the tools behave as before: refs carry no prefix and there is no
-`unreachable` list. Creating, stopping and deleting still act on the daemon the AI runs on. See
-[Running a host daemon and container daemons together](sandboxed-daemon.md#running-a-host-daemon-and-container-daemons-together).
+`unreachable` list. Creating, stopping and deleting still act on the daemon the AI runs on.
 
 ## Your configuration is left alone
 

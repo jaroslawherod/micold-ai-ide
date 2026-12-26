@@ -73,7 +73,6 @@ jobs:
     outputs:
       docs_only: ${{ steps.verdict.outputs.docs_only }}
       packaging: ${{ steps.verdict.outputs.packaging }}
-      daemon_runtime: ${{ steps.verdict.outputs.daemon_runtime }}
       # #1981: a path declared `micold-kube` (chart, orchestrator image, kind harness) changed.
       kube_paths: ${{ steps.verdict.outputs.kube_paths }}
       # #1735: the change touches the TypeScript web client or its pnpm workspace files.
@@ -82,7 +81,7 @@ jobs:
       rust: ${{ steps.verdict.outputs.rust }}
       # #956: the `full-ci` label as a boolean.
       full_ci: ${{ steps.verdict.outputs.full_ci }}
-      # #2849: a draft pull request with neither a `full-ci` nor a `run-e2e` label: no kind, image, browser or sandbox job.
+      # #2849: a draft pull request with neither a `full-ci` nor a `run-e2e` label: no kind, image or browser job.
       fast_lane: ${{ steps.verdict.outputs.fast_lane }}
       # #959: a push to main whose tree a merged pull request's run already proved. True skips what
       # that run covered (lint, assertions, the Ubuntu test leg); see docs/development/ci-pipeline.md.
@@ -109,7 +108,6 @@ jobs:
       e2e_prod: ${{ steps.verdict.outputs.e2e_prod }}
       e2e_policy: ${{ steps.verdict.outputs.e2e_policy }}
       e2e_compose: ${{ steps.verdict.outputs.e2e_compose }}
-      e2e_sandbox: ${{ steps.verdict.outputs.e2e_sandbox }}
       browsers: ${{ steps.verdict.outputs.browsers }}
       # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`), on a dispatch and nightly.
       run_mutants: ${{ steps.verdict.outputs.run_mutants }}
@@ -175,7 +173,6 @@ jobs:
             echo "e2e_prod=$(sel e2e-job kube-prod-e2e)"
             echo "e2e_policy=$(sel e2e-job kube-policy)"
             echo "e2e_compose=$(sel e2e-job compose-example)"
-            echo "e2e_sandbox=$(sel e2e-job sandbox)"
             echo "browsers=$(scripts/ci/ci-plan-select.sh browsers)"
             echo "kube_matrix=$(scripts/ci/ci-plan-select.sh e2e-matrix kube-e2e)"
             echo "prod_matrix=$(scripts/ci/ci-plan-select.sh e2e-matrix kube-prod-e2e)"
@@ -186,7 +183,7 @@ jobs:
           # reading a dockerignored directory.
           cold=true
           case "${{ github.event_name }}" in
-            pull_request | push) git diff --quiet "$BASE...HEAD" -- packaging/orchestrator/Dockerfile .dockerignore Cargo.lock ':(glob)**/Cargo.toml' ':(glob)**/build.rs' .cargo 2>/dev/null && cold=false ;;
+            pull_request | push) git diff --quiet "$BASE...HEAD" -- packaging/orchestrator/Dockerfile packaging/orchestrator/mise.sha256 .dockerignore Cargo.lock ':(glob)**/Cargo.toml' ':(glob)**/build.rs' .cargo 2>/dev/null && cold=false ;;
           esac
           echo "image_cold=$cold" >> "$GITHUB_OUTPUT"
           if scripts/ci/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"
@@ -223,7 +220,6 @@ jobs:
         env:
           DOCS_ONLY: ${{ steps.verdict.outputs.docs_only }}
           PACKAGING: ${{ steps.verdict.outputs.packaging }}
-          DAEMON_RUNTIME: ${{ steps.verdict.outputs.daemon_runtime }}
           KUBE_PATHS: ${{ steps.verdict.outputs.kube_paths }}
           CLIENT: ${{ steps.verdict.outputs.client }}
           REASON: ${{ steps.verdict.outputs.reason }}
@@ -243,8 +239,6 @@ jobs:
             echo "Reason: \`${REASON:-unavailable}\`"
             echo
             echo "Packaging paths touched: \`${PACKAGING:-unavailable}\`"
-            echo
-            echo "Daemon-runtime paths touched: \`${DAEMON_RUNTIME:-unavailable}\`"
             echo
             echo "Kube paths touched: \`${KUBE_PATHS:-unavailable}\`"
             echo "Web client paths touched: \`${CLIENT:-unavailable}\`"
@@ -829,101 +823,6 @@ jobs:
   # a concurrent feature is told what it did to the suite without being blocked.
 
 
-  # #2623: the `sandbox-real-runtime` tests, built once into a nextest archive that `sandbox-runtime`
-  # runs from (the job used to compile the workspace itself: rust-cache never caches the workspace's
-  # own crates). Built under the `real-runtime` profile (Cargo.toml: release-like, no debug assertions,
-  # the workspace crates at opt-level 1), of only the real-runtime targets. #2826: it and the job below
-  # run when the plan selects the sandbox (a change under the sandbox code or its image), and on main,
-  # the nightly and a dispatch.
-  real-runtime-build:
-    name: build the real-runtime test archive
-    needs: classify
-    if: >-
-      ${{ !cancelled()
-      && needs.classify.result == 'success'
-      && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.e2e_sandbox == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/peak-memory
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: ./.github/actions/install-test-tools
-        with:
-          system: "false"
-          llvm-cov: "false"
-      # Only the targets the job runs: `--test 'sandbox_real_*'`. The job filters on test names
-      # (`sandbox_real_`), and every test that name matches lives in these targets.
-      - name: Build and archive the real-runtime tests
-        run: >-
-          cargo nextest archive --cargo-profile real-runtime -p micold-core
-          --features micold-core/sandbox-real-runtime
-          --test 'sandbox_real_*'
-          --archive-file real-runtime-archive.tar.zst
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: real-runtime-archive
-          path: real-runtime-archive.tar.zst
-          retention-days: 1
-          compression-level: 0 # zstd already
-
-  # Feature 027. The sandbox adapter layer is tested by the `test` job above, against an injected
-  # fake runner with nothing installed. This job covers the part a fake cannot: that the argv we construct
-  # is accepted by a real container runtime, and that the isolation it produces is real.
-
-  sandbox-runtime:
-    name: sandbox against a real runtime (linux)
-    # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`). #2623: its tests come
-    # from `real-runtime-build`'s archive, so it compiles nothing.
-    needs: [classify, real-runtime-build]
-    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
-    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
-    # it). So, like the e2e jobs (#2475), it runs on every code pull request (#2633; was on demand,
-    # label `run-e2e`), on main pushes, the nightly and the release dispatch always
-    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
-    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
-    # red, which blocks `ci-complete`.
-    if: >-
-      ${{ !cancelled()
-      && needs.classify.result == 'success'
-      && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.e2e_sandbox == 'true'
-      && needs.real-runtime-build.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/peak-memory
-      - uses: ./.github/actions/extract-real-runtime-archive
-      - name: Runtime version
-        run: docker version --format '{{.Server.Version}}' && docker info --format '{{.Driver}}'
-      # The tests behind `sandbox-real-runtime` start from `micold-basic:dev` (feature 806). A runner
-      # has no such image, and the failure is not a helpful one: `No such image`.
-      #
-      # Built from this tree, so a change under `packaging/basic/` is tested before
-      # `basic-image.yml` publishes it on merge. This is `mise run image` without `mise`.
-      - name: Build the :dev basic image
-        run: docker build -f packaging/basic/Containerfile -t micold-basic:dev packaging/basic
-      # #1439 quickstart B3: the sandbox page's own-image example builds as written, `FROM` the
-      # image just built, and `pkg-config --libs libpq` prints `-lpq` in it.
-      - name: Build the user guide's own-image example
-        run: scripts/checks/check-guide-own-image.sh docker micold-basic:dev
-      # The digest the application pins must still be pullable: a pin that points nowhere makes
-      # every first start fail (feature 806, FR-003).
-      - name: Check the pinned basic image exists
-        run: |
-          set -e
-          pin="$(grep -o 'ghcr.io/jaroslawherod/micold-basic:[^"]*' crates/micold-core/src/fleet/sandbox/basic_image.rs | head -1)"
-          echo "pin: $pin"
-          docker manifest inspect "$pin" >/dev/null
-      # `sandbox_real_` is a *test-name* filter, not a file filter: it matches the test function's
-      # path, and an integration target's name is not part of that path. So every real-runtime test
-      # carries the prefix in its own name. One test at a time (`-j 1`): they share the runtime.
-      - name: Test (real runtime)
-        run: scripts/ci/ci-real-runtime-tests.sh 'package(micold-core) & test(sandbox_real_)'
-
   # Constitution Principle VII: documentation ships and is verified in CI.
   # Feature 021 (FR-027): the restructuring treats the existing suite as its behavior
   # specification, which only works while the assertions are frozen.
@@ -980,6 +879,9 @@ jobs:
       - name: Lint, validate and conformance-test the chart
         # What `mise run chart-check` runs.
         run: scripts/checks/chart-check.sh
+      # #1439, #2492: the user guide's own-image example builds, on the last published daemon image.
+      - name: Build the user guide's own-image example
+        run: scripts/checks/check-guide-own-image.sh docker
       # #2845: the `e2e-images` job runs this check on the image it built. Here only when there is none, or when the
       # Dockerfile's own compile stage has to be proven (`image_cold` in `classify`): the ~6 min build a release does.
       - name: Build the orchestrator image and run it as UID 65532
@@ -1124,7 +1026,7 @@ jobs:
     timeout-minutes: 25
     # #2657 M1, T037 (#2826 dropped the carry-over shards): one job, one matrix. `prod` is the production path (scripts/e2e/e2e-kind-prod.sh, rows
     # P1..P8); `local-a` to `local-d` the kind-mode local stack on the same chart (scripts/e2e/e2e-kind-local.sh, MICOLD_E2E_PART=a|b|c|d:
-    # a is S1..S4, L01..L09, L11..L14, L16, L17, L26, B3; b is L25, L10, L15; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
+    # a is S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3; b is L25, L10, L15; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
     # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, the matrix and the timeout together.
     strategy:
       fail-fast: false
@@ -1156,7 +1058,7 @@ jobs:
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e/e2e-kind-prod.sh
-      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, L26, B3, part b rows L25, L10, L15, part c rows L20, L21, part d rows L22..L24)
+      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3, part b rows L25, L10, L15, part c rows L20, L21, part d rows L22..L24)
         if: startsWith(matrix.shard, 'local-')
         env:
           MICOLD_NO_BUILD_LOCK: "1"
@@ -1291,8 +1193,7 @@ jobs:
           scripts/checks/check-doc-set-complete.sh "origin/${{ github.base_ref }}" HEAD
       - name: Required user-guide docs exist
         run: |
-          test -f docs/user-guide/sandboxed-daemon.md
-          test -f docs/user-guide/remote-daemons.md
+          test -f docs/user-guide/kubernetes-daemons.md
           test -f docs/user-guide/web-client.md
       - name: Required developer docs exist
         run: |
@@ -1393,7 +1294,7 @@ jobs:
     # jobs, and a skip satisfies the gate. So a commit tested only as a draft stays unmergeable after "ready for review"
     # until the full run reports. The autopilot's merge scripts tell a draft run by this name (scripts/autopilot/draft-runs.sh).
     name: ${{ github.event.pull_request.draft && 'draft checks' || 'ci complete' }}
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, test, test-extras, real-runtime-build, sandbox-runtime, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, test, test-extras, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1427,9 +1328,6 @@ jobs:
           TESTEXTRAS: ${{ needs.test-extras.result }}
           # #2382 M4b: `fail-fast` is information only (the red check it reacted to blocks by name).
           FAILFAST: ${{ needs.fail-fast.result }}
-          # #2623: the archive the two jobs below run from.
-          REALRUNTIMEBUILD: ${{ needs.real-runtime-build.result }}
-          SANDBOX: ${{ needs.sandbox-runtime.result }}
           KUBECHART: ${{ needs.kube-chart.result }}
           E2EIMAGES: ${{ needs.e2e-images.result }}
           KUBEE2E: ${{ needs.kube-e2e.result }}

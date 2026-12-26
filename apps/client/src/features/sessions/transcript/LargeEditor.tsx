@@ -40,7 +40,7 @@ export function LargeEditor({ initial, onDone, onCancel }: LargeEditorProps) {
         </>
       }
     >
-      <View style={{ gap: spacing.sm, paddingBottom: spacing.md }}>
+      <View style={{ gap: spacing.sm }}>
         <AppTextField testID="large-editor-input" multiline numberOfLines={16} label={t("editor.field")} value={text} onChangeText={setText} onKeyPress={onKeyPress} autoFocus />
         <AppText role="caption" tone="muted">
           {t("editor.hint")}

@@ -1,0 +1,74 @@
+// The kit's open menu (#2381 M5.9, R-MENU-1): Paper's Menu, for its placement beside the anchor, drawn as
+// the kit's floating surface with `bodyMedium` items. `useMenuOverlay` holds whether it is open; mount it
+// only while it is, since Paper's Menu shows and hides on animation frames.
+import React, { type ReactNode } from "react";
+import { Menu, useTheme } from "react-native-paper";
+import type { AppTheme } from "../theme/buildTheme";
+import { sansFamily } from "../platform/fonts";
+import { shape, spacing, typeScale } from "../theme/tokens.generated";
+import { AppIcon } from "./AppIcon";
+import { floatingShadow } from "./floating";
+
+export interface AppMenuItem {
+  key: string;
+  label: string;
+  icon?: string;
+  /** Shown in the error colour. */
+  destructive?: boolean;
+  disabled?: boolean;
+  /** One option of a choice: sets the selected state; the chosen one has the selection fill. */
+  selected?: boolean;
+  /** A check mark at the end, for a field that lists its values. */
+  checked?: boolean;
+  testID?: string;
+  onPress(): void;
+}
+
+export interface AppMenuProps {
+  anchor: ReactNode;
+  items: readonly AppMenuItem[];
+  onDismiss(): void;
+  /** Where the menu opens: over the anchor, or under it. */
+  placement?: "over" | "under";
+}
+
+const ITEM_HEIGHT = 40;
+const ICON_SIZE = 20;
+
+export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMenuProps) {
+  const theme = useTheme<AppTheme>();
+  const { colors, extraColors } = theme;
+  const icon = (name: string | undefined, color: string) => (name ? () => <AppIcon name={name} size={ICON_SIZE} color={color} /> : undefined);
+  return (
+    <Menu
+      visible
+      testID="app-menu"
+      onDismiss={onDismiss}
+      anchor={anchor}
+      anchorPosition={placement === "under" ? "bottom" : undefined}
+      contentStyle={[
+        { backgroundColor: extraColors.surfaceContainerLow, borderColor: colors.outlineVariant, borderWidth: 1, borderRadius: shape.medium, paddingVertical: spacing.xs },
+        floatingShadow(theme, 2),
+      ]}
+    >
+      {items.map((item) => {
+        const ink = item.disabled ? colors.onSurfaceDisabled : item.destructive ? colors.error : colors.onSurface;
+        return (
+          <Menu.Item
+            key={item.key}
+            testID={item.testID}
+            title={item.label}
+            leadingIcon={icon(item.icon, item.disabled || item.destructive ? ink : colors.onSurfaceVariant)}
+            trailingIcon={icon(item.checked ? "check" : undefined, colors.primary)}
+            disabled={item.disabled}
+            onPress={item.onPress}
+            accessibilityState={item.selected === undefined ? undefined : { selected: item.selected }}
+            style={{ height: ITEM_HEIGHT, backgroundColor: item.selected ? colors.primaryContainer : undefined }}
+            containerStyle={{ alignItems: "center" }}
+            titleStyle={{ color: ink, fontFamily: sansFamily, fontSize: typeScale.bodyMedium.size, lineHeight: typeScale.bodyMedium.lineHeight }}
+          />
+        );
+      })}
+    </Menu>
+  );
+}

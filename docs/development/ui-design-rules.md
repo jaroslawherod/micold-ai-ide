@@ -108,7 +108,7 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ## Density
 
-- **R-DENS-1** Relaxed. A list row is at least 30 px tall; a touch target at least 40 px.
+- **R-DENS-1** Relaxed. A list row is at least 30 px tall; a touch target at least 40 px (the icon buttons in tree rows are 32 px).
 - **R-DENS-2** The tree (sidebar) is the only compact surface; it keeps the `bodySmall` size and
   `spacing.xs` row gaps, and keeps its level cues (daemon, project, worktree) when text is truncated.
 
@@ -156,6 +156,8 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 ### Dialogs
 - **R-DIALOG-1** Centred modal, `shape.large`, `spacing.lg` padding, a `titleLarge` title, actions
   right-aligned (primary last), scrim per R-ELEV-3. Escape and the scrim close it unless it is destructive.
+  The surface is `surfaceContainerLow` with a 1 px `outlineVariant` border; it is at most 400 px wide (the
+  default); only a large form (New worktree, Project setup, Add daemon) is 560 px (`size="large"`).
 
 ### Lists
 - **R-LIST-1** Rows at least 30 px, `bodyMedium` title and optional `bodySmall` second line; selected
@@ -168,7 +170,8 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ### Menus
 - **R-MENU-1** `shape.medium`, level 2 shadow, `bodyMedium` items at least 36 px, icons 20, a divider
-  only between groups. Opening a menu does not shift the layout.
+  only between groups. Opening a menu does not shift the layout. The surface is that of a dialog; the chosen
+  option has the `primaryContainer` fill, and a dropdown field also marks it with a check.
 
 ### Chips
 - **R-CHIP-1** `shape.small`, `labelMedium`, `surfaceContainer` fill. Model, Mode, Effort and Attach
@@ -222,17 +225,18 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 
 | Primitive | Use | Rules |
 |---|---|---|
-| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`) | R-TYPE-1..4 |
+| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`, `onAccent` for text on an accent fill) | R-TYPE-1..4 |
 | `AppSpan` | a run inside an `AppText`: `bold`, `italic`, `strike`, `code` or a `link`; keeps the size and colour around it | R-TYPE-3 |
 | `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
-| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper` | R-INPUT-1 |
+| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper`; `placeholder` (in place of the floating label), a `trailing` icon button and `dense` for the sidebar filter | R-INPUT-1 |
 | `AppCard` | flat surface; `padding` `none`/`sm`/`md`/`lg`, `gap`; `status` `error`/`warning` colours the edge of a failed or waiting item; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
 | `AppPill` | a state in one word, with an optional icon; `tone` `neutral`/`success`/`warning`/`error` | R-SHAPE-1, R-COLOR-2/4 |
 | `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
 | `StateMark` | a glyph and a word in a state tone (`success`, `attention`, `error`, `muted`); pulses only on request and never with reduced motion | R-COLOR-3, R-MOTION-3 |
 | `EmptyState` | what is so, one line on what it means, at most one action | R-STATE-1 |
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
-| `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+| `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`, `size` `small`/`large`; `AppDialogScroll` is its scrolling part; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+| `OverflowMenu`, `SelectField` | the two menus: actions behind a button, and a labelled dropdown field; both draw `AppMenu` | R-MENU-1 |
 
 Usage rules not enforced by code: one `primary` button per view or dialog; `destructive` only in a dialog action
 row or a confirmation; the primary action comes last in a row; cards do not nest.
@@ -247,7 +251,7 @@ row or a confirmation; the primary action comes last in a row; cards do not nest
 | `design-tokens/no-raw-radius` | a `borderRadius` or corner radius that is not 0 or a `shape` value | `shape.*` |
 | `design-tokens/no-raw-spacing` | `padding*`, `margin*`, `gap`, `inset` and friends with a value that is not 0 or on the spacing scale | `spacing.*` |
 | `design-tokens/no-raw-type` | a literal `fontSize`, `lineHeight`, `letterSpacing`, `fontWeight`, `fontFamily` | an `AppText` role |
-| `no-restricted-imports` | Paper's `Button`, `TextInput`, `Dialog`, `Text`, `Surface`, `Card` | the kit in `src/ui` |
+| `no-restricted-imports` | Paper's `Button`, `TextInput`, `Dialog`, `Menu`, `Searchbar`, `Text`, `Surface`, `Card` | the kit in `src/ui` |
 | `no-restricted-syntax` | a colour literal, physical `left`/`right` | a theme colour, `start`/`end` |
 
 The token layer (`src/theme/`), the kit (`src/ui/`, which wraps Paper and maps type roles) and

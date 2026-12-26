@@ -4,7 +4,6 @@
 // read once when the dialog opens, never on a timer (FR-041).
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Dialog, Text, TextInput } from "react-native-paper";
 import type {
   CoordinatorChoicesWire,
   CoordinatorRow,
@@ -13,12 +12,15 @@ import type {
 } from "@micold/protocol";
 import { SessionChoicePickers } from "../sessions/transcript/SessionChoicePickers";
 import { useApi } from "../../platform/api/ApiProvider";
+import { AppButton } from "../../ui/AppButton";
 import { AppDialog } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
+import { AppTextField } from "../../ui/AppTextField";
 import { Choice } from "../../ui/Choice";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
-import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
+import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 
 const CHOICES = ["model", "effort", "worker_model", "worker_effort"] as const;
 
@@ -36,6 +38,7 @@ export function NewCoordinatorDialog({
 }: NewCoordinatorDialogProps) {
   const t = useT();
   const { orchestrator } = useApi();
+  const defaults = useSnapshot((s) => s.snapshot?.defaultModels);
   const [projects, setProjects] = useState<
     RegistryProjectEntry[] | undefined
   >();
@@ -105,6 +108,7 @@ export function NewCoordinatorDialog({
       testID={testID}
       model={choices[model]}
       effort={choices[effort]}
+      named={model === "model" ? defaults?.coordinator : defaults?.worker}
       onModel={(v) => setChoices((old) => ({ ...old, [model]: v }))}
       onEffort={(v) => setChoices((old) => ({ ...old, [effort]: v }))}
       disabled={busy}
@@ -120,74 +124,61 @@ export function NewCoordinatorDialog({
       visible
       onDismiss={dismiss}
       busy={busy}
+      title={editing ? t("coordinator.edit.title", { name: editing.name }) : t("coordinator.new.title")}
       testID="new-coordinator-dialog"
       actions={
         <>
-          <Button onPress={dismiss} disabled={busy}>
-            {t("coordinator.form.cancel")}
-          </Button>
-          <Button
+          <AppButton label={t("coordinator.form.cancel")} onPress={dismiss} disabled={busy} />
+          <AppButton
+            label={editing ? t("settings.save") : t("coordinator.form.create")}
+            emphasis="primary"
             onPress={submit}
             disabled={busy || (none && !editing)}
             testID="new-coordinator-submit"
-          >
-            {editing ? t("settings.save") : t("coordinator.form.create")}
-          </Button>
+          />
         </>
       }
     >
-      <Dialog.Title>
-        {editing
-          ? t("coordinator.edit.title", { name: editing.name })
-          : t("coordinator.new.title")}
-      </Dialog.Title>
-      <Dialog.Content style={{ gap: spacing.sm }}>
-        {editing ? null : (
-          <TextInput
-            label={t("coordinator.form.name")}
-            accessibilityLabel={t("coordinator.form.name")}
-            value={name}
-            onChangeText={setName}
-            autoCapitalize="none"
-            autoCorrect={false}
-            disabled={busy}
-            testID="new-coordinator-name"
-          />
-        )}
-        {none ? (
-          <Text variant="bodyMedium">{t("coordinator.form.noProjects")}</Text>
-        ) : null}
-        {projects && projects.length > 0 ? (
-          <>
-            <Text variant="labelLarge">{t("coordinator.form.projects")}</Text>
-            <View testID="new-coordinator-projects">
-              {projects.map((p) => (
-                <Choice
-                  key={p.identity}
-                  role="checkbox"
-                  checked={ticked.has(p.identity)}
-                  onPress={() => toggle(p.identity)}
-                  disabled={busy}
-                  label={`${p.name} (${t("coordinator.form.repositoryCount", { count: Math.max(p.repositories.length, 1) })})`}
-                />
-              ))}
-            </View>
-          </>
-        ) : null}
-        <Text variant="labelLarge">{t("coordinator.form.ownChoices")}</Text>
-        {pickers("coordinator-own-choices", "model", "effort")}
-        <Text variant="labelLarge">{t("coordinator.form.workerChoices")}</Text>
-        {pickers("coordinator-worker-choices", "worker_model", "worker_effort")}
-        {shown ? (
-          <Text
-            accessibilityRole="alert"
-            variant="bodySmall"
-            testID="new-coordinator-failure"
-          >
-            {t(shown)}
-          </Text>
-        ) : null}
-      </Dialog.Content>
+      {editing ? null : (
+        <AppTextField
+          label={t("coordinator.form.name")}
+          value={name}
+          onChangeText={setName}
+          autoCapitalize="none"
+          autoCorrect={false}
+          disabled={busy}
+          testID="new-coordinator-name"
+        />
+      )}
+      {none ? (
+        <AppText>{t("coordinator.form.noProjects")}</AppText>
+      ) : null}
+      {projects && projects.length > 0 ? (
+        <>
+          <AppText role="label">{t("coordinator.form.projects")}</AppText>
+          <View testID="new-coordinator-projects">
+            {projects.map((p) => (
+              <Choice
+                key={p.identity}
+                role="checkbox"
+                checked={ticked.has(p.identity)}
+                onPress={() => toggle(p.identity)}
+                disabled={busy}
+                label={`${p.name} (${t("coordinator.form.repositoryCount", { count: Math.max(p.repositories.length, 1) })})`}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
+      <AppText role="label">{t("coordinator.form.ownChoices")}</AppText>
+      {pickers("coordinator-own-choices", "model", "effort")}
+      <AppText role="label">{t("coordinator.form.workerChoices")}</AppText>
+      {pickers("coordinator-worker-choices", "worker_model", "worker_effort")}
+      {shown ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID="new-coordinator-failure">
+          {t(shown)}
+        </AppText>
+      ) : null}
     </AppDialog>
   );
 }

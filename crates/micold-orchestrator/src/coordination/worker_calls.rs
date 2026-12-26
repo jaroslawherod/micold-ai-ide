@@ -378,7 +378,9 @@ const HOLD: &str = "a coordinator is waiting for room";
 
 fn no_place(why: Refused, of_task: bool) -> CoordinatorCallError {
     let why = match why {
-        Refused::Full { limit } => format!("all {limit} places for daemons are taken"),
+        Refused::Full { limit } => {
+            format!("all {limit} places for daemons are taken (maxInstances of the DaemonTemplate)")
+        }
         Refused::Hold => HOLD.to_owned(),
     };
     let next = if of_task {

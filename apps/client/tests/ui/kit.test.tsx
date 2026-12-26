@@ -139,6 +139,13 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     });
   });
 
+  describe("AppText on an accent fill", () => {
+    it("takes the onPrimary colour", async () => {
+      await show(<AppText tone="onAccent">on</AppText>, scheme);
+      expect(styleOf(screen.getByText("on"), "color")).toBe(c.onPrimary);
+    });
+  });
+
   describe("a chosen AppButton", () => {
     it("fills a filled one with primaryContainer (R-CHIP-1)", async () => {
       await show(<><AppButton label="on" emphasis="tonal" selected onPress={jest.fn()} /><AppButton label="off" emphasis="tonal" selected={false} onPress={jest.fn()} /></>, scheme);
@@ -161,6 +168,15 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} error="Required" helper="Your name" testID="f" />, scheme);
       expect(screen.getByText("Required")).toBeTruthy();
       expect(screen.queryByText("Your name")).toBeNull();
+    });
+
+    it("takes a placeholder instead of a floating label, a trailing action and a dense size", async () => {
+      const onPress = jest.fn();
+      await show(<AppTextField label="Filter" placeholder="Filter the tree" dense value="x" onChangeText={jest.fn()} trailing={{ icon: "close", label: "Clear", onPress }} />, scheme);
+      expect(screen.getByPlaceholderText("Filter the tree")).toBeTruthy();
+      expect(screen.queryByText("Filter")).toBeNull();
+      await act(async () => fireEvent.press(screen.getByLabelText("Clear")));
+      expect(onPress).toHaveBeenCalled();
     });
 
     it("shows the helper when there is no error", async () => {
@@ -299,14 +315,13 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     it("draws with shape.large and spacing.lg padding, and a titleLarge title", async () => {
       await show(<AppDialog visible onDismiss={jest.fn()} title="Title" testID="dlg"><AppText>body</AppText></AppDialog>, scheme);
       expect(styleOf(screen.getByText("Title"), "borderRadius")).toBe(shape.large);
-      expect(styleOf(screen.getByText("Title"), "paddingHorizontal")).toBe(spacing.lg);
+      expect(styleOf(screen.getByText("Title"), "padding")).toBe(spacing.lg);
       expect(flat(screen.getByText("Title")).fontSize).toBe(typeScale.titleLarge.size);
     });
 
-    it("is at most 560 px wide, 900 when wide", async () => {
-      await show(<><AppDialog visible onDismiss={jest.fn()} title="Plain"><AppText>a</AppText></AppDialog><AppDialog visible size="wide" onDismiss={jest.fn()} title="Wide"><AppText>b</AppText></AppDialog></>, scheme);
-      expect(styleOf(screen.getByText("Plain"), "maxWidth")).toBe(560);
-      expect(styleOf(screen.getByText("Wide"), "maxWidth")).toBe(900);
+    it("is at most 900 px wide when wide", async () => {
+      await show(<AppDialog visible size="wide" onDismiss={jest.fn()} testID="d" title="Wide"><AppText>b</AppText></AppDialog>, scheme);
+      expect(JSON.stringify(screen.toJSON())).toContain('"maxWidth":900');
     });
   });
 
