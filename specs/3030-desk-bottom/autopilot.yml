@@ -58,10 +58,10 @@ tasks:
     gates:
       - gate: "client: tsc, eslint, Jest"
         status: run
-        result: "clean; 277 suites, 2924 tests, on the merge of main 6372cb65"
+        result: "clean; 280 suites, 2957 tests, on the merge of main 1535de49"
       - gate: "Playwright, Chromium, the whole suite"
         status: run
-        result: "470 tests passed (two shards), on the merge of main 6372cb65; desk-bottom.spec.ts on the old build: 22 failed, 3 passed (E8, which held before)"
+        result: "478 tests passed (two shards), on the merge of main 1535de49; desk-bottom.spec.ts on the old build: 22 failed, 3 passed (E8, which held before)"
       - gate: "quickstart.md §B visual pass"
         status: run
         result: "19 screens and the coordinator dialogs, light, dark, Polish, right to left, 320 px, 1024x420; no change needed"
