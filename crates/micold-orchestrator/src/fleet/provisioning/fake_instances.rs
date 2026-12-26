@@ -1,7 +1,7 @@
 //! An in-memory [`InstanceApi`] for the `crd` backend's tests (#2689, T015): what the orchestrator
 //! creates, suspends and deletes, and a hook to play the listener writing a status.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use futures_util::future::BoxFuture;
@@ -251,6 +251,7 @@ pub struct FakeWorkerSettings {
     refusing: Mutex<bool>,
     fault: Mutex<Option<Fault>>,
     late: Mutex<Option<Write>>,
+    asked: Mutex<BTreeSet<String>>,
 }
 
 impl FakeWorkerSettings {
@@ -269,6 +270,11 @@ impl FakeWorkerSettings {
     /// The names of the objects.
     pub fn names(&self) -> Vec<String> {
         self.objects.lock().unwrap().keys().cloned().collect()
+    }
+
+    /// The names of the objects that were asked for, there or not.
+    pub fn asked(&self) -> BTreeSet<String> {
+        self.asked.lock().unwrap().clone()
     }
 
     /// Make every call fail, as an unreachable API server would.
@@ -404,6 +410,7 @@ fn merge(target: &mut Value, patch: &Value) {
 impl WorkerSettingsApi for FakeWorkerSettings {
     fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<SettingsView>, String>> {
         Box::pin(async move {
+            self.asked.lock().unwrap().insert(name.to_owned());
             self.reached().await;
             self.check()?;
             let objects = self.objects.lock().unwrap();

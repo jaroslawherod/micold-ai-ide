@@ -176,3 +176,19 @@ async fn no_worker_starts_while_the_projects_values_cannot_be_read() {
     stand.listener.settings.set_down(false);
     stand.call(&office, "start_task", start).await.unwrap();
 }
+
+/// The cluster is asked only for the values of a project that is registered: a call may name any text,
+/// and what is read of a project is kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_reads_no_values_of_a_project_that_is_not_there() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let nowhere = json!({"project": "github.com/acme/nowhere", "branch": "feat/one"});
+    let refused = stand.call(&office, "create_worktree", nowhere).await;
+    refused.unwrap_err();
+    let unknown = json!({"task": "t-nowhere"});
+    let refused = stand.call(&office, "start_task", unknown).await;
+    refused.unwrap_err();
+    stand.starts(&office, "feat/one", json!({})).await.unwrap();
+    let asked = stand.listener.settings.asked();
+    assert_eq!(asked, [object()].into(), "only the registered one");
+}

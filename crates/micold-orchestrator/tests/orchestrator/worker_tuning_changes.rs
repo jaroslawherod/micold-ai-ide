@@ -285,3 +285,31 @@ async fn an_open_proposal_that_no_longer_holds_is_outdated() {
         assert_eq!(state(&mut ws, &holds).await, "open", "{by}");
     }
 }
+
+/// What was seen of a project goes with it: one that is added again under its name has no mark until
+/// somebody looks at it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_seen_of_a_removed_project_is_forgotten() {
+    let (stand, _office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    let marks = async || {
+        let mut new = stand.api.client().await;
+        let subscribed = new.ask(json!({"id": 1, "type": "subscribe"})).await;
+        assert_eq!(subscribed["type"], "subscribed", "{subscribed}");
+        let marks = subscribed["snapshot"]["worker_settings"].as_array();
+        marks.map_or(0, Vec::len)
+    };
+    settings(&mut ws, None).await;
+    assert_eq!(marks().await, 1);
+    stand.sql("DELETE FROM project_placements").await;
+    let gone = json!({"id": 1, "type": "delete_project", "project": A});
+    let gone = ws.ask(gone).await;
+    assert_eq!(gone["type"], "project_registry", "{gone}");
+    // A pass comes every 15 looks.
+    tokio::time::sleep(LOOK * 40).await;
+    let again = json!({"id": 2, "type": "update_project", "project": A,
+        "patch": {"default_branch": "main"}});
+    let again = ws.ask(again).await;
+    assert_eq!(again["type"], "project_registry", "{again}");
+    assert_eq!(marks().await, 0);
+}

@@ -130,17 +130,22 @@ impl WorkerPods {
     }
 
     /// [`Self::look_at`] every project that has an open proposal or a change, or that somebody looked
-    /// at: a limit, a template and an edit in the cluster say nothing by themselves.
+    /// at: a limit, a template and an edit in the cluster say nothing by themselves. What was seen of
+    /// a project that is not registered any more is forgotten.
     pub(super) async fn look_at_all(&self) -> Result<(), String> {
         let projects = self
             .db(|tokens| {
                 let text = |error: micold_core::fleet::store::StoreError| error.to_string();
-                let mut all: BTreeSet<String> =
-                    tokens.settings_seen.all().keys().cloned().collect();
+                let rows = tokens.projects.list().map_err(text)?;
+                let registered = |project: &String| rows.iter().any(|row| row.identity == *project);
+                let mut all: BTreeSet<String> = {
+                    let mut seen = tokens.settings_seen.all();
+                    seen.retain(|project, _| registered(project));
+                    seen.keys().cloned().collect()
+                };
                 all.extend(tokens.worker_changes.counts().map_err(text)?.into_keys());
                 all.extend(tokens.worker_proposals.open_projects().map_err(text)?);
-                let rows = tokens.projects.list().map_err(text)?;
-                all.retain(|project| rows.iter().any(|row| row.identity == *project));
+                all.retain(registered);
                 Ok(all)
             })
             .await?;
@@ -462,12 +467,13 @@ async fn try_revert(
 
 /// The confirmed values of `project` for a start of a worker there. They decide what it starts on, so
 /// nothing starts while they cannot be read: the refusal is that of a start without room, which is
-/// tried again.
+/// tried again. Without a `project`, one that is registered, nothing is read: what a call names may be
+/// any text.
 pub(super) async fn for_start(
     tokens: &TokenService,
-    project: &str,
+    project: Option<&str>,
 ) -> Result<Option<WorkerSettingsSpec>, CoordinatorCallError> {
-    let Some(pods) = tokens.worker_service() else {
+    let (Some(pods), Some(project)) = (tokens.worker_service(), project) else {
         return Ok(None);
     };
     if tokens.projects.gone().holds(project) {

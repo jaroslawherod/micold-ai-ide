@@ -300,7 +300,7 @@ async fn keeps_project_value(
     let Some(unit) = unit.await? else {
         return Ok(());
     };
-    let confirmed = super::worker_settings::for_start(tokens, &unit.record.project).await?;
+    let confirmed = super::worker_settings::for_start(tokens, Some(&unit.record.project)).await?;
     let kept = choice(named, None, confirmed.as_ref(), &SessionPicks::default());
     kept.map(drop).map_err(project_value)
 }
@@ -810,7 +810,7 @@ async fn start_own_worktree(
     use super::worker_calls::{accept, judge, Start, Until};
     let until = Until::of_start();
     let called = project_arg(&args);
-    let identity = row_of(&rows, &called).map_or(&*called, |row| &row.identity);
+    let identity = row_of(&rows, &called).map(|row| &*row.identity);
     let (template, confirmed) = tokio::join!(
         pods.template(),
         super::worker_settings::for_start(&tokens, identity)
@@ -1221,10 +1221,12 @@ async fn serve_queue(
                 let task = tokens.queue.get(&task.unwrap_or_default());
                 Ok(task.map_err(internal)?.map(|stored| stored.task.project))
             });
-            let project = project.await?.unwrap_or_default();
+            let project = project.await?;
+            let row = project.and_then(|project| row_of(&rows, &project));
+            let identity = row.map(|row| &*row.identity);
             let (template, confirmed) = tokio::join!(
                 pods.template(),
-                super::worker_settings::for_start(&tokens, &project)
+                super::worker_settings::for_start(&tokens, identity)
             );
             (Some(template), confirmed)
         }

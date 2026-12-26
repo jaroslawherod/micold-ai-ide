@@ -318,3 +318,11 @@ test seen to fail and the code restored:
 
 Not seen red: the refusal of a revert while the values of a removed project are not deleted (`OF_REMOVED` in `try_revert`). The changes go with the project, so only a removal
 within the revert reaches it.
+
+### Cycle 31: round 1 of the reviews of M7 (A1/B1 and A2; tests before the code)
+
+- red: `--test orchestrator -- a_replacement_in_a_pod a_start_reads_no_values what_was_seen_of`: `3 failed`:
+  `a_replacement_in_a_pod_keeps_the_picks_of_its_worker` (`haiku` and no effort, not `opus` and `high`),
+  `a_start_reads_no_values_of_a_project_that_is_not_there` (three objects were asked for, not one: also those of an unknown project and of an unknown
+  task) and `what_was_seen_of_a_removed_project_is_forgotten` (the project that was added again had a mark)
+- green: `--test orchestrator -- board_sessions worker_ coordinator_calls queue default_models`: `307 passed`
