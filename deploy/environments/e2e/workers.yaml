@@ -10,6 +10,8 @@ postgres:
 orchestrator:
   api:
     enabled: true
+    # Pods can try the client API (#3015 r1): a relay beside the orchestrator carries the port to its loopback.
+    nodePort: 30730
   allowOrigins:
     - http://127.0.0.1:8081
   env:

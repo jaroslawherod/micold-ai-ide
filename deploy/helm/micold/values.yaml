@@ -288,7 +288,7 @@ certManager:
     renewBefore: 720h
 
 # NetworkPolicies (#1740, FR-006): one for the orchestrator pod, one for the web pod. The cluster's
-# CNI must enforce them (kind's default does not). Kubelet probes come from the node and are allowed
+# CNI must enforce them (Calico, Cilium and kind's own do). Kubelet probes come from the node and are allowed
 # by the CNIs the chart supports.
 networkPolicy:
   enabled: false
@@ -322,6 +322,20 @@ networkPolicy:
   apiServer:
     cidr: ""
     port: 6443
+  # What daemon pods (coordinators, workers, daemons a user added) can reach (#3015): a policy of its own, in the namespace they are
+  # made in. It does not need `enabled` above and goes with node ports. On, a daemon pod may open connections only to `dns` above,
+  # to the orchestrator's link and enrolment ports, and to public IPv4 addresses on TCP 443: never to 10.0.0.0/8, 172.16.0.0/12,
+  # 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 and `clusterCIDRs`. Nobody may open one to it. Changing it restarts no pod.
+  daemons:
+    enabled: false
+    # Services they may reach besides, each a range of addresses or pods by their own labels, with the ports: a number (TCP), or
+    # {port, endPort, protocol} with TCP or UDP. A port is the pods' own, not that of the Service in front of them. For example:
+    #   - podLabels: {app.kubernetes.io/name: gitea}
+    #     namespace: tools          # left out: the namespace of the daemon pods
+    #     ports: [3000]
+    #   - cidr: 192.168.1.20/32
+    #     ports: [443, {port: 53, protocol: UDP}, {port: 8000, endPort: 8010}]
+    exceptions: []
 
 # A Prometheus Operator ServiceMonitor scraping the ops Service's /metrics (#1740, FR-007). Needs
 # the monitoring.coreos.com/v1 CRD. /metrics itself is #1742.
