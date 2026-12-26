@@ -166,6 +166,24 @@ reviews:
     snapshot: "2f1338dd778f6ff7176d741c568f32f03daccf8a:5bb983177d62580e71618f36aa199a5a4368b9f7"
     head: 5bb983177d62580e71618f36aa199a5a4368b9f7
     verdict: "CHANGES (2 MAJOR: height budget without the app-wide connection-banner; header and least transcript cut the box at rest on a low full desk; 3 MINOR: e2e before the code, modelChipResolved test, stale checklist note; all fixed, none declined; no separate tasks re-review by the orchestrator's decision, the diff reviews cover the fixes)"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "c478c3bbb7b15dfa217729770e4ae023b9df4840:4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992"
+    head: 4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992
+    verdict: pending
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "c478c3bbb7b15dfa217729770e4ae023b9df4840:4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992"
+    head: 4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992
+    verdict: pending
+  - review: ui-review
+    round: 1
+    scope: M1
+    snapshot: "c478c3bbb7b15dfa217729770e4ae023b9df4840:4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992"
+    head: 4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
