@@ -146,23 +146,6 @@ fn deleting_an_origin_marks_each_direct_child_removed_in_the_same_step() {
 }
 
 #[test]
-fn pruning_by_ids_marks_each_direct_child_removed() {
-    let dir = tempfile::tempdir().unwrap();
-    let project = PathBuf::from("/repo/alpha");
-    let mut catalog = catalog(dir.path(), &project);
-    let t = tree(&mut catalog, &project);
-
-    let archived = catalog.archive_session_ids(&[t.origin]).unwrap();
-    assert_eq!(archived, vec![t.origin]);
-
-    assert_eq!(
-        removed_ids(catalog.take_origin_events()),
-        sorted(t.children.to_vec())
-    );
-    check_children_stay(&catalog, &project, &t);
-}
-
-#[test]
 fn deleting_a_worktree_archives_origin_and_children_together_and_reports_no_child() {
     // Same worktree: the children go with the origin, so none is left to be shown removed.
     let dir = tempfile::tempdir().unwrap();

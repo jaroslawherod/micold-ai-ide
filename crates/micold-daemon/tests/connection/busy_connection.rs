@@ -27,9 +27,7 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::keepalive::LIVENESS_DEADLINE;
-use micold_core::platform::protocol::messages::{
-    ClientMsg, DaemonMsg, OperationResult, RefusalReason,
-};
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, OperationResult};
 use micold_core::platform::settings::JsonFileSettingsStore;
 use micold_core::workspaces::project::{Availability, Project};
 use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
@@ -39,7 +37,7 @@ use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
 
 use crate::conn;
-use conn::{connect, connect_and_attach, Client};
+use conn::{connect, Client};
 
 /// How long the repo's `post-checkout` hook stalls `git worktree add`. Long enough that a parked
 /// loop is unambiguous (the probes below run for a fraction of it), short enough to keep the suite
@@ -116,7 +114,7 @@ async fn expect_control(client: &mut Client, pred: impl Fn(&DaemonMsg) -> bool) 
     loop {
         match client.next().await.expect("stream open").unwrap() {
             Frame::Control(m) if pred(&m) => return m,
-            Frame::Control(_) | Frame::Grid(_) | Frame::Routed(_) => continue,
+            Frame::Control(_) | Frame::Routed(_) => continue,
         }
     }
 }
@@ -157,7 +155,7 @@ async fn a_busy_connection_still_answers_pings_and_still_delivers_its_result() {
         project.path(),
         store.path(),
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = connect(&state).await;
 
     let started = Instant::now();
     start_create(&mut client, 1, project.path(), "slow").await;
@@ -219,14 +217,10 @@ async fn a_busy_connection_still_answers_pings_and_still_delivers_its_result() {
     );
 }
 
-/// FR-025a: a client that goes away mid-create stops holding its project immediately, so the
-/// reconnect it makes right afterwards is *accepted* rather than refused as busy.
-///
-/// Pre-fix the refusal named the departed connection's own build string, which the client renders
-/// as "Another window took over this project" — a window displaced by itself, read-only until the
-/// create it could no longer see had finished.
+/// FR-025a: a client that goes away mid-create does not hold up the reconnect it makes right
+/// afterwards.
 #[tokio::test]
-async fn a_departed_client_stops_holding_its_project_while_its_create_finishes() {
+async fn a_reconnect_is_served_while_the_create_of_the_departed_client_finishes() {
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     init_git_repo(project.path());
@@ -236,7 +230,7 @@ async fn a_departed_client_stops_holding_its_project_while_its_create_finishes()
         project.path(),
         store.path(),
     )));
-    let mut first = connect_and_attach(&state, project.path()).await;
+    let mut first = connect(&state).await;
 
     let started = Instant::now();
     start_create(&mut first, 1, project.path(), "orphan").await;
@@ -244,34 +238,17 @@ async fn a_departed_client_stops_holding_its_project_while_its_create_finishes()
     tokio::time::sleep(Duration::from_millis(300)).await;
     drop(first);
 
-    // The reconnect. Non-forced, exactly as the client's subscription reconnect is (`main.rs`), so a
-    // stale attachment shows up as a `ProjectBusy` refusal rather than being silently taken over.
     let mut second = connect(&state).await;
     second
-        .send(Frame::Control(ClientMsg::Attach {
-            project: project.path().to_path_buf(),
-            force: false,
-        }))
+        .send(Frame::Control(ClientMsg::Ping { nonce: 1 }))
         .await
         .unwrap();
-    let reply = tokio::time::timeout(
+    tokio::time::timeout(
         LIVENESS_DEADLINE,
-        expect_control(&mut second, |m| {
-            matches!(m, DaemonMsg::Attached { .. } | DaemonMsg::Refused { .. })
-        }),
+        expect_control(&mut second, |m| matches!(m, DaemonMsg::Pong { nonce: 1 })),
     )
     .await
-    .expect("the reconnect's attach was answered");
-    match reply {
-        DaemonMsg::Attached { .. } => {}
-        DaemonMsg::Refused {
-            reason: RefusalReason::ProjectBusy { holder, .. },
-        } => panic!(
-            "the reconnect was refused as busy by a connection that is gone (holder {holder:?}) — \
-             the attachment outlived its transport"
-        ),
-        other => panic!("expected Attached, got {other:?}"),
-    }
+    .expect("the reconnect is served");
     assert!(
         started.elapsed() < SLOW_CREATE,
         "the reconnect was only answered after the create finished ({:?})",
@@ -279,15 +256,7 @@ async fn a_departed_client_stops_holding_its_project_while_its_create_finishes()
     );
 }
 
-/// Exclusivity is not loosened by the fix: while a create is in flight, a *second* connection's
-/// attach is still refused, because the first client is still connected and still holds the project
-/// (FR-023).
-///
-/// Unlike the two above, this one passes pre-fix — a second connection has its own loop, so it was
-/// never the one being parked. It is here to guard the fix rather than to reproduce the bug: T120
-/// spawns the create and T121 releases attachments on a failed push, and either could plausibly be
-/// written so that an in-flight operation drops the live holder's claim. That would turn BUG-009's
-/// spurious takeover banner into a real one.
+/// While a create is in flight, a *second* connection is served: it has its own loop.
 #[tokio::test]
 async fn another_client_is_answered_while_a_create_is_in_flight() {
     let project = tempfile::tempdir().unwrap();
@@ -299,7 +268,7 @@ async fn another_client_is_answered_while_a_create_is_in_flight() {
         project.path(),
         store.path(),
     )));
-    let mut holder = connect_and_attach(&state, project.path()).await;
+    let mut holder = connect(&state).await;
 
     let started = Instant::now();
     start_create(&mut holder, 1, project.path(), "contended").await;
@@ -307,29 +276,15 @@ async fn another_client_is_answered_while_a_create_is_in_flight() {
 
     let mut other = connect(&state).await;
     other
-        .send(Frame::Control(ClientMsg::Attach {
-            project: project.path().to_path_buf(),
-            force: false,
-        }))
+        .send(Frame::Control(ClientMsg::Ping { nonce: 1 }))
         .await
         .unwrap();
-    let reply = tokio::time::timeout(
+    tokio::time::timeout(
         LIVENESS_DEADLINE,
-        expect_control(&mut other, |m| {
-            matches!(m, DaemonMsg::Attached { .. } | DaemonMsg::Refused { .. })
-        }),
+        expect_control(&mut other, |m| matches!(m, DaemonMsg::Pong { nonce: 1 })),
     )
     .await
-    .expect("a second client's attach was answered while a create was in flight");
-    assert!(
-        matches!(
-            reply,
-            DaemonMsg::Refused {
-                reason: RefusalReason::ProjectBusy { .. }
-            }
-        ),
-        "expected the live holder to keep the project, got {reply:?}"
-    );
+    .expect("a second client is served");
     assert!(
         started.elapsed() < SLOW_CREATE,
         "the second client was only served after the create finished ({:?})",

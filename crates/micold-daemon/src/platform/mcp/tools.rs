@@ -9,10 +9,9 @@
 //! sidebar's protocol messages do ([`crate::workspaces::ops`]), so an agent's change is the user's (FR-009).
 //!
 //! The destructive tools (`stop_session`, `interrupt_session`, `delete_session`,
-//! `delete_worktree`), and `send_session_input` while the FR-016 option is "Confirm each send",
-//! check in the contract's order: scope, policy, state conflicts and no-ops, then the user's
-//! confirmation in every window (FR-014), and only then the effect. So a refused, conflicting or
-//! no-op request never shows a prompt.
+//! `delete_worktree`) check in the contract's order: scope, policy, state conflicts and no-ops, then
+//! the user's confirmation in every window (FR-014), and only then the effect. So a refused,
+//! conflicting or no-op request never shows a prompt.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -23,9 +22,7 @@ use micold_core::platform::mcp::errors::{ErrorCategory, OpError};
 use micold_core::platform::mcp::peer::{
     qualify_rows, remote_target, PeerError, PeerOp, PeerReply, PeerTarget, ReadOp,
 };
-use micold_core::platform::mcp::policy::{
-    self, Caller, ConfirmedOp, CrossSessionAccess, PolicyDecision, TargetFacts,
-};
+use micold_core::platform::mcp::policy::{self, Caller, ConfirmedOp, PolicyDecision, TargetFacts};
 use micold_core::platform::mcp::tools::{
     is_mutating_tool, parse_call, parse_tool_call, CreateWorktreeRequest, LineCount, NonEmptyText,
     Operation, SessionRef, StartSession, WorktreeRef,
@@ -61,6 +58,7 @@ use micold_core::workspaces::worktree_parent::{
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
+use crate::platform::catalog::DEFAULT_AI_CLI;
 use crate::platform::mcp::confirm::{
     Binding, CallKey, ConfirmOutcome, ConfirmRequest, ConfirmTarget, FollowUp,
 };
@@ -180,9 +178,9 @@ pub async fn call(
                     value
                 })
         }
-        Ok((Operation::SendParentInput { text }, asking)) => {
+        Ok((Operation::SendParentInput { text }, _)) => {
             let typed = text.as_str().to_owned();
-            let sent = send_parent_input(&state, caller, text, &asking, &mut reached).await;
+            let sent = send_parent_input(&state, caller, text, &mut reached).await;
             if sent.is_ok() {
                 record_parent_input(state.peer_gateway().as_deref(), caller, &typed).await;
             }
@@ -313,7 +311,7 @@ async fn peer_read(
     let checked = blocking(move || {
         let (who, project) = resolve_caller(&st, caller)?;
         if matches!(operation, Operation::ReadSessionOutput { .. }) {
-            check_cross_session(&st, &who, &operation)?;
+            check_policy(&who, &operation)?;
         }
         let op = match operation {
             Operation::ReadSessionOutput { lines, .. } => ReadOp::ReadOutput { lines },
@@ -826,7 +824,7 @@ async fn dispatch(
             interrupt_session(&state, caller, session, asking).await
         }
         Operation::SendSessionInput { session, text } => {
-            send_session_input(&state, caller, session, text, asking).await
+            send_session_input(&state, caller, session, text).await
         }
         Operation::ReadSessionOutput { session, lines } => {
             blocking(move || {
@@ -1292,28 +1290,7 @@ fn resolve_caller(
 /// first (FR-014), or the refusal that is the call's failure.
 fn policy_for(who: &Caller, operation: &Operation) -> Result<Option<ConfirmedOp>, OpError> {
     warn_role_rows(who, operation);
-    decided(policy::decide(
-        who,
-        operation,
-        &TargetFacts::default(),
-        CrossSessionAccess::default(),
-    ))
-}
-
-/// [`policy_for`] for the two cross-session tools: the user's option is read here, on every
-/// request, so a change in Settings applies to the next call of a session that is already running
-/// (FR-016).
-fn cross_session_policy(
-    state: &DaemonState,
-    who: &Caller,
-    operation: &Operation,
-) -> Result<Option<ConfirmedOp>, OpError> {
-    decided(policy::decide(
-        who,
-        operation,
-        &TargetFacts::default(),
-        state.cross_session_access(),
-    ))
+    decided(policy::decide(who, operation, &TargetFacts::default()))
 }
 
 /// The gate's settings and what it reads (spec 2449), the one pair [`check_start_gate`] and
@@ -1419,15 +1396,6 @@ fn check_policy(who: &Caller, operation: &Operation) -> Result<(), OpError> {
     unconfirmed(policy_for(who, operation)?)
 }
 
-/// [`cross_session_policy`] for `read_session_output`, which never waits for a confirmation.
-fn check_cross_session(
-    state: &DaemonState,
-    who: &Caller,
-    operation: &Operation,
-) -> Result<(), OpError> {
-    unconfirmed(cross_session_policy(state, who, operation)?)
-}
-
 /// The wire form of a confirmed operation, as the prompt names it.
 fn wire_operation(op: ConfirmedOp) -> ConfirmOperation {
     match op {
@@ -1444,7 +1412,6 @@ fn wire_operation(op: ConfirmedOp) -> ConfirmOperation {
         ConfirmedOp::DeleteSession => ConfirmOperation::DeleteSession,
         ConfirmedOp::StopSession => ConfirmOperation::StopSession,
         ConfirmedOp::InterruptSession => ConfirmOperation::InterruptSession,
-        ConfirmedOp::SendInput => ConfirmOperation::SendInput,
         ConfirmedOp::CreateIssue => ConfirmOperation::CreateIssue,
         ConfirmedOp::CommentOnIssue => ConfirmOperation::CommentOnIssue,
     }
@@ -2438,7 +2405,7 @@ async fn create_with_optional_session(
         }
         return Ok(Some(serde_json::json!({ "setup": setup_word(setup) })));
     };
-    let cli = start.ai_cli.unwrap_or_else(|| state.default_ai_cli());
+    let cli = start.ai_cli.unwrap_or(DEFAULT_AI_CLI);
     check_policy(
         who,
         &Operation::CreateSession {
@@ -2956,8 +2923,7 @@ pub(crate) fn read_output(
     session_in(&project, &requester.scope(state, &project), session)?;
     // A remote requester's daemon has already decided the cross-session policy.
     if let Requester::Local(who) = requester {
-        check_cross_session(
-            state,
+        check_policy(
             who,
             &Operation::ReadSessionOutput {
                 session: target,
@@ -3008,23 +2974,18 @@ fn read_structured_output(
     Ok(json!({ "lines": text, "truncated": truncated }))
 }
 
-/// `send_session_input` (contracts/mcp-tools.md): scope, then policy with the option as it is now
-/// (FR-015, FR-016), then the conflict for a target with no running process or whose CLI would
-/// ask to trust its folder, then — at "Confirm each send" — the user's confirmation in every
-/// window (FR-014), then the text typed into the
-/// target's primary process as one submission (research R12), as the first prompt of
-/// `create_session` is.
-///
-/// The prompt names the caller and the target, never the text (FR-018).
+/// `send_session_input` (contracts/mcp-tools.md): scope, then policy (FR-015, FR-016), then the
+/// conflict for a target with no running process or whose CLI would ask to trust its folder, then
+/// the text typed into the target's primary process as one submission (research R12), as the first
+/// prompt of `create_session` is.
 async fn send_session_input(
     state: &Arc<DaemonState>,
     caller: SessionId,
     target: SessionRef,
     text: NonEmptyText,
-    asking: &Asking,
 ) -> Result<Value, OpError> {
     let (_, who, project, summary) = session_target(state, caller, target).await?;
-    deliver_input(state, &who, &project, &summary, text, asking).await
+    deliver_input(state, &who, &project, &summary, text).await
 }
 
 /// [`send_session_input`] past its resolution: `summary` is the target session of `project`, in
@@ -3035,11 +2996,9 @@ async fn deliver_input(
     project: &ProjectSnapshot,
     summary: &SessionSummary,
     text: NonEmptyText,
-    asking: &Asking,
 ) -> Result<Value, OpError> {
     let session = summary.id;
-    let confirm = cross_session_policy(
-        state,
+    check_policy(
         who,
         &Operation::SendSessionInput {
             session: SessionRef(session.0),
@@ -3048,7 +3007,7 @@ async fn deliver_input(
     )?;
 
     if state.session_kind(session) == Some(SessionKind::Structured) {
-        return deliver_structured(state, who, project, summary, confirm, text, asking).await;
+        return deliver_structured(state, session, text).await;
     }
     let running = || {
         state
@@ -3056,9 +3015,7 @@ async fn deliver_input(
             .filter(|pty| pty.is_alive())
             .ok_or_else(|| not_running(session))
     };
-    // The process the user is asked about: a restart while the prompt waits is another process,
-    // and the approval does not carry over to it.
-    let asked_about = running()?;
+    running()?;
     // A CLI with no record that it trusts the folder may be showing its trust question, which the
     // submission's Enter would answer; as for a first prompt, nothing is typed (research R12).
     let cli = summary.provider;
@@ -3085,44 +3042,24 @@ async fn deliver_input(
             ),
         ));
     }
-    confirm_session_op(
-        state,
-        asking,
-        who,
-        project,
-        summary,
-        confirm,
-        Binding::Process(Arc::downgrade(&asked_about)),
-    )
-    .await?;
     let pty = running()?;
-    if !Arc::ptr_eq(&pty, &asked_about) {
-        return Err(not_running(session));
-    }
     // A terminal without bracketed paste still gets the text, as one plain submission.
     ops::write_submission(&pty, text.as_str(), false)
         .map_err(|why| OpError::service_error(why.message(session)))?;
     Ok(json!({}))
 }
 
-/// [`deliver_input`] to a structured session: past the confirmation, the text is one user message,
-/// delivered now or queued behind the open turn, as the transcript's composer sends it (#2225
+/// [`deliver_input`] to a structured session: the text is one user message, delivered now or queued behind the open turn, as the transcript's composer sends it (#2225
 /// D23). Its CLI asks no trust question on a terminal, so there is no trust check.
 async fn deliver_structured(
     state: &Arc<DaemonState>,
-    who: &Caller,
-    project: &ProjectSnapshot,
-    summary: &SessionSummary,
-    confirm: Option<ConfirmedOp>,
+    session: SessionId,
     text: NonEmptyText,
-    asking: &Asking,
 ) -> Result<Value, OpError> {
     use crate::sessions::structured::UserMessageUndelivered::{Refused, WriteFailed};
-    let session = summary.id;
     if !state.structured_running(session) {
         return Err(not_running(session));
     }
-    confirm_session_op(state, asking, who, project, summary, confirm, Binding::None).await?;
     let st = Arc::clone(state);
     blocking(move || {
         st.send_user_message(session, text.as_str())
@@ -3156,7 +3093,7 @@ async fn record_parent_input(gateway: Option<&dyn PeerGateway>, caller: SessionI
 
 /// `send_parent_input` (spec 1945, contracts/mcp-neighbourhood.md, D4): the caller's parent and its
 /// target session, refused per the contract's table with nothing typed; then exactly what
-/// [`send_session_input`] does with that session ([`deliver_input`]), so its policy, confirmation,
+/// [`send_session_input`] does with that session ([`deliver_input`]), so its policy,
 /// trust check and atomic submission apply unchanged (FR-008). The caller, project and target are
 /// resolved once, from one snapshot. `reached` gets the session and the parent's ref once chosen,
 /// for the audit line; the reply adds both.
@@ -3164,7 +3101,6 @@ async fn send_parent_input(
     state: &Arc<DaemonState>,
     caller: SessionId,
     text: NonEmptyText,
-    asking: &Asking,
     reached: &mut Option<(SessionId, String)>,
 ) -> Result<Value, OpError> {
     let st = Arc::clone(state);
@@ -3191,7 +3127,7 @@ async fn send_parent_input(
     })
     .await?;
     *reached = Some((summary.id, parent.clone()));
-    let mut reply = deliver_input(state, &who, &project, &summary, text, asking).await?;
+    let mut reply = deliver_input(state, &who, &project, &summary, text).await?;
     reply["session"] = json!(summary.id.0.to_string());
     reply["parent_worktree"] = json!(parent);
     Ok(reply)
@@ -3350,7 +3286,7 @@ async fn create_session(
     }
     let cli = match ai_cli {
         Some(cli) => cli,
-        None => state.default_ai_cli(),
+        None => DEFAULT_AI_CLI,
     };
     check_policy(
         &who,
@@ -4349,22 +4285,6 @@ mod requester_tests {
     }
 
     #[test]
-    fn a_remote_read_of_output_skips_the_cross_session_policy() {
-        let (state, _p, _s) = state_with(vec![session(1, None), session(2, None)]);
-        state
-            .set_cross_session_access(CrossSessionAccess::Off)
-            .unwrap();
-        let target = SessionRef(sid(2).0);
-        let (who, _) = resolve_caller(&state, sid(1)).unwrap();
-        let lines = LineCount::DEFAULT;
-        let local = read_output(&state, &Requester::Local(who), target, lines).unwrap_err();
-        assert_eq!(local.category, ErrorCategory::RefusedByPolicy);
-        // Not refused: the session just has no running process.
-        let remote = read_output(&state, &remote(&state), target, lines).unwrap_err();
-        assert_eq!(remote.category, ErrorCategory::Conflict);
-    }
-
-    #[test]
     fn whoami_is_for_a_local_requester_only() {
         let (state, _p, _s) = state_with(vec![session(1, None)]);
         let err = read_call(&state, &remote(&state), Operation::Whoami).unwrap_err();
@@ -4458,23 +4378,6 @@ mod requester_tests {
             .await
             .is_none());
         assert_eq!(own["session"], id.as_str(), "own prefix is dropped");
-        assert!(gateway.seen.lock().unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn off_refuses_a_remote_output_read_before_any_call() {
-        let (state, _p, _s) = state_with(vec![session(1, None)]);
-        state
-            .set_cross_session_access(CrossSessionAccess::Off)
-            .unwrap();
-        let state = Arc::new(state);
-        let gateway = fake(Vec::new());
-        let mut args = json!({ "session": "b:s2" });
-        let done = peer_read(&state, sid(1), &gateway, "read_session_output", &mut args).await;
-        assert_eq!(
-            done.unwrap().unwrap_err().category,
-            ErrorCategory::RefusedByPolicy
-        );
         assert!(gateway.seen.lock().unwrap().is_empty());
     }
 

@@ -140,7 +140,7 @@ fn a_session_whose_conversation_is_gone_is_removed_and_stays_removed() {
     std::fs::remove_dir_all(&vanishing).unwrap();
     let result = state.start_session(vanishes, LaunchMode::Resume);
     assert!(result.is_err(), "the resume is refused");
-    assert!(state.live_session(vanishes).is_none(), "nothing spawned");
+    assert!(state.primary_pty(vanishes).is_none(), "nothing spawned");
     let now = listed(&state, &project);
     assert!(!now.contains(&vanishes), "not listed: {now:?}");
     assert!(now.contains(&kept) && now.contains(&pending), "not greedy");

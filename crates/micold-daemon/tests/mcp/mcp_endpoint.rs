@@ -247,26 +247,6 @@ async fn a_worktree_deletes_sessions_lose_their_credentials() {
 }
 
 #[tokio::test]
-async fn a_pruned_sessions_credential_and_binding_file_are_gone() {
-    let s = served().await;
-    let cred = credential(&s.state, sid(1));
-    let file = s
-        .state
-        .tool_server()
-        .unwrap()
-        .write_binding(sid(1), b"{}")
-        .unwrap();
-    assert_eq!(post_mcp(s.addr, Some(&cred), PING).await.0, 200);
-
-    // Neither session ever recorded a conversation, so pruning archives both.
-    let pruned = s.state.prune_empty_sessions(s.project.path()).unwrap();
-    assert!(pruned.contains(&sid(1)), "{pruned:?}");
-
-    assert_eq!(post_mcp(s.addr, Some(&cred), PING).await.0, 401);
-    assert!(!file.exists());
-}
-
-#[tokio::test]
 async fn a_restarted_service_accepts_no_earlier_credential() {
     let before = served().await;
     let old = credential(&before.state, sid(1));

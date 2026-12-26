@@ -311,15 +311,22 @@ async fn restarting_a_task_whose_token_was_removed_leaves_no_row() {
     assert_eq!(structured, 1, "the session started");
 }
 
-/// #2309 FR-003: Restart opens the daemon's own default provider; a terminal-only provider stays
-/// a terminal session, never a structured one.
+/// #2309 FR-003: Restart opens the daemon's own default provider, which an older daemon may report
+/// as another than Claude Code (#2999); a terminal-only provider stays a terminal session, never a
+/// structured one.
 #[tokio::test(flavor = "multi_thread")]
 async fn restart_keeps_a_terminal_provider_terminal() {
     let _quiet = crate::support::children_quiet().await;
-    let (_api, d, mut ws, _one, _org, task) = interrupted_stack().await;
-    d.state
-        .set_default_ai_cli(micold_core::sessions::session::AiCli::Copilot)
-        .unwrap();
+    let (api, d, mut ws, _one, _org, task) = interrupted_stack().await;
+    d.drop_link();
+    let d = Daemon::link_reporting(
+        &api.orchestrator,
+        "d1",
+        Arc::clone(&d.state),
+        json!({"default_ai_cli": "Copilot"}),
+        |a| a.boot_id = Some("boot-2".to_owned()),
+    );
+    d.listed_online(&api.orchestrator).await;
     let restarted = ws
         .ask(json!({"id":8,"type":"restart_task","daemon":"d1","task":task}))
         .await;

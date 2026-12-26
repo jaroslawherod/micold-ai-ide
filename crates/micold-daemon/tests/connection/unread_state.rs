@@ -70,7 +70,7 @@ async fn sends(window: &mut Window, msg: ClientMsg) -> Vec<DaemonMsg> {
                 return before_the_pong;
             }
             Some(Frame::Control(msg)) => before_the_pong.push(msg),
-            Some(Frame::Grid(_) | Frame::Routed(_)) => {}
+            Some(Frame::Routed(_)) => {}
             None => panic!("the service closed the connection of a window that sent a message"),
         }
     }
@@ -243,31 +243,21 @@ async fn an_unread_session_that_works_again_stays_unread() {
     );
 }
 
-/// U88 (W2.3, FR-017): the notification's claim and grant are not a view.
+/// U106, U107, A44 (US4 scenario 2, FR-017): of two sessions that finish a turn, the one not in view
+/// is unread and the one in view is not.
 #[tokio::test]
-async fn a_claim_and_its_grant_leave_unread_as_it_was() {
-    let a = session_id(A);
-    let service = Service::with_sessions(&[a]);
+async fn only_the_session_not_in_view_becomes_unread() {
+    let (a, b) = (session_id(A), session_id(B));
+    let service = Service::with_sessions(&[a, b]);
     let mut window = connect(&service.state, "window").await;
-    reports(&mut window, true, None).await;
+    reports(&mut window, true, Some(a)).await;
+
     service.finishes_a_turn(a);
+    service.finishes_a_turn(b);
 
-    let answers = sends(
-        &mut window,
-        ClientMsg::AttentionClaim { session: a, seq: 1 },
-    )
-    .await;
-
-    assert!(
-        answers
-            .iter()
-            .any(|msg| matches!(msg, DaemonMsg::AttentionGranted { .. })),
-        "precondition: the claim was granted, but the service sent {answers:?}"
-    );
-    assert!(
-        service.unread(a),
-        "a notification was claimed and granted, and the session is still unread"
-    );
+    assert_eq!(service.attention_seq(b), 1, "the change is counted");
+    assert!(service.unread(b), "the session not in view is unread");
+    assert!(!service.unread(a), "the session in view is not");
 }
 
 /// U89, U90, A31, A35 (FR-008, US2 scenarios 18 and 22): with no window open the change sets

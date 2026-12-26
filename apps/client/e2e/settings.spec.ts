@@ -41,6 +41,19 @@ test("a section's address opens it after sign-in", async ({ page }) => {
   await expect(page.getByTestId("settings-section-tokens")).toHaveAttribute("aria-current", "location");
 });
 
+for (const [size, width, height] of [["wide", 1280, 800], ["narrow", 390, 844]] as const) {
+  test(`a daemon has the worktree guard and terminal history switches, no Notifications (${size})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/settings?section=daemons");
+    await page.getByRole("button", { name: /GitHub/ }).click();
+    const card = page.getByTestId("settings-body-daemons");
+    await expect(card.getByRole("switch", { name: "Worktree guard" }).first()).toBeVisible();
+    await expect(card.getByRole("switch", { name: "Save terminal history" }).first()).toBeVisible();
+    await expect(card.getByRole("switch", { name: "Notifications" })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  });
+}
+
 test("Polski and Dark apply at once and survive a reload", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await signIn(page);

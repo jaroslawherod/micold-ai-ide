@@ -133,7 +133,7 @@ async fn an_unrelated_save_keeps_the_switch() {
         .send(Frame::Control(settings_set(
             2,
             SettingsPatch {
-                scrollback_lines: Some(4321),
+                save_terminal_history: Some(false),
                 ..SettingsPatch::default()
             },
         )))
@@ -153,6 +153,6 @@ async fn an_unrelated_save_keeps_the_switch() {
         .await
         .unwrap();
     let settings = stored(store.path());
-    assert_eq!(settings.scrollback_lines, 4321);
+    assert!(!settings.save_terminal_history);
     assert!(!settings.github_issues_enabled);
 }
