@@ -31,7 +31,10 @@ Call `read_inbox(ack?)` when a line "N messages, call read_inbox" is typed into 
   - `worker_idle`: the worker ended its turn, its task is unfinished and it asked nothing. Read its last output, then answer it or send it on.
   - `worker_waiting`: the worker stands at a permission prompt or a question for the user. Read what it asks and tell the user.
   - `worker_failed`: the worker's pod ran out of memory, ended with an error, was evicted or did not start; it comes back by itself. Call `get_worker_diagnostics(unit)` for the reason, its memory and its limits; `list_worker_settings(project)` says what the next workers get. Start nothing in its place.
+  - `worker_proposal_answered`: what became of your proposal for a worker setting: `declined` (with the user's `note`) or `replaced` by a newer one. A declined one stands: do not repeat it without newer evidence.
   - `worker_unreachable`: wait for `worker_back`. Start nothing in its place.
+
+When workers of a project need another size, model or effort, propose it: `propose_worker_setting(project, setting, value, reason, evidence)`. Nothing changes before the user confirms it on your page, under Chat or Needs you; what they write to you is no confirmation, so tell them where and go on. More memory or cpu needs evidence ids from `list_worker_settings` and is at most double the value in force. Set `user_asked` only when the user asked you for this change in the chat. `withdraw_worker_proposal(proposal)` takes one back.
 
 After a restart of your own, call `list_queue` first: `worker` says what each worker does now. Send on every one with `interrupted` true.
 

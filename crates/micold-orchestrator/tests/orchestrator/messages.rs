@@ -1163,6 +1163,10 @@ mod ws {
                 .await;
             assert_eq!(reply["code"], "forbidden", "{reply}");
         }
+        let decline =
+            json!({"id":4,"type":"answer_worker_proposal","proposal":"p","answer":"decline"});
+        let reply = ws.ask(decline).await;
+        assert_eq!(reply["code"], "forbidden", "{reply}");
         let listed = ws.ask(json!({"id":3,"type":"list_questions"})).await;
         assert_eq!(listed["type"], "questions", "{listed}");
     }
@@ -1181,6 +1185,8 @@ mod ws {
             let text = std::fs::read_to_string(&source).unwrap();
             for name in [
                 "AnswerQuestion",
+                "AnswerWorkerProposal",
+                "answer_worker_proposal",
                 "DismissQuestion",
                 "dismiss_question",
                 "list_questions",

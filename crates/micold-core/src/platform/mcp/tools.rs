@@ -1298,11 +1298,50 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "list_worker_settings",
         description: "Read what the next workers of a project run with (coordinators only): each \
-            setting with where its value comes from, the administrator's limits, and the evidence of \
+            setting with where its value comes from, the administrator's limits, the open proposals, and the evidence of \
             the last 30 days that workers there failed or used nearly all of a limit.",
         properties: || json!({"project": {"type": "string", "minLength": 1}}),
         required: &["project"],
         read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "propose_worker_setting",
+        description: "Propose to the user a change of what the workers of a project run with \
+            (coordinators only): setting memory, cpu, model or effort, and either value or remove: \
+            true, which goes back to the default. Nothing changes before the user confirms it on \
+            your page, under Chat or Needs you; what they write to you is no answer. More memory \
+            or cpu needs evidence: ids from list_worker_settings of a worker that had the value in \
+            force; at most double that value. A declined change needs newer evidence. user_asked \
+            stands for evidence when a user asked you for this change in the chat. A newer proposal \
+            for the setting takes the place of the open one. A worker_proposal_answered event in \
+            your inbox tells you the answer; do not wait for it.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "setting": {"type": "string", "minLength": 1},
+                "value": {"type": "string", "minLength": 1,
+                    "description": "A quantity like 8Gi or 500m, a model or an effort level."},
+                "remove": {"type": "boolean"},
+                "reason": {"type": "string", "minLength": 1,
+                    "description": "Why, for the user; up to 2,000 characters."},
+                "evidence": {"type": "array", "items": {"type": "string"}},
+                "user_asked": {"type": "boolean"},
+            })
+        },
+        required: &["project", "setting", "reason"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "withdraw_worker_proposal",
+        description: "Take back a proposal of yours that the user has not answered (coordinators \
+            only), by the id that propose_worker_setting and list_worker_settings give.",
+        properties: || json!({"proposal": {"type": "string", "minLength": 1}}),
+        required: &["proposal"],
+        read_only: false,
         destructive: false,
         shipped: true,
     },
@@ -1861,6 +1900,8 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         | "list_queue"
         | "get_worker_diagnostics"
         | "list_worker_settings"
+        | "propose_worker_setting"
+        | "withdraw_worker_proposal"
         | "start_task"
         | "reorder_task"
         | "set_task_after"

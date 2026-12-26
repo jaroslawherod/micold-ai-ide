@@ -33,7 +33,7 @@ pub const STUCK_SECS: i64 = 30;
 pub enum EvidenceKind {
     /// A process of the worker, or all of it, was killed for want of memory.
     OutOfMemory,
-    /// The worker's container ended with an error.
+    /// It ended with an error.
     Error,
     /// The cluster evicted it.
     Evicted,

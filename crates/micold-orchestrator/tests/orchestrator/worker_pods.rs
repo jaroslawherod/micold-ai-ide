@@ -69,6 +69,8 @@ mod worker_tuning_diagnostics;
 mod worker_tuning_e2e;
 #[path = "worker_tuning_evidence.rs"]
 mod worker_tuning_evidence;
+#[path = "worker_tuning_proposals.rs"]
+mod worker_tuning_proposals;
 
 const TEMPLATE: &str = "default";
 /// The project that workers work on; the played remotes have it.
@@ -699,7 +701,7 @@ impl Stand {
         .await;
         all.into_iter()
             .filter_map(|(m, _)| Some((m.message.event_type?, m.message.body)))
-            .filter(|(event, _)| event.starts_with("worker_"))
+            .filter(|(event, _)| event.starts_with("worker_") && event != "worker_setting")
             .map(|(event, body)| (event, serde_json::from_str(&body).unwrap()))
             .collect()
     }

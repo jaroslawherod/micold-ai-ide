@@ -385,4 +385,7 @@ async fn worker_tuning_diagnostics_without_worker_pods_say_what_is_known() {
     let listed = listed.await.unwrap();
     assert_eq!(listed["limits"], "unavailable", "{listed}");
     assert_eq!(listed["settings"][0]["value"], "unavailable");
+    let more = json!({"project": project, "setting": "memory", "value": "8Gi", "reason": "r"});
+    let refused = crew.call("propose_worker_setting", more).await.unwrap_err();
+    assert!(refused.starts_with("no_worker_pods"), "{refused}");
 }

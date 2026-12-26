@@ -4,6 +4,7 @@
 
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
+use crate::coordination::worker_tuning::proposal::{Cited, ProposalState};
 use crate::platform::mcp::binding::BindingNotice;
 use crate::workspaces::unsaved::UnsavedWork;
 use schemars::JsonSchema;
@@ -957,6 +958,18 @@ pub enum RequestBody {
         /// One of the question's options.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         option: Option<String>,
+    },
+    /// Answer a coordinator's proposal to change how the workers of a project run (#2996 FR-008,
+    /// FR-010); answered `worker_proposal_answered`. The only answer to one: `answer_question`
+    /// refuses it. Refused `not_found` or `invalid_answer`.
+    AnswerWorkerProposal {
+        /// The proposal's id.
+        proposal: String,
+        /// The user's decision.
+        answer: ProposalAnswer,
+        /// A note to the coordinator, up to 2,000 characters.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
     },
     /// Dismiss an `asker gone` question (#2778 M3, FR-036); answered `question`. Refused
     /// `not_found` or `question_closed`.
@@ -2025,6 +2038,7 @@ impl RequestBody {
             | Self::GetTaskPlan { .. }
             | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
+            | Self::AnswerWorkerProposal { .. }
             | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
@@ -2664,6 +2678,13 @@ pub enum ServerBody {
         /// The question as stored now.
         question: QuestionRow,
     },
+    /// The answer to `answer_worker_proposal` (#2996).
+    WorkerProposalAnswered {
+        /// What came of it.
+        outcome: ProposalOutcome,
+        /// The proposal's question as stored now.
+        question: QuestionRow,
+    },
     /// The answer to `start_coordinator_session`, `remove_coordinator` and
     /// `get_coordinator_runtime` (#2460).
     CoordinatorRuntime {
@@ -3089,6 +3110,89 @@ pub struct QuestionRow {
     /// The answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
+    /// What a coordinator proposes to change, when that is the question (#2996):
+    /// `answer_worker_proposal` answers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<Box<WorkerProposal>>,
+}
+
+/// A user's answer to a proposal (#2996 FR-010).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalAnswer {
+    /// Nothing changes.
+    Decline,
+}
+
+/// What came of a user's answer to a proposal (#2996 FR-016).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum ProposalOutcome {
+    /// It is declined.
+    Declined,
+    /// A user answered it before.
+    AlreadyAnswered {
+        /// Who.
+        by: String,
+        /// How.
+        answer: ProposalState,
+    },
+    /// A newer one took its place, which this answer does not count for.
+    Replaced {
+        /// The newer one's id.
+        by_proposal: String,
+    },
+    /// Its coordinator took it back, was removed, or lost the project.
+    Withdrawn,
+}
+
+/// The workers that a proposed change reaches (#2996 FR-009).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProposalAffects {
+    /// The workers of the project now: each has the new value from its next pod on.
+    pub workers: u32,
+    /// How many of them ran out of memory and are started again for it.
+    pub restarts: u32,
+}
+
+/// A coordinator's proposal to change one setting of a project's workers (#2996 FR-009).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerProposal {
+    /// Its id, which is its question's request id.
+    pub id: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// `memory`, `cpu`, `model` or `effort`.
+    pub setting: String,
+    /// The value in force when it was made; absent for the default of the CLI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_value: Option<String>,
+    /// The new value; absent to go back to the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_value: Option<String>,
+    /// Why, in the coordinator's words: plain text.
+    pub reason: String,
+    /// The measurements it rests on, as they were then.
+    pub evidence: Vec<Cited>,
+    /// No measurement supports it: the coordinator says that a user asked for it.
+    pub user_asked: bool,
+    /// The administrator's largest limit, when the new value is above it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above_limit: Option<String>,
+    /// The new value of the open proposal whose place it took; `default` when that removed one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces_value: Option<String>,
+    /// Whom it reaches; nobody once it is not open.
+    pub affects: ProposalAffects,
+    /// The coordinator that made it.
+    pub coordinator: String,
+    /// How far it is.
+    pub state: ProposalState,
+    /// The user's note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Unix seconds.
+    pub created_at: i64,
 }
 
 /// The most rows one `list_children` answer carries (contracts/client-api.md).

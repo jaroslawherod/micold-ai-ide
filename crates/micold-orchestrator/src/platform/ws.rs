@@ -1363,6 +1363,10 @@ impl Connection {
                     .send_prompt(&daemon, &session, &text, images)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
+                if let Ok(store) = self.coordinator_tokens(id) {
+                    // A coordinator may say that a user asked for something (#2996 FR-014).
+                    let _ = tokio::task::spawn_blocking(move || store.user_wrote(&session)).await;
+                }
                 ServerBody::Ok
             }
             RequestBody::AnswerPermission {
@@ -1962,6 +1966,26 @@ impl Connection {
                 self.messages(id, move |s| {
                     s.answer_as_user(&user, &request_id, text.as_deref(), option.as_deref(), now)
                         .map(|(question, pointer)| (ServerBody::Question { question }, pointer))
+                })
+                .await?
+            }
+            RequestBody::AnswerWorkerProposal {
+                proposal,
+                answer,
+                note,
+            } => {
+                let mut user = self.decider();
+                if user.1.trim().is_empty() {
+                    self.role().as_str().clone_into(&mut user.1);
+                }
+                self.messages(id, move |s| {
+                    let answered = s.answer_proposal(&user, &proposal, answer, note.as_deref());
+                    answered.map(|(outcome, question, pointer)| {
+                        (
+                            ServerBody::WorkerProposalAnswered { outcome, question },
+                            pointer,
+                        )
+                    })
                 })
                 .await?
             }

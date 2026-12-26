@@ -1,4 +1,4 @@
-//! Milestones M3 and M4 of #2996 end to end (T028, T034): a real orchestrator, and the worker's real daemon whose
+//! Milestones M3 to M5 of #2996 end to end (T028, T034, T043): a real orchestrator, and the worker's real daemon whose
 //! sampler reads a cgroup, over their real link.
 
 use micold_core::coordination::worker_tuning::EvidenceKind;
@@ -120,4 +120,73 @@ async fn a_coordinator_reads_what_the_workers_daemon_measured() {
     assert_eq!(project["settings"][0]["source"], "template");
     assert_eq!(project["evidence"][0]["kind"], "out_of_memory");
     assert_eq!(project["evidence"][0]["unit"], *row.unit);
+}
+
+/// T043, FR-007, FR-008, SC-003: the worker's daemon counts a kill, the coordinator proposes more
+/// memory over its own daemon's link, the user declines it over the client's socket: the coordinator
+/// has one answer, and nothing has changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proposal_that_the_user_declines_changes_nothing() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let mut template = template(4);
+    template.roles.worker.memory = serde_json::from_value(json!({"requests": "4Gi"})).unwrap();
+    stand.templates.put(TEMPLATE, template);
+    let (row, _) = stand.briefed(&office).await;
+    let cgroup = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(cgroup.path().join(name), text).unwrap();
+    write("memory.max", "4294967296\n");
+    write("memory.current", "1073741824\n");
+    write("memory.stat", "inactive_file 0\n");
+    write("memory.events", "oom 0\noom_kill 0\n");
+    let state = stand.state_of(row.instance.as_ref().unwrap());
+    let mut sampler = Sampler::new(Box::new(CgroupSource::new(cgroup.path())), state, None);
+    sampler.tick();
+    write("memory.events", "oom 1\noom_kill 1\n");
+    sampler.tick();
+    let settings = async || {
+        let args = json!({ "project": A });
+        let read = stand.call(&office, "list_worker_settings", args).await;
+        read.unwrap()
+    };
+    until("its failure is evidence", async || {
+        settings().await["evidence"][0]["kind"] == "out_of_memory"
+    })
+    .await;
+    let before = settings().await;
+    let instances = || {
+        let all = stand.listener.instances.all().into_iter();
+        all.map(|(name, view)| format!("{name} {:?}", view.spec))
+            .collect::<Vec<_>>()
+    };
+    let pods = (instances(), stand.workers().await.len());
+
+    let propose = json!({"project": A, "setting": "memory", "value": "8Gi",
+        "reason": "its tests were killed", "evidence": [before["evidence"][0]["id"]]});
+    let made = stand.call(&office, "propose_worker_setting", propose).await;
+    let id = made.unwrap()["proposal"].clone();
+    let mut ws = stand.api.client().await;
+    let answer = json!({"id": 1, "type": "answer_worker_proposal", "proposal": id,
+        "answer": "decline", "note": "split the tests"});
+    let answered = ws.ask(answer).await;
+    assert_eq!(
+        answered["outcome"],
+        json!({"outcome": "declined"}),
+        "{answered}"
+    );
+
+    let inbox = stand.call(&office, "read_inbox", json!({})).await.unwrap();
+    let events = inbox["events"].as_array().unwrap().iter();
+    let its: Vec<&Value> = events
+        .filter(|event| event["type"] == "worker_proposal_answered")
+        .collect();
+    assert_eq!(its.len(), 1, "{inbox}");
+    let body = its[0]["body"].as_str().unwrap();
+    assert!(
+        body.contains("declined") && body.contains("split the tests"),
+        "{body}"
+    );
+    assert_eq!(settings().await["settings"], before["settings"]);
+    assert_eq!(settings().await["proposals"], json!([]));
+    assert_eq!((instances(), stand.workers().await.len()), pods);
+    assert_eq!(stand.listener.settings.names(), Vec::<String>::new());
 }

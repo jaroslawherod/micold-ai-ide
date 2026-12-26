@@ -933,6 +933,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
+        | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::DismissQuestion { .. }
         | RequestBody::UpdateProject { .. }
         | RequestBody::DeleteProject { .. }

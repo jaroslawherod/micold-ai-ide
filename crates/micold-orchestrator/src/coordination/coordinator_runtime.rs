@@ -502,6 +502,7 @@ pub async fn remove(
             units: &*tokens.units,
             now: tokens.now(),
         };
+        tokens.withdraw_lost(&coordinator, |_| false);
         if let Err(error) = super::messages::close_coordinator(&env, &coordinator) {
             tracing::warn!(error = %error.message, "coordinator removal: messages not closed");
         }

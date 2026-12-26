@@ -1284,6 +1284,21 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The user's decision.
+       */
+      answer: ProposalAnswer;
+      /**
+       * A note to the coordinator, up to 2,000 characters.
+       */
+      note?: string | null;
+      /**
+       * The proposal's id.
+       */
+      proposal: string;
+      type: "answer_worker_proposal";
+    }
+  | {
+      /**
        * The question's request id.
        */
       request_id: string;
@@ -1757,6 +1772,10 @@ export type QuestionStatus = "pending" | "answered" | "asker_gone" | "dismissed"
  * What a user decides about an item in REVIEW/SHIP (#2814 FR-041).
  */
 export type TaskDecision = "approve" | "request_changes" | "reject_close" | "reject_todo";
+/**
+ * A user's answer to a proposal (#2996 FR-010).
+ */
+export type ProposalAnswer = "decline";
 /**
  * Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
  */
@@ -2540,6 +2559,17 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * What came of it.
+       */
+      outcome: ProposalOutcome;
+      /**
+       * The proposal's question as stored now.
+       */
+      question: QuestionRow;
+      type: "worker_proposal_answered";
+    }
+  | {
+      /**
        * The coordinator's runtime.
        */
       runtime: CoordinatorRuntimeView;
@@ -2869,6 +2899,24 @@ export type PrReview = "none" | "approved" | "changes_requested";
  * A pull request's state (FR-071).
  */
 export type PrState = "open" | "merged" | "closed";
+/**
+ * What a record is evidence of.
+ */
+export type EvidenceKind =
+  | "out_of_memory"
+  | "error"
+  | "evicted"
+  | "no_room"
+  | "script_failed"
+  | "could_not_start"
+  | "unknown"
+  | "memory_use"
+  | "cpu_use";
+/**
+ * How far a proposal is. Only an open one takes an answer, a withdrawal or a replacement; all but
+ * `Open` and `Applying` are final.
+ */
+export type ProposalState = "open" | "applying" | "confirmed" | "declined" | "withdrawn" | "outdated" | "replaced";
 /**
  * Why an item is BLOCKED (FR-036). A mark, never a phase: the item keeps its phase and its slot.
  */
@@ -3346,6 +3394,34 @@ export type StartupRunOutcome = "ok" | "skipped" | "warned" | "failed";
  * See [`StartupRunReason::kind`].
  */
 export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "file_missing";
+/**
+ * What came of a user's answer to a proposal (#2996 FR-016).
+ */
+export type ProposalOutcome =
+  | {
+      outcome: "declined";
+    }
+  | {
+      /**
+       * How.
+       */
+      answer: ProposalState;
+      /**
+       * Who.
+       */
+      by: string;
+      outcome: "already_answered";
+    }
+  | {
+      /**
+       * The newer one's id.
+       */
+      by_proposal: string;
+      outcome: "replaced";
+    }
+  | {
+      outcome: "withdrawn";
+    };
 /**
  * Where a project's setup run is (#2061 M6a2).
  */
@@ -5115,6 +5191,11 @@ export interface QuestionRow {
    */
   options: string[];
   /**
+   * What a coordinator proposes to change, when that is the question (#2996):
+   * `answer_worker_proposal` answers it.
+   */
+  proposal?: WorkerProposal | null;
+  /**
    * The question's request id.
    */
   request_id: string;
@@ -5143,6 +5224,125 @@ export interface Answerer {
    * The user's name; absent for the coordinator.
    */
   name?: string | null;
+}
+/**
+ * A coordinator's proposal to change one setting of a project's workers (#2996 FR-009).
+ */
+export interface WorkerProposal {
+  /**
+   * The administrator's largest limit, when the new value is above it.
+   */
+  above_limit?: string | null;
+  /**
+   * Whom it reaches; nobody once it is not open.
+   */
+  affects: ProposalAffects;
+  /**
+   * The coordinator that made it.
+   */
+  coordinator: string;
+  /**
+   * Unix seconds.
+   */
+  created_at: number;
+  /**
+   * The measurements it rests on, as they were then.
+   */
+  evidence: Cited[];
+  /**
+   * Its id, which is its question's request id.
+   */
+  id: string;
+  /**
+   * The new value; absent to go back to the default.
+   */
+  new_value?: string | null;
+  /**
+   * The user's note.
+   */
+  note?: string | null;
+  /**
+   * The value in force when it was made; absent for the default of the CLI.
+   */
+  old_value?: string | null;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Why, in the coordinator's words: plain text.
+   */
+  reason: string;
+  /**
+   * The new value of the open proposal whose place it took; `default` when that removed one.
+   */
+  replaces_value?: string | null;
+  /**
+   * `memory`, `cpu`, `model` or `effort`.
+   */
+  setting: string;
+  /**
+   * How far it is.
+   */
+  state: ProposalState;
+  /**
+   * No measurement supports it: the coordinator says that a user asked for it.
+   */
+  user_asked: boolean;
+}
+/**
+ * The workers that a proposed change reaches (#2996 FR-009).
+ */
+export interface ProposalAffects {
+  /**
+   * How many of them ran out of memory and are started again for it.
+   */
+  restarts: number;
+  /**
+   * The workers of the project now: each has the new value from its next pod on.
+   */
+  workers: number;
+}
+/**
+ * A record of evidence as a proposal keeps it: a copy, which outlives the record.
+ */
+export interface Cited {
+  /**
+   * How often it was seen.
+   */
+  count: number;
+  /**
+   * The exit code, when there is one.
+   */
+  exit_code?: number | null;
+  /**
+   * When it was seen first, in Unix seconds.
+   */
+  first_at: number;
+  /**
+   * The record's id.
+   */
+  id: string;
+  /**
+   * What it is evidence of.
+   */
+  kind: EvidenceKind;
+  /**
+   * When it was seen last, in Unix seconds.
+   */
+  last_at: number;
+  /**
+   * What was measured last.
+   */
+  measured: string;
+  /**
+   * The queue task of the worker, when there was one.
+   */
+  task?: string | null;
+  /**
+   * The limit that the worker had; empty when nobody said.
+   */
+  value_in_force: string;
 }
 /**
  * A coordinator's task as the client sees it (#2778 M5, FR-064; #2814): an item of its project's

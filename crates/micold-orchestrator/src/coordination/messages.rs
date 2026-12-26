@@ -36,6 +36,10 @@ pub const MESSAGE_TOOLS: &[&str] = &[
 /// (#2814 FR-035): only the user answers it.
 pub const BOUNCE_QUESTION: &str = "bounce_limit";
 
+/// The `event_type` of a coordinator's proposal to change how the workers of a project run (#2996
+/// FR-008): only the user answers it, and only by `answer_worker_proposal`.
+pub const WORKER_SETTING: &str = "worker_setting";
+
 /// The answer the user picks when the worker goes on; free text is an answer too (BUG-2936).
 pub const BOUNCE_GO_ON: &str = "Go on";
 
@@ -48,7 +52,12 @@ pub const USER_ANSWERS_AT: &str =
 
 /// Whether only the user answers `question`.
 fn user_only(question: &NewMessage) -> bool {
-    question.event_type.as_deref() == Some(BOUNCE_QUESTION)
+    question.event_type.as_deref() == Some(BOUNCE_QUESTION) || is_proposal(question)
+}
+
+/// Whether `question` is a proposal to change a worker setting.
+fn is_proposal(question: &NewMessage) -> bool {
+    question.event_type.as_deref() == Some(WORKER_SETTING)
 }
 
 /// Who calls.
@@ -1416,12 +1425,14 @@ pub fn serve(
             };
             let (question, _) = find_question(env, id, request_id)?;
             if user_only(&question.message) {
+                let what = if is_proposal(&question.message) {
+                    "whether your proposal is confirmed"
+                } else {
+                    "whether a worker goes on after its checks failed this often"
+                };
                 return Err(refusal(
                     "user_only",
-                    format!(
-                        "whether a worker goes on after its checks failed this often is the \
-                         user's question: {USER_ANSWERS_AT}"
-                    ),
+                    format!("{what} is the user's question: {USER_ANSWERS_AT}"),
                 ));
             }
             let pointer = answer(
@@ -1512,6 +1523,8 @@ pub fn question_row(
             },
         }),
         answer: answer_text(all, &question.id),
+        // `with_proposals` adds it.
+        proposal: None,
     }
 }
 
@@ -1739,6 +1752,12 @@ pub fn user_answer(
         _ => return Err(invalid()),
     };
     let coordinator = locate_question(env, coordinators, request_id)?;
+    if is_proposal(&find_question(env, &coordinator, request_id)?.0.message) {
+        return Err(refusal(
+            "use_the_proposal",
+            "a proposal is confirmed or declined with its own buttons; nothing was answered",
+        ));
+    }
     let pointer = answer(
         env,
         &coordinator,
@@ -1818,7 +1837,9 @@ impl crate::trackers::tokens::TokenService {
             }
             ids = vec![only.to_owned()];
         }
-        question_rows(&self.message_env(0), &ids, status)
+        let mut rows = question_rows(&self.message_env(0), &ids, status)?;
+        self.with_proposals(&mut rows)?;
+        Ok(rows)
     }
 
     /// The sessions of `running` units the exit watch found lost on its last look (#2823).

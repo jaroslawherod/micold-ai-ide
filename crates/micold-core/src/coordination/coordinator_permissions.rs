@@ -38,7 +38,7 @@ const READ_TOOLS: [&str; 16] = [
 /// Micold tools that queue or message, which the coordinator does all day. The two that write to
 /// GitHub issues ask the user themselves, once per session and repository (#2816): a rule that asked
 /// on every call would undo that.
-const QUEUE_TOOLS: [&str; 14] = [
+const QUEUE_TOOLS: [&str; 16] = [
     "create_issue",
     "comment_on_issue",
     "enqueue_task",
@@ -53,6 +53,8 @@ const QUEUE_TOOLS: [&str; 14] = [
     "clear_task_first",
     "record_plan",
     "watch_pr",
+    "propose_worker_setting",
+    "withdraw_worker_proposal",
 ];
 
 /// Micold tools that stop or remove work: the user is asked every time.

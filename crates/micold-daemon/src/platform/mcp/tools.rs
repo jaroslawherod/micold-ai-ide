@@ -364,6 +364,8 @@ const MESSAGE_TOOLS: &[&str] = &[
     "list_queue",
     "get_worker_diagnostics",
     "list_worker_settings",
+    "propose_worker_setting",
+    "withdraw_worker_proposal",
     "start_task",
     "reorder_task",
     "set_task_after",

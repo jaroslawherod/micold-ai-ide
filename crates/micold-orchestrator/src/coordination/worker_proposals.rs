@@ -1,0 +1,620 @@
+//! What a coordinator proposes to change of its workers (#2996, FR-006 to FR-016, FR-033): the tools
+//! `propose_worker_setting` and `withdraw_worker_proposal`, the user's answer, and what the client
+//! sees of a proposal beside its question. Nothing here writes to the cluster.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use micold_core::access::audit::NewAuditEntry;
+use micold_core::coordination::message::{MessageKind, NewMessage, StoredMessage, RUNTIME_SENDER};
+use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
+use micold_core::coordination::worker_settings_view::{Setting, CLI_DEFAULT};
+use micold_core::coordination::worker_tuning::proposal::{
+    judge, setting_of, Ask, Draft, Judged, Known, Proposal, ProposalState, Refused, MAX_NOTE_CHARS,
+};
+use micold_core::coordination::worker_tuning::EvidenceKind;
+use micold_core::fleet::kube_settings::Quantity;
+use micold_core::fleet::store::StoreError;
+use micold_core::platform::client_api::messages::{
+    ProposalAffects, ProposalAnswer, ProposalOutcome, QuestionRow, WorkerProposal,
+};
+use micold_core::platform::protocol::messages::CoordinatorCallError;
+use serde_json::{json, Value};
+
+use super::coordinator_calls::{
+    args_of, authorize, deliver_or_park, display_name, internal, row_of, text_arg, CallRefusal,
+    CallerRole, ProjectKey,
+};
+use super::messages::{Pointer, WORKER_SETTING};
+use super::worker_diagnostics::{blocking, Cluster};
+use super::worker_proposals_store::{standing, End, With};
+use crate::fleet::directory::LinkDirectory;
+use crate::trackers::tokens::TokenService;
+use crate::workspaces::projects_store::ProjectRow;
+
+/// The tools that this file serves.
+pub(super) const TOOLS: &[&str] = &["propose_worker_setting", "withdraw_worker_proposal"];
+
+/// The event that tells a coordinator what became of its proposal (FR-015).
+pub const ANSWERED_EVENT: &str = "worker_proposal_answered";
+
+/// The options of the question; `answer_worker_proposal` takes the answer, not these.
+const OPTIONS: [&str; 2] = ["Confirm", "Decline"];
+
+/// How long a proposal waits for a confirmation of the one before it that is being stored.
+const SETTLE_LIMIT: Duration = Duration::from_secs(10);
+/// How often it looks meanwhile.
+const SETTLE_LOOK: Duration = Duration::from_millis(250);
+
+fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
+    CoordinatorCallError::new(code, message)
+}
+
+fn refused(refused: Refused) -> CoordinatorCallError {
+    refusal(refused.code, refused.message)
+}
+
+/// Serve `tool`, one of [`TOOLS`], for `caller` in `session`; `rows` are the registry's projects.
+pub(super) async fn answer(
+    tokens: Arc<TokenService>,
+    directory: Arc<dyn LinkDirectory>,
+    caller: CallerRole,
+    session: String,
+    rows: Vec<ProjectRow>,
+    tool: &str,
+    args: &str,
+) -> Result<String, CoordinatorCallError> {
+    let CallerRole::Coordinator(id) = &caller else {
+        return Err(CallRefusal::Role("worker_queue").into());
+    };
+    let args = args_of(args)?;
+    if tool == "withdraw_worker_proposal" {
+        let proposal = text_arg(&args, "proposal")?.to_owned();
+        let coordinator = id.as_str().to_owned();
+        let withdraw = move |tokens: &TokenService| tokens.withdraw(&coordinator, &proposal);
+        return Ok(blocking(&tokens, withdraw).await?.to_string());
+    }
+    let asked = Asked::read(caller, session, &rows, &args)?;
+    let (answer, told) = asked.propose(&tokens).await?;
+    let handle = tokio::runtime::Handle::current();
+    blocking(&tokens.clone(), move |store| {
+        store.messages_changed();
+        let pointers = store.pointers_to(&told)?;
+        deliver_or_park(&tokens, &*directory, &handle, &pointers);
+        Ok(answer.to_string())
+    })
+    .await
+}
+
+/// A call of `propose_worker_setting`.
+#[derive(Clone)]
+struct Asked {
+    caller: CallerRole,
+    session: String,
+    project: ProjectKey,
+    setting: String,
+    value: Option<String>,
+    reason: String,
+    evidence: Vec<String>,
+    user_asked: bool,
+}
+
+/// What one look at the open proposals of a setting came to.
+enum Look {
+    /// It is answered, with the messages that were stored.
+    Done(Value, Vec<StoredMessage>),
+    /// Another call or a confirmation was faster, or one is under way.
+    Again,
+}
+
+impl Asked {
+    fn read(
+        caller: CallerRole,
+        session: String,
+        rows: &[ProjectRow],
+        args: &Value,
+    ) -> Result<Self, CoordinatorCallError> {
+        let invalid = |message: &str| refusal("invalid_argument", message);
+        let named = text_arg(args, "project")?;
+        let project = row_of(rows, named).map_or_else(
+            || ProjectKey {
+                identity: named.to_owned(),
+                name: named.to_owned(),
+            },
+            |row| ProjectKey {
+                identity: row.identity.clone(),
+                name: display_name(&row.identity, &row.name),
+            },
+        );
+        let flag = |name: &str| args.get(name).and_then(Value::as_bool).unwrap_or(false);
+        let value = args.get("value").and_then(Value::as_str);
+        if value.is_some() == flag("remove") {
+            return Err(invalid("give either value or remove: true"));
+        }
+        let evidence = args.get("evidence").cloned().unwrap_or_else(|| json!([]));
+        Ok(Self {
+            caller,
+            session,
+            project,
+            setting: text_arg(args, "setting")?.trim().to_owned(),
+            value: value.map(str::to_owned),
+            reason: text_arg(args, "reason")?.trim().to_owned(),
+            evidence: serde_json::from_value(evidence)
+                .map_err(|_| invalid("evidence must be a list of record ids"))?,
+            user_asked: flag("user_asked"),
+        })
+    }
+
+    /// Judge it by what the store and the cluster say now, and store it. What another call changed
+    /// meanwhile is judged again, for [`SETTLE_LIMIT`] at most.
+    async fn propose(
+        &self,
+        tokens: &Arc<TokenService>,
+    ) -> Result<(Value, Vec<StoredMessage>), CoordinatorCallError> {
+        let asked = self.clone();
+        let setting = blocking(tokens, move |tokens| {
+            let store = &*tokens.coordinators;
+            authorize(
+                store,
+                &asked.caller,
+                "propose_worker_setting",
+                &asked.project,
+            )?;
+            if tokens.worker_service().is_none() {
+                let message = "the workers of this installation have no pods of their own";
+                return Err(refusal("no_worker_pods", message));
+            }
+            setting_of(&asked.setting).map_err(refused)
+        })
+        .await?;
+        let until = tokio::time::Instant::now() + SETTLE_LIMIT;
+        loop {
+            let cluster = match tokens.worker_service() {
+                Some(pods) => Cluster::read(pods, tokens, &self.project.identity).await,
+                None => Cluster::NOTHING,
+            };
+            let asked = self.clone();
+            let look = blocking(tokens, move |tokens| asked.look(tokens, setting, &cluster));
+            if let Look::Done(answer, told) = look.await? {
+                return Ok((answer, told));
+            }
+            if tokio::time::Instant::now() >= until {
+                let message = "a confirmation is being stored, try again";
+                return Err(refusal("busy", message));
+            }
+            tokio::time::sleep(SETTLE_LOOK).await;
+        }
+    }
+
+    fn look(
+        &self,
+        tokens: &TokenService,
+        setting: Setting,
+        cluster: &Cluster,
+    ) -> Result<Look, CoordinatorCallError> {
+        let store = &*tokens.coordinators;
+        let tool = "propose_worker_setting";
+        let record = authorize(store, &self.caller, tool, &self.project)?;
+        let coordinator = record.id.as_str();
+        let (project, proposals) = (&self.project.identity, &tokens.worker_proposals);
+        let all = proposals.of_project(project).map_err(internal)?;
+        let (open, declines) = standing(&all, setting);
+        if open.is_some_and(|open| open.state == ProposalState::Applying) {
+            return Ok(Look::Again);
+        }
+        let (Some(template), Some(values)) = (&cluster.template, &cluster.values) else {
+            return Err(refusal(
+                "busy",
+                "the template or the values of the workers could not be read, try again",
+            ));
+        };
+        let now = tokens.now();
+        let evidence = tokens.worker_evidence.of_project(project, now);
+        let evidence = evidence.map_err(internal)?;
+        let on_request = all
+            .iter()
+            .filter(|p| p.setting == setting && p.coordinator == coordinator && p.draft.user_asked);
+        let ask = Ask {
+            setting,
+            value: self.value.as_deref(),
+            reason: &self.reason,
+            evidence: &self.evidence,
+            user_asked: self.user_asked,
+        };
+        let known = Known {
+            coordinator,
+            spec: values.as_ref(),
+            template,
+            evidence: &evidence,
+            open,
+            declines: &declines,
+            last_prompt: proposals.last_user_prompt(coordinator).map_err(internal)?,
+            last_on_request: on_request.map(|p| p.created_at).max(),
+        };
+        let draft = match judge(&ask, &known).map_err(refused)? {
+            Judged::Same(id) => {
+                let same = json!({"proposal": id, "state": "open", "already_open": true});
+                return Ok(Look::Done(same, Vec::new()));
+            }
+            Judged::New(draft) => draft,
+        };
+        let new = Proposal {
+            id: uuid::Uuid::new_v4().to_string(),
+            project: project.clone(),
+            setting,
+            coordinator: coordinator.to_owned(),
+            reason: self.reason.clone(),
+            draft,
+            replaces: open.map(|open| open.id.clone()),
+            state: ProposalState::Open,
+            answered_by: None,
+            answered_at: None,
+            note: None,
+            created_at: now,
+        };
+        let actor = actor_of(coordinator);
+        let mut with = With {
+            tell: Vec::new(),
+            audits: vec![audit(now, &actor, "proposed", &new)?],
+            mask: tokens.files.mask(),
+        };
+        if let Some(open) = open {
+            with.audits.push(audit(now, &actor, "replaced", open)?);
+            if open.coordinator != coordinator {
+                let by = json!({"outcome": "replaced", "by_proposal": new.id});
+                with.tell.push(told(open, &self.project.name, by));
+            }
+        }
+        let question = self.question(&new);
+        let Some(told) = proposals
+            .propose(&new, &question, &with)
+            .map_err(internal)?
+        else {
+            return Ok(Look::Again);
+        };
+        let mut answer = json!({"proposal": new.id, "state": "open"});
+        if let Some(limit) = &new.draft.above_limit {
+            answer["above_limit"] = json!(limit);
+        }
+        if let Some(old) = &new.replaces {
+            answer["replaced"] = json!(old);
+        }
+        Ok(Look::Done(answer, told))
+    }
+
+    fn question(&self, new: &Proposal) -> NewMessage {
+        let Draft {
+            old_value,
+            new_value,
+            ..
+        } = &new.draft;
+        let value = |value: &Option<String>| value.clone().unwrap_or_else(|| CLI_DEFAULT.into());
+        let subject = format!(
+            "Change {} of the workers of {} from {} to {}?",
+            new.setting.as_str(),
+            self.project.name,
+            value(old_value),
+            value(new_value),
+        );
+        let options = OPTIONS.map(str::to_owned).to_vec();
+        NewMessage {
+            kind: MessageKind::Question,
+            from_session: self.session.clone(),
+            options,
+            ..super::messages::event(
+                &new.coordinator,
+                None,
+                None,
+                &new.id,
+                WORKER_SETTING,
+                &subject,
+                &new.reason,
+            )
+        }
+    }
+}
+
+fn actor_of(coordinator: &str) -> String {
+    format!("coordinator:{coordinator}")
+}
+
+/// That `proposal` was `what`, without its values (FR-033).
+fn audit(
+    now: i64,
+    actor: &str,
+    what: &str,
+    proposal: &Proposal,
+) -> Result<NewAuditEntry, CoordinatorCallError> {
+    let above = proposal.draft.above_limit.is_some();
+    let detail = format!(
+        "setting={} proposal={} coordinator={} above_limit={above}",
+        proposal.setting.as_str(),
+        proposal.id,
+        proposal.coordinator,
+    );
+    let at = u64::try_from(now).unwrap_or(0);
+    let action = format!("worker_setting.{what}");
+    NewAuditEntry::new(at, actor, &action, &proposal.project, &detail).map_err(internal)
+}
+
+/// The message to the coordinator of `proposal`, which has the outcome `said`.
+fn told(proposal: &Proposal, project: &str, said: Value) -> NewMessage {
+    let mut body = json!({
+        "proposal": proposal.id,
+        "project": project,
+        "setting": proposal.setting.as_str(),
+        "value": proposal.draft.new_value,
+    });
+    let outcome = said["outcome"].as_str().unwrap_or_default().to_owned();
+    if let (Some(body), Value::Object(said)) = (body.as_object_mut(), said) {
+        body.extend(said);
+    }
+    let subject = format!(
+        "your proposal for {} is {outcome}",
+        proposal.setting.as_str()
+    );
+    let message = super::messages::event(
+        &proposal.coordinator,
+        None,
+        None,
+        &format!("{ANSWERED_EVENT}:{}", proposal.id),
+        ANSWERED_EVENT,
+        &subject,
+        &body.to_string(),
+    );
+    debug_assert_eq!(message.from_session, RUNTIME_SENDER);
+    message
+}
+
+impl TokenService {
+    fn pointers_to(&self, told: &[StoredMessage]) -> Result<Vec<Pointer>, CoordinatorCallError> {
+        let env = self.queue_env();
+        super::messages::pointers_of(&env.message_env(), told)
+    }
+
+    /// Take back the open proposal `id` of `coordinator` (FR-011). **Blocking.**
+    fn withdraw(&self, coordinator: &str, id: &str) -> Result<Value, CoordinatorCallError> {
+        let found = self.worker_proposals.get(id).map_err(internal)?;
+        let own = found.filter(|proposal| proposal.coordinator == coordinator);
+        let own = own.ok_or(CallRefusal::NotFound)?;
+        if !self.end_withdrawn(&own, &actor_of(coordinator))? {
+            let now = self.worker_proposals.get(id).map_err(internal)?;
+            let state = now.map_or(own.state, |now| now.state);
+            let message = format!("the proposal is {}, not open", state.as_str());
+            return Err(refusal("question_closed", message));
+        }
+        self.messages_changed();
+        Ok(json!({"state": ProposalState::Withdrawn}))
+    }
+
+    fn end_withdrawn(&self, own: &Proposal, actor: &str) -> Result<bool, CoordinatorCallError> {
+        let now = self.now();
+        let with = With {
+            tell: Vec::new(),
+            audits: vec![audit(now, actor, "withdrawn", own)?],
+            mask: self.files.mask(),
+        };
+        let ended = self
+            .worker_proposals
+            .end(&own.id, &End::Withdrawn, &with, now);
+        Ok(ended.map_err(internal)?.is_some())
+    }
+
+    /// Withdraw what `coordinator` has open for projects that it no longer `selects`: it lost
+    /// them, or was removed. A failure is logged. **Blocking.**
+    pub(crate) fn withdraw_lost(&self, coordinator: &str, selects: impl Fn(&str) -> bool) {
+        let done = || -> Result<bool, CoordinatorCallError> {
+            let mut any = false;
+            for own in self
+                .worker_proposals
+                .of_coordinator(coordinator)
+                .map_err(internal)?
+            {
+                if own.state == ProposalState::Open && !selects(&own.project) {
+                    any |= self.end_withdrawn(&own, RUNTIME_SENDER)?;
+                }
+            }
+            Ok(any)
+        };
+        match done() {
+            Ok(true) => self.messages_changed(),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(coordinator, error = %error.message, "its proposals were not withdrawn");
+            }
+        }
+    }
+
+    /// A user's prompt went to `session`: known to its coordinator, when it is one's (FR-014). A
+    /// failure is logged. **Blocking.**
+    pub fn user_wrote(&self, session: &str) {
+        let CallerRole::Coordinator(id) = super::coordinator_calls::role_of(self, session) else {
+            return;
+        };
+        if let Err(error) = self.worker_proposals.user_wrote(id.as_str(), self.now()) {
+            tracing::warn!(%error, "the time of a user's prompt was not stored");
+        }
+    }
+
+    /// The user `by`, an id and a name, answers proposal `id` (FR-008, FR-016): what came of it, its question as stored
+    /// now, and the pointer due to its coordinator; wakes the feed. The first answer wins.
+    /// **Blocking.**
+    pub fn answer_proposal(
+        &self,
+        (user, name): &(String, String),
+        id: &str,
+        answer: ProposalAnswer,
+        note: Option<&str>,
+    ) -> Result<(ProposalOutcome, QuestionRow, Option<Pointer>), CoordinatorCallError> {
+        let ProposalAnswer::Decline = answer;
+        let note = note.map(str::trim).filter(|note| !note.is_empty());
+        if note.is_some_and(|note| note.chars().count() > MAX_NOTE_CHARS) {
+            let message = format!("the note has at most {MAX_NOTE_CHARS} characters");
+            return Err(refusal("invalid_answer", message));
+        }
+        let find = || -> Result<Proposal, CoordinatorCallError> {
+            let found = self.worker_proposals.get(id).map_err(internal)?;
+            found.ok_or_else(|| refusal("not_found", "no such proposal"))
+        };
+        let asked = find()?;
+        let now = self.now();
+        let mut said = json!({"outcome": "declined"});
+        if let Some(note) = note {
+            said["note"] = json!(note);
+        }
+        let project = micold_core::workspaces::repository::identity_label(&asked.project);
+        let with = With {
+            tell: vec![told(&asked, &project, said)],
+            audits: vec![audit(now, user, "declined", &asked)?],
+            mask: self.files.mask(),
+        };
+        let end = End::Declined {
+            by: name.clone(),
+            note: note.map(str::to_owned),
+        };
+        let ended = self.worker_proposals.end(id, &end, &with, now);
+        let (outcome, pointer) = match ended.map_err(internal)? {
+            Some(told) => (ProposalOutcome::Declined, self.pointers_to(&told)?.pop()),
+            None => (self.outcome_of(&find()?)?, None),
+        };
+        self.messages_changed();
+        let mut rows = self.question_views(Some(&asked.coordinator), None)?;
+        rows.retain(|row| row.request_id == id);
+        let question = rows
+            .pop()
+            .ok_or_else(|| refusal("not_found", "no such question"))?;
+        Ok((outcome, question, pointer))
+    }
+
+    /// What a late answer to `proposal`, which is not open, is told.
+    fn outcome_of(&self, proposal: &Proposal) -> Result<ProposalOutcome, CoordinatorCallError> {
+        let successor = || self.worker_proposals.successor(&proposal.id);
+        Ok(match proposal.state {
+            ProposalState::Withdrawn => ProposalOutcome::Withdrawn,
+            ProposalState::Replaced => ProposalOutcome::Replaced {
+                by_proposal: successor().map_err(internal)?.unwrap_or_default(),
+            },
+            answer => ProposalOutcome::AlreadyAnswered {
+                by: proposal.answered_by.clone().unwrap_or_default(),
+                answer,
+            },
+        })
+    }
+
+    /// Give the questions among `rows` that are proposals what they propose. **Blocking.**
+    pub(super) fn with_proposals(
+        &self,
+        rows: &mut [QuestionRow],
+    ) -> Result<(), CoordinatorCallError> {
+        let mut workers = None;
+        let mut known: BTreeMap<String, Proposal> = BTreeMap::new();
+        let mut read = BTreeSet::new();
+        for row in rows.iter_mut().filter(|row| row.user_only) {
+            if read.insert(row.coordinator.clone()) {
+                let of_it = self.worker_proposals.of_coordinator(&row.coordinator);
+                known.extend(
+                    of_it
+                        .map_err(internal)?
+                        .into_iter()
+                        .map(|p| (p.id.clone(), p)),
+                );
+            }
+            // Another question that only a user answers, or one that went with its project.
+            let Some(proposal) = known.remove(&row.request_id) else {
+                continue;
+            };
+            let mut affects = ProposalAffects::default();
+            if proposal.state == ProposalState::Open {
+                if workers.is_none() {
+                    workers = Some(self.worker_pods.list().map_err(internal)?);
+                }
+                let workers = workers.as_deref().unwrap_or_default();
+                affects = self.affected(&proposal, workers).map_err(internal)?;
+            }
+            let replaced = match &proposal.replaces {
+                Some(id) => self.worker_proposals.get(id).map_err(internal)?,
+                None => None,
+            };
+            if proposal.state == ProposalState::Declined {
+                row.answer = Some(OPTIONS[1].to_owned());
+            }
+            row.proposal = Some(Box::new(view(proposal, affects, replaced)));
+        }
+        Ok(())
+    }
+
+    /// The workers of `all` that `proposal` reaches.
+    fn affected(
+        &self,
+        proposal: &Proposal,
+        all: &[WorkerRecord],
+    ) -> Result<ProposalAffects, StoreError> {
+        let bytes = |value: &Option<String>| Some(Quantity::parse_k8s(value.as_deref()?)?.0);
+        let new = match proposal.setting {
+            Setting::Memory => bytes(&proposal.draft.new_value),
+            _ => None,
+        };
+        let mut affects = ProposalAffects::default();
+        for row in all {
+            let there = row.over.is_none() && row.state != WorkerState::Releasing;
+            if row.project != proposal.project || !there {
+                continue;
+            }
+            affects.workers += 1;
+            let Some(new) = new else { continue };
+            let failure = self.worker_evidence.health(&row.unit)?;
+            let failure = failure.and_then(|health| health.failure);
+            let killed = failure.filter(|failure| failure.kind == EvidenceKind::OutOfMemory);
+            if killed.is_some_and(|killed| bytes(&killed.limit).is_some_and(|had| had < new)) {
+                affects.restarts += 1;
+            }
+        }
+        Ok(affects)
+    }
+}
+
+fn view(
+    proposal: Proposal,
+    affects: ProposalAffects,
+    replaced: Option<Proposal>,
+) -> WorkerProposal {
+    let draft = proposal.draft;
+    let replaced = replaced.map(|old| old.draft.new_value);
+    WorkerProposal {
+        id: proposal.id,
+        project: proposal.project,
+        setting: proposal.setting.as_str().to_owned(),
+        old_value: draft.old_value,
+        new_value: draft.new_value,
+        reason: proposal.reason,
+        evidence: draft.evidence,
+        user_asked: draft.user_asked,
+        above_limit: draft.above_limit,
+        replaces_value: replaced.map(|value| value.unwrap_or_else(|| CLI_DEFAULT.to_owned())),
+        affects,
+        coordinator: proposal.coordinator,
+        state: proposal.state,
+        note: proposal.note,
+        created_at: proposal.created_at,
+    }
+}
+
+/// The open proposals among `all` of a project, for its coordinators: `coordinator` reads which are
+/// its own.
+pub(super) fn listed(all: &[Proposal], coordinator: &str) -> Vec<Value> {
+    let open = |p: &&Proposal| matches!(p.state, ProposalState::Open | ProposalState::Applying);
+    let one = |p: &Proposal| {
+        json!({
+            "proposal": p.id,
+            "setting": p.setting.as_str(),
+            "old_value": p.draft.old_value,
+            "new_value": p.draft.new_value,
+            "above_limit": p.draft.above_limit,
+            "reason": p.reason,
+            "own": p.coordinator == coordinator,
+            "created_at": p.created_at,
+        })
+    };
+    all.iter().filter(open).map(one).collect()
+}

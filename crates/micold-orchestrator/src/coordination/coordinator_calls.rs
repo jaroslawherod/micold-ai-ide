@@ -664,6 +664,11 @@ pub async fn answer(
         );
         return served.await;
     }
+    if super::worker_proposals::TOOLS.contains(&tool.as_str()) {
+        let served =
+            super::worker_proposals::answer(tokens, directory, caller, session, rows, &tool, &args);
+        return served.await;
+    }
     if tool == "delete_worktree" {
         if let (CallerRole::Coordinator(id), Some(pods)) = (&caller, tokens.worker_service()) {
             let id = id.as_str();

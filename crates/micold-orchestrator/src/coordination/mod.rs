@@ -41,5 +41,6 @@ pub mod worker_evidence_store;
 pub mod worker_loss;
 pub mod worker_pods;
 pub mod worker_pods_store;
+mod worker_proposals;
 pub mod worker_proposals_store;
 mod worker_state;

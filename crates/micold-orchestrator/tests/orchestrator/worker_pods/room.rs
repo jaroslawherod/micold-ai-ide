@@ -309,7 +309,7 @@ impl Stand {
     }
 
     /// Another coordinator that runs in its own pod.
-    async fn second_office(&self) -> Office {
+    pub(super) async fn second_office(&self) -> Office {
         let mut ws = self.api.client().await;
         let id = create(&mut ws, 1, "second", &[A]).await;
         runtime_when(&mut ws, &id, |v| v["state"] == "running").await;

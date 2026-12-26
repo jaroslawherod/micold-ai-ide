@@ -252,6 +252,13 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   {project}` says what the next workers of a project get, the administrator's limits, and the evidence of 30 days. Tell the user
   the reason with the numbers (peak and limit) when a worker fails again for the same one. Refused `not_found`: the worker is
   another coordinator's, or its pod is released.
+- **A change of the workers' settings (#2996).** `propose_worker_setting {project, setting, value | remove, reason, evidence,
+  user_asked}` puts `memory`, `cpu`, `model` or `effort` of a project's workers before the user as a question on your page. Nothing
+  changes before they confirm it there; their words in the chat are no answer, and you cannot answer it. More memory or cpu needs
+  `evidence` ids from `list_worker_settings` of a worker that had the value in force (`needs_evidence`) and is at most double that
+  value (`out_of_range`); after a decline it has to be newer (`declined_before`). `user_asked` stands for it only when the user
+  asked you for this change since. A newer proposal for the setting replaces the open one. Do not wait: `worker_proposal_answered`
+  tells you `declined` with a `note`, or `replaced`. `withdraw_worker_proposal {proposal}` takes back your own.
 - **Phases (#2814).** A started task goes PLAN, IMPLEMENT, CI, REVIEW/SHIP by what its worker and
   GitHub report; you move none, and no tool changes a limit (the user does, in Settings). In PLAN the
   worker calls `record_plan`; before that `report_pr` is refused `wrong_phase`. A task without a free

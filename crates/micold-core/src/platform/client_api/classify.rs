@@ -122,6 +122,7 @@ pub const KINDS: &[&str] = &[
     "get_task_plan",
     "get_first_room",
     "answer_question",
+    "answer_worker_proposal",
     "dismiss_question",
     "update_project",
     "delete_project",
@@ -274,6 +275,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::StartWorkerSession { .. }
         // A user's answer to a worker's question (#2778 M3, FR-033): owner and operator.
         | RequestBody::AnswerQuestion { .. }
+        | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::DismissQuestion { .. }
         // #2778 M5: the user reorders and cancels; a viewer is refused `forbidden` (FR-065).
         | RequestBody::ReorderQueueTask { .. }
@@ -454,6 +456,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
+        | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::DismissQuestion { .. }
         | RequestBody::DeleteProject { .. }
         | RequestBody::SetProjectJiraToken { .. }
@@ -569,6 +572,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         | "retry_merge"
         | "get_task_plan" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
+        "answer_worker_proposal" => r#","proposal":"p","answer":"decline""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_choices" => r#","coordinator":"c1","choices":{"model":"opus"}"#,
@@ -841,6 +845,7 @@ mod tests {
     fn the_question_requests_are_classified() {
         for kind in [
             "answer_question",
+            "answer_worker_proposal",
             "dismiss_question",
             "reorder_queue_task",
             "cancel_queue_task",

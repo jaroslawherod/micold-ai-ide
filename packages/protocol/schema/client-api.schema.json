@@ -840,6 +840,72 @@
         }
       ]
     },
+    "Cited": {
+      "description": "A record of evidence as a proposal keeps it: a copy, which outlives the record.",
+      "properties": {
+        "count": {
+          "description": "How often it was seen.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exit_code": {
+          "description": "The exit code, when there is one.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "first_at": {
+          "description": "When it was seen first, in Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "description": "The record's id.",
+          "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/EvidenceKind"
+            }
+          ],
+          "description": "What it is evidence of."
+        },
+        "last_at": {
+          "description": "When it was seen last, in Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "measured": {
+          "description": "What was measured last.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The queue task of the worker, when there was one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value_in_force": {
+          "description": "The limit that the worker had; empty when nobody said.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "measured",
+        "value_in_force",
+        "count",
+        "first_at",
+        "last_at"
+      ],
+      "type": "object"
+    },
     "ClaudeMethod": {
       "description": "How Claude Code is signed in.",
       "oneOf": [
@@ -3923,6 +3989,40 @@
           "type": "object"
         },
         {
+          "description": "Answer a coordinator's proposal to change how the workers of a project run (#2996 FR-008,\nFR-010); answered `worker_proposal_answered`. The only answer to one: `answer_question`\nrefuses it. Refused `not_found` or `invalid_answer`.",
+          "properties": {
+            "answer": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProposalAnswer"
+                }
+              ],
+              "description": "The user's decision."
+            },
+            "note": {
+              "description": "A note to the coordinator, up to 2,000 characters.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "proposal": {
+              "description": "The proposal's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "answer_worker_proposal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "proposal",
+            "answer"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Dismiss an `asker gone` question (#2778 M3, FR-036); answered `question`. Refused\n`not_found` or `question_closed`.",
           "properties": {
             "request_id": {
@@ -6209,6 +6309,56 @@
         {
           "const": "rate_limited",
           "description": "The connection is over its request limit (#1742, FR-004); `reason` names the limit, the\nconnection stays open.",
+          "type": "string"
+        }
+      ]
+    },
+    "EvidenceKind": {
+      "description": "What a record is evidence of.",
+      "oneOf": [
+        {
+          "const": "out_of_memory",
+          "description": "A process of the worker, or all of it, was killed for want of memory.",
+          "type": "string"
+        },
+        {
+          "const": "error",
+          "description": "It ended with an error.",
+          "type": "string"
+        },
+        {
+          "const": "evicted",
+          "description": "The cluster evicted it.",
+          "type": "string"
+        },
+        {
+          "const": "no_room",
+          "description": "The cluster has no room for it.",
+          "type": "string"
+        },
+        {
+          "const": "script_failed",
+          "description": "The project's start-up script failed.",
+          "type": "string"
+        },
+        {
+          "const": "could_not_start",
+          "description": "It could not start for another reason.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "It failed and nothing says why.",
+          "type": "string"
+        },
+        {
+          "const": "memory_use",
+          "description": "Its memory was above 90% of the limit.",
+          "type": "string"
+        },
+        {
+          "const": "cpu_use",
+          "description": "Its processor use was above 90% of the limit over [`CPU_HIGH_SECS`] or longer.",
           "type": "string"
         }
       ]
@@ -8737,6 +8887,154 @@
       ],
       "type": "object"
     },
+    "ProposalAffects": {
+      "description": "The workers that a proposed change reaches (#2996 FR-009).",
+      "properties": {
+        "restarts": {
+          "description": "How many of them ran out of memory and are started again for it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workers": {
+          "description": "The workers of the project now: each has the new value from its next pod on.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "workers",
+        "restarts"
+      ],
+      "type": "object"
+    },
+    "ProposalAnswer": {
+      "description": "A user's answer to a proposal (#2996 FR-010).",
+      "oneOf": [
+        {
+          "const": "decline",
+          "description": "Nothing changes.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProposalOutcome": {
+      "description": "What came of a user's answer to a proposal (#2996 FR-016).",
+      "oneOf": [
+        {
+          "description": "It is declined.",
+          "properties": {
+            "outcome": {
+              "const": "declined",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A user answered it before.",
+          "properties": {
+            "answer": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProposalState"
+                }
+              ],
+              "description": "How."
+            },
+            "by": {
+              "description": "Who.",
+              "type": "string"
+            },
+            "outcome": {
+              "const": "already_answered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "by",
+            "answer"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A newer one took its place, which this answer does not count for.",
+          "properties": {
+            "by_proposal": {
+              "description": "The newer one's id.",
+              "type": "string"
+            },
+            "outcome": {
+              "const": "replaced",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "by_proposal"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its coordinator took it back, was removed, or lost the project.",
+          "properties": {
+            "outcome": {
+              "const": "withdrawn",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ProposalState": {
+      "description": "How far a proposal is. Only an open one takes an answer, a withdrawal or a replacement; all but\n`Open` and `Applying` are final.",
+      "oneOf": [
+        {
+          "const": "open",
+          "description": "It waits for a user.",
+          "type": "string"
+        },
+        {
+          "const": "applying",
+          "description": "A user confirmed it and its value is being written to the cluster.",
+          "type": "string"
+        },
+        {
+          "const": "confirmed",
+          "description": "Its value is in the cluster.",
+          "type": "string"
+        },
+        {
+          "const": "declined",
+          "description": "A user declined it.",
+          "type": "string"
+        },
+        {
+          "const": "withdrawn",
+          "description": "Its coordinator took it back, was removed, or lost the project.",
+          "type": "string"
+        },
+        {
+          "const": "outdated",
+          "description": "What it was made for no longer holds.",
+          "type": "string"
+        },
+        {
+          "const": "replaced",
+          "description": "A newer one for the same setting took its place.",
+          "type": "string"
+        }
+      ]
+    },
     "ProvisionKind": {
       "description": "A kind of provisioned daemon; the string is the wire and stored one.",
       "oneOf": [
@@ -9053,6 +9351,17 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "proposal": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WorkerProposal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a coordinator proposes to change, when that is the question (#2996):\n`answer_worker_proposal` answers it."
         },
         "request_id": {
           "description": "The question's request id.",
@@ -11714,6 +12023,37 @@
           "type": "object"
         },
         {
+          "description": "The answer to `answer_worker_proposal` (#2996).",
+          "properties": {
+            "outcome": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProposalOutcome"
+                }
+              ],
+              "description": "What came of it."
+            },
+            "question": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QuestionRow"
+                }
+              ],
+              "description": "The proposal's question as stored now."
+            },
+            "type": {
+              "const": "worker_proposal_answered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "outcome",
+            "question"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `start_coordinator_session`, `remove_coordinator` and\n`get_coordinator_runtime` (#2460).",
           "properties": {
             "runtime": {
@@ -14358,6 +14698,111 @@
       },
       "required": [
         "state"
+      ],
+      "type": "object"
+    },
+    "WorkerProposal": {
+      "description": "A coordinator's proposal to change one setting of a project's workers (#2996 FR-009).",
+      "properties": {
+        "above_limit": {
+          "description": "The administrator's largest limit, when the new value is above it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "affects": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProposalAffects"
+            }
+          ],
+          "description": "Whom it reaches; nobody once it is not open."
+        },
+        "coordinator": {
+          "description": "The coordinator that made it.",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "evidence": {
+          "description": "The measurements it rests on, as they were then.",
+          "items": {
+            "$ref": "#/definitions/Cited"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Its id, which is its question's request id.",
+          "type": "string"
+        },
+        "new_value": {
+          "description": "The new value; absent to go back to the default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "description": "The user's note.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "old_value": {
+          "description": "The value in force when it was made; absent for the default of the CLI.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why, in the coordinator's words: plain text.",
+          "type": "string"
+        },
+        "replaces_value": {
+          "description": "The new value of the open proposal whose place it took; `default` when that removed one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "setting": {
+          "description": "`memory`, `cpu`, `model` or `effort`.",
+          "type": "string"
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProposalState"
+            }
+          ],
+          "description": "How far it is."
+        },
+        "user_asked": {
+          "description": "No measurement supports it: the coordinator says that a user asked for it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "project",
+        "setting",
+        "reason",
+        "evidence",
+        "user_asked",
+        "affects",
+        "coordinator",
+        "state",
+        "created_at"
       ],
       "type": "object"
     }

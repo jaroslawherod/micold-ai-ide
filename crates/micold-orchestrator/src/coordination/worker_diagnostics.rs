@@ -74,7 +74,7 @@ pub(super) async fn answer(
     .await
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     tokens: &Arc<TokenService>,
     work: impl FnOnce(&TokenService) -> Result<T, CoordinatorCallError> + Send + 'static,
 ) -> Result<T, CoordinatorCallError> {
@@ -85,19 +85,19 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// What the cluster says of a project's sizes; `None` for what could not be read.
-struct Cluster {
-    template: Option<DaemonTemplateSpec>,
-    values: Option<Option<WorkerSettingsSpec>>,
+pub(super) struct Cluster {
+    pub(super) template: Option<DaemonTemplateSpec>,
+    pub(super) values: Option<Option<WorkerSettingsSpec>>,
 }
 
 impl Cluster {
     /// Nothing of it was read.
-    const NOTHING: Self = Self {
+    pub(super) const NOTHING: Self = Self {
         template: None,
         values: None,
     };
 
-    async fn read(pods: &WorkerPods, tokens: &TokenService, project: &str) -> Self {
+    pub(super) async fn read(pods: &WorkerPods, tokens: &TokenService, project: &str) -> Self {
         let template = &pods.hands.template;
         let name = tokens.worker_pods.settings_name(project);
         let (spec, values) = tokio::join!(
@@ -408,7 +408,7 @@ async fn settings(
     rows: Vec<ProjectRow>,
     named: String,
 ) -> Result<Value, CoordinatorCallError> {
-    let (project, coordinator, changes, evidence) = blocking(tokens, move |tokens| {
+    let (project, open, coordinator, changes, evidence) = blocking(tokens, move |tokens| {
         let row = row_of(&rows, &named);
         let key = row.map_or_else(
             || ProjectKey {
@@ -426,7 +426,10 @@ async fn settings(
         let changes = store.last_changes(&key.identity).map_err(internal)?;
         let evidence = store.of_project(&key.identity, tokens.now());
         let evidence = evidence.map_err(internal)?;
-        Ok((key, record.id.as_str().to_owned(), changes, evidence))
+        let id = record.id.as_str().to_owned();
+        let proposals = tokens.worker_proposals.of_project(&key.identity);
+        let open = super::worker_proposals::listed(&proposals.map_err(internal)?, &id);
+        Ok((key, open, id, changes, evidence))
     })
     .await?;
     let (cluster, word) = match tokens.worker_service() {
@@ -459,8 +462,8 @@ async fn settings(
         "settings": settings,
         "limits": or(limits, word),
         "evidence": shown,
-        // M5 and M6 of #2996 fill these.
-        "proposals": [],
+        "proposals": open,
+        // M6 of #2996 fills it.
         "changes": [],
     });
     if evidence.len() > EVIDENCE {
