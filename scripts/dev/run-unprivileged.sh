@@ -15,6 +15,10 @@
 
 set -euo pipefail
 
+# This runner replaces .cargo/config.toml's, so it removes the session variables itself (#2395).
+# shellcheck source=scripts/dev/test-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/test-env.sh"
+
 user=${MICOLD_TEST_USER:-}
 if [ -z "$user" ]; then
 	for u in claude nobody; do

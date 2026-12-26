@@ -93,14 +93,6 @@
       "count": 2
     }
   },
-  "src/features/coordination/runs/RunCountBadge.tsx": {
-    "design-tokens/no-raw-spacing": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/features/coordination/runs/RunRow.tsx": {
     "design-tokens/no-raw-radius": {
       "count": 1
@@ -198,21 +190,6 @@
   },
   "src/features/platform/shell/NavigationRail.tsx": {
     "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/platform/sidebar/LocationRow.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/platform/sidebar/Sidebar.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/platform/sidebar/TreeView.tsx": {
-    "design-tokens/no-raw-radius": {
       "count": 1
     }
   },
@@ -350,11 +327,6 @@
       "count": 4
     }
   },
-  "src/features/sessions/attention/AttentionList.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/features/sessions/terminal/TerminalView.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -489,11 +461,6 @@
     },
     "no-restricted-imports": {
       "count": 4
-    }
-  },
-  "src/features/workspaces/setup/SetupTag.tsx": {
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "src/platform/api/ApiProvider.tsx": {

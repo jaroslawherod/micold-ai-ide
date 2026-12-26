@@ -61,3 +61,19 @@ test("on a phone the conversation takes the pane's width", async ({ page }) => {
   const column = await page.getByTestId("transcript-scroll").evaluate((el) => ({ width: el.firstElementChild!.getBoundingClientRect().width, scroller: el.clientWidth }));
   expect(column.width).toBe(column.scroller);
 });
+
+// The sidebar tree (#2381 M5.1): the levels differ by badge and guide line, rows and row buttons are
+// compact, and the legend names the badges.
+test("the tree marks its levels and keeps compact rows", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openScreen(page, screens.find((s) => s.name === "overview")!, false);
+  const tree = page.getByTestId("sidebar-tree");
+  for (const level of ["daemon", "project", "worktree"]) await expect(tree.getByTestId(`level-badge-${level}`).first()).toBeVisible();
+  await expect(tree.getByTestId("tree-guide").first()).toBeAttached();
+  const session = (await tree.getByTestId("session-row").first().boundingBox())!;
+  expect(session.height).toBeGreaterThanOrEqual(30);
+  expect(session.height).toBeLessThan(40);
+  const action = (await tree.getByTestId("location-new-session").first().boundingBox())!;
+  expect(action.width).toBe(32);
+  await expect(page.getByTestId("sidebar-legend")).toBeAttached();
+});

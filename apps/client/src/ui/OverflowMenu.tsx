@@ -42,14 +42,16 @@ export interface OverflowMenuProps {
   tabbable?: boolean;
   /** The button has no fill of its own (see IconAction). */
   plain?: boolean;
+  /** The 32 px button (see IconAction), for a tree row. */
+  compact?: boolean;
   testID?: string;
 }
 
-export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, plain = false, testID }: OverflowMenuProps) {
+export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, plain = false, compact, testID }: OverflowMenuProps) {
   const theme = useTheme();
   // The ref is Paper's button container; on the web the focusable pressable is inside it.
   const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>();
-  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} plain={plain} testID={testID} />;
+  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} plain={plain} compact={compact} testID={testID} />;
   const [choosing, setChoosing] = useState<string | null>(null);
   // Escape closes the menu through the overlay stack: it opens on its items again.
   useEffect(() => {

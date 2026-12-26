@@ -3,7 +3,8 @@
 // A session that newly needs the user and is not in view is notified when the user allowed it.
 import React from "react";
 import { Pressable, View } from "react-native";
-import { Text } from "react-native-paper";
+import { LIST_ROW_MIN_HEIGHT } from "../../../ui/AppListRow";
+import { AppText } from "../../../ui/AppText";
 import type { SessionId } from "@micold/protocol";
 import { StateIndicator } from "../../../ui/StateIndicator";
 import { useT } from "../../../i18n/IntlProvider";
@@ -30,9 +31,9 @@ export function AttentionList({ open, onOpenSession }: AttentionListProps) {
   if (listed.length === 0) return null;
   return (
     <View testID="attention-list" style={{ gap: spacing.xs }}>
-      <Text variant="titleSmall" accessibilityRole="header">
-        {t("attention.label")}
-      </Text>
+      <View accessible accessibilityRole="header">
+        <AppText role="bodyStrong">{t("attention.label")}</AppText>
+      </View>
       {/* Only the rows are list items: a list holds nothing else (axe aria-required-children). */}
       <View accessibilityLabel={t("attention.label")} role="list" style={{ gap: spacing.xs }}>
         {listed.map((s) => {
@@ -45,17 +46,19 @@ export function AttentionList({ open, onOpenSession }: AttentionListProps) {
               accessibilityRole="button"
               accessibilityLabel={t("attention.row", { name })}
               onPress={() => onOpenSession?.(s.id)}
-              style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs }}
+              style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: LIST_ROW_MIN_HEIGHT }}
             >
               <StateIndicator state={s.state} />
-              <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-                {name}
-              </Text>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <AppText role="caption" numberOfLines={1}>
+                  {name}
+                </AppText>
+              </View>
             </Pressable>
           );
         })}
       </View>
-      <AllowNotifications />
+      <AllowNotifications compact />
     </View>
   );
 }
