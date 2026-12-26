@@ -175,7 +175,7 @@ plan "a listener change runs the pull request steps alone (#2852)" '.e2e.kube ==
 plan "the listener script runs both parts of the full set too (#2830)" '.e2e.kube == ["provisioning","listener","listener2"]' scripts/e2e/e2e-kind-listener.sh
 plan "sign-in source runs one kind job (#2850)" '.e2e.kube == ["core"]' crates/micold-core/src/access/auth.rs
 plan "daemon source with no owner floors at core" '.e2e.kube == ["core"] and (.e2e.breakage | not) and (.e2e.sandbox | not) and (.e2e.prod | not)' crates/micold-daemon/src/platform/idle.rs
-plan "sandbox source runs the sandbox job" '.e2e.sandbox and .e2e.kube == [] and (.e2e.images | not)' crates/micold-core/src/fleet/sandbox/exec.rs
+plan "basic image source runs the sandbox job" '.e2e.sandbox and .e2e.kube == [] and (.e2e.images | not)' crates/micold-core/src/fleet/basic_image.rs
 plan "two suites add up" '.e2e.kube == ["core","auth2","tokens2"]' crates/micold-e2e/tests/auth/new.rs crates/micold-e2e/tests/coordinator/board.rs
 # Orchestrator sources the pull request steps of the `provisioning` shard exercise, besides the `core` suites (#2852).
 for f in crates/micold-core/src/{fleet/provisioning/mod.rs,coordination/briefing.rs} \

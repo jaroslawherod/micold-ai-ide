@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #1439 quickstart B3 (FR-012, SC-005): the own-image example of the sandbox page's "Building
+# #1439 quickstart B3 (FR-012, SC-005): the own-image example of the Kubernetes page's "Building
 # projects in the basic image" section builds as written, and `pkg-config --libs libpq` prints
 # `-lpq` in the result.
 #
@@ -14,7 +14,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-GUIDE="${MICOLD_GUIDE:-$ROOT/docs/user-guide/sandboxed-daemon.md}"
+GUIDE="${MICOLD_GUIDE:-$ROOT/docs/user-guide/kubernetes-daemons.md}"
 
 # The first ```dockerfile block after the section's heading, up to the next heading. Inside the
 # block a `#` line is a Dockerfile comment, not a heading.

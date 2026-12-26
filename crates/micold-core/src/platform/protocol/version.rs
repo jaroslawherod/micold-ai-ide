@@ -436,7 +436,7 @@ include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));
 // daemon rebuilt yesterday and a client built today present identical values for all of them, so the
 // handshake accepts a `:dev` image that is behind the tree and the daemon then misbehaves in ways
 // that look like bugs in the new code (feature 027, FR-024d, research R8). The comparison is
-// deliberately asymmetric — see `sandbox::image::ImageSource::refuses_fingerprint_mismatch`.
+// deliberately asymmetric.
 include!(concat!(env!("OUT_DIR"), "/build_fingerprint.rs"));
 
 /// This build's package version (`CARGO_PKG_VERSION` of *this* crate). Every workspace member

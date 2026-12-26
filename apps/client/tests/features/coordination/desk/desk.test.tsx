@@ -4,7 +4,7 @@ import { createMockApi } from "@micold/protocol/mock";
 import { LAST_KEY, WINDOW_KEY } from "../../../../src/features/coordination/desk/selection";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { back, routerCalls } from "../../../support/mockRouter";
-import { openDesk, press, run, withCoordinators } from "./support";
+import { childRow, openDesk, press, push, questionRow, run, taskRow, withCoordinators } from "./support";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
@@ -75,4 +75,30 @@ it("switching changes the header and chat together, a draft does not cross over,
   expect(window.localStorage.getItem(LAST_KEY)).toBe(ids.beta);
   await act(async () => back());
   expect(named("alpha")).toBeTruthy();
+});
+
+it("switching changes Needs you, Workers and Queue with the coordinator", async () => {
+  const { mock, ids } = await withCoordinators("alpha", "beta");
+  await openDesk(mock, { id: ids.alpha! });
+  for (const [name, n] of [["alpha", "1"], ["beta", "2"]] as const) {
+    const id = ids[name]!;
+    await push(
+      mock,
+      { type: "question", value: questionRow(id, `q${n}`) },
+      { type: "child", value: childRow(id, `u${n}`) },
+      { type: "task", value: taskRow(id, `t${n}`, { title: `queued ${name}` }) },
+    );
+  }
+  const shows = (n: "1" | "2", queued: string) => {
+    const other = n === "1" ? "2" : "1";
+    expect(screen.getByTestId(`question-q${n}`)).toBeTruthy();
+    expect(screen.queryByTestId(`question-q${other}`)).toBeNull();
+    expect(screen.getByTestId(`desk-worker-u${n}`)).toBeTruthy();
+    expect(screen.queryByTestId(`desk-worker-u${other}`)).toBeNull();
+    expect(within(screen.getByTestId("desk-queue")).getByText(`queued ${queued}`)).toBeTruthy();
+    expect(within(screen.getByTestId("desk-queue")).queryByText(`queued ${queued === "alpha" ? "beta" : "alpha"}`)).toBeNull();
+  };
+  shows("1", "alpha");
+  await press("coordinator-row-beta");
+  shows("2", "beta");
 });

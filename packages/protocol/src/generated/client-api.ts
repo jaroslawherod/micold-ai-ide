@@ -4588,7 +4588,7 @@ export interface Snapshot {
    */
   children?: ChildRow[];
   /**
-   * Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
+   * Coordinators but `implicit` and the removed ones, by name (#2778, FR-001); never a daemon.
    */
   coordinators?: CoordinatorView[];
   /**

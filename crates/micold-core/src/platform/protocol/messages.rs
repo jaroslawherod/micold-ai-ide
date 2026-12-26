@@ -1454,7 +1454,8 @@ pub enum ShellOpenFailure {
     Other(String),
 }
 
-/// Why the clone of a repository failed, as the daemon classified git's stderr (feature 686).
+/// Why the clone of a repository failed, as the daemon classified git's stderr (feature 686;
+/// `workspaces::clone_failure`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CloneFailureWire {
     /// The remote needs a credential the daemon does not have.

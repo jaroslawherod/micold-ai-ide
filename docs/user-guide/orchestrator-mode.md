@@ -73,6 +73,28 @@ confirmed. A long, busy outage can exceed that: the oldest output is then droppe
 client first gets one gap notice saying how many messages and bytes were lost (`StreamGap` on a
 routed connection, `stream_gap` on `/api/ws`), then the output that follows.
 
+## Work orders from an orchestrator
+
+The orchestrator keeps the project registry: each project's repository, git author and GitHub token
+mapping. A daemon of this version announces that it takes **work orders**. Creating a worktree on
+it, from the web client or for an issue, sends the daemon one order that names the project, the
+branch and the issue; the daemon does only the git work and starts the session if the order asks
+for one.
+
+The orchestrator builds the order from the registry with the token the project would use: its
+mapping, or the one token whose owner is the repository's owner. When two or more tokens could
+serve a project and none is mapped, the worktree is refused with `github_token_ambiguous`: map a
+token to the project under **Settings**, then try again. No token value travels with an order yet;
+handing the project's token to the daemon for the task comes in a later release.
+
+### A daemon one version behind
+
+An orchestrator of this version still accepts a daemon one protocol version older. Such a daemon
+announces no work orders, so it is driven the old way: the orchestrator sends it the plain worktree
+create it always got, makes no token choice for it, and the daemon keeps using its own GitHub token.
+An orchestrator one version older than its daemons refuses them as a version mismatch: update the
+orchestrator first.
+
 ## A daemon that needs an update
 
 A daemon on a different protocol version cannot join. The orchestrator refuses it with a message that
@@ -609,7 +631,7 @@ endpoint where a daemon trades a one-time token and a certificate signing reques
 certificate. The CA key and certificate are created on the first start under `<data dir>/ca/` (the
 directory is `0700` and `ca.key` `0600`) and loaded on every later start, so the fingerprint daemons
 pin stays the same. Back that directory up separately from the database: it is deliberately not in
-it. See [Enrolling a daemon with a token](remote-daemons.md#enrolling-a-daemon-with-a-token) for the
+it. See [Enrolling a daemon with a token](enrolling-daemons.md#enrolling-a-daemon-with-a-token) for the
 daemon side.
 
 ```sh

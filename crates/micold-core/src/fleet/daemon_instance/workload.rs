@@ -16,7 +16,7 @@ pub const TEMPLATE_HASH: &str = "micold.dev/template-hash";
 /// The pod builder's own version, part of [`template_hash`]: bump it when `pod::build` or
 /// [`deployment`] makes a different pod from the same inputs, so a listener upgrade rolls every
 /// instance once; unchanged, a new listener leaves running pods alone.
-pub const POD_BUILDER_VERSION: u32 = 1;
+pub const POD_BUILDER_VERSION: u32 = 2;
 
 /// How long Kubernetes keeps the old ReplicaSets of an instance.
 pub const REVISION_HISTORY: u32 = 2;

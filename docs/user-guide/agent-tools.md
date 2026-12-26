@@ -861,9 +861,8 @@ when the session is deleted (directly or with its worktree), and is never reused
 restarts. The tool server listens only on your own computer (`127.0.0.1`) and refuses a request
 without a valid key; the key file is readable only by you.
 
-When the session service runs [in a container](sandboxed-daemon.md), the sessions run there too, and
-so does the tool server: it listens inside the container, its port is not published, and nothing
-on your computer outside the container can reach it. The assistant sees the same tools either way.
+The sessions run in the daemon's pod, and so does the tool server: it listens inside the pod, its port
+is not published, and nothing outside the pod can reach it.
 
 ### How deep a tree of worktrees can grow
 
@@ -1003,8 +1002,7 @@ orchestrator and other daemons of the same project are too, the AI sees the sess
 - Reading another session's output needs no setting, as on one daemon.
 
 Without an orchestrator, the tools behave as before: refs carry no prefix and there is no
-`unreachable` list. Creating, stopping and deleting still act on the daemon the AI runs on. See
-[Running a host daemon and container daemons together](sandboxed-daemon.md#running-a-host-daemon-and-container-daemons-together).
+`unreachable` list. Creating, stopping and deleting still act on the daemon the AI runs on.
 
 ## Your configuration is left alone
 

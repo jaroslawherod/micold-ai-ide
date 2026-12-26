@@ -143,6 +143,7 @@ declined: []
 handover: |
   Done: T001 to T024, except quickstart B (no cluster here), and the fixes of diff review round 1. The daemon card was shot before
   and after, wide and narrow, light and dark, with the mock export: only the Notifications row is gone, no sideways scroll.
+  origin/main with #2492 and #2989 merged after that; in docs/daemon.md the sender check has a section of its own now.
   Left: the re-review of the fixes, CI, and the merge of PR #3037 with the squash text T024 describes.
   Deviations: by the Rule of Design 3 the whole pick chain went, parse_merge_tree_conflicts too (tasks.md adjusted). Also gone
   because nothing used them: RefusedRequest::{Scrollback,Interrupt}, ThemePreference/SystemScheme/resolve and core tests/theme.rs.

@@ -1,6 +1,7 @@
 //! Workspaces: projects, their repositories and worktrees, and their setup.
 
 pub mod attach;
+pub mod clone_failure;
 pub mod depth;
 pub mod env_include;
 pub mod fs_scan;

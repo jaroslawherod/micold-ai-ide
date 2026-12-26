@@ -194,9 +194,6 @@ pub struct DaemonState {
     /// Where setup's records, logs and run id counter are written (feature 1289, M4); `None` for
     /// the ephemeral catalog and stores that persist nothing. Written without either lock.
     setup_store: Option<crate::workspaces::setup::SetupStore>,
-    /// One setup at a time on an app-owned sandbox (#1439, contract setup-turn S2), through
-    /// [`DaemonState::setup_turn`]. Fair: runs take it in the order they asked.
-    setup_turn: Arc<tokio::sync::Mutex<()>>,
     /// The loopback hook receiver (US2, T045/T046), set once at startup by `server::run`. Absent for
     /// tests and when binding fails — activity then degrades to `Unknown` (H1), never to a wrong
     /// signal. When present, `start_session` writes each AI-CLI session a `--settings` file pointing
@@ -262,12 +259,6 @@ pub struct DaemonState {
     /// (feature 487). Set once at startup; absent for tests that give the state none, which then
     /// remove and sweep only what lies in worktrees.
     pasted_data_dir: std::sync::OnceLock<PathBuf>,
-    /// Where `offered.json` lists the AI CLIs a provisioning step installed (feature 806, FR-012).
-    ai_clis_dir: std::sync::OnceLock<PathBuf>,
-    /// Whether this daemon runs in an app-owned container: its data directory is the container's
-    /// state directory (`sandbox::STATE_CONTAINER_DIR`), set once at startup by `server::run`.
-    /// Gates the setup turn (#1439, contract setup-turn S1).
-    in_sandbox: std::sync::atomic::AtomicBool,
     /// Whether the warning for a missing history directory (a sandbox made before the feature,
     /// R15) has been logged in this service run.
     history_directory_warned: std::sync::atomic::AtomicBool,
@@ -997,31 +988,6 @@ fn with_configured_env(
     env
 }
 
-/// Write `wanted(<current content>)` to `file` unless it is already that, creating its folder; a
-/// missing file reads as empty. Written in place, so the file keeps its mode, owner and any link to
-/// it. A failure is logged (#1439 FR-019: never fatal); `false` then.
-fn write_if_changed(file: &Path, wanted: impl FnOnce(&str) -> String) -> bool {
-    let result = (|| -> std::io::Result<()> {
-        let existing = match std::fs::read_to_string(file) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e),
-        };
-        let wanted = wanted(&existing);
-        if wanted == existing {
-            return Ok(());
-        }
-        if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(file, wanted)
-    })();
-    if let Err(why) = &result {
-        tracing::warn!(file = %file.display(), %why, "sandbox guide for the AI agent not written");
-    }
-    result.is_ok()
-}
-
 /// The `PATH` in a session's resolved variables, or this process's own when they carry none
 /// (environment-include off, or a script that left `PATH` alone). Matched without regard to case,
 /// because Windows spells it `Path`.
@@ -1097,25 +1063,6 @@ fn conversation_gone_text(provider: &dyn micold_core::sessions::provider::AiCliP
         "{} no longer has this conversation. Close this session, or start a new one.",
         provider.display_name()
     )
-}
-
-/// In a container, say which `HOME` a session starts with and which shared credential files are
-/// there (names only, never contents): sshd resets the environment, so a daemon started without
-/// the container's home looks in the image user's home and the CLI asks to sign in (#1434).
-fn log_container_home(id: SessionId, image: &str) {
-    if image.is_empty() {
-        return;
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let found = home
-        .as_deref()
-        .map(|h| micold_core::fleet::sandbox::CredentialLayout::present_under(h, |p| p.is_file()));
-    tracing::info!(
-        session = %id.0,
-        home = ?home,
-        credentials_found = ?found.unwrap_or_default(),
-        "container session home"
-    );
 }
 
 /// Where sessions run, as a sentence about a missing AI CLI names it (feature 037, contract W4):
@@ -1490,7 +1437,6 @@ impl DaemonState {
             presence: Mutex::new(Presence::new(micold_core::platform::clock::now())),
             setup: Mutex::new(setup_runs),
             setup_store,
-            setup_turn: Arc::default(),
             hooks: std::sync::OnceLock::new(),
             config: std::sync::OnceLock::new(),
             own_author: Default::default(),
@@ -1511,8 +1457,6 @@ impl DaemonState {
             history_store: std::sync::OnceLock::new(),
             interrupt_overdue: Mutex::new(crate::sessions::structured::INTERRUPT_OVERDUE),
             pasted_data_dir: std::sync::OnceLock::new(),
-            ai_clis_dir: std::sync::OnceLock::new(),
-            in_sandbox: std::sync::atomic::AtomicBool::new(false),
             history_directory_warned: std::sync::atomic::AtomicBool::new(false),
             saver: Mutex::new(history::Saver::default()),
             setting_change: Mutex::new(()),
@@ -1529,161 +1473,12 @@ impl DaemonState {
         }
     }
 
-    /// Record the `ai-clis` directory whose `offered.json` says which AI CLIs this daemon offers
-    /// (feature 806). A no-op if already set; with none set, or no file in it, nothing changes.
-    pub fn set_ai_clis_dir(&self, dir: PathBuf) {
-        let _ = self.ai_clis_dir.set(dir);
-    }
-
-    /// Record whether this daemon runs in an app-owned container (its data directory is
-    /// `sandbox::STATE_CONTAINER_DIR`). Only such a daemon has a setup turn: a host daemon sees the
-    /// container's `offered.json` through the mounted state directory, and one that lists no CLI
-    /// passes [`Self::offered_clis`]'s ownership check (#1439 review A-F1).
-    pub fn set_in_sandbox(&self, in_sandbox: bool) {
-        self.in_sandbox.store(in_sandbox, Ordering::Relaxed);
-    }
-
-    /// What a provisioning step recorded as installed, read afresh on each call (FR-012). Missing:
-    /// `None`, today's behaviour. Malformed: ignored and logged.
-    ///
-    /// Also `None` for an offer naming a `bin` outside this daemon's `ai-clis` directory: provisioning
-    /// installs under the provisioned daemon's own `<state>/ai-clis`, so such a file is another
-    /// daemon's. A host daemon meets one because the host's state directory is the container's,
-    /// mounted (`sandbox::STATE_CONTAINER_DIR`); it must not take the container's CLIs or `PATH`
-    /// (1289 FR-008).
-    pub fn offered_clis(&self) -> Option<micold_core::fleet::provision::ai_cli::Offered> {
-        let dir = self.ai_clis_dir.get()?;
-        match micold_core::fleet::provision::ai_cli::read_offered(dir) {
-            Ok(Some(offered)) if offered.clis.iter().any(|c| !c.bin.starts_with(dir)) => None,
-            Ok(offered) => offered,
-            Err(why) => {
-                tracing::warn!(dir = %dir.display(), %why, "offered.json ignored");
-                None
-            }
-        }
-    }
-
-    /// `resolved` with the `PATH` an app-owned sandbox gives every spawn (feature 1289, contract
-    /// toolchain-path P2): the offered CLIs' `bin` directories, then the sandbox home's
-    /// `.local/bin`, then mise's shims folder, then `resolved`'s own `PATH`. `HOME`,
-    /// `MISE_DATA_DIR` and `XDG_DATA_HOME` are read from `resolved` first, else from this process
-    /// (FR-002). After it, the install defaults of #1439's contract sandbox-install-env I2
-    /// (`NPM_CONFIG_PREFIX`, `CARGO_INSTALL_ROOT`, `GOBIN` under that `HOME`) for each one neither
-    /// `resolved` nor this process sets (FR-015). Without an `offered.json` of its own (host and
-    /// remote daemons, R2), `resolved` unchanged (FR-008, I1).
-    fn with_sandbox_path(&self, resolved: ResolvedEnv) -> ResolvedEnv {
-        self.with_sandbox_env(resolved, |name| std::env::var_os(name))
-    }
-
-    /// [`Self::with_sandbox_path`] with `own` as this process's environment.
-    fn with_sandbox_env(
-        &self,
-        mut resolved: ResolvedEnv,
-        own: impl Fn(&str) -> Option<std::ffi::OsString>,
-    ) -> ResolvedEnv {
-        let Some(offered) = self.offered_clis() else {
-            return resolved;
-        };
-        let var = |name: &str| -> Option<PathBuf> {
-            resolved
-                .vars
-                .iter()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| std::ffi::OsString::from(v))
-                .or_else(|| own(name))
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-        };
-        let install_env = micold_core::fleet::sandbox::toolchain_path::install_env_defaults(
-            var("HOME").as_deref(),
-            |name| var(name).map(PathBuf::into_os_string),
-        );
-        let input = micold_core::fleet::sandbox::toolchain_path::ToolchainPathInput {
-            offered_bins: offered.clis.into_iter().map(|c| c.bin).collect(),
-            home: var("HOME"),
-            mise_data_dir: var("MISE_DATA_DIR"),
-            xdg_data_home: var("XDG_DATA_HOME"),
-            rest: session_path(&resolved.vars),
-        };
-        let joined = micold_core::fleet::sandbox::toolchain_path::toolchain_path(input)
-            .to_string_lossy()
-            .into_owned();
-        match resolved
-            .vars
-            .iter_mut()
-            .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
-        {
-            Some((_, value)) => *value = joined,
-            None => resolved.vars.push(("PATH".to_string(), joined)),
-        }
-        resolved.vars.extend(
-            install_env
-                .into_iter()
-                .map(|(name, value)| (name.to_string(), value.to_string_lossy().into_owned())),
-        );
-        resolved
-    }
-
-    /// Tell the AI agent about the sandbox (#1439 FR-019, BUG-1500): on a daemon with an
-    /// `offered.json` of its own (container and Kubernetes, the predicate of
-    /// [`Self::with_sandbox_env`]) that offers at least one CLI, write the guide to
-    /// `$HOME/.micold/AGENTS.md` and merge its marked block into the user-level instruction file of
-    /// each offered CLI that has one (Claude Code, Codex). An offer listing no CLI has no agent to
-    /// tell, and is also what a host daemon may see through the mounted state directory, so it
-    /// writes nothing. `own` is this process's environment (`HOME`, `CLAUDE_CONFIG_DIR`,
-    /// `CODEX_HOME`). Each failure is logged and the next file still tried; nothing is fatal. When the
-    /// guide cannot be written no block is added, as it would name a missing file.
-    pub fn write_agent_guide(&self, own: impl Fn(&str) -> Option<std::ffi::OsString>) {
-        use micold_core::fleet::sandbox::agent_guide::{
-            guide_files, merge_block, pointer_block, GUIDE,
-        };
-        let Some(offered) = self.offered_clis().filter(|o| !o.clis.is_empty()) else {
-            return;
-        };
-        let Some(home) = own("HOME").filter(|h| !h.is_empty()).map(PathBuf::from) else {
-            tracing::warn!("no HOME: the sandbox guide for the AI agent is not written");
-            return;
-        };
-        let files = guide_files(&home, own);
-        let targets: Vec<&PathBuf> = files
-            .instructions
-            .iter()
-            .filter(|(cli, _)| offered.clis.iter().any(|o| o.cli == *cli))
-            .map(|(_, file)| file)
-            .collect();
-        // No offered CLI reads an instruction file we know, or no guide to point at: no block.
-        if targets.is_empty() || !write_if_changed(&files.guide, |_| GUIDE.to_string()) {
-            return;
-        }
-        let block = pointer_block(&files.guide);
-        for file in targets {
-            write_if_changed(file, |existing| merge_block(existing, &block));
-        }
-    }
-
-    /// `available` limited to the CLIs `offered.json` lists, when there is one, and to those whose
-    /// command is in the `bin` folder it names: a copy elsewhere on the spawn `PATH` (the home's
-    /// `.local/bin`, feature 1289) is not the one the application installed. Then, always, to the
-    /// CLIs the configuration file does not disable (#1532, contract row `enabled`, FR-013): a
-    /// `[[ai.cli]]` entry with `enabled = false` hides that CLI regardless of install or `PATH`
-    /// state, on every daemon kind.
-    fn only_offered(&self, available: Vec<AiCli>) -> Vec<AiCli> {
-        let available: Vec<AiCli> = available
-            .into_iter()
-            .filter(|cli| !self.ai_cli_disabled(*cli))
-            .collect();
-        match self.offered_clis() {
-            Some(offered) => available
-                .into_iter()
-                .filter(|cli| {
-                    offered
-                        .clis
-                        .iter()
-                        .any(|o| o.cli == *cli && cli.provider().is_available(o.bin.as_os_str()))
-                })
-                .collect(),
-            None => available,
-        }
+    /// `available` without the CLIs the configuration file disables (#1532, contract row `enabled`,
+    /// FR-013): a `[[ai.cli]]` entry with `enabled = false` hides that CLI regardless of install or
+    /// `PATH` state.
+    fn only_enabled(&self, mut available: Vec<AiCli>) -> Vec<AiCli> {
+        available.retain(|cli| !self.ai_cli_disabled(*cli));
+        available
     }
 
     /// `which`'s own `[[ai.cli]]` entry in the live configuration (#1532), or `None` with no
@@ -1727,29 +1522,15 @@ impl DaemonState {
             })
     }
 
-    /// Which T065 mount shape this daemon's own sign-in relink should target. `None` with no
-    /// configuration file: a daemon that was never told its own kind cannot know which
-    /// mount shape to recompute, so it relinks nothing rather than guessing.
-    fn ai_cli_secrets_base(&self) -> Option<micold_core::fleet::sandbox::SecretsBase> {
-        use micold_core::fleet::sandbox::SecretsBase;
-        use micold_core::platform::daemon_config::Kind;
-        match self.config.get()?.current().daemon.kind {
-            Kind::Kubernetes => Some(SecretsBase::PodSignIn),
-        }
-    }
-
-    /// Re-creates every AI CLI's sign-in symlink from its live path to where this sandbox's own
-    /// mount actually delivered it (T065), right before an AI-CLI session spawns: a container or
-    /// pod daemon is the process that already lives inside the sandbox
-    /// (`crates/micold-daemon/src/sessions/supervisor.rs`'s `CommandBuilder` spawns the AI CLI directly,
-    /// no further `exec` into anything), so a plain call here reaches the sandbox's own
-    /// filesystem with no extra indirection. A no-op on host and SSH
-    /// ([`Self::ai_cli_secrets_base`]), and never fatal to the session: one CLI's sign-in failing
+    /// Re-creates every AI CLI's sign-in symlink from its live path to where the pod's own mount
+    /// delivered it (T065), right before an AI-CLI session spawns: the daemon is the process that
+    /// already lives inside the pod, so a plain call here reaches the pod's own filesystem. A no-op
+    /// outside a pod ([`Self::in_pod`]), and never fatal to the session: one CLI's sign-in failing
     /// to link must not stop another's (FR-019), and this call only logs what relinked.
     fn relink_ai_cli_sign_ins_before_launch(&self, id: SessionId) {
-        let Some(base) = self.ai_cli_secrets_base() else {
+        if !self.in_pod() {
             return;
-        };
+        }
         let Some(home) = std::env::var_os("HOME")
             .filter(|h| !h.is_empty())
             .map(PathBuf::from)
@@ -1757,7 +1538,7 @@ impl DaemonState {
             tracing::debug!(session = %id.0, "HOME is unset; no AI CLI sign-in relinked");
             return;
         };
-        for path in micold_core::fleet::sandbox::relink_ai_cli_sign_ins(&home, base) {
+        for path in micold_core::sessions::ai_cli_sign_in::relink_ai_cli_sign_ins(&home) {
             tracing::debug!(
                 session = %id.0,
                 sign_in = %path.display(),
@@ -3299,13 +3080,12 @@ impl DaemonState {
     /// Environment page lists the directory with what the script printed. The log line names the
     /// directory and the outcome's kind only, never the script's output.
     fn spawn_env_for(&self, cwd: &Path) -> ResolvedEnv {
-        self.with_gh_shim_path(self.with_sandbox_path(self.resolved_env_for(cwd)))
+        self.with_gh_shim_path(self.resolved_env_for(cwd))
     }
 
     /// `resolved` with `<data_dir>/bin` first on its `PATH` (#1531, T057): the `gh` shim written
     /// there resolves `GH_TOKEN`/`GH_HOST` for every `gh` call through the configuration's
-    /// chooser, on every session kind (host, SSH, container, Kubernetes) alike — unlike
-    /// [`Self::with_sandbox_path`], this needs no `offered.json` of its own. A no-op without a data
+    /// chooser. A no-op without a data
     /// directory or this process's own executable path (both the shim bakes in), and when writing
     /// it fails: a session must not fail to spawn over a shim it does not strictly need.
     fn with_gh_shim_path(&self, mut resolved: ResolvedEnv) -> ResolvedEnv {
@@ -3337,7 +3117,7 @@ impl DaemonState {
         resolved
     }
 
-    /// [`Self::spawn_env_for`] before [`Self::with_sandbox_path`] orders its `PATH`.
+    /// [`Self::spawn_env_for`] before [`Self::with_gh_shim_path`] orders its `PATH`.
     fn resolved_env_for(&self, cwd: &Path) -> ResolvedEnv {
         let (script_path, timeout_secs, cell) = {
             let mut inner = self.lock();
@@ -4485,7 +4265,7 @@ impl DaemonState {
     /// answer to `ClientMsg::AiCliAvailabilityRequest`. May block on a first environment-include
     /// resolution for `cwd`; the caller runs it off the connection loop.
     pub fn ai_clis_available_in(&self, cwd: &Path) -> Vec<AiCli> {
-        self.only_offered(micold_core::sessions::provider::available_in(
+        self.only_enabled(micold_core::sessions::provider::available_in(
             &self.spawn_path_for(cwd),
         ))
     }
@@ -4496,7 +4276,7 @@ impl DaemonState {
     pub fn availability_in(&self, cwd: &Path) -> (Vec<AiCli>, SpawnEnv) {
         let resolved = self.spawn_env_for(cwd);
         (
-            self.only_offered(micold_core::sessions::provider::available_in(
+            self.only_enabled(micold_core::sessions::provider::available_in(
                 &session_path(&resolved.vars),
             )),
             resolved.env,
@@ -5440,9 +5220,10 @@ impl DaemonState {
             .collect()
     }
 
-    /// Whether this daemon runs in a pod.
+    /// Whether this daemon runs in a pod: it was started from a configuration file, whose one kind
+    /// is `kubernetes`. Only a test or a session's own state has none.
     pub fn in_pod(&self) -> bool {
-        self.ai_cli_secrets_base() == Some(micold_core::fleet::sandbox::SecretsBase::PodSignIn)
+        self.config.get().is_some()
     }
 
     /// Apply a review edit to entry `worktree_dir` of `project` and push the entry's comments to
@@ -6029,17 +5810,6 @@ impl DaemonState {
     /// Where setup's files are written; `None` when nothing persists (feature 1289, M4).
     pub(crate) fn setup_store(&self) -> Option<&crate::workspaces::setup::SetupStore> {
         self.setup_store.as_ref()
-    }
-
-    /// The daemon-wide setup turn (#1439, contract setup-turn S1): `Some` only on an app-owned
-    /// sandbox (in its container, [`Self::set_in_sandbox`], with an `offered.json` of its own),
-    /// where concurrent installs into the one home break. Host and remote daemons run setups
-    /// concurrently (1289), even a host daemon that sees the container's offer through the mount.
-    pub fn setup_turn(&self) -> Option<Arc<tokio::sync::Mutex<()>>> {
-        if !self.in_sandbox.load(Ordering::Relaxed) {
-            return None;
-        }
-        self.offered_clis().map(|_| Arc::clone(&self.setup_turn))
     }
 
     /// Replace `project`'s setup command (`ProjectSetupSet`, contract C1); `None` clears it. Never
@@ -8834,11 +8604,7 @@ impl DaemonState {
                 return Err(io::Error::new(io::ErrorKind::NotFound, reason));
             }
             let resolved = self.spawn_env_for(&plan.cwd);
-            if !provider.is_available(&session_path(&resolved.vars))
-                || !self
-                    .only_offered(vec![plan.provider])
-                    .contains(&plan.provider)
-            {
+            if !provider.is_available(&session_path(&resolved.vars)) {
                 // Is there a folder to have looked in (037 M2 review F2)? The script cannot be
                 // sourced in a directory that does not exist, and `env_include::resolve` reports
                 // that attempt as timed out. Without this a session whose folder was deleted was
@@ -8859,11 +8625,8 @@ impl DaemonState {
                 let image = image_reference();
                 // In an image or a pod the startup script is not where a CLI comes from: the
                 // image provides it or nothing does, so a missing script is not the cause (#2190).
-                // On a host or SSH daemon a missing script may be exactly why the CLI is not on
-                // the PATH (a minimal service PATH, the CLI in ~/.local/bin), so it keeps that
-                // wording.
-                let in_sandbox = !image.is_empty() || self.ai_cli_secrets_base().is_some();
-                let reason = if resolved.env == SpawnEnv::ScriptNotFound && in_sandbox {
+                let in_image = !image.is_empty() || self.in_pod();
+                let reason = if resolved.env == SpawnEnv::ScriptNotFound && in_image {
                     micold_core::sessions::cli_reason::start_refusal_not_installed(
                         plan.provider,
                         place(&image),
@@ -8938,8 +8701,8 @@ impl DaemonState {
         let mut seeded = None;
         let spawned = match plan.mode {
             TerminalMode::AiCli => {
-                // T065: a sandbox-kind daemon re-links every AI CLI's sign-in to this sandbox's
-                // own read-only mount before the CLI itself ever starts; a no-op on host and SSH.
+                // T065: a pod's daemon re-links every AI CLI's sign-in to the pod's own read-only
+                // mount before the CLI itself ever starts.
                 self.relink_ai_cli_sign_ins_before_launch(id);
                 // The configured default model (#1532, contract row `model`) is resolved once and
                 // fed to both `effort`'s lookup and `model` itself: `launch_effort` looks an
@@ -9017,7 +8780,6 @@ impl DaemonState {
         };
         // Session-start event with the launch reason (FR-045). No terminal content — id + mode only.
         tracing::info!(session = %id.0, mode = ?plan.mode, ?launch, "session started");
-        log_container_home(id, &image_reference());
         // It started, so whatever was wrong before is no longer true, and the history it was
         // seeded with has been taken (R4).
         let received = self.env_received_for(&cwd);
@@ -11840,7 +11602,6 @@ impl DaemonState {
     }
 }
 
-/// `offered.json` (feature 806, FR-012): what provisioning installed is what a daemon offers.
 /// Count one more switch of `session`'s mode in flight.
 fn mode_switch_begin(switching: &mut HashMap<SessionId, usize>, session: SessionId) {
     *switching.entry(session).or_default() += 1;
@@ -11876,48 +11637,16 @@ mod mode_switch_tests {
 }
 
 #[cfg(test)]
-mod offered_tests {
+mod spawn_env_tests {
     use super::*;
     use micold_core::platform::settings::JsonFileSettingsStore;
     use micold_core::workspaces::store::JsonFileStore;
 
-    /// A daemon whose `ai-clis` directory is `<store>/ai-clis`, and that directory.
-    fn daemon(store: &Path) -> (DaemonState, PathBuf) {
-        let state = DaemonState::new(Catalog::load(
+    fn daemon(store: &Path) -> DaemonState {
+        DaemonState::new(Catalog::load(
             Box::new(JsonFileStore::at(store.join("projects.json"))),
             Box::new(JsonFileSettingsStore::at(store.join("settings.json"))),
-        ));
-        let dir = store.join("ai-clis");
-        std::fs::create_dir_all(&dir).unwrap();
-        state.set_ai_clis_dir(dir.clone());
-        (state, dir)
-    }
-
-    /// A `bin` directory holding a file per command of `clis`. One an offer names must be under
-    /// the daemon's `ai-clis` directory, as provisioning puts it, or the offer is another daemon's.
-    fn bin_of(root: &Path, name: &str, clis: &[AiCli]) -> PathBuf {
-        let bin = root.join(name);
-        std::fs::create_dir_all(&bin).unwrap();
-        for cli in clis {
-            std::fs::write(bin.join(cli.provider().command()), b"#!/bin/sh\n").unwrap();
-        }
-        bin
-    }
-
-    fn offer(dir: &Path, entries: &[(AiCli, &Path)]) {
-        let clis: Vec<_> = entries
-            .iter()
-            .map(|(cli, bin)| format!(r#"{{"cli":"{cli:?}","bin":{:?}}}"#, bin.to_string_lossy()))
-            .collect();
-        std::fs::write(
-            dir.join("offered.json"),
-            format!(r#"{{"version":1,"clis":[{}]}}"#, clis.join(",")),
-        )
-        .unwrap();
-    }
-
-    fn path_of(state: &DaemonState, cwd: &Path) -> Vec<PathBuf> {
-        std::env::split_paths(&state.spawn_path_for(cwd)).collect()
+        ))
     }
 
     /// `DaemonState::with_gh_shim_path` (#1531, T057) puts this first on every spawn's `PATH` in
@@ -11938,73 +11667,8 @@ mod offered_tests {
             .map(|dir| dir.join("bin"))
     }
 
-    /// `path`, without a leading `gh_shim_bin_dir()` — these pre-#1531 tests are about the rest of
-    /// the ordering, which the dedicated `tests/gh_shim.rs` does not cover.
-    fn without_gh_shim_dir(mut path: Vec<PathBuf>) -> Vec<PathBuf> {
-        if path.first() == gh_shim_bin_dir().as_ref() {
-            path.remove(0);
-        }
-        path
-    }
-
-    #[test]
-    fn the_listed_cli_is_offered_and_its_bin_leads_the_spawn_path() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        let bin = bin_of(&dir, "claude-bin", &[AiCli::ClaudeCode]);
-        offer(&dir, &[(AiCli::ClaudeCode, &bin)]);
-        let cwd = tempfile::tempdir().unwrap();
-        assert_eq!(without_gh_shim_dir(path_of(&state, cwd.path()))[0], bin);
-        assert_eq!(state.ai_clis_available_in(cwd.path()), [AiCli::ClaudeCode]);
-        let spawn = state.spawn_env_for(cwd.path());
-        assert!(path_var(&spawn.vars).starts_with(&*bin.to_string_lossy()));
-    }
-
-    #[test]
-    fn exactly_the_listed_clis_are_offered_even_when_another_resolves_on_the_path() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        // Both commands exist in the bin directory, only Pi is listed.
-        let bin = bin_of(&dir, "bin", &[AiCli::ClaudeCode, AiCli::Pi]);
-        offer(&dir, &[(AiCli::Pi, &bin)]);
-        let cwd = tempfile::tempdir().unwrap();
-        assert_eq!(state.ai_clis_available_in(cwd.path()), [AiCli::Pi]);
-        assert_eq!(state.availability_in(cwd.path()).0, [AiCli::Pi]);
-    }
-
-    #[test]
-    fn a_missing_or_malformed_file_changes_nothing() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        let cwd = tempfile::tempdir().unwrap();
-        // Today's behaviour is that of a daemon told of no directory at all.
-        let plain = DaemonState::new(Catalog::load(
-            Box::new(JsonFileStore::at(store.path().join("p2.json"))),
-            Box::new(JsonFileSettingsStore::at(store.path().join("s2.json"))),
-        ));
-        let today = plain.ai_clis_available_in(cwd.path());
-        assert_eq!(state.ai_clis_available_in(cwd.path()), today, "no file");
-        std::fs::write(dir.join("offered.json"), "{ not json").unwrap();
-        assert_eq!(state.ai_clis_available_in(cwd.path()), today, "malformed");
-        assert_eq!(path_of(&state, cwd.path()), path_of(&plain, cwd.path()));
-    }
-
-    #[test]
-    fn the_file_is_read_on_each_query() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        let bin = bin_of(&dir, "bin", &[AiCli::Pi]);
-        let cwd = tempfile::tempdir().unwrap();
-        offer(&dir, &[]);
-        assert!(state.ai_clis_available_in(cwd.path()).is_empty());
-        offer(&dir, &[(AiCli::Pi, &bin)]);
-        assert_eq!(state.ai_clis_available_in(cwd.path()), [AiCli::Pi]);
-    }
-
     /// Turn environment-include on with a script that exports `lines`. Only a value that differs
-    /// from this test process's own reaches the resolved environment (`diff_env`), and the sandbox
-    /// `PATH` falls back to the process's value for one it lacks, so a test that depends on a
-    /// variable being unset exports it empty (empty counts as unset).
+    /// from this test process's own reaches the resolved environment (`diff_env`).
     fn resolve_with(state: &DaemonState, store: &Path, lines: &[String]) {
         let script = store.join("env-include.sh");
         let body: String = lines.iter().map(|l| format!("export {l}\n")).collect();
@@ -12037,13 +11701,6 @@ mod offered_tests {
         }
     }
 
-    /// The first folder of `path` holding `command`, as a spawn would find it.
-    fn found_in(path: &std::ffi::OsStr, command: &str) -> Option<PathBuf> {
-        std::env::split_paths(path).find(|dir| dir.join(command).is_file())
-    }
-
-    /// 1289 A2 (a), contract P2: the offered bin, then the home's `.local/bin`, then mise's shims,
-    /// then the resolved `PATH`, for terminals and AI CLI launches alike (FR-001, FR-005, FR-006).
     /// #2126 M6 (drift-M5b.md): a shell in a location whose task holds a token asks the task's
     /// socket, and a GitHub submodule named by an SSH URL is fetched over HTTPS with it; a task
     /// with no token rewrites nothing, and a shell elsewhere gets neither.
@@ -12053,7 +11710,7 @@ mod offered_tests {
         use micold_core::access::scoped_credential::SecretToken;
         use micold_core::coordination::work_order::{HandedToken, TaskId};
         let store = tempfile::tempdir().unwrap();
-        let (state, _) = daemon(store.path());
+        let state = daemon(store.path());
         let (with, without, elsewhere) = (
             tempfile::tempdir().unwrap(),
             tempfile::tempdir().unwrap(),
@@ -12094,36 +11751,6 @@ mod offered_tests {
         state.end_task(&TaskId::new("b"));
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_sandbox_spawn_path_puts_the_home_folders_after_the_offered_bins() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        let bin = bin_of(&dir, "claude-bin", &[AiCli::ClaudeCode]);
-        offer(&dir, &[(AiCli::ClaudeCode, &bin)]);
-        resolve_with(
-            &state,
-            store.path(),
-            &[
-                "HOME=/home/u".into(),
-                // Empty counts as unset, so this test process's own value cannot win.
-                "MISE_DATA_DIR=".into(),
-                "XDG_DATA_HOME=/home/u/.local/share".into(),
-                "PATH=/usr/local/bin:/usr/bin:/bin".into(),
-            ],
-        );
-        let cwd = tempfile::tempdir().unwrap();
-        let want = format!(
-            "{}:/home/u/.local/bin:/home/u/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin",
-            bin.display()
-        );
-        assert_eq!(path_var(&state.env_include_vars_for(cwd.path())), want);
-        assert_eq!(
-            path_var(&state.ai_cli_env_for(cwd.path(), AiCli::ClaudeCode)),
-            want
-        );
-    }
-
     /// T148 (#1531, Finding 1, HIGH): the positive assertion the pre-existing tests above never
     /// make — they all go through `path_var`/`without_gh_shim_dir`, which strip
     /// `gh_shim_bin_dir()` away before asserting the rest of the ordering, so none of them would
@@ -12135,7 +11762,7 @@ mod offered_tests {
     #[test]
     fn the_spawn_path_actually_starts_with_the_gh_shim_directory() {
         let store = tempfile::tempdir().unwrap();
-        let (state, _dir) = daemon(store.path());
+        let state = daemon(store.path());
         let cwd = tempfile::tempdir().unwrap();
         let shim_dir = gh_shim_bin_dir().expect("a data directory to put the shim in");
         let resolved = state.spawn_env_for(cwd.path());
@@ -12157,7 +11784,7 @@ mod offered_tests {
     #[test]
     fn the_gh_shim_reaches_a_configured_daemon() {
         let store = tempfile::tempdir().unwrap();
-        let (state, _dir) = daemon(store.path());
+        let state = daemon(store.path());
         let config_dir = tempfile::tempdir().unwrap();
         let file = config_dir.path().join("daemon.toml");
         std::fs::write(
@@ -12184,292 +11811,13 @@ mod offered_tests {
         );
     }
 
-    /// 1439 setup-turn S1: a daemon in its container with an `offered.json` of its own (an
-    /// app-owned sandbox) has one setup turn; without one (host and remote daemons) it has none.
-    #[test]
-    fn setup_turn_only_on_a_sandbox_daemon_with_an_offer_of_its_own() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        // A host daemon sees the container's offer through the mounted state directory; one
-        // listing no CLI passes the ownership check, yet the host gets no turn (review A-F1).
-        offer(&dir, &[]);
-        assert!(state.setup_turn().is_none(), "host daemon: no turn");
-        state.set_in_sandbox(true);
-        std::fs::remove_file(dir.join("offered.json")).unwrap();
-        assert!(state.setup_turn().is_none(), "no offer: no turn");
-        offer(&dir, &[]);
-        let turn = state.setup_turn().expect("a sandbox daemon has a turn");
-        assert!(
-            Arc::ptr_eq(&turn, &state.setup_turn().unwrap()),
-            "one turn per daemon"
-        );
-        let elsewhere = bin_of(store.path(), "other-bin", &[AiCli::ClaudeCode]);
-        offer(&dir, &[(AiCli::ClaudeCode, &elsewhere)]);
-        assert!(
-            state.setup_turn().is_none(),
-            "another daemon's offer is not this daemon's"
-        );
-    }
-
-    /// 1289 A2 (b): an `offered.json` that lists no CLI still adds the two home folders, and
-    /// `MISE_DATA_DIR` from the resolved environment names the shims folder (FR-002).
+    /// 1289 A2 (c), FR-008: behind the `gh` shim's directory the resolved `PATH` is passed on byte
+    /// for byte.
     #[cfg(unix)]
     #[test]
-    fn an_empty_offer_still_adds_the_home_folders() {
+    fn the_resolved_path_is_unchanged_behind_the_gh_shim() {
         let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        offer(&dir, &[]);
-        resolve_with(
-            &state,
-            store.path(),
-            &[
-                "HOME=/home/u".into(),
-                "MISE_DATA_DIR=/opt/mise".into(),
-                "PATH=/usr/bin:/bin".into(),
-            ],
-        );
-        let cwd = tempfile::tempdir().unwrap();
-        assert_eq!(
-            path_var(&state.env_include_vars_for(cwd.path())),
-            "/home/u/.local/bin:/opt/mise/shims:/usr/bin:/bin"
-        );
-    }
-
-    const INSTALL_ENV: [&str; 3] = ["NPM_CONFIG_PREFIX", "CARGO_INSTALL_ROOT", "GOBIN"];
-
-    /// The install variables among `vars`, in `INSTALL_ENV` order.
-    fn install_env_of(vars: &[(String, String)]) -> Vec<(String, String)> {
-        INSTALL_ENV
-            .iter()
-            .flat_map(|name| vars.iter().filter(move |(k, _)| k == name).cloned())
-            .collect()
-    }
-
-    fn install_env_pairs(want: &[(&str, &str)]) -> Vec<(String, String)> {
-        want.iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
-    }
-
-    /// `own` as a daemon's own environment, for [`DaemonState::with_sandbox_env`].
-    fn own_env<'a>(
-        own: &'a [(&'a str, &'a str)],
-    ) -> impl Fn(&str) -> Option<std::ffi::OsString> + 'a {
-        move |name| {
-            own.iter()
-                .find(|(k, _)| *k == name)
-                .map(|(_, v)| std::ffi::OsString::from(v))
-        }
-    }
-
-    /// 1439 A8 (contract sandbox-install-env I1, I2, I4): every spawn of a daemon with an
-    /// `offered.json` of its own gets the three install defaults under the resolved `HOME`, unless
-    /// this process's own environment names one, and its `PATH` is ordered as before (1289 P2).
-    #[cfg(unix)]
-    #[test]
-    fn install_env_defaults_reach_a_sandbox_spawn_under_the_resolved_home() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        offer(&dir, &[]);
-        resolve_with(
-            &state,
-            store.path(),
-            &[
-                "HOME=/home/u".into(),
-                // Empty counts as unset, so this test process's own value cannot win (#2418).
-                "MISE_DATA_DIR=".into(),
-                "PATH=/usr/bin:/bin".into(),
-            ],
-        );
-        let cwd = tempfile::tempdir().unwrap();
-        let vars = state.env_include_vars_for(cwd.path());
-        let defaults = [
-            ("NPM_CONFIG_PREFIX", "/home/u/.local", "npm_config_prefix"),
-            ("CARGO_INSTALL_ROOT", "/home/u/.local", "CARGO_INSTALL_ROOT"),
-            ("GOBIN", "/home/u/.local/bin", "GOBIN"),
-        ];
-        // The daemon's own value wins (I2), so one this test process happens to have is left out.
-        let unset = |name: &str| std::env::var_os(name).is_none_or(|v| v.is_empty());
-        let want: Vec<(&str, &str)> = defaults
-            .iter()
-            .filter(|(name, _, alias)| unset(name) && unset(alias))
-            .map(|(name, value, _)| (*name, *value))
-            .collect();
-        assert_eq!(install_env_of(&vars), install_env_pairs(&want));
-        assert_eq!(
-            path_var(&vars),
-            "/home/u/.local/bin:/home/u/.local/share/mise/shims:/usr/bin:/bin",
-            "the PATH is the one 1289 orders"
-        );
-        let resolved = state.with_sandbox_env(state.resolved_env_for(cwd.path()), own_env(&[]));
-        assert_eq!(
-            install_env_of(&resolved.vars),
-            install_env_pairs(&[
-                ("NPM_CONFIG_PREFIX", "/home/u/.local"),
-                ("CARGO_INSTALL_ROOT", "/home/u/.local"),
-                ("GOBIN", "/home/u/.local/bin"),
-            ])
-        );
-        assert_eq!(path_var(&resolved.vars), path_var(&vars));
-    }
-
-    /// 1439 A8 (I2): a value environment-include sets is kept unchanged and the others are added.
-    #[cfg(unix)]
-    #[test]
-    fn install_env_keeps_a_value_set_by_environment_include() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        offer(&dir, &[]);
-        resolve_with(
-            &state,
-            store.path(),
-            &["HOME=/home/u".into(), "GOBIN=/opt/go/bin".into()],
-        );
-        let cwd = tempfile::tempdir().unwrap();
-        let resolved = state.with_sandbox_env(state.resolved_env_for(cwd.path()), own_env(&[]));
-        assert_eq!(
-            install_env_of(&resolved.vars),
-            install_env_pairs(&[
-                ("NPM_CONFIG_PREFIX", "/home/u/.local"),
-                ("CARGO_INSTALL_ROOT", "/home/u/.local"),
-                ("GOBIN", "/opt/go/bin"),
-            ])
-        );
-    }
-
-    /// 1439 A8 (I2): the daemon's own environment is not overridden (lower-case
-    /// `npm_config_prefix` included), and its `HOME` serves when the resolved one has none.
-    #[cfg(unix)]
-    #[test]
-    fn install_env_does_not_override_the_daemons_own_environment() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        offer(&dir, &[]);
-        let cwd = tempfile::tempdir().unwrap();
-        let own = [
-            ("HOME", "/h"),
-            ("CARGO_INSTALL_ROOT", "/daemon/cargo"),
-            ("npm_config_prefix", "/daemon/npm"),
-        ];
-        let resolved = state.with_sandbox_env(state.resolved_env_for(cwd.path()), own_env(&own));
-        assert_eq!(
-            install_env_of(&resolved.vars),
-            install_env_pairs(&[("GOBIN", "/h/.local/bin")])
-        );
-    }
-
-    /// 1439 A8 (I1): without an `offered.json` (host and remote daemons) no install variable is
-    /// added.
-    #[cfg(unix)]
-    #[test]
-    fn install_env_none_without_an_offer() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, _dir) = daemon(store.path());
-        resolve_with(&state, store.path(), &["HOME=/home/u".into()]);
-        let cwd = tempfile::tempdir().unwrap();
-        assert_eq!(
-            install_env_of(&state.env_include_vars_for(cwd.path())),
-            install_env_pairs(&[])
-        );
-        let resolved = state.with_sandbox_env(state.resolved_env_for(cwd.path()), own_env(&[]));
-        assert_eq!(install_env_of(&resolved.vars), install_env_pairs(&[]));
-    }
-
-    /// An `offered.json` of the daemon's own offering `clis`, their `bin` under its `ai-clis`.
-    fn offer_own(dir: &Path, clis: &[AiCli]) {
-        let bin = bin_of(dir, "bin", clis);
-        let entries: Vec<(AiCli, &Path)> = clis.iter().map(|c| (*c, bin.as_path())).collect();
-        offer(dir, &entries);
-    }
-
-    /// 1439 FR-019 (BUG-1500): a sandbox daemon offering Claude Code and Codex writes the agent
-    /// guide and merges the marked block into both CLIs' instruction files under its `HOME`,
-    /// keeping the user's text; a second start changes no byte.
-    #[cfg(unix)]
-    #[test]
-    fn agent_guide_written_on_a_sandbox_daemon_and_kept_idempotent() {
-        use micold_core::fleet::sandbox::agent_guide::{BEGIN, GUIDE};
-        let store = tempfile::tempdir().unwrap();
-        let home = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        offer_own(&dir, &[AiCli::ClaudeCode, AiCli::Codex]);
-        let claude = home.path().join(".claude/CLAUDE.md");
-        std::fs::create_dir_all(claude.parent().unwrap()).unwrap();
-        std::fs::write(&claude, "my own rule\n").unwrap();
-        let home_str = home.path().to_str().unwrap();
-        let own = [("HOME", home_str)];
-        let read = |files: &[&PathBuf]| -> Vec<String> {
-            files
-                .iter()
-                .map(|f| std::fs::read_to_string(f).unwrap())
-                .collect()
-        };
-
-        state.write_agent_guide(own_env(&own));
-
-        let guide = home.path().join(".micold/AGENTS.md");
-        assert_eq!(std::fs::read_to_string(&guide).unwrap(), GUIDE);
-        let codex = home.path().join(".codex/AGENTS.md");
-        let first = read(&[&claude, &codex]);
-        assert!(first[0].starts_with("my own rule\n\n"), "{}", first[0]);
-        for text in &first {
-            assert!(text.contains(BEGIN), "{text}");
-            assert!(text.contains(&guide.display().to_string()), "{text}");
-        }
-
-        state.write_agent_guide(own_env(&own));
-        assert_eq!(read(&[&claude, &codex]), first);
-    }
-
-    /// 1439 FR-019: only an offered CLI's file gets the block; an offer listing no CLI (no agent,
-    /// and what a host daemon may see through the mounted state directory) and no offer at all
-    /// write nothing.
-    #[cfg(unix)]
-    #[test]
-    fn agent_guide_only_for_offered_clis_and_nothing_without_one() {
-        let store = tempfile::tempdir().unwrap();
-        let home = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        let home_str = home.path().to_str().unwrap();
-        let own = [("HOME", home_str)];
-        let empty = |home: &Path| std::fs::read_dir(home).unwrap().count() == 0;
-
-        state.write_agent_guide(own_env(&own));
-        assert!(empty(home.path()), "no offer: nothing written");
-        offer(&dir, &[]);
-        state.write_agent_guide(own_env(&own));
-        assert!(empty(home.path()), "an offer of no CLI: nothing written");
-
-        offer_own(&dir, &[AiCli::ClaudeCode]);
-        state.write_agent_guide(own_env(&own));
-        assert!(home.path().join(".micold/AGENTS.md").is_file());
-        assert!(home.path().join(".claude/CLAUDE.md").is_file());
-        assert!(!home.path().join(".codex").exists(), "Codex is not offered");
-    }
-
-    /// 1439 FR-019: a file that cannot be written is logged while the others are still written.
-    #[cfg(unix)]
-    #[test]
-    fn agent_guide_a_failed_write_is_not_fatal() {
-        let store = tempfile::tempdir().unwrap();
-        let home = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        offer_own(&dir, &[AiCli::ClaudeCode, AiCli::Codex]);
-        // `.claude` is a file, so `.claude/CLAUDE.md` cannot be written.
-        std::fs::write(home.path().join(".claude"), "").unwrap();
-        let home_str = home.path().to_str().unwrap();
-        state.write_agent_guide(own_env(&[("HOME", home_str)]));
-        assert!(home.path().join(".micold/AGENTS.md").is_file());
-        assert!(home.path().join(".codex/AGENTS.md").is_file());
-    }
-
-    /// 1289 A2 (c), FR-008: without an `offered.json` (host and remote daemons) the resolved
-    /// `PATH` is passed on byte for byte.
-    #[cfg(unix)]
-    #[test]
-    fn without_an_offer_the_resolved_path_is_unchanged() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, _dir) = daemon(store.path());
+        let state = daemon(store.path());
         resolve_with(
             &state,
             store.path(),
@@ -12481,115 +11829,6 @@ mod offered_tests {
             path_var(&state.env_include_vars_for(cwd.path())),
             "/a:/usr/bin:/a:/bin"
         );
-    }
-
-    /// 1289 A3, US1 scenario 5 and FR-007: a `claude` in the home's `.local/bin` neither runs
-    /// ahead of the offered one nor gets offered on its own, while a tool in mise's shims folder
-    /// is found on the path the availability check walks.
-    #[cfg(unix)]
-    #[test]
-    fn a_home_copy_of_a_cli_is_not_offered_ahead_and_a_shim_resolves() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        let home = store.path().join("home");
-        let local_bin = bin_of(&home, ".local/bin", &[AiCli::ClaudeCode]);
-        let shims = home.join(".local/share/mise/shims");
-        std::fs::create_dir_all(&shims).unwrap();
-        std::fs::write(shims.join("probe-tool"), b"#!/bin/sh\n").unwrap();
-        resolve_with(
-            &state,
-            store.path(),
-            &[
-                format!("HOME={}", home.display()),
-                "MISE_DATA_DIR=".into(),
-                format!("XDG_DATA_HOME={}", home.join(".local/share").display()),
-                "PATH=/usr/bin:/bin".into(),
-            ],
-        );
-        let cwd = tempfile::tempdir().unwrap();
-
-        let bin = bin_of(&dir, "claude-bin", &[AiCli::ClaudeCode]);
-        offer(&dir, &[(AiCli::ClaudeCode, &bin)]);
-        let path = state.spawn_path_for(cwd.path());
-        assert_eq!(found_in(&path, "claude"), Some(bin.clone()));
-        assert_eq!(state.availability_in(cwd.path()).0, [AiCli::ClaudeCode]);
-        assert_eq!(found_in(&path, "probe-tool"), Some(shims));
-
-        let pi = bin_of(&dir, "pi-bin", &[AiCli::Pi]);
-        offer(&dir, &[(AiCli::Pi, &pi)]);
-        assert_eq!(
-            found_in(&state.spawn_path_for(cwd.path()), "claude"),
-            Some(local_bin)
-        );
-        assert_eq!(state.availability_in(cwd.path()).0, [AiCli::Pi]);
-    }
-
-    /// Review M1 A-F3, US1 scenario 5: an offered CLI whose own `bin` folder lacks it, or is
-    /// missing, is not offered, even though a `claude` in the home's `.local/bin` resolves on the
-    /// spawn `PATH`: that copy is not the one the application installed.
-    #[cfg(unix)]
-    #[test]
-    fn an_offered_cli_missing_from_its_bin_is_not_offered_through_a_home_copy() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        let home = store.path().join("home");
-        bin_of(&home, ".local/bin", &[AiCli::ClaudeCode]);
-        resolve_with(
-            &state,
-            store.path(),
-            &[
-                format!("HOME={}", home.display()),
-                "MISE_DATA_DIR=".into(),
-                "PATH=/usr/bin:/bin".into(),
-            ],
-        );
-        let cwd = tempfile::tempdir().unwrap();
-
-        let empty = bin_of(&dir, "claude-bin", &[]);
-        offer(&dir, &[(AiCli::ClaudeCode, &empty)]);
-        assert!(found_in(&state.spawn_path_for(cwd.path()), "claude").is_some());
-        assert!(
-            state.availability_in(cwd.path()).0.is_empty(),
-            "bin lacks it"
-        );
-
-        offer(&dir, &[(AiCli::ClaudeCode, &dir.join("no-such-bin"))]);
-        assert!(
-            state.availability_in(cwd.path()).0.is_empty(),
-            "bin missing"
-        );
-    }
-
-    /// FR-008, CI `sandbox_real_history`: the host's state directory is the container's, mounted,
-    /// so a host daemon reads the `offered.json` the container's provisioning wrote. Its `bin`
-    /// folders are under the container's state directory, not this daemon's `ai-clis`: the offer
-    /// is another daemon's, and the host daemon offers and spawns as without one.
-    #[cfg(unix)]
-    #[test]
-    fn another_daemons_offer_in_a_shared_state_directory_changes_nothing() {
-        let store = tempfile::tempdir().unwrap();
-        let (state, dir) = daemon(store.path());
-        let host_bin = bin_of(store.path(), "host-bin", &[AiCli::ClaudeCode]);
-        let path = format!("{}:/usr/bin:/bin", host_bin.display());
-        resolve_with(
-            &state,
-            store.path(),
-            &[
-                "HOME=/home/u".into(),
-                "MISE_DATA_DIR=".into(),
-                format!("PATH={path}"),
-            ],
-        );
-        let cwd = tempfile::tempdir().unwrap();
-        offer(
-            &dir,
-            &[(
-                AiCli::ClaudeCode,
-                Path::new("/var/lib/micold-ai-ide/ai-clis/ClaudeCode@1/bin"),
-            )],
-        );
-        assert_eq!(path_var(&state.env_include_vars_for(cwd.path())), path);
-        assert_eq!(state.availability_in(cwd.path()).0, [AiCli::ClaudeCode]);
     }
 }
 

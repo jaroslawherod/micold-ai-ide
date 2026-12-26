@@ -21,7 +21,7 @@ interpreted screen it has produced. Both live in the daemon, so:
 | **The app window crashes** | Same — the sessions are in a different process, untouched. |
 | **Rebuild / reinstall the app and relaunch** | The new window reconnects to the *same* daemon and finds every session where it left off. |
 | **Reopen a session after any of the above** | You get the output the daemon still holds, up to and including the **current** screen, and then what follows. |
-| **Log out / end your login session** | This stops a daemon running directly on your computer, and its sessions become interrupted-resumable. To keep sessions across a logout, run the service [in a container](user-guide/sandboxed-daemon.md#keeping-the-sandbox-running). |
+| **Log out / end your login session** | This stops a daemon running directly on your computer, and its sessions become interrupted-resumable. A daemon in a cluster keeps running. |
 | **Walk away for half an hour** | With no window connected for 30 continuous minutes the daemon stops itself, and its sessions become interrupted-resumable. Reopening the app starts a fresh one — see [below](#it-stops-itself-when-nobody-has-used-it-for-30-minutes). |
 
 Concretely, if you start a long-running build or an AI CLI session that is working through a task,
@@ -106,9 +106,6 @@ It is not configurable, and that is a deliberate omission rather than a missing 
 answers "how long should this machine keep a service running for nobody?", which is not a question
 you have the information to answer better than the default — and every answer anyone would pick is
 this one. Restarting is cheap and automatic, so nothing is lost by picking the shorter side.
-
-The one place the answer differs is a service running **in a container**, where the container runtime
-owns the process lifetime; see [running the session service in a container](user-guide/sandboxed-daemon.md).
 
 ### If you click just as it is stopping
 
@@ -725,31 +722,10 @@ without it. The task:
 4. answers each `LinkPing` with a `LinkPong` of the same nonce. Any frame it receives counts as proof
    of life; nine seconds of silence, an end of stream or an error is a lost link.
 
-A container, SSH-host or pod daemon dials `orchestrator.sock` in its pinned runtime directory
-(`/tmp/micold-<uid>`, beside the socket `remote bridge` uses), and the holder of the SSH connection to
-it forwards that socket to the orchestrator's own (`ProvisionOptions.link`, a `LinkRequest` naming the
-local socket). The start sequence's start step (`provision::start_step`) then:
+A pod daemon dials the orchestrator's network address over TLS instead (see
+[Certificates on the link](#the-tls-websocket-carrier-1730)).
 
-1. for a user-config reach, runs `ssh -G` and refuses the link when it fails or shows a
-   `localforward`, `remoteforward` or `dynamicforward` line: `ClearAllForwardings` cannot be scoped to
-   all but one `-R`, so dropping it would open those too (a pinned reach uses `-F none` and skips this);
-2. runs `micold-daemon remote prepare-link` (`argv::prepare_link`), which resolves the pinned
-   endpoint, creates or verifies the directory (`0700`, owner; never repaired), removes
-   `orchestrator.sock` whatever listens there, and prints its path;
-3. builds `argv::LinkForward` from that path and the local socket (both absolute, no `:`, whitespace
-   or control character) and opens the bridge with `argv::bridge_with_link`: the bridge's argv plus
-   `-o ExitOnForwardFailure=yes -R <remote>:<local>`, without `ClearAllForwardings`, and no other
-   forward. `argv::Forward` has two shapes only, the install relay and the link.
-
-Any refusal fails the start as `FailureCause::LinkForward` with its sentence; a forward the remote
-sshd will not bind (`AllowStreamLocalForwarding no`) ends the bridge with ssh's `remote port
-forwarding failed`, reported the same way with ssh's text. The connection is never opened without the
-forward. The client sets the request on every SSH, container and pod connection of a Unix client. The
-forward needs a Unix remote (feature 489); `packaging/basic/sshd_config` sets
-`AllowStreamLocalForwarding remote` and `StreamLocalBindUnlink yes`.
-
-A lost link is dialled again without a restart, after 1, 2, 4, 8, then 15 seconds (the delay of the
-SSH reconnect). The first delay after a lost link may grow by up to 20 %. A refusal waits 15 seconds
+A lost link is dialled again without a restart, after 1, 2, 4, 8, then 15 seconds (`fleet::backoff`). The first delay after a lost link may grow by up to 20 %. A refusal waits 15 seconds
 (plus up to 20 %) and does not grow that delay. The task logs a state change once (`orchestrator link
 up`, `orchestrator link lost`, a refusal with its reason, `orchestrator link not linked` when a
 refused daemon's orchestrator goes away), never every retry. It reads only the
@@ -761,11 +737,10 @@ The refusals a dialer meets are `VersionMismatch` and `AlreadyLinked` in the ver
 (`orchestrator_link::LinkState`) holds the status, the refusal's sentence, when the status was entered
 (a retry refused the same way keeps the first time) and how many dials reached the endpoint.
 `runtime_status` mirrors it into `status.json` as an optional `link` object, `{ "state", "since",
-"detail" }` (`ssh::status::LinkStatusReport`; `STATUS_VERSION` is unchanged and an older file without
+"detail" }` (`fleet::link_status::LinkStatusReport`; `STATUS_VERSION` is unchanged and an older file without
 it still parses). `state` is a word (`not-linked`, `linking`, `linked`, `refused-version-mismatch`,
 `refused-already-linked`, `refused-hello`), not an enum, so a reader meets a newer state without
-refusing the file. `micold-daemon remote status` prints the JSON line on stdout, which the client
-parses, and the state with its detail in words on stderr.
+refusing the file. The file lies beside the daemon's socket.
 
 While the orchestrator is down or restarting, every session keeps running and producing output and
 every client stays connected: the link is the only thing that ends, and the daemon logs
@@ -836,7 +811,7 @@ Between the preamble and `Accepted` it refuses, in order: a certificate naming n
 the daemon id and serial. The record's id and tenant are the certificate's. The revocation source is
 an interface with an empty default until the CA's store is wired to it.
 
-The daemon's `remote status` tells a certificate failure apart from an unreachable orchestrator:
+The `link` object tells a certificate failure apart from an unreachable orchestrator:
 `state` `tls-failed` with `reason` `expired`, `unknown-ca`, `hostname-mismatch`, `revoked`,
 `bad-credentials` or `other`, and `carrier` `tls-websocket`. A TLS failure waits the refusal delay
 (15 s, jittered) before the next dial; an unreachable orchestrator the connect backoff (1, 2, 4, 8,
@@ -877,101 +852,7 @@ keeps these files in its data directory (user guide: *The daemon configuration f
 - `startup-env.json`: the names (never the values) of the variables the script exported. Mode `0600`.
 - `startup-env.dump`, `startup-env.before`: transient dumps of the environment, removed after the run.
 
-## Surviving logout: run the service in a container
-
-Closing the window always leaves your sessions running — that is the whole point of the daemon. A
-full **logout** is different: when your login session ends, the system tears down what you were
-running, and a session service running *directly on your computer* goes with it. Its sessions are
-not lost; they come back as **interrupted-resumable** the next time you open the app, exactly as
-after any other service restart (see [Interrupted-resumable sessions](#interrupted-resumable-sessions-after-any-service-restart)).
-
-**A service running directly on your computer does not survive logout, on any platform.** The app
-does not offer to make it. A container daemon's form in Settings → Daemons still has a *Keep sessions running after I
-sign out* checkbox, but it is the **container's** setting: with the direct placement selected the
-control says plainly that it cannot be honoured there, rather than quietly doing nothing.
-
-### What to do instead
-
-Run the session service **in a container**. A container runtime is a service the platform already
-keeps running across logout and reboot, so a sandbox with its keep-running setting on comes back on
-its own. Turn it on in Settings → Daemons; see
-[Running the session service in a container](user-guide/sandboxed-daemon.md) for what it can and
-cannot see, which runtimes work, and what to do when it will not start.
-
-That is the supported way to keep sessions across a logout, and the only one.
-
-### Why the direct placement no longer offers it
-
-An earlier release did offer it on Linux, through a menu item that registered the service with your
-own `systemd --user` manager (`loginctl enable-linger`, then a socket unit). That registration made
-the *service manager* a second thing that could start the daemon — which is exactly what this
-release removes: the app is now the only thing that ever starts a session service. A promise that
-depended on the registration could not outlive it.
-
-If you enabled that option on a previous release, there is nothing to undo by hand. The upgrade
-removes the unit files, and the app clears the leftover per-user enablement the first time you open
-it, without asking.
-
-## Where the service runs (feature 027)
-
-The daemon has a **placement**: where it runs. Until this feature there was only one, and it was
-assumed rather than described.
-
-This section is the *model*. For turning the container placement on, what it can and cannot see,
-which runtimes work, and what to do when it will not start, see
-[Running the session service in a container](user-guide/sandboxed-daemon.md); the switch itself
-lives in Settings → Daemons, described in
-Settings.
-
-| Placement | What it is | Reached over |
-|---|---|---|
-| **On this computer** (default) | A detached host process, spawned by the app on a cold start | A Unix socket in a `0700` directory |
-| **In a container** | A container on this machine, seeing only your registered projects | An SSH connection to the container's sshd on a loopback port (feature 806; before it, loopback TCP with a shared secret) |
-| **On another computer** | A daemon on an SSH host you own (feature 489) | An SSH connection to the host |
-
-The last row is why the model exists as a model. Adding the variant now costs one `match` arm per
-site and forces every placement-dependent decision to be *stated*; adding it later would mean finding
-every place the host process was assumed by omission.
-
-Feature 491 turns the placement into a **registry**: the app keeps a list of daemons, at most one on
-this computer and any number in containers, each with its own connection, and every worktree is bound
-to one of them. A daemon that is stopped or unreachable affects only the worktrees bound to it. The
-single placement above is the one-entry case of that list, and an upgrade migrates it to exactly that.
-See [Running a host daemon and container daemons
-together](user-guide/sandboxed-daemon.md#running-a-host-daemon-and-container-daemons-together).
-
-### Why the container is not reached over a socket
-
-A bind-mounted Unix socket does not survive Docker Desktop's file sharing on macOS or Windows — that
-layer passes file *contents*, not socket semantics. Socket-only would therefore mean Linux-only. So
-the sandbox listens on loopback TCP, which every platform forwards the same way.
-
-That transport carries none of the protection a `0700` directory gives: any local process can connect
-to a loopback port. What replaces it is a shared secret, generated per sandbox start, written `0600`
-and bind-mounted read-only into the container. The guarantee moves from "you cannot reach it" to "you
-cannot answer for it", and the filesystem permission is still what enforces it. This is why the wire
-protocol grew an authenticated handshake — version 6 when the sandbox landed, version 7 after the
-repository-root query the container placement also needed (below), version 9 after a window became
-nameable on the wire so it could stop displacing itself, and version 10 after Pi joined the AI CLIs
-a frame can name. It is version 133 today: the later bumps are listed beside `PROTOCOL_VERSION` in
-`crates/micold-core/src/platform/protocol/version.rs`. Version 43 gives every session summary the agent runs
-its AI CLI reported against it (`agents`); version 46 removes worktree provenance and the worktree
-attach messages (`user_created`, `AttachItem::Worktree`, `NeedsWorktreeAttach`); version 47 gives every session summary the session that spawned it (`origin`). Version 21 lets a client report the session it
-has in view (`WindowView`) and gives every session summary its count of attention events
-(`attention_seq`); version 22 adds the pull request switch (`pr_status_enabled`); version 24 gives every
-session summary whether it is unread (`unread`). Version 30 adds `SessionRestart`, the AI CLI's
-manual restart, which the service handles as `SessionStart` after re-sourcing the session's
-environment-include script. Version 56 adds the GitHub issues switch (`github_issues_enabled`) to the
-service's settings; while it is off the MCP `create_worktree` refuses `github_issue` before any GitHub
-request. Version 60 adds each project's Jira base URL (`jira_base_urls` on the service's settings,
-keyed as the project's Jira connection is) and the one-project change that sets or clears it
-(`SettingsSet.jira_base_url`). The service owns the map: it merges each change into the map in the
-settings file inside its write, so two windows saving different projects keep both, and pushes the
-merged map to every window. It never reads the values otherwise; a stored value that no longer parses
-is dropped when the file is read and never sent. Version 133 removes the messages and settings that
-only the desktop windows used; a daemon that still receives one ends that conversation and no other.
-
-#### Every message has a sender
+## Every message has a sender
 
 The orchestrator crate's test `protocol_senders` reads the sources of the three product crates and
 fails, by name, for a message that no product code builds. A message may stand without a sender only
@@ -985,105 +866,14 @@ with a reason, in the test's `ALLOWED` list:
 
 An entry that is no longer needed fails the test too.
 
-### The lifecycle
-
-Enabling the sandbox does not start it on the spot; the next launch does. From then on each start
-runs: **probe** the runtime → **acquire** the image → **adopt or create** the container → **start**
-it → provision and connect (see [Provisioning a daemon behind SSH](#provisioning-a-daemon-behind-ssh-feature-806)).
-
-The adopt step matters more than it looks. A sandbox outlives the app by design, so on almost every
-start there is already a container with our name. It is reused if it is ours, started if it is ours
-and stopped, and **replaced** if it was built from a different image or a different source tree —
-replaced rather than accumulated beside, because a second container would leave the first holding the
-control port and the state directory.
-
-### What it does not do
-
-It never falls back. A sandbox that will not start is an error with a cause and a remedy, and running
-without it is a choice the user makes for that occurrence — never a substitution the app performs
-because the alternative was easier. If the app ever silently connected to a host process after a
-sandbox failed, the feature would be gone and nothing would report it.
-
-### Who answers "is this a git repository?"
-
-With the service in a container, the app can no longer answer that question for itself: the folder
-you picked is a host path, and the app's own `git` sees a machine the sessions do not run on. So the
-question goes to whoever can see the folder the way the sessions will — the service — over the wire
-(`RepoRootQuery`/`RepoRoot`, the addition that moved the protocol to version 7). On the default
-placement nothing changes: the app still answers locally, because there it *is* the machine that
-runs the sessions.
-
-### State
-
-The service's data directory — `projects.json`, per-project state, logs — is mounted from your own
-data directory rather than kept inside a runtime-managed volume. Two reasons: the app has to read the
-registered project list *before* the sandbox exists in order to know what to mount, and your data
-stays somewhere you can see and back up.
-
----
-
-*This document covers the daemon feature end to end (User Stories 1–7), plus feature 027's placement
-model.*
-
-## The remote helper (feature 489)
-
-`micold-daemon remote bridge` is what the client runs over `ssh` on a remote host: it connects its
-stdin and stdout to the host's own daemon endpoint, starting the daemon first when none listens, and
-writes nothing to stdout but relayed bytes. `micold-daemon remote prune --keep <n>` removes older
-build directories under `~/.micold/remote/`. Neither opens a network port.
-
-## Provisioning a daemon behind SSH (feature 806)
-
-A container daemon no longer runs from an image built per app version. It starts from the **basic
-image**, and the client puts the daemon in it over SSH, the way it does for a remote host (feature
-489). One sequence, `micold_core::fleet::provision`, serves every target that has an SSH server: a container
-today, a 489 remote host, and the Kubernetes pod of #686 (the module names no container runtime).
-
-### The sequence
-
-A target is described by a `ProvisionTarget` (how to reach it, who owns it: `Ownership::AppOwned` or
-`Ownership::UserHost`, and `Egress`). `provision::run` then runs these steps in order and emits a
-`ProvisionEvent` as each is entered, with the percent while copying; the daemon's row shows them
-live:
-
-| `Step` | Row text | Notes |
-|---|---|---|
-| `Acquire`, `CreateContainer` | getting the image, starting the container | run by the container runtime before the hand-over; same event sink |
-| `Reach` | connecting to the SSH server | the only step that repeats, and only while the server is "not up yet", inside its bound |
-| `Probe` | checking the daemon build | |
-| `Copy` | copying the daemon | only when the target lacks this client's build; a warm start copies nothing |
-| `InstallAiClis` | installing the AI CLIs | app-owned targets only; never on a user's host |
-| `Start`, `VersionCheck` | starting the daemon, checking the daemon version | handshake, then version comparison |
-
-Failure is a `ProvisionFailure { step, cause, output }` whose reason text is the same for every
-target. A CLI that fails to install is a `ProvisionWarning`, not a failure: the daemon still starts
-and offers only the CLIs that installed. Every step has a bound (`StepBounds`) and honours a
-`CancelToken`. What the attempt created is recorded in an `AttemptLedger` and `rollback` removes it
-when the start fails or is cancelled; a daemon found already running is never rolled back.
-
-Pinned reach (`-F none`, `IdentitiesOnly=yes`, `IdentityAgent=none`) never reads the user's SSH
-configuration or agent. A container's key pair is made per daemon (`DaemonKeys`).
-
-### AI CLIs and the install relay
-
-The AI CLIs are npm packages at pinned versions (`AiCliTable`), installed under the target's state
-directory and recorded in `ai-clis/offered.json` (selected ∩ installed), which is what the daemon
-offers. The user picks the CLIs per daemon. When the daemon's network setting forbids outbound
-traffic, the install runs through `Egress::Relay`: a client-loopback HTTP `CONNECT` proxy, open for
-one install command and reached by the target over an SSH `-R` forward, that allows only the pinned
-registry (`registry.npmjs.org:443`). If the relay cannot open, the cause is `PostureBlocksDownload`.
-
-### The basic image
+## The basic image
 
 `packaging/basic/` (its README is the contract) builds an image with `sshd` on port 2222 (key auth
 only), Node 24 and `npm`, `git`, and the tools a session needs. It carries **no** daemon, AI CLI or
-credential: the host and authorized keys are mounted read-only at run time. Because the daemon is
-copied in, one image serves every client version. `basic-image.yml` publishes it on merge;
-`BASIC_IMAGE` in `crates/micold-core/src/fleet/sandbox/basic_image.rs` pins it by digest and
+credential: the host and authorized keys are mounted read-only at run time. `basic-image.yml` publishes it on merge;
+`BASIC_IMAGE` in `crates/micold-core/src/fleet/basic_image.rs` pins it by digest and
 `scripts/basic-image-hash.sh --check` reports `DRIFT` when the tree changed without a new pin. An
 image of the user's own works when it runs an SSH server on the same terms.
 
 Its entrypoint starts the last provisioned daemon in the background, runs sshd, and on stop first
-stops every daemon (so they save terminal history), then sshd. A container started before 806 stays
-on the released image until it is restarted with no sessions running; stored settings migrate on
-read.
+stops every daemon (so they save terminal history), then sshd.

@@ -101,15 +101,12 @@ impl Workspace {
     pub fn open_or_activate(&mut self, path: PathBuf, scanner: &dyn FolderScanner) {
         let path = canonicalize_best_effort(&path);
         if !self.projects.iter().any(|p| p.path == path) {
-            // A remote project's folder is the host's to judge, never this machine's scanner's
-            // (feature 489): it was verified over the wire before it got here.
-            let remote = crate::fleet::ssh::RemoteLocation::parse(&path).is_some();
-            let availability = if remote || scanner.is_available(&path) {
+            let availability = if scanner.is_available(&path) {
                 Availability::Available
             } else {
                 Availability::Unavailable
             };
-            let is_git = remote || scanner.is_git_repo(&path);
+            let is_git = scanner.is_git_repo(&path);
             let project = Project::new(path.clone(), is_git, availability);
             self.projects.push(project);
         }
@@ -233,8 +230,6 @@ impl Workspace {
         }
     }
 
-    /// Recompute every project's availability from the filesystem (FR-022). Called after
-    /// loading the catalog and whenever the list is (re)presented, so folders removed while
     /// Re-read one project's folder facts (availability and whether it is a git repository), as a
     /// project added before its folder existed needs once the folder arrives (#2081). Whether
     /// anything changed.
@@ -327,7 +322,7 @@ impl Workspace {
     ///
     /// For the restore at launch, where `active` comes from the persisted `last_active` rather than
     /// from [`Self::activate`]'s guard. Deliberately not folded into
-    /// [`Self::refresh_availability`]: that also runs while the application is in use, and a
+    /// [`Self::rescan`]: that also runs while the application is in use, and a
     /// folder vanishing under the project being worked in is not a reason to drop the working
     /// space out from under its sessions.
     pub fn release_unavailable_active(&mut self) -> Option<PathBuf> {
