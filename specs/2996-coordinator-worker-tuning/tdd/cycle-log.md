@@ -171,3 +171,21 @@ the workers' tables); delivery 2 has `0041`.
 
 Main then removed the client-side Kubernetes code (#2492) and with it `tests/pod_unreachable.rs`; what is left of that test, `pod_home.rs`, has
 the field `worker` that this feature added. No other change of the feature was needed.
+
+### Cycle 18: the checks of a proposal (T035, T036)
+
+- red: `micold-core --lib worker_tuning::proposal`: every test that asks `judge` or `setting_of` fails, both being `todo!`
+- green: 79 `worker_` tests of core
+
+### Cycle 19: the store (T037)
+
+- the store and its six tests were written together; `the_proposals_of_a_project_go_with_it` failed first on its own set-up
+- green on SQLite and PostgreSQL 16: `--test orchestrator worker_pod_store::` (20)
+
+### Cycle 20: the tools, the question, the answer and the end-to-end case (T038 to T041, T043)
+
+- the tests were written after the code and have no red of their own. With the code broken on purpose (no withdrawal with the coordinator, no
+  time of a user's prompt, no message to the other coordinator, free text taken as an answer) four of them fail, one for each:
+  `a_proposal_is_withdrawn_by_its_coordinator_or_with_it`, `a_users_word_counts_only_after_a_person_wrote_to_the_coordinator`,
+  `a_newer_proposal_replaces_the_open_one_of_any_coordinator`, `a_proposal_is_a_question_to_the_user_and_changes_nothing`
+- green on SQLite: `--test orchestrator worker_tuning_` (34)
