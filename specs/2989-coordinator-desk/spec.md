@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-25
 
-**Status**: Draft
+**Status**: Closed 2026-12-25 — shipped in PR #2990
 
 **Input**: User description: "Coordinator desk: the app opens on a coordinator-first main screen (issue #2989)." Coordinators are the main way to give Micold work, but on the web main screen they sit below the waiting-sessions list. The user approved design "A: coordinator desk" on 2026-12-25. The mocks are in [design/Main.dc.html](design/Main.dc.html) (wide) and [design/Phone.dc.html](design/Phone.dc.html) (phone).
 

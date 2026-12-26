@@ -1,11 +1,11 @@
 // #2989 FR-007, FR-009: the desk's chat is the coordinator's own session; its questions are not above it.
-import { act, screen } from "@testing-library/react-native";
-import { ApiError } from "@micold/protocol";
+import { act, screen, within } from "@testing-library/react-native";
+import { ApiError, locationId, projectId, sessionId } from "@micold/protocol";
 import { COORDINATOR_CAUSES, coordinatorCauseKey } from "../../../../src/features/coordination/coordinatorCauseKey";
 import en from "../../../../src/i18n/en.json";
 import pl from "../../../../src/i18n/pl.json";
 import { localeStore } from "../../../../src/i18n/localeStore";
-import { openDesk, press, run, setRuntime, withCoordinators } from "./support";
+import { openDesk, press, push, run, setRuntime, withCoordinators } from "./support";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
@@ -43,27 +43,45 @@ it("shows no question above the chat", async () => {
       entity: { type: "question", value: { request_id: "q1", coordinator: id, asker_session: "w1", subject: "Go on?", body: "", options: ["Go on"], user_only: true, created_at: 1, escalated: true, status: "pending" } },
     }),
   );
-  expect(screen.queryByTestId("chat-questions")).toBeNull();
+  // One card, at the side; none in the chat's column.
+  expect(screen.getAllByTestId("question-q1")).toHaveLength(1);
+  expect(within(screen.getByTestId("coordinator-chat")).queryByTestId("question-q1")).toBeNull();
+  expect(within(screen.getByTestId("desk-side")).getByTestId("question-q1")).toBeTruthy();
+});
+
+// #2778 D18: the coordinator's own session lives in its state area, a project the snapshot tags with it.
+it("shows the transcript of its session in the coordinator's state area", async () => {
+  const { mock, id } = await chat();
+  const snap = await mock.api.orchestrator.getSnapshot();
+  const project = { ...snap.projects[0]!, id: projectId("area"), name: "alpha area", coordinator: id };
+  const location = { ...snap.locations[0]!, id: locationId("area-l"), projectId: project.id };
+  const session = { ...snap.sessions[0]!, id: sessionId("area-s"), locationId: location.id, state: "idle" as const };
+  await setRuntime(mock, id, { state: "starting", attempts: 0 });
+  await push(mock, { type: "project", value: project }, { type: "location", value: location }, { type: "session", value: session });
+  await setRuntime(mock, id, { state: "running", attempts: 0, session: session.id });
+  expect(screen.queryByTestId("coordinator-composer-disabled")).toBeNull();
+  expect(await screen.findByTestId("transcript-view")).toBeTruthy();
+  expect(screen.getByLabelText("Prompt")).toBeTruthy();
 });
 
 const panel = () => screen.getByTestId("coordinator-composer-disabled");
 
 it.each([
-  // state, cause, start, progress
-  ["not_started", undefined, "Start", false],
-  ["failed", "session_ended", "Start again", false],
-  ["failed", undefined, "Start again", false],
-  ["starting", undefined, undefined, true],
-  ["starting", "no_node", undefined, true],
-  ["recovering", "lost", undefined, true],
-  ["removing", undefined, undefined, false],
-  ["removed", undefined, undefined, false],
-  ["from-the-future", "unknown", undefined, false],
-] as const)("%s (cause %s) says so in the chat's place", async (state, cause, start, progress) => {
+  // state, its word's key, cause, start, progress
+  ["not_started", "notStarted", undefined, "Start", false],
+  ["failed", "failed", "session_ended", "Start again", false],
+  ["failed", "failed", undefined, "Start again", false],
+  ["starting", "starting", undefined, undefined, true],
+  ["starting", "starting", "no_node", undefined, true],
+  ["recovering", "recovering", "lost", undefined, true],
+  ["removing", "removing", undefined, undefined, false],
+  ["removed", "removed", undefined, undefined, false],
+  ["from-the-future", "unknown", "unknown", undefined, false],
+] as const)("%s (%s, cause %s) says so in the chat's place", async (state, word, cause, start, progress) => {
   const { mock, id } = await chat();
   await setRuntime(mock, id, { state, attempts: 0, ...(cause ? { cause } : {}) } as never);
   expect(screen.queryByLabelText("Prompt")).toBeNull();
-  expect(panel()).toHaveTextContent(new RegExp(screen.getByTestId("coordinator-state").props.children as string));
+  expect(panel()).toHaveTextContent(new RegExp(en[`coordinator.state.${word}`]));
   if (cause) expect(panel()).toHaveTextContent(new RegExp(en[coordinatorCauseKey(cause) as keyof typeof en]));
   expect(screen.queryByTestId("desk-start") !== null).toBe(start !== undefined);
   if (start) expect(screen.getByTestId("desk-start")).toHaveTextContent(new RegExp(`${start}$`));
@@ -77,6 +95,7 @@ it("starts in place, says there why it was refused, and shows the chat once it r
   await press("desk-start");
   expect(screen.getAllByTestId("coordinator-failure")).toHaveLength(1);
   expect(panel()).toContainElement(screen.getByTestId("coordinator-failure"));
+  expect(screen.getByTestId("coordinator-failure")).toHaveTextContent(en["error.forbidden"]);
   await run(mock, id, 0, 1);
   expect(screen.getByLabelText("Prompt")).toBeTruthy();
 });
