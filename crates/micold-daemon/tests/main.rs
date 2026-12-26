@@ -27,7 +27,6 @@ mod mcp_relay;
 mod pasted_cleanup;
 mod project_registered_before_create;
 mod relay;
-mod remote_prepare_link;
 mod run_group_persist;
 mod state_area;
 mod unsaved_work;

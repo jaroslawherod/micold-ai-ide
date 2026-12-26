@@ -93,9 +93,15 @@ fn refused_start(data: &Path, config: Option<&str>) -> (Option<i32>, String) {
     if let Some(text) = config {
         put(data, "daemon.toml", text);
     }
+    refused_run(data, &[])
+}
+
+/// [`refused_start`] with `args`.
+fn refused_run(data: &Path, args: &[&str]) -> (Option<i32>, String) {
     let run = data.join("run");
     std::fs::create_dir_all(&run).unwrap();
     let mut child = Command::new(DAEMON_BIN)
+        .args(args)
         .env("MICOLD_DATA_DIR", data)
         .env("HOME", data)
         .env("XDG_RUNTIME_DIR", &run)
@@ -122,6 +128,28 @@ fn refused_start(data: &Path, config: Option<&str>) -> (Option<i32>, String) {
         output.status.code(),
         String::from_utf8_lossy(&output.stderr).into_owned(),
     )
+}
+
+/// #2492 FR-004: the subcommands a client ran over SSH are gone, and the usage names none.
+#[test]
+fn the_real_binary_has_no_remote_subcommand() {
+    for sub in [
+        "bridge",
+        "status",
+        "stop",
+        "prune",
+        "prepare-link",
+        "hold-link",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (code, stderr) = refused_run(dir.path(), &["remote", sub]);
+        assert_eq!(code, Some(2), "remote {sub}: {stderr}");
+        assert!(stderr.contains("usage: micold-daemon"), "{sub}: {stderr}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (_, help) = refused_run(dir.path(), &["--help"]);
+    let usage = help.split_once("usage:").expect("a usage line").1;
+    assert!(!usage.contains("remote"), "{help}");
 }
 
 #[test]

@@ -20,10 +20,9 @@ follows describes the version you are reading it from (constitution, Principle V
   Pi, Codex and OpenCode have no known signal, and `claude --bg` is not covered).
 - [The daemon configuration file](user-guide/daemon-configuration.md) — every key of a daemon's
   `daemon.toml`, its default per kind, the rules a file must meet, and `micold-daemon config check`.
-- [Running the session service in a container](user-guide/sandboxed-daemon.md) — turning the
-  container placement on, which runtimes work (and how Podman differs), what the container can and
-  cannot see, credentials, limits, network posture, working offline, what happens across restarts
-  and reboots, and what to do when it will not start.
+- [Running the session service in a Kubernetes cluster](user-guide/kubernetes-daemons.md) — the pod, its
+  image and credentials, and what to do when it will not start.
+- [Enrolling daemons with certificates](user-guide/enrolling-daemons.md) — tokens, renewal and revoking.
 
 ## Installing
 
