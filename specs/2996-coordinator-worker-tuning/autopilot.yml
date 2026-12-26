@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Round 2 of reviews A and B of M7 on the fix diff (49d87d91..732a2e87, sonnet), then M8 (T058-T064) with an autopilot-unit on opus. See handover."
+next_step: "M8 (T058-T064): dispatch an autopilot-unit on opus, then reviews A (opus) and B (sonnet). See handover."
 prs:
   - pr: 2997
     purpose: Design
@@ -982,6 +982,18 @@ reviews:
     snapshot: "44713ed4749a9632f7431eaf01ff337de7b37cb0:49d87d9189dea294eeb3a8e2b58eaf8b9506f63e"
     head: 49d87d9189dea294eeb3a8e2b58eaf8b9506f63e
     verdict: "CHANGES: 1 MAJOR (B1, the same as A1); fixed in 732a2e87 with a test, round 2 on the fix diff is due"
+  - review: Review A M7
+    round: 2
+    scope: M7
+    snapshot: "f1e1449b2a25e5d19c6097ba738a6b30449b3780:73572dd4283dd8273d59c12ee306fc0a3695bb51"
+    head: 73572dd4283dd8273d59c12ee306fc0a3695bb51
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B"
+  - review: Review B M7
+    round: 2
+    scope: M7
+    snapshot: "f1e1449b2a25e5d19c6097ba738a6b30449b3780:73572dd4283dd8273d59c12ee306fc0a3695bb51"
+    head: 73572dd4283dd8273d59c12ee306fc0a3695bb51
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B"
 declined: []
 tokens:
   - phase: M1
