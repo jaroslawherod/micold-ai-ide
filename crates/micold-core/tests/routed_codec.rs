@@ -4,14 +4,14 @@ use bytes::BytesMut;
 use micold_core::platform::protocol::codec::{
     ClientCodec, CodecError, DaemonCodec, Frame, Routing,
 };
-use micold_core::platform::protocol::envelope::Kind;
+use micold_core::platform::protocol::envelope::{Encoding, Kind};
 use micold_core::platform::protocol::messages::ClientMsg;
 use micold_core::platform::protocol::routing::{
     ConnectionId, RoutedEnvelope, RoutingError, Sequence,
 };
 use tokio_util::codec::{Decoder, Encoder};
 
-use crate::protocol_roundtrip::{sample_client_msgs, sample_grid_frame};
+use crate::protocol_roundtrip::sample_client_msgs;
 
 fn routed(msg: ClientMsg) -> Frame<ClientMsg> {
     Frame::Routed(RoutedEnvelope {
@@ -128,49 +128,18 @@ fn a_routed_frame_without_a_target_is_a_routing_error() {
     );
 }
 
+/// #2999: header kind 1, once a terminal grid, is reserved and refused.
 #[test]
-fn grid_frames_pass_in_both_routings() {
+fn a_frame_of_the_reserved_kind_is_refused_in_both_routings() {
     for routing in [Routing::Plain, Routing::Routed] {
+        let payload = [Encoding::Json as u8, Kind::Grid as u8, 0, 0, b'{', b'}'];
         let mut buf = BytesMut::new();
-        ClientCodec::new()
-            .encode(Frame::Grid(sample_grid_frame()), &mut buf)
-            .unwrap();
-        let got = DaemonCodec::new()
+        buf.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        buf.extend_from_slice(&payload);
+        let err = DaemonCodec::new()
             .with_routing(routing)
             .decode(&mut buf)
-            .unwrap();
-        assert_eq!(got, Some(Frame::Grid(sample_grid_frame())));
-    }
-}
-
-#[test]
-fn a_routed_frame_must_be_json() {
-    let mut payload = vec![1u8, Kind::Routed as u8, 0, 0];
-    payload.extend_from_slice(b"{}");
-    let mut buf = BytesMut::new();
-    buf.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    buf.extend_from_slice(&payload);
-    let err = DaemonCodec::new()
-        .with_routing(Routing::Routed)
-        .decode(&mut buf)
-        .unwrap_err();
-    assert!(matches!(err, CodecError::ControlNotJson(_)), "{err}");
-}
-
-#[test]
-fn a_non_string_target_is_invalid_naming_its_kind() {
-    for (target, kind) in [
-        ("true", "a boolean"),
-        ("7", "a number"),
-        ("[\"a\"]", "an array"),
-        (r#"{"id":"a"}"#, "an object"),
-    ] {
-        let body = format!(r#"{{"target":{target},"conn":1,"seq":1,"msg":"Ping"}}"#);
-        let err = RoutedEnvelope::<ClientMsg>::from_json_slice(body.as_bytes())
-            .expect_err("a non-string target must be refused");
-        assert_eq!(
-            err,
-            RoutingError::InvalidTarget(format!("expected a string, got {kind}"))
-        );
+            .unwrap_err();
+        assert!(matches!(err, CodecError::WrongRouting { .. }), "{err}");
     }
 }

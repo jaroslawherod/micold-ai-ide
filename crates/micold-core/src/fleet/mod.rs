@@ -2,7 +2,6 @@
 
 pub mod announce;
 pub mod backoff;
-pub mod basic_image;
 pub mod connect;
 pub mod daemon_instance;
 pub mod daemon_resources;

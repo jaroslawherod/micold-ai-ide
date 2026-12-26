@@ -1,0 +1,71 @@
+{
+  "a_key_of_a_later_version": {
+    "kept": [
+      1,
+      2
+    ]
+  },
+  "composer_options_open": true,
+  "cross_session_access": "off",
+  "daemons": [],
+  "default_ai_cli": "Codex",
+  "default_prompt_template": "Fix {issue}",
+  "desktop_notifications": false,
+  "diff_layout": "side_by_side",
+  "dismissed_offers": {
+    "/srv/demo": [
+      "11111111-2222-4333-8444-555555555555"
+    ]
+  },
+  "env_include_enabled": false,
+  "env_include_script_path": "/srv/env.sh",
+  "env_include_timeout_secs": 20,
+  "filter_open": true,
+  "folded_origins": [
+    "11111111-2222-4333-8444-555555555555"
+  ],
+  "github_issues_enabled": false,
+  "issue_label_types": [
+    {
+      "label": "defect",
+      "type": "fix"
+    }
+  ],
+  "jira_base_urls": {
+    "/srv/demo": "https://demo.atlassian.net/browse"
+  },
+  "jira_connections": {
+    "/srv/demo": {
+      "email": "dev@example.com",
+      "project_key": "DEMO",
+      "site": "https://demo.atlassian.net"
+    }
+  },
+  "jira_enabled": true,
+  "legacy_default_daemon": 2,
+  "long_task_threshold_secs": 120,
+  "next_daemon_id": 3,
+  "notification_kinds": {
+    "long_task_finished": false,
+    "needs_permission": false,
+    "session_error": false,
+    "turn_finished": true
+  },
+  "pi_activity_component": false,
+  "plan_usage_enabled": false,
+  "plan_usage_warn_percent": 65,
+  "pr_status_enabled": true,
+  "reduce_motion": true,
+  "review_single_keys": false,
+  "save_terminal_history": false,
+  "scrollback_lines": 500,
+  "settings_version": 4,
+  "setup_commands": {
+    "/srv/demo": "make setup"
+  },
+  "show_raw_events": true,
+  "suggestion_chips": true,
+  "theme": "dark",
+  "tool_server_enabled": false,
+  "worktree_guard_enabled": false
+}

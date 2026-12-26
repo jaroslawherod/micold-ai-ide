@@ -75,6 +75,9 @@ portable-pty = { workspace = true }
 # `edge_controller.rs` answers `kube::Client` calls from a canned `tower::service_fn`.
 tower = { version = "0.5", features = ["util"] }
 http = "1"
+# `orchestrator/protocol_senders.rs` parses the product crates (#2999).
+syn = { version = "3", features = ["full", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }

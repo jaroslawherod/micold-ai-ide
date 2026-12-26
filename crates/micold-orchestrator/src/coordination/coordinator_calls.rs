@@ -8,7 +8,9 @@ use micold_core::coordination::board::Pool;
 use micold_core::coordination::coordinator::{
     CoordinatorRecord, NamedPicks, SessionPicks, WorkerSession,
 };
-use micold_core::coordination::placement::{choose_daemon, Candidate, PlacedRepository};
+use micold_core::coordination::placement::{
+    choose_daemon, could_take, Candidate, HostSessions, PlacedRepository,
+};
 use micold_core::coordination::unit::{
     CoordinatorId, NewUnit, StoredUnit, UnitState, UnitWorkspace,
 };
@@ -19,7 +21,7 @@ use micold_core::platform::mcp::peer::split_project_ref;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::start_flow::{start_unit, StartOps, StartRefusal, INTERNAL_CAUSE};
+use super::start_flow::{start_unit, StartOps, StartRefusal, INTERNAL_CAUSE, NO_HOST_ROOM};
 use crate::access::project_access;
 use crate::coordination::reservations_store::SqlReservationStore;
 use crate::workspaces::projects_store::ProjectRow;
@@ -446,15 +448,7 @@ pub fn apply_room(
 ) -> Result<(), String> {
     let running = units.units().map_err(|e| e.to_string())?;
     for candidate in candidates {
-        let recorded = running
-            .iter()
-            .filter(|u| u.record.state == UnitState::Running && u.daemon == candidate.daemon)
-            // A parked worker has no process, until its resume is claimed (#2814 FR-031).
-            .filter(|u| !u.is_parked() || u.parking.resume_started_at.is_some())
-            .count() as u64;
-        let held = reservations
-            .held(&candidate.daemon, now)
-            .map_err(|e| e.to_string())?;
+        let (recorded, held) = taken_on(&candidate.daemon, &running, reservations, now)?;
         let room = micold_core::coordination::placement::room(
             facts.get(&candidate.daemon),
             recorded,
@@ -463,6 +457,51 @@ pub fn apply_room(
         (candidate.headroom, candidate.load) = (room.headroom, room.load);
     }
     Ok(())
+}
+
+/// The running units on `daemon` that have a process, and the reservations held on it.
+fn taken_on(
+    daemon: &str,
+    running: &[StoredUnit],
+    reservations: &SqlReservationStore,
+    now: i64,
+) -> Result<(u64, u32), String> {
+    let recorded = running
+        .iter()
+        .filter(|u| u.record.state == UnitState::Running && u.daemon == daemon)
+        // A parked worker has no process, until its resume is claimed (#2814 FR-031).
+        .filter(|u| !u.is_parked() || u.parking.resume_started_at.is_some())
+        .count() as u64;
+    let held = reservations.held(daemon, now).map_err(|e| e.to_string())?;
+    Ok((recorded, held))
+}
+
+/// The sessions and limits of the hosts that could take work over `repositories` (#2937).
+fn host_sessions(
+    candidates: &[Candidate],
+    repositories: &[PlacedRepository],
+    facts: &std::collections::BTreeMap<String, micold_core::fleet::facts::DaemonFacts>,
+    units: &dyn UnitStore,
+    reservations: &SqlReservationStore,
+    now: i64,
+) -> Result<HostSessions, String> {
+    let running = units.units().map_err(|e| e.to_string())?;
+    let mut hosts = HostSessions::default();
+    for candidate in candidates.iter().filter(|c| could_take(c, repositories)) {
+        let (recorded, held) = taken_on(&candidate.daemon, &running, reservations, now)?;
+        hosts.add(facts.get(&candidate.daemon), recorded, held);
+    }
+    Ok(hosts)
+}
+
+/// `refused`, with the limit that the hosts hit when it is for want of room on all of them.
+fn name_limit(mut refused: CoordinatorCallError, hosts: &HostSessions) -> CoordinatorCallError {
+    if refused.message == NO_HOST_ROOM {
+        if let Some(why) = hosts.why() {
+            refused.message = format!("{NO_HOST_ROOM}: {why}");
+        }
+    }
+    refused
 }
 
 /// Takes the machines whose next place is kept for a first task out of `candidates` (#2956 FR-017). The
@@ -509,15 +548,6 @@ pub(super) fn fresh_facts(
         .collect()
 }
 
-/// Whether some online daemon of the current protocol has room for one more worker: the start gate
-/// `start_task` meets (FR-062). `capacity_free` goes out only then. **Blocking.**
-pub(crate) fn slot_free(
-    shared: &crate::platform::runtime::Shared,
-    tokens: &crate::trackers::tokens::TokenService,
-) -> bool {
-    room_on(shared, tokens, None)
-}
-
 /// The daemons that answer and speak the current protocol.
 pub(super) fn online_daemons(shared: &crate::platform::runtime::Shared) -> Vec<String> {
     use micold_core::fleet::record::Health;
@@ -529,7 +559,8 @@ pub(super) fn online_daemons(shared: &crate::platform::runtime::Shared) -> Vec<S
         .collect()
 }
 
-/// [`slot_free`] of the daemon `only` (#2814 FR-031), or of any with `None`. **Blocking.**
+/// Whether the daemon `only` (#2814 FR-031), or with `None` some online daemon of the current
+/// protocol, has room for one more worker: the start gate `start_task` meets (FR-062). **Blocking.**
 pub(crate) fn room_on(
     shared: &crate::platform::runtime::Shared,
     tokens: &crate::trackers::tokens::TokenService,
@@ -1019,6 +1050,15 @@ fn project_capacity(
     let kept = super::queue::kept_host_room(&tokens.queue_env(), None)?;
     let first = leave_kept(&mut candidates, &kept);
     let placed = placed_of(row);
+    let hosts = host_sessions(
+        &candidates,
+        &placed,
+        facts,
+        &*tokens.units,
+        &reservations,
+        now,
+    )
+    .map_err(internal)?;
     let access = project_access::project(row, repositories, &candidates, &placed);
     let judged = project_access::admit(&access)
         .and_then(|()| full())
@@ -1029,7 +1069,13 @@ fn project_capacity(
                 or_kept(refusal(none.code(), none.cause()), first.as_deref(), false)
             })
         });
-    answer(judged.as_ref().err(), &access)
+    let judged = judged.map_err(|refused| name_limit(refused, &hosts));
+    let mut answered: serde_json::Value =
+        serde_json::from_str(&answer(judged.as_ref().err(), &access)?).map_err(internal)?;
+    if hosts.limit > 0 {
+        answered["sessions"] = serde_json::json!({ "limit": hosts.limit, "taken": hosts.taken });
+    }
+    Ok(answered.to_string())
 }
 
 /// What a coordinator reads of a project's access: states, reasons and token names.
@@ -1140,6 +1186,18 @@ async fn start_worktree(
         {
             return Err(internal(error));
         }
+        let placed = row_of(&rows, &project_arg(&args))
+            .map(placed_of)
+            .unwrap_or_default();
+        let hosts = host_sessions(
+            &candidates,
+            &placed,
+            &facts,
+            &*tokens.units,
+            &reservations,
+            now,
+        )
+        .map_err(internal)?;
         let task = claimed.as_ref().map(|(task, _)| task.as_str());
         let kept = super::queue::kept_host_room(&tokens.queue_env(), task)?;
         let first = leave_kept(&mut candidates, &kept);
@@ -1168,8 +1226,13 @@ async fn start_worktree(
             worker_model: tokens.default_models_for_start().worker,
             now,
         };
-        create_worktree_unit(&env, &caller, &args)
-            .map_err(|refused| or_kept(refused, first.as_deref(), task.is_some()))
+        create_worktree_unit(&env, &caller, &args).map_err(|refused| {
+            or_kept(
+                name_limit(refused, &hosts),
+                first.as_deref(),
+                task.is_some(),
+            )
+        })
     })
     .await
     .map_err(internal)?

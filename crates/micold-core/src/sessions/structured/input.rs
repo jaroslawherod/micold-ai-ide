@@ -200,26 +200,6 @@ impl SessionInput {
         self.hold |= !self.queue.is_empty();
     }
 
-    /// The session switches kind (#943 FR-024): a non-empty queue goes on hold, and stays so while
-    /// the session is a terminal session.
-    pub fn on_switch(&mut self) {
-        self.hold |= !self.queue.is_empty();
-    }
-
-    /// A message `queued_by` sent while the session switches kind (#943 FR-025): queued on hold,
-    /// so it goes out once, after **Send queued**, never to a process the switch is ending.
-    pub fn queue_held(
-        &mut self,
-        message: Message,
-        queued_by: u64,
-    ) -> Result<QueueEntryId, UserMessageRefusal> {
-        if message.is_blank() {
-            return Err(UserMessageRefusal::Blank);
-        }
-        self.hold = true;
-        Ok(self.push(message, queued_by))
-    }
-
     /// Append `message` to the queue under a fresh entry id.
     fn push(&mut self, message: Message, queued_by: u64) -> QueueEntryId {
         let id = self.next_entry();

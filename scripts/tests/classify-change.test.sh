@@ -84,7 +84,6 @@ run_gate() {
   printf 'ok    %-46s %s=%s\n' "$name" "$key" "$got"
 }
 run_pkg() { run_gate packaging "$@"; }
-run_dr() { run_gate daemon_runtime "$@"; }
 run_kube() { run_gate kube_paths "$@"; }
 run_client() { run_gate client "$@"; }
 run_rust() { run_gate rust "$@"; }
@@ -214,12 +213,11 @@ pkg_case() { # <name> <want> <path>
   run_pkg "$1" "$2" "$d" HEAD~1 HEAD
   rm -rf "$d"
 }
-pkg_case "packaging file"                   true  packaging/basic/Containerfile
+pkg_case "packaging file"                   true  packaging/sandbox/Containerfile
 pkg_case "workspace Cargo.toml"             true  Cargo.toml
 pkg_case "Cargo.lock"                       true  Cargo.lock
 pkg_case "release.yml"                      true  .github/workflows/release.yml
 pkg_case "LICENSE"                          true  LICENSE
-pkg_case "remote-daemon-bundle.sh"          true  scripts/dev/remote-daemon-bundle.sh
 pkg_case "build-lock.sh"                    true  scripts/dev/build-lock.sh
 pkg_case "rust-toolchain.toml"              true  rust-toolchain.toml
 pkg_case ".cargo/config.toml"               true  .cargo/config.toml
@@ -246,55 +244,6 @@ d="$(new_repo)"
 run_pkg "empty diff" false "$d" HEAD HEAD
 rm -rf "$d"
 
-# --- daemon-runtime paths (#954) ----------------------------------------------------------------
-
-dr_case() { # <name> <want> <path>
-  local d
-  d="$(new_repo)"
-  mkdir -p "$d/$(dirname "$3")"; printf 'a\n' > "$d/$3"; commit_in "$d" dr
-  run_dr "$1" "$2" "$d" HEAD~1 HEAD
-  rm -rf "$d"
-}
-dr_case "daemon source"                  true  crates/micold-daemon/src/a.rs
-dr_case "daemon test"                    true  crates/micold-daemon/tests/sandbox_real_x.rs
-dr_case "daemon Cargo.toml"              true  crates/micold-daemon/Cargo.toml
-dr_case "core source"                    true  crates/micold-core/src/a.rs
-dr_case "core basic image source"        true  crates/micold-core/src/fleet/basic_image.rs
-dr_case "core test"                      true  crates/micold-core/tests/sandbox_real_x.rs
-dr_case "workspace Cargo.toml"           true  Cargo.toml
-dr_case "Cargo.lock"                     true  Cargo.lock
-dr_case "rust-toolchain.toml"            true  rust-toolchain.toml
-dr_case ".cargo/config.toml"             true  .cargo/config.toml
-dr_case "sandbox Containerfile"          true  packaging/sandbox/Containerfile
-dr_case "basic image entrypoint"         true  packaging/basic/entrypoint.sh
-dr_case "basic-image-hash.sh"            true  scripts/basic-image-hash.sh
-dr_case "ci.yml itself"                  true  .github/workflows/ci.yml
-dr_case "client shell source"            false crates/micold-client/src/shell/daemons.rs
-dr_case "client UI source"               false crates/micold-client/src/ui/a.rs
-dr_case "client feature source"          false crates/micold-client/src/features/a.rs
-dr_case "client Cargo.toml"              false crates/micold-e2e/Cargo.toml
-dr_case "documentation only"             false docs/page.md
-dr_case "release.yml"                    false .github/workflows/release.yml
-
-d="$(new_repo)"
-mkdir -p "$d/crates/micold-daemon/src" "$d/crates/micold-client/src/ui"
-printf 'a\n' > "$d/crates/micold-daemon/src/x.rs"; printf 'fn a() {}\n' > "$d/crates/micold-client/src/ui/a.rs"
-commit_in "$d" mixed
-run_dr "daemon among UI" true "$d" HEAD~1 HEAD
-rm -rf "$d"
-
-d="$(new_repo)"
-printf 'a\n' > "$d/docs/page.md"; commit_in "$d" docs
-run_dr "unresolvable base ref" true "$d" origin/nope HEAD
-run_dr "all-zero base" true "$d" 0000000000000000000000000000000000000000 HEAD
-run_dr "FORCE_FULL_CI over docs" true "$d" HEAD~1 HEAD FORCE_FULL_CI=1
-run_dr "FORCE_FULL_CI=false over docs" false "$d" HEAD~1 HEAD FORCE_FULL_CI=false
-rm -rf "$d"
-
-d="$(new_repo)"
-run_dr "empty diff" false "$d" HEAD HEAD
-rm -rf "$d"
-
 # --- kube paths (#1981) --------------------------------------------------------------------------
 
 kube_case() { # <name> <want> <path>
@@ -310,6 +259,7 @@ kube_case "orchestrator Dockerfile"      true  packaging/orchestrator/Dockerfile
 kube_case "kind harness"                 true  scripts/e2e/e2e-kind.sh
 kube_case "pinned kube tools"            true  scripts/dev/install-kube-tools.sh
 kube_case "chart check"                  true  scripts/checks/chart-check.sh
+kube_case "own-image example check"      true  scripts/checks/check-guide-own-image.sh
 kube_case "chart conformance test"       true  scripts/tests/chart-conformance.test.sh
 kube_case "e2e crate source"             true  crates/micold-e2e/src/lib.rs
 kube_case "e2e crate test"               true  crates/micold-e2e/tests/link/main.rs
@@ -430,7 +380,7 @@ rust_case "ci/flakes.yaml (triage data, #2716)" true ci/flakes.yaml
 rust_case "shell suite"                  true  scripts/tests/anything.test.sh
 rust_case "chart"                        true  deploy/helm/micold/values.yaml
 rust_case "Dockerfile"                   true  packaging/web/Dockerfile
-rust_case "packaging image"              true  packaging/basic/Containerfile
+rust_case "packaging image"              true  packaging/sandbox/Containerfile
 rust_case "protocol package"             true  packages/protocol/src/index.ts
 rust_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md
 rust_case "doc read by a test"           true  docs/user-guide/reviewing-changes.md

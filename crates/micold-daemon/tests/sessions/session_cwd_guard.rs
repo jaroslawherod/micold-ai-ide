@@ -119,7 +119,7 @@ fn starting_a_session_whose_worktree_was_deleted_registers_no_process() {
 
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "a refused start must leave nothing in the live registry"
     );
 }
@@ -140,6 +140,6 @@ fn a_session_whose_directory_exists_still_starts() {
     state
         .start_session(id, LaunchMode::Resume)
         .expect("a session at an existing directory must still start");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
     live.kill().expect("kill");
 }

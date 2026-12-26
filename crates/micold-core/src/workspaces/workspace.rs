@@ -38,21 +38,8 @@ pub struct Workspace {
     /// at read time, like every other worktree. What cannot be derived is the wish, because git
     /// reports the same records whether or not the user wants one of them shown (research R13).
     ///
-    /// Written by the **daemon**, for the reason [`Self::foreground_by_project`] gives.
+    /// Written by the **daemon**, like everything else in this store: `store.rs` has no locking.
     pub included_worktrees: BTreeMap<PathBuf, Vec<PathBuf>>,
-    /// The session each project was last showing (feature 025, FR-001). Keyed by the project's
-    /// canonical path, exactly as [`Self::sessions`] is, so the two are found by the same key.
-    ///
-    /// Persisted, which is the point: this used to live on the client and die at exit, so every
-    /// launch started on the project overview. It is a **hint, not a promise** — it may name a
-    /// session that has since been closed or removed, and nothing validates it here. Whether it
-    /// can be honoured is decided when it is used, by the one function that already answers that
-    /// (`explain_foreground`).
-    ///
-    /// The **daemon** owns writing it, like everything else in this store: the client reads it and
-    /// keeps it current in memory, but `store.rs` has no locking, so a client-side save would
-    /// clobber whatever the daemon had written since the client loaded.
-    pub foreground_by_project: BTreeMap<PathBuf, SessionId>,
     /// Projects whose durable state could not be read **this run** (feature 029, FR-011).
     ///
     /// Never persisted, and deliberately not an `Option` around the record set: the failure is a
@@ -61,13 +48,6 @@ pub struct Workspace {
     ///
     /// It exists so a save never overwrites a file this run could not read (store.rs).
     pub unreadable_projects: BTreeSet<PathBuf>,
-    /// Each project's terminal-area pane layout (feature 484, FR-013), keyed by project path like
-    /// [`Self::sessions`]. A project without an entry has the single default pane.
-    ///
-    /// Written by the **daemon** (`SetPaneLayout`), for the reason [`Self::foreground_by_project`]
-    /// gives. Terminals a layout names are not checked against [`Self::sessions`] here: one that
-    /// no longer exists is kept and shown as an empty pane (FR-014).
-    pub pane_layouts: BTreeMap<PathBuf, crate::sessions::pane_layout::PaneLayout>,
     /// Which daemon each worktree runs on (feature 491, FR-003, FR-006). Keyed by project path,
     /// then by worktree `dir_name`, with the reserved key `""` for the Default location.
     ///
@@ -154,8 +134,7 @@ impl Workspace {
     /// keyed by its path (feature 014, FR-003/FR-005). The path is canonicalized the same way
     /// `open_or_activate`/`activate`/`rename` do, so any equivalent spelling matches.
     ///
-    /// Removes the `projects` entry, its `sessions[path]`, its `worktree_names[path]`, and its
-    /// `foreground_by_project[path]`. If the
+    /// Removes the `projects` entry, its `sessions[path]`, and its `worktree_names[path]`. If the
     /// forgotten project was the active working space, the active pointer is cleared so the
     /// documented invariant (`active`, when `Some`, references a present `path`) still holds
     /// (FR-008). A no-op when the path is unknown. Non-destructive: this touches only in-memory
@@ -167,13 +146,7 @@ impl Workspace {
         self.sessions.remove(&path);
         self.worktree_names.remove(&path);
         self.included_worktrees.remove(&path);
-        // Feature 025: the memory is keyed by project path like everything above, so it goes with
-        // the project. Leaving it would restore a session from a life the user deliberately ended,
-        // and would name a session whose record has just gone with it.
-        self.foreground_by_project.remove(&path);
         self.unreadable_projects.remove(&path);
-        // Feature 484 (FR-013): the panes go with the project.
-        self.pane_layouts.remove(&path);
         self.issue_sources.remove(&path);
         // Feature 491: so do its daemon bindings.
         self.bindings.remove(&path);
@@ -257,8 +230,6 @@ impl Workspace {
         }
     }
 
-    /// Recompute every project's availability from the filesystem (FR-022). Called after
-    /// loading the catalog and whenever the list is (re)presented, so folders removed while
     /// Re-read one project's folder facts (availability and whether it is a git repository), as a
     /// project added before its folder existed needs once the folder arrives (#2081). Whether
     /// anything changed.
@@ -276,17 +247,6 @@ impl Workspace {
         project.availability = availability;
         project.is_git_repo = is_git;
         changed
-    }
-
-    /// the app was closed are correctly shown as unavailable.
-    pub fn refresh_availability(&mut self, scanner: &dyn FolderScanner) {
-        for project in &mut self.projects {
-            project.availability = if scanner.is_available(&project.path) {
-                Availability::Available
-            } else {
-                Availability::Unavailable
-            };
-        }
     }
 
     /// Find a session by id across **all** projects (feature 008, FR-011). Returns the
@@ -362,7 +322,7 @@ impl Workspace {
     ///
     /// For the restore at launch, where `active` comes from the persisted `last_active` rather than
     /// from [`Self::activate`]'s guard. Deliberately not folded into
-    /// [`Self::refresh_availability`]: that also runs while the application is in use, and a
+    /// [`Self::rescan`]: that also runs while the application is in use, and a
     /// folder vanishing under the project being worked in is not a reason to drop the working
     /// space out from under its sessions.
     pub fn release_unavailable_active(&mut self) -> Option<PathBuf> {
@@ -393,22 +353,6 @@ impl Workspace {
             .find(|p| p.path == resolved || resolve(&p.path) == resolved)
             .map(|p| p.path.clone())
             .unwrap_or(resolved)
-    }
-
-    /// Activate a known project by path, replacing any previous active project.
-    ///
-    /// Rejected (returns `false`, leaving the current active unchanged) if the path is
-    /// unknown or the project is `Unavailable` (FR-013, FR-023). Used to reopen a project
-    /// from the known-projects list.
-    pub fn activate(&mut self, path: &Path) -> bool {
-        let path = canonicalize_best_effort(path);
-        match self.projects.iter().find(|p| p.path == path) {
-            Some(p) if p.availability == Availability::Available => {
-                self.active = Some(path);
-                true
-            }
-            _ => false,
-        }
     }
 }
 

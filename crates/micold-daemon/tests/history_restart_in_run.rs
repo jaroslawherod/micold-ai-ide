@@ -12,14 +12,11 @@
 //! run on Windows too (U38, R17, FR-030); the others are Unix only.
 #![cfg_attr(not(unix), allow(unused_imports))]
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use futures_util::{SinkExt, StreamExt};
-use micold_core::platform::protocol::codec::Frame;
-use micold_core::platform::protocol::grid::GridFrame;
-use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use futures_util::StreamExt;
+use micold_core::platform::protocol::messages::SessionProcess;
 use micold_core::sessions::session::{SessionId, TerminalMode};
 use micold_core::sessions::terminal::LaunchMode;
 use micold_core::sessions::terminal_history::HistoryColor;
@@ -34,35 +31,19 @@ use history::{
 
 #[path = "support/conn.rs"]
 mod conn;
-use conn::{connect_as, Client};
+use conn::{connect_as, open_log, output_showing, Client};
 
-/// A window connected to `state` over an in-memory stream, viewing `id`, and its first full frame.
-async fn viewing_client(
+/// A client connected to `state` over an in-memory stream that follows `id`'s output, and what it
+/// read until `needle`.
+async fn following_client(
     state: &Arc<DaemonState>,
-    project: &Path,
     id: SessionId,
-) -> (Client, GridFrame) {
+    needle: &str,
+) -> (Client, String) {
     let mut client = connect_as(state, "test-client").await;
-    client
-        .send(Frame::Control(ClientMsg::SetViewedSession {
-            project: project.to_path_buf(),
-            session: Some(id),
-        }))
-        .await
-        .unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "no full frame arrived"
-        );
-        match tokio::time::timeout(Duration::from_millis(500), client.next()).await {
-            Ok(Some(Ok(Frame::Grid(frame)))) if frame.full => return (client, frame),
-            Ok(Some(Ok(_))) | Err(_) => continue,
-            Ok(Some(Err(e))) => panic!("codec error: {e:?}"),
-            Ok(None) => panic!("the connection closed"),
-        }
-    }
+    open_log(&mut client, id, SessionProcess::Primary).await;
+    let text = output_showing(&mut client, id, needle).await;
+    (client, text)
 }
 
 /// Keep reading what the service streams to `client` until the test ends, as a window does.
@@ -395,7 +376,7 @@ fn u36_a_cli_that_uses_the_alternate_screen_leaves_the_restored_lines_in_the_pri
 /// Edge case *Several windows* (U37).
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn u37_a_second_window_gets_the_same_lines_in_its_first_full_frame() {
+async fn u37_a_second_client_reads_the_same_lines() {
     fake_cli();
     let project = tempfile::tempdir().unwrap();
     let session = ai_session();
@@ -412,49 +393,11 @@ async fn u37_a_second_window_gets_the_same_lines_in_its_first_full_frame() {
         .expect("starts again");
     history_showing(&state, id, "fresh");
 
-    let (first, first_frame) = viewing_client(&state, project.path(), id).await;
+    let (first, first_text) = following_client(&state, id, "fresh").await;
     let _first = keep_streaming(first);
-    let (mut second, second_frame) = viewing_client(&state, project.path(), id).await;
-    let rows = |f: &GridFrame| f.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>();
-    assert_eq!(rows(&first_frame), rows(&second_frame), "the same screen");
-    assert_eq!(
-        (first_frame.oldest_available, first_frame.viewport_top),
-        (second_frame.oldest_available, second_frame.viewport_top),
-        "the same history"
-    );
-    assert!(
-        second_frame.oldest_available.0 < second_frame.viewport_top.0,
-        "there is history above the screen"
-    );
-
-    second
-        .send(Frame::Control(ClientMsg::ScrollbackRequest {
-            session: id,
-            req: 7,
-            ranges: vec![second_frame.oldest_available..second_frame.viewport_top],
-        }))
-        .await
-        .unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    let lines = loop {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "no scrollback response"
-        );
-        match tokio::time::timeout(Duration::from_millis(500), second.next()).await {
-            Ok(Some(Ok(Frame::Control(DaemonMsg::ScrollbackResponse {
-                req: 7, lines, ..
-            })))) => {
-                break lines
-                    .iter()
-                    .map(|l| l.text.trim_end().to_string())
-                    .collect::<Vec<_>>();
-            }
-            Ok(Some(Ok(_))) | Err(_) => continue,
-            Ok(Some(Err(e))) => panic!("codec error: {e:?}"),
-            Ok(None) => panic!("the connection closed"),
-        }
-    };
+    let (_second, second_text) = following_client(&state, id, "fresh").await;
+    assert_eq!(first_text, second_text, "the same output");
+    let lines = texts(&snapshot(&state, id));
     let early: Vec<usize> = (1..=30)
         .map(|i| at(&lines, &format!("early {i}")))
         .collect();
@@ -462,7 +405,7 @@ async fn u37_a_second_window_gets_the_same_lines_in_its_first_full_frame() {
     assert_eq!(seps.len(), 1, "{lines:#?}");
     assert!(
         early.windows(2).all(|w| w[0] < w[1]) && early[29] < seps[0],
-        "the second window scrolls back to the earlier lines and the separator: {lines:#?}"
+        "the earlier lines and the separator are still there: {lines:#?}"
     );
     state.stop_session(id);
 }
@@ -483,7 +426,8 @@ async fn u133_with_a_window_streaming_a_stop_keeps_the_last_line() {
 
     script(project.path(), &format!("{BURST}touch printed\nwait\n"));
     state.start_session(id, LaunchMode::Fresh).expect("starts");
-    let (client, _) = viewing_client(&state, project.path(), id).await;
+    let mut client = connect_as(&state, "test-client").await;
+    open_log(&mut client, id, SessionProcess::Primary).await;
     let _streaming = keep_streaming(client);
     wait_file(&project.path().join("printed"));
     assert!(state.stop_session(id));
@@ -519,7 +463,8 @@ async fn u134_with_a_window_streaming_a_self_exit_and_restart_keeps_the_last_lin
 
     script(project.path(), &format!("{BURST}exit 1\n"));
     state.start_session(id, LaunchMode::Fresh).expect("starts");
-    let (client, _) = viewing_client(&state, project.path(), id).await;
+    let mut client = connect_as(&state, "test-client").await;
+    open_log(&mut client, id, SessionProcess::Primary).await;
     let _streaming = keep_streaming(client);
     wait_exited(&state, id);
 

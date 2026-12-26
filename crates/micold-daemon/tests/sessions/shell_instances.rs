@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
-use micold_core::platform::protocol::messages::SessionProcess;
+use micold_core::platform::protocol::messages::{SessionProcess, TerminalRef};
 use micold_core::platform::settings::JsonFileSettingsStore;
 use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, ShellInstanceId, TerminalMode,
@@ -92,8 +92,23 @@ fn catalog_with_session(
     )
 }
 
+/// Shell instance `instance` of `session`, which is running.
+fn shell_of(
+    state: &DaemonState,
+    session: SessionId,
+    instance: ShellInstanceId,
+) -> std::sync::Arc<PtySession> {
+    state
+        .terminal(TerminalRef {
+            session,
+            process: SessionProcess::Shell(instance),
+        })
+        .expect("the shell instance is live")
+        .0
+}
+
 #[test]
-fn a_shell_instance_can_be_opened_attached_and_driven_independently_of_the_primary() {
+fn a_shell_instance_can_be_opened_and_driven_independently_of_the_primary() {
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     let sid = SessionId::new();
@@ -105,33 +120,28 @@ fn a_shell_instance_can_be_opened_attached_and_driven_independently_of_the_prima
     let primary = PtySession::spawn(sid, cmd, 1_000, Some((80, 24))).expect("spawn primary");
     let primary = state.register_session(primary);
 
-    // Open a shell instance; the Primary stays attached until we switch.
+    // Open a shell instance.
     let inst = ShellInstanceId(0);
     state.open_shell(sid, inst).expect("open shell instance");
 
-    // Attach the shell instance.
-    let (shell, _) = state
-        .attach_process(sid, SessionProcess::Shell(inst))
-        .expect("attach the shell instance");
+    let shell = shell_of(&state, sid, inst);
 
-    // Input (SessionId-addressed) routes to the ATTACHED process — the shell echoes it (cooked-mode
-    // line discipline). The Primary `cat` must never see it: proof the two processes are distinct.
-    state.session_input(sid, 0, format!("feature011_marker{ENTER}").as_bytes());
+    // Input addressed to the shell reaches the shell, which echoes it (cooked-mode line
+    // discipline). The Primary `cat` must never see it: proof the two processes are distinct.
+    state.session_input_to(
+        sid,
+        0,
+        format!("feature011_marker{ENTER}").as_bytes(),
+        Some(SessionProcess::Shell(inst)),
+    );
     assert!(
         wait_until(Duration::from_secs(5), || visible_text(&shell)
             .contains("feature011_marker")),
-        "input must drive the attached shell instance"
+        "input must drive the shell instance it names"
     );
     assert!(
         !visible_text(&primary).contains("feature011_marker"),
-        "the un-attached primary must not receive the input"
-    );
-
-    // Closing the attached instance falls attachment back to the Primary.
-    let reattach = state.close_shell(sid, inst);
-    assert!(
-        reattach.is_some(),
-        "closing the attached instance reattaches primary"
+        "the primary must not receive the input"
     );
 
     // Test-owned processes: stop them.
@@ -145,14 +155,13 @@ fn a_shell_instance_can_be_opened_attached_and_driven_independently_of_the_prima
 ///
 /// `open_shell` spawned the PTY and then inserted it only `if let Some(live)` — so for a session
 /// with no live entry the `Arc<PtySession>` fell out of scope and `Drop` killed the child it had
-/// just started, while the call still returned `Ok(())`. `attach_process` then returned `None` for
-/// the same reason and its handler treated that as "nothing to do". Every layer reported success,
+/// just started, while the call still returned `Ok(())`. Every layer reported success,
 /// so switching a session to Regular Terminal mode did nothing at all, silently.
 ///
 /// A session is not live after its primary exits, after a failed start, or after a daemon restart
 /// leaves it `InterruptedResumable` — the state most durable sessions are in right after a restart.
 #[test]
-fn opening_a_shell_on_a_session_whose_primary_is_not_running_still_attaches_a_shell() {
+fn opening_a_shell_on_a_session_whose_primary_is_not_running_still_has_a_shell() {
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     let id = SessionId::new();
@@ -161,7 +170,7 @@ fn opening_a_shell_on_a_session_whose_primary_is_not_running_still_attaches_a_sh
     // Deliberately never started: this is a durable record with no live process, exactly as after
     // a daemon restart.
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "precondition: the session has no live process"
     );
 
@@ -170,14 +179,8 @@ fn opening_a_shell_on_a_session_whose_primary_is_not_running_still_attaches_a_sh
         .open_shell(id, instance)
         .expect("opening a shell instance must not fail for a not-live session");
 
-    let attached = state.attach_process(id, SessionProcess::Shell(instance));
     assert!(
-        attached.is_some(),
-        "the shell instance must exist and be attachable — otherwise pressing its tab silently \
-         does nothing (FR-003, FR-007)"
-    );
-    assert!(
-        attached.unwrap().0.is_alive(),
+        shell_of(&state, id, instance).is_alive(),
         "the spawned shell must still be running, not killed by being dropped on the floor"
     );
 }
@@ -198,10 +201,7 @@ fn a_shell_opened_without_a_primary_is_reclaimed_when_the_session_is_removed() {
 
     let instance = ShellInstanceId(1);
     state.open_shell(id, instance).unwrap();
-    let shell = state
-        .attach_process(id, SessionProcess::Shell(instance))
-        .expect("the shell instance is live")
-        .0;
+    let shell = shell_of(&state, id, instance);
     assert!(shell.is_alive(), "precondition: the shell is running");
 
     // Teardown must hand back the shell even though the session has no primary — `Drop` alone is
@@ -216,7 +216,7 @@ fn a_shell_opened_without_a_primary_is_reclaimed_when_the_session_is_removed() {
         let _ = pty.kill();
     }
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "the live entry is gone from the registry"
     );
     assert!(
@@ -285,15 +285,6 @@ fn the_snapshot_reports_which_shell_instances_are_live() {
         "every open instance is reported, so the client can mark each one running (FR-008)"
     );
 
-    // Closing one removes it, which is the signal that makes `exited` reachable at all: the client
-    // cannot tell a dead shell from a quiet one by watching for frames.
-    let _ = state.close_shell(sid, a);
-    assert_eq!(
-        reported_live_shells(&state, sid),
-        vec![b],
-        "a closed instance stops being reported; its sibling is untouched"
-    );
-
     for pty in state.session_ptys(sid) {
         pty.kill().ok();
     }
@@ -302,8 +293,7 @@ fn the_snapshot_reports_which_shell_instances_are_live() {
 
 /// `012` BUG-003, second pass — found by the visual pass, not by the first round of tests.
 ///
-/// The first test used `close_shell`, an explicit close that removes the process from the registry.
-/// A shell that **exits on its own** does not: its PTY stays registered so the final screen survives.
+/// A shell that **exits on its own** is not removed from the registry: its PTY stays registered so the final screen survives.
 /// So `live_shells` went on naming a dead shell, and `exited` — the state FR-008 most needs — stayed
 /// unreachable. Nothing caught it because no test let a shell die by itself.
 #[test]
@@ -320,14 +310,17 @@ fn a_shell_instance_that_exits_on_its_own_stops_being_reported_live() {
 
     let inst = ShellInstanceId(0);
     state.open_shell(sid, inst).expect("open shell instance");
-    let (shell, _) = state
-        .attach_process(sid, SessionProcess::Shell(inst))
-        .expect("attach the shell instance");
+    let shell = shell_of(&state, sid, inst);
     assert!(wait_until(Duration::from_secs(5), || shell.is_alive()));
     assert_eq!(reported_live_shells(&state, sid), vec![inst]);
 
     // Let it end the way a user ends one.
-    state.session_input(sid, 0, format!("exit{ENTER}").as_bytes());
+    state.session_input_to(
+        sid,
+        0,
+        format!("exit{ENTER}").as_bytes(),
+        Some(SessionProcess::Shell(inst)),
+    );
     assert!(
         wait_until(Duration::from_secs(10), || !shell.is_alive()),
         "the shell must actually exit for this test to be testing anything"
@@ -372,15 +365,18 @@ fn the_supervision_tick_announces_a_dead_shell_instance_exactly_once() {
 
     let inst = ShellInstanceId(0);
     state.open_shell(sid, inst).expect("open shell instance");
-    let (shell, _) = state
-        .attach_process(sid, SessionProcess::Shell(inst))
-        .expect("attach");
+    let shell = shell_of(&state, sid, inst);
     assert!(wait_until(Duration::from_secs(5), || shell.is_alive()));
 
     // While it lives, the tick has nothing to say about it.
     assert!(state.supervise_exited_sessions().is_empty());
 
-    state.session_input(sid, 0, format!("exit{ENTER}").as_bytes());
+    state.session_input_to(
+        sid,
+        0,
+        format!("exit{ENTER}").as_bytes(),
+        Some(SessionProcess::Shell(inst)),
+    );
     assert!(wait_until(Duration::from_secs(10), || !shell.is_alive()));
 
     assert_eq!(

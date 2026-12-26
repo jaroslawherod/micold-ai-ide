@@ -124,7 +124,6 @@ impl Sandbox {
             vec![(self.repo().to_path_buf(), true, sessions)],
             self.store.path(),
         );
-        state.set_pi_activity_component(false).unwrap();
         state
     }
 
@@ -167,7 +166,7 @@ fn install_recording_cli(bin: &Path, command: &str) {
 }
 
 fn kill(state: &DaemonState, id: SessionId) {
-    if let Some(session) = state.live_session(id) {
+    if let Some(session) = state.primary_pty(id) {
         let _ = session.kill();
     }
 }
@@ -354,7 +353,7 @@ async fn a_copilot_session_ends_with_the_additional_mcp_config_arguments() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_pi_session_spawns_with_its_pre_feature_argv_and_one_skip_line() {
+async fn a_pi_session_spawns_without_a_tool_server_argument_and_with_one_skip_line() {
     let _guard = ENV.lock().await;
     let sandbox = Sandbox::new();
     let pi = sid(0x34_0005);
@@ -365,7 +364,9 @@ async fn a_pi_session_spawns_with_its_pre_feature_argv_and_one_skip_line() {
     let args = sandbox.launch(AiCli::Pi, 0).await;
     kill(&state, pi);
 
-    assert_eq!(args, ["--session-id", pi.0.to_string().as_str()]);
+    assert_eq!(args[..2], ["--session-id", pi.0.to_string().as_str()]);
+    // Only the activity component follows: nothing about a tool server.
+    assert!(args.len() == 4 && args[2] == "-e", "{args:?}");
     // #2630 U5: the session says why it has no tools, not only the log.
     assert!(
         matches!(
@@ -572,7 +573,7 @@ async fn a_crash_respawn_reuses_the_credential_and_rewrites_the_file() {
     std::fs::remove_file(&file).unwrap();
 
     // The CLI dies under it; supervision respawns it (`Restarting`).
-    let pty = state.live_session(id).unwrap();
+    let pty = state.primary_pty(id).unwrap();
     pty.kill().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while pty.is_alive() {
@@ -716,72 +717,9 @@ async fn an_unwritable_binding_starts_the_session_unbound_and_says_so_once() {
     );
 }
 
-/// A6 (US1-AS6, FR-004, FR-005). With the toggle off, a new session starts unbound and the log says
-/// why; a session bound before the change keeps its binding and still answers.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn with_the_toggle_off_a_new_session_starts_unbound_and_a_running_one_keeps_answering() {
-    let _guard = ENV.lock().await;
-    let sandbox = Sandbox::new();
-    let (running, new) = (sid(0x34_0070), sid(0x34_0071));
-    let state = sandbox.state(vec![claude(0x34_0070, None), claude(0x34_0071, Some("b"))]);
-    let addr = serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.start_session(running, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 0).await;
-    let (_, bearer) = binding_of(&sandbox.binding_dir().join(format!("{}.json", running.0)));
-
-    state.set_tool_server_enabled(false).unwrap();
-    state.start_session(new, LaunchMode::Fresh).unwrap();
-    let args = sandbox.launch(AiCli::ClaudeCode, 1).await;
-    kill(&state, new);
-
-    assert_eq!(
-        args,
-        ["--session-id", new.0.to_string().as_str()],
-        "a session started with the toggle off carries no binding arguments"
-    );
-    let lines = skip_lines(new);
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(
-        lines[0].contains("INFO") && lines[0].contains("no tool server: disabled in settings"),
-        "the log says the binding was skipped and why: {lines:?}"
-    );
-    let who = call_ok(addr, &bearer, "whoami", json!({})).await;
-    kill(&state, running);
-    assert_eq!(
-        who["session"],
-        running.0.to_string(),
-        "turning the toggle off affects sessions started afterwards only"
-    );
-}
-
-/// U71 (FR-004). Turning the toggle back on binds the next session again: off is a setting, not a
-/// latch.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn turning_the_toggle_back_on_binds_the_next_session_again() {
-    let _guard = ENV.lock().await;
-    let sandbox = Sandbox::new();
-    let id = sid(0x34_0072);
-    let state = sandbox.state(vec![claude(0x34_0072, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
-    state.set_tool_server_enabled(true).unwrap();
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
-    kill(&state, id);
-
-    assert_eq!(
-        args.get(2).map(String::as_str),
-        Some("--mcp-config"),
-        "re-enabled, the next session is bound again: {args:?}"
-    );
-    assert!(skip_lines(id).is_empty());
-}
-
 /// Kill `id`'s process and let supervision respawn it (`Restarting`), returning once it has exited.
 async fn crash(state: &DaemonState, id: SessionId) {
-    let pty = state.live_session(id).unwrap();
+    let pty = state.primary_pty(id).unwrap();
     pty.kill().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while pty.is_alive() {
@@ -794,7 +732,7 @@ async fn crash(state: &DaemonState, id: SessionId) {
 /// The user quits the CLI (Ctrl-D ends the stand-in's `cat` with status 0): a clean exit, so the
 /// session stops rather than being respawned, and the next start is a new one.
 async fn quit(state: &DaemonState, id: SessionId) {
-    let pty = state.live_session(id).unwrap();
+    let pty = state.primary_pty(id).unwrap();
     pty.write_input(b"\x04").unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while pty.is_alive() {
@@ -804,74 +742,17 @@ async fn quit(state: &DaemonState, id: SessionId) {
     state.supervise_exited_sessions();
 }
 
-/// U220 (FR-004, FR-006). Restarting a session with the toggle off is how the user drops its tools
-/// (the user guide says so), so the credential and file its earlier bound start left must go too.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_session_restarted_with_the_toggle_off_loses_its_earlier_credential() {
-    let _guard = ENV.lock().await;
-    let sandbox = Sandbox::new();
-    let id = sid(0x34_0073);
-    let state = sandbox.state(vec![claude(0x34_0073, None)]);
-    let addr = serve_tool_server(&state, sandbox.binding_dir()).await;
-    let file = sandbox.binding_dir().join(format!("{}.json", id.0));
-
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 0).await;
-    let (_, bearer) = binding_of(&file);
-    quit(&state, id).await;
-
-    state.set_tool_server_enabled(false).unwrap();
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 1).await;
-    kill(&state, id);
-
-    let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
-    assert_eq!(
-        post_mcp(addr, Some(&bearer), ping).await.0,
-        401,
-        "a session started unbound must not keep the credential of its earlier start"
-    );
-    assert!(!file.exists(), "nor the file that holds it");
-}
-
-/// U221 (FR-004). A crash respawn is the same session continuing, not a session started afterwards,
-/// so it keeps the binding it started with when the toggle has since been turned off.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_crash_respawn_keeps_the_binding_after_the_toggle_is_turned_off() {
-    let _guard = ENV.lock().await;
-    let sandbox = Sandbox::new();
-    let id = sid(0x34_0074);
-    let state = sandbox.state(vec![claude(0x34_0074, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 0).await;
-    state.set_tool_server_enabled(false).unwrap();
-    crash(&state, id).await;
-    let args = sandbox.launch(AiCli::ClaudeCode, 1).await;
-    kill(&state, id);
-
-    assert_eq!(
-        args.get(args.len().saturating_sub(4)).map(String::as_str),
-        Some("--mcp-config"),
-        "a running session keeps what it started with, across a crash: {args:?}"
-    );
-}
-
 /// U222 (FR-004). The reverse: a session started unbound does not gain the tools because it crashed
-/// after the toggle was turned on.
+/// once the tool server runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_crash_respawn_stays_unbound_after_the_toggle_is_turned_on() {
+async fn a_crash_respawn_stays_unbound_once_the_tool_server_runs() {
     let _guard = ENV.lock().await;
     let sandbox = Sandbox::new();
     let id = sid(0x34_0075);
     let state = sandbox.state(vec![claude(0x34_0075, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 0).await;
-    state.set_tool_server_enabled(true).unwrap();
+    serve_tool_server(&state, sandbox.binding_dir()).await;
     crash(&state, id).await;
     let args = sandbox.launch(AiCli::ClaudeCode, 1).await;
     kill(&state, id);
@@ -889,19 +770,19 @@ async fn a_crash_respawn_stays_unbound_after_the_toggle_is_turned_on() {
 }
 
 /// #2630 U6 (FR-010, US3 AS4): a fully bound start clears the notice an unbound one left, and the
-/// session's summary carries it while it is there; deleting the session drops it (FR-012).
+/// session's summary carries it while it is there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_bound_start_clears_the_notice_an_unbound_one_left() {
     let _guard = ENV.lock().await;
     let sandbox = Sandbox::new();
     let id = sid(0x34_0076);
     let state = sandbox.state(vec![claude(0x34_0076, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 0).await;
-    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    assert_eq!(
+        state.binding_notice(id),
+        Some(BindingNotice::ServerUnavailable)
+    );
     let summary = |state: &DaemonState| {
         state
             .catalog_snapshot()
@@ -911,10 +792,10 @@ async fn a_bound_start_clears_the_notice_an_unbound_one_left() {
             .find(|s| s.id == id)
             .and_then(|s| s.binding_notice)
     };
-    assert_eq!(summary(&state), Some(BindingNotice::Disabled));
+    assert_eq!(summary(&state), Some(BindingNotice::ServerUnavailable));
     quit(&state, id).await;
 
-    state.set_tool_server_enabled(true).unwrap();
+    serve_tool_server(&state, sandbox.binding_dir()).await;
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 1).await;
     assert_eq!(
@@ -924,17 +805,6 @@ async fn a_bound_start_clears_the_notice_an_unbound_one_left() {
     );
     assert_eq!(summary(&state), None);
     quit(&state, id).await;
-
-    state.set_tool_server_enabled(false).unwrap();
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 2).await;
-    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
-    state.delete_session(id).unwrap();
-    assert_eq!(
-        state.binding_notice(id),
-        None,
-        "a deleted session leaves no notice"
-    );
 }
 
 /// #2630 U7 (FR-012): the server's delete route removes a session through `remove_session`, which
@@ -945,12 +815,12 @@ async fn removing_a_session_drops_its_binding_notice() {
     let sandbox = Sandbox::new();
     let id = sid(0x34_0077);
     let state = sandbox.state(vec![claude(0x34_0077, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 0).await;
-    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    assert_eq!(
+        state.binding_notice(id),
+        Some(BindingNotice::ServerUnavailable)
+    );
     for pty in state.remove_session(id) {
         let _ = pty.kill();
     }
@@ -968,12 +838,12 @@ async fn a_session_the_exit_sweep_drops_leaves_no_binding_notice() {
     let sandbox = Sandbox::new();
     let id = sid(0x34_0078);
     let state = sandbox.state(vec![claude(0x34_0078, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 0).await;
-    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    assert_eq!(
+        state.binding_notice(id),
+        Some(BindingNotice::ServerUnavailable)
+    );
     quit(&state, id).await;
     assert_eq!(
         state.binding_notice(id),

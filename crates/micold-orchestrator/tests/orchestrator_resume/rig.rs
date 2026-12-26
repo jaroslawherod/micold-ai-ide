@@ -310,7 +310,7 @@ impl Rig {
         session
     }
 
-    /// Structured events: `count` `SessionTitleChanged` pushes titled `E1` to `E<count>`, ten a
+    /// Structured events: `count` `ClipboardStore` pushes of the texts `E1` to `E<count>`, ten a
     /// second, broadcast to every client of the daemon (SC-002's 10 events/s).
     pub fn events(&self, session: SessionId, count: u32) -> tokio::task::JoinHandle<()> {
         let state = Arc::clone(&self.state);
@@ -318,8 +318,8 @@ impl Rig {
             let mut tick = tokio::time::interval(Duration::from_millis(100));
             for n in 1..=count {
                 tick.tick().await;
-                let title = Some(format!("E{n}"));
-                state.broadcast(DaemonMsg::SessionTitleChanged { session, title });
+                let content = format!("E{n}");
+                state.broadcast(DaemonMsg::ClipboardStore { session, content });
             }
         })
     }
@@ -447,8 +447,8 @@ impl Output {
                     }
                 }
             }
-            DaemonMsg::SessionTitleChanged { title: Some(t), .. } => {
-                if let Some(n) = t.strip_prefix('E').and_then(|n| n.parse().ok()) {
+            DaemonMsg::ClipboardStore { content, .. } => {
+                if let Some(n) = content.strip_prefix('E').and_then(|n| n.parse().ok()) {
                     self.events.push(n);
                 }
             }

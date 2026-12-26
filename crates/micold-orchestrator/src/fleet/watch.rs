@@ -1043,7 +1043,6 @@ pub(crate) mod tests {
             github_repo: None,
             clone: None,
             area: None,
-            pane_layout: None,
         };
         one.sessions.push(summary(a, SessionLabel::Pending));
         let mut two = one.clone();

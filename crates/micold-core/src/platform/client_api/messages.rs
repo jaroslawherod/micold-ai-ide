@@ -1458,8 +1458,6 @@ pub struct Settings {
     pub jira: bool,
     /// New sessions are guarded to their own worktree.
     pub worktree_guard: bool,
-    /// A session that needs attention raises a notification (`desktop_notifications`).
-    pub notifications: bool,
     /// Terminal history is saved to disk.
     pub save_terminal_history: bool,
     /// The provider a new session runs when none is chosen (`default_ai_cli`), as `list_providers`
@@ -1521,9 +1519,6 @@ pub struct SettingsChange {
     /// See [`Settings::worktree_guard`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_guard: Option<bool>,
-    /// See [`Settings::notifications`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notifications: Option<bool>,
     /// See [`Settings::save_terminal_history`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_terminal_history: Option<bool>,
@@ -5884,7 +5879,7 @@ mod tests {
             json!({"id":1,"type":"get_settings","daemon":"d1"}),
             json!({"id":2,"type":"update_settings","daemon":"d1","pull_requests":true}),
             json!({"id":3,"type":"update_settings","daemon":"d1","github_issues":false,
-                "jira":true,"worktree_guard":true,"notifications":false,
+                "jira":true,"worktree_guard":true,
                 "save_terminal_history":true}),
             json!({"id":5,"type":"update_settings","daemon":"d1",
                 "default_prompt_template":"Fix {issue}: {issue_title}"}),
@@ -5900,7 +5895,7 @@ mod tests {
             {issue_title}, {issue_body}, {branch}, {type}, {name}"}));
         round_trips_server(
             json!({"id":1,"type":"settings","settings":{"pull_requests":false,
-            "github_issues":true,"jira":false,"worktree_guard":true,"notifications":true,
+            "github_issues":true,"jira":false,"worktree_guard":true,
             "save_terminal_history":false,"default_provider":"claude_code",
             "default_prompt_template":"","env_include_enabled":true,
             "env_include_script_path":"/home/u/.bashrc","env_include_timeout_secs":10}}),

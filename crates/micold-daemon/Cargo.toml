@@ -108,6 +108,11 @@ workspace = true
 name = "worktree_processes"
 path = "tests/worktree_processes.rs"
 
+# #2999: sets HOME and PATH in the process environment, so it is a target of its own.
+[[test]]
+name = "settings_fixed_values"
+path = "tests/settings_fixed_values.rs"
+
 # #2175: sets a variable in the process environment, so it is a target of its own.
 [[test]]
 name = "session_env"
@@ -161,20 +166,12 @@ name = "claude_state_start"
 path = "tests/claude_state_start.rs"
 
 [[test]]
-name = "attach_apply"
-path = "tests/attach_apply.rs"
-
-[[test]]
 name = "change_reads"
 path = "tests/change_reads.rs"
 
 [[test]]
 name = "attach_mcp"
 path = "tests/attach_mcp.rs"
-
-[[test]]
-name = "attention_error_notice"
-path = "tests/attention_error_notice.rs"
 
 [[test]]
 name = "autospawn"
@@ -219,10 +216,6 @@ path = "tests/cleared_session_restart.rs"
 [[test]]
 name = "daemon_stop"
 path = "tests/daemon_stop.rs"
-
-[[test]]
-name = "exclusivity"
-path = "tests/exclusivity.rs"
 
 [[test]]
 name = "fatal_startup_is_logged"
@@ -361,14 +354,6 @@ name = "review_send"
 path = "tests/review_send.rs"
 
 [[test]]
-name = "run_group_create"
-path = "tests/run_group_create.rs"
-
-[[test]]
-name = "run_group_pick"
-path = "tests/run_group_pick.rs"
-
-[[test]]
 name = "session_archive_durable_marker"
 path = "tests/session_archive_durable_marker.rs"
 
@@ -395,10 +380,6 @@ path = "tests/session_survival.rs"
 [[test]]
 name = "set_wide_provider_decisions"
 path = "tests/set_wide_provider_decisions.rs"
-
-[[test]]
-name = "settings_notification_kinds"
-path = "tests/settings_notification_kinds.rs"
 
 [[test]]
 name = "spawn_fd_hygiene"
@@ -463,14 +444,6 @@ path = "tests/structured_saved_history.rs"
 [[test]]
 name = "structured_session"
 path = "tests/structured_session.rs"
-
-[[test]]
-name = "structured_single_view"
-path = "tests/structured_single_view.rs"
-
-[[test]]
-name = "structured_switch"
-path = "tests/structured_switch.rs"
 
 [[test]]
 name = "supervision_conversation_gone"

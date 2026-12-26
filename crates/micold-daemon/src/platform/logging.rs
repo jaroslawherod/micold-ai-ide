@@ -21,22 +21,16 @@
 //! are referenced by identity and state only. `tests/log_redaction.rs` (T081) asserts this by driving
 //! operations with a sentinel and grepping it against a captured in-memory log stream.
 
-use std::collections::VecDeque;
 use std::fs::File;
 use std::io;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use micold_core::platform::protocol::messages::{LogEntry, LogSink};
-use tracing::field::{Field, Visit};
-use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::filter::EnvFilter;
 use tracing_subscriber::fmt;
 use tracing_subscriber::fmt::writer::BoxMakeWriter;
-use tracing_subscriber::layer::Context;
 use tracing_subscriber::prelude::*;
-use tracing_subscriber::{reload, Layer};
 
 /// Maximum bytes per log file before rotation.
 pub const MAX_LOG_BYTES: usize = 5 * 1024 * 1024;
@@ -47,133 +41,24 @@ pub const LOG_ENV: &str = "MICOLD_LOG";
 /// Set (to anything) to log to stderr even when it is not a terminal: containers, where the runtime
 /// collects stderr and `kubectl logs` reads it (#2082).
 pub const LOG_STDERR_ENV: &str = "MICOLD_LOG_STDERR";
-/// How many recent WARN/ERROR entries the diagnostics ring buffer keeps in memory (FR-046, SC-017).
-/// Bounded so a chatty daemon can't grow it without limit; older entries fall off the front.
-pub const RECENT_ERRORS_CAP: usize = 128;
-
-/// A bounded, in-memory ring of the most recent WARN/ERROR log events, surfaced to a client via
-/// `RecentErrors` (FR-046). It holds only what was *logged* — and the call sites never log terminal
-/// content or user input (FR-047, asserted by `tests/log_redaction.rs`), so the ring is safe to
-/// return verbatim. Cheap to clone (shared `Arc`), so the capture layer and the diagnostics reader
-/// hold the same ring.
-#[derive(Clone)]
-pub struct RecentErrors(Arc<Mutex<VecDeque<LogEntry>>>);
-
-impl RecentErrors {
-    fn new() -> Self {
-        Self(Arc::new(Mutex::new(VecDeque::with_capacity(
-            RECENT_ERRORS_CAP,
-        ))))
-    }
-
-    fn push(&self, entry: LogEntry) {
-        let mut ring = self.0.lock().expect("recent-errors ring poisoned");
-        if ring.len() == RECENT_ERRORS_CAP {
-            ring.pop_front();
-        }
-        ring.push_back(entry);
-    }
-
-    /// The most recent entries, oldest first, capped at `limit` (returns fewer if fewer exist).
-    pub fn snapshot(&self, limit: usize) -> Vec<LogEntry> {
-        let ring = self.0.lock().expect("recent-errors ring poisoned");
-        let start = ring.len().saturating_sub(limit);
-        ring.iter().skip(start).cloned().collect()
-    }
+/// Where the process logs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogSink {
+    /// Standard error.
+    Stderr,
+    /// The systemd journal, through standard error.
+    Journald,
+    /// The rotating file.
+    File,
 }
 
-/// A `tracing` layer that captures WARN/ERROR events into a [`RecentErrors`] ring. It reads only the
-/// event's level, target, and `message` field — never span/field values that could carry content.
-struct RecentErrorsLayer(RecentErrors);
-
-impl<S: Subscriber> Layer<S> for RecentErrorsLayer {
-    fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
-        let meta = event.metadata();
-        // In `tracing`, ERROR is the *most* severe and orders as the smallest; `<= WARN` is WARN+ERROR.
-        if *meta.level() > Level::WARN {
-            return;
-        }
-        let mut visitor = MessageVisitor::default();
-        event.record(&mut visitor);
-        let timestamp_secs = micold_core::platform::unix_time::unix_secs();
-        self.0.push(LogEntry {
-            timestamp_secs,
-            level: meta.level().to_string(),
-            target: meta.target().to_string(),
-            message: visitor.message,
-        });
-    }
-}
-
-/// Extracts just the `message` field of a `tracing` event (the format string / first positional).
-#[derive(Default)]
-struct MessageVisitor {
-    message: String,
-}
-
-impl Visit for MessageVisitor {
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "message" {
-            self.message = format!("{value:?}");
-        }
-    }
-}
-
-/// What logging was initialised to — reported to clients via `LogLocation`/`RecentErrors` (FR-046).
-/// Cheap to clone; the daemon stores one so the diagnostics RPCs can read the location, reload the
-/// level, and read the recent-errors ring.
-#[derive(Clone)]
+/// What logging was initialised to.
+#[derive(Debug, Clone)]
 pub struct Logging {
     /// Which sink is active.
     pub sink: LogSink,
     /// The log file path, when logging to a file.
     pub path: Option<PathBuf>,
-    /// Runtime verbosity handle, used by `SetLogLevel` (FR-043).
-    pub reload: reload::Handle<EnvFilter, tracing_subscriber::Registry>,
-    /// The recent WARN/ERROR ring, read by `RecentErrorsRequest` (FR-046).
-    pub errors: RecentErrors,
-}
-
-impl Logging {
-    /// Apply new `tracing` directives at runtime (FR-043).
-    pub fn set_directives(&self, directives: &str) -> Result<(), String> {
-        let filter = EnvFilter::try_new(directives).map_err(|e| e.to_string())?;
-        self.reload.reload(filter).map_err(|e| e.to_string())
-    }
-
-    /// The most recent daemon error/warning entries, capped at `limit` (FR-046).
-    pub fn recent_errors(&self, limit: usize) -> Vec<LogEntry> {
-        self.errors.snapshot(limit)
-    }
-
-    /// A self-contained diagnostics handle for tests — a valid (leaked-layer) reload handle and an
-    /// empty ring you can seed with [`Logging::push_error_for_test`]. Does **not** install a global
-    /// subscriber, so it composes with the diagnostics RPCs without the process-global `init`.
-    #[doc(hidden)]
-    pub fn in_memory() -> Logging {
-        let (layer, reload) = reload::Layer::new(base_filter());
-        // Keep the layer alive so the reload handle's weak upgrade succeeds (reload then no-ops).
-        Box::leak(Box::new(layer));
-        Logging {
-            sink: LogSink::Stderr,
-            path: None,
-            reload,
-            errors: RecentErrors::new(),
-        }
-    }
-
-    /// The layer that fills this handle's ring from the events of a subscriber it is part of, for
-    /// a test that scopes its own subscriber (`init` installs it process-wide).
-    #[doc(hidden)]
-    pub fn capture_layer<S: Subscriber>(&self) -> impl Layer<S> {
-        RecentErrorsLayer(self.errors.clone())
-    }
-
-    /// Seed the recent-errors ring in a test (mirrors what the capture layer does at runtime).
-    #[doc(hidden)]
-    pub fn push_error_for_test(&self, entry: LogEntry) {
-        self.errors.push(entry);
-    }
 }
 
 /// A cloneable handle to the rotating writer, so it can be used as a `MakeWriter`.
@@ -287,12 +172,6 @@ fn stderr_sink(terminal: bool, forced: bool) -> Option<bool> {
 /// Initialise tracing for this process. Idempotent per process (a second call is an error from
 /// `tracing`, which is returned rather than panicking).
 pub fn init() -> io::Result<Logging> {
-    let (filter, reload) = reload::Layer::new(base_filter());
-    // The recent-errors ring is captured by its own layer, independent of the sink, so it works the
-    // same whether the daemon logs to journald, stderr, or a file (FR-046).
-    let errors = RecentErrors::new();
-    let capture = RecentErrorsLayer(errors.clone());
-
     // Pick the sink; one subscriber install below serves all four cases. systemd sets
     // JOURNAL_STREAM on units whose stdout/stderr go to the journal; the journal supplies
     // timestamps and metadata, so ours would be redundant noise.
@@ -329,17 +208,11 @@ pub fn init() -> io::Result<Logging> {
         layer.boxed()
     };
     tracing_subscriber::registry()
-        .with(filter)
-        .with(capture)
+        .with(base_filter())
         .with(layer)
         .try_init()
         .map_err(io::Error::other)?;
-    Ok(Logging {
-        sink,
-        path,
-        reload,
-        errors,
-    })
+    Ok(Logging { sink, path })
 }
 
 /// A log file that rotates by size: `path` is the live file, `path.1` the previous one, up to
@@ -575,55 +448,6 @@ mod tests {
         rotate.write_all(b"9").unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-    }
-
-    fn entry(message: &str) -> LogEntry {
-        LogEntry {
-            timestamp_secs: 0,
-            level: "ERROR".into(),
-            target: "test".into(),
-            message: message.into(),
-        }
-    }
-
-    #[test]
-    fn recent_errors_ring_is_bounded_and_drops_oldest_first() {
-        let ring = RecentErrors::new();
-        // Push more than the cap; the oldest must fall off the front.
-        for i in 0..RECENT_ERRORS_CAP + 10 {
-            ring.push(entry(&format!("e{i}")));
-        }
-        let all = ring.snapshot(usize::MAX);
-        assert_eq!(all.len(), RECENT_ERRORS_CAP, "ring is capped");
-        assert_eq!(
-            all.first().unwrap().message,
-            format!("e{}", 10),
-            "the 10 oldest were evicted"
-        );
-        assert_eq!(
-            all.last().unwrap().message,
-            format!("e{}", RECENT_ERRORS_CAP + 9),
-            "newest is last"
-        );
-    }
-
-    #[test]
-    fn recent_errors_snapshot_returns_the_newest_limit_oldest_first() {
-        let ring = RecentErrors::new();
-        for i in 0..5 {
-            ring.push(entry(&format!("e{i}")));
-        }
-        let last_two = ring.snapshot(2);
-        assert_eq!(
-            last_two
-                .iter()
-                .map(|e| e.message.as_str())
-                .collect::<Vec<_>>(),
-            vec!["e3", "e4"],
-            "snapshot(2) returns the two most recent, oldest-first"
-        );
-        // Asking for more than exist returns all of them.
-        assert_eq!(ring.snapshot(100).len(), 5);
     }
 
     #[test]

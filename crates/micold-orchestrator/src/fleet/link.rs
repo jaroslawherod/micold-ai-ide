@@ -1125,7 +1125,7 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
             }
             _ => Inbound::Invalid,
         },
-        Kind::Grid => Inbound::Handled,
+        Kind::Grid => Inbound::Invalid,
     }
 }
 

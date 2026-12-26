@@ -921,11 +921,11 @@ async fn answers(
 }
 
 /// What the capacity watch compares between ticks: the running coordinators, each coordinator's
-/// selection, the online daemons and whether one has room for a worker (`slot_free`). **Blocking.**
+/// selection, the online daemons and which have room for a worker (`roomy`). **Blocking.**
 fn capacity_fingerprint(
     tokens: &crate::trackers::tokens::TokenService,
     online: &[String],
-    slot_free: bool,
+    roomy: &[&String],
 ) -> Option<String> {
     let running = super::queue::running_coordinators(tokens).ok()?;
     let selections: Vec<(String, Vec<String>)> = tokens
@@ -935,7 +935,7 @@ fn capacity_fingerprint(
         .into_iter()
         .map(|c| (c.id.as_str().to_owned(), c.projects))
         .collect();
-    Some(format!("{running:?}|{selections:?}|{online:?}|{slot_free}"))
+    Some(format!("{running:?}|{selections:?}|{online:?}|{roomy:?}"))
 }
 
 /// Watch for workers whose session exited by itself or was ended from a window (#2778 M3,
@@ -988,9 +988,13 @@ pub(crate) fn watch_worker_exits(
             let own_pods = tokens.worker_service().cloned();
             let by_daemon = own_pods.is_none();
             let (print, any, free, has_first) = tokio::task::spawn_blocking(move || {
-                let free = by_daemon && super::coordinator_calls::slot_free(&gate, &store);
+                // Which daemons have room, not only whether one does: a coordinator hears of room on
+                // the hosts that can take its project (#2937).
+                let room = |d: &&String| super::coordinator_calls::room_on(&gate, &store, Some(d));
+                let roomy: Vec<&String> = online.iter().filter(|d| by_daemon && room(d)).collect();
+                let free = !roomy.is_empty();
                 let print = by_daemon
-                    .then(|| capacity_fingerprint(&store, &online, free))
+                    .then(|| capacity_fingerprint(&store, &online, &roomy))
                     .flatten();
                 let any = store.units.units().is_ok_and(|units| {
                     units
