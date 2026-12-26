@@ -34,11 +34,6 @@
       "count": 1
     }
   },
-  "src/features/coordination/ProjectKanbanGroup.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
   "src/features/coordination/StartRefusal.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -88,11 +83,6 @@
   "src/features/platform/shell/NavigationRail.tsx": {
     "no-restricted-imports": {
       "count": 1
-    }
-  },
-  "src/features/sessions/ClaudeStateLine.tsx": {
-    "no-restricted-imports": {
-      "count": 2
     }
   },
   "src/features/sessions/PickerRow.tsx": {

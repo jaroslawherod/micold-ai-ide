@@ -148,7 +148,7 @@ export function SettingsColumns({ children }: { children: ReactNode }) {
   const columns = columnsFor(width, wide, items.length);
   const placed = columnsOf(items.map(weightOf), columns);
   return (
-    <View style={{ display: "block", columnCount: columns, columnGap: spacing.lg } as unknown as ViewStyle}>
+    <View style={{ display: "block", columnCount: columns, columnGap: spacing.lg, marginBottom: -spacing.md } as unknown as ViewStyle}>
       {items.map((item, i) => {
         const starts = i > 0 && placed[i] !== placed[i - 1];
         return (

@@ -109,6 +109,9 @@ function UserList({ users, reload }: { users: UserSummary[]; reload(): void }) {
   );
 }
 
+/** The narrowest the name and date stand beside the role choices, in px: a narrower column wraps the row. */
+const NAME_MIN = 200;
+
 function UserRow({ user, busy, onRole, onRemove }: { user: UserSummary; busy: boolean; onRole(role: UserRole): void; onRemove(): void }) {
   const t = useT();
   const { formatDateTime } = useTranslator();
@@ -117,7 +120,7 @@ function UserRow({ user, busy, onRole, onRemove }: { user: UserSummary; busy: bo
     <SettingsBlock testID={`user-row-${user.id}`}>
     <View style={{ gap: spacing.xs }}>
       <View testID={`user-row-${user.id}-layout`} style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "stretch", gap: spacing.sm, flexWrap: "wrap" }}>
-        <View style={{ flex: wide ? 1 : undefined, minWidth: 0 }}>
+        <View style={{ flex: wide ? 1 : undefined, minWidth: wide ? NAME_MIN : 0 }}>
           <AppText role="bodyStrong">{user.name}</AppText>
           <AppText role="caption" tone="muted">{t("users.created", { when: formatDateTime(new Date(user.createdAt * 1000)) })}</AppText>
         </View>

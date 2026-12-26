@@ -4,11 +4,11 @@
 // the ranges too and refuses `invalid_kanban`.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, HelperText, Text, TextInput } from "react-native-paper";
 import type { KanbanOverride, ProjectBoard, RegistryProjectEntry } from "@micold/protocol";
 import { useCallerRole, useChangingState } from "../../platform/api/useMayChange";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { SelectField } from "../../ui/SelectField";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -26,6 +26,8 @@ const NUMBERS = [
   { table: "rules", name: "review_reminder_hours", label: "settings.project.kanban.reviewReminderHours", min: 1, max: 720 },
 ] as const satisfies readonly { table: "limits" | "rules"; name: string; label: MessageId; min: number; max: number }[];
 
+/** The narrowest a limit's field gets beside its button, in px. */
+const FIELD_MIN = 200;
 const LABEL = "fast_path_label";
 const NO_CHECKS = "no_checks_green";
 const LABEL_MAX = 50;
@@ -71,34 +73,33 @@ function ApprovalSetting({ project, board, beginSave }: GroupProps) {
   const id = project.identity;
   return (
     <View testID={`approval-${id}`} style={{ gap: spacing.xs, alignItems: "flex-start" }}>
-      <Text variant="titleSmall">{t("settings.project.approval.title")}</Text>
-      <Text variant="bodySmall" testID={`approval-state-${id}`}>
+      <AppText role="bodyStrong">{t("settings.project.approval.title")}</AppText>
+      <AppText role="caption" tone="muted" testID={`approval-state-${id}`}>
         {t(required ? "settings.project.approval.on" : "settings.project.approval.off")}
-      </Text>
+      </AppText>
       {!required && board.rules.no_checks_green ? (
-        <Text variant="bodySmall" testID={`approval-no-checks-${id}`}>
+        <AppText role="caption" tone="muted" testID={`approval-no-checks-${id}`}>
           {t("settings.project.approval.noChecks")}
-        </Text>
+        </AppText>
       ) : null}
-      <Button
-        mode="outlined"
+      <AppButton
+        label={t(required ? "settings.project.approval.switchOff" : "settings.project.approval.switchOn")}
+        emphasis="tonal"
         compact
         disabled={busy || !owner}
         testID={`approval-switch-${id}`}
         accessibilityLabel={t(required ? "settings.project.approval.switchOffOf" : "settings.project.approval.switchOnOf", { project: project.name })}
         onPress={() => (required ? setAsking(true) : save({ requireApproval: true }))}
-      >
-        {t(required ? "settings.project.approval.switchOff" : "settings.project.approval.switchOn")}
-      </Button>
+      />
       {owner ? null : (
-        <Text variant="bodySmall" testID={`approval-why-${id}`}>
+        <AppText role="caption" tone="muted" testID={`approval-why-${id}`}>
           {t("settings.project.approval.ownerOnly")}
-        </Text>
+        </AppText>
       )}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID={`approval-failure-${id}`}>
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID={`approval-failure-${id}`}>
           {t("settings.saveFailed", { reason: t(failure) })}
-        </Text>
+        </AppText>
       ) : null}
       {asking && owner && required ? <SwitchOffDialog project={project} board={board} beginSave={beginSave} onDismiss={() => setAsking(false)} /> : null}
     </View>
@@ -158,26 +159,23 @@ function Fields({ project, board, beginSave }: GroupProps) {
   const field = (name: string, title: string, hint: string, ok: boolean, problem: string, numeric: boolean) => (
     <View key={name}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
-        <TextInput
-          dense
-          style={{ flexGrow: 1, minWidth: 200 }}
-          label={title}
-          accessibilityLabel={title}
-          testID={`kanban-${name}-${project.identity}`}
-          value={values[name]}
-          onChangeText={(v) => set(name, v)}
-          inputMode={numeric ? "numeric" : "text"}
-          autoCapitalize="none"
-          error={!ok}
-          disabled={busy}
-        />
-        <Button compact disabled={busy || values[name] === ""} onPress={() => set(name, "")} testID={`kanban-default-${name}-${project.identity}`} accessibilityLabel={t("settings.project.kanban.useDefault", { field: title })}>
-          {t("settings.project.kanban.useDefaultShort")}
-        </Button>
+        <View style={{ flexGrow: 1, minWidth: FIELD_MIN }}>
+          <AppTextField
+            dense
+            label={title}
+            testID={`kanban-${name}-${project.identity}`}
+            value={values[name]!}
+            onChangeText={(v) => set(name, v)}
+            keyboardType={numeric ? "numeric" : "default"}
+            autoCapitalize="none"
+            error={ok ? undefined : problem}
+            helper={hint}
+            noteTestID={`kanban-hint-${name}-${project.identity}`}
+            disabled={busy}
+          />
+        </View>
+        <AppButton label={t("settings.project.kanban.useDefaultShort")} compact disabled={busy || values[name] === ""} onPress={() => set(name, "")} testID={`kanban-default-${name}-${project.identity}`} accessibilityLabel={t("settings.project.kanban.useDefault", { field: title })} />
       </View>
-      <HelperText type={ok ? "info" : "error"} testID={`kanban-hint-${name}-${project.identity}`}>
-        {ok ? hint : problem}
-      </HelperText>
     </View>
   );
   return (
@@ -201,22 +199,20 @@ function Fields({ project, board, beginSave }: GroupProps) {
         disabled={busy}
         testID={`kanban-${NO_CHECKS}-${project.identity}`}
       />
-      <Text variant="bodySmall">{t("settings.project.kanban.now", { value: t(`settings.project.kanban.noChecksGreen.${board.rules.no_checks_green ? "yes" : "no"}`) })}</Text>
-      <Text variant="bodySmall">{t("settings.project.kanban.cap", { limit: board.global_cap })}</Text>
+      <AppText role="caption" tone="muted">{t("settings.project.kanban.now", { value: t(`settings.project.kanban.noChecksGreen.${board.rules.no_checks_green ? "yes" : "no"}`) })}</AppText>
+      <AppText role="caption" tone="muted">{t("settings.project.kanban.cap", { limit: board.global_cap })}</AppText>
       <View style={{ flexDirection: "row" }}>
-        <Button mode="outlined" compact disabled={busy || !valid || JSON.stringify(values) === stored} onPress={submit} testID={`kanban-save-${project.identity}`}>
-          {t("settings.project.kanban.save", { project: project.name })}
-        </Button>
+        <AppButton label={t("settings.project.kanban.save", { project: project.name })} emphasis="tonal" compact disabled={busy || !valid || JSON.stringify(values) === stored} onPress={submit} testID={`kanban-save-${project.identity}`} />
       </View>
       {done ? (
-        <Text testID={`kanban-saved-${project.identity}`} variant="bodySmall">
+        <AppText role="caption" tone="muted" testID={`kanban-saved-${project.identity}`}>
           {t("settings.saved")}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID={`project-group-kanban-failure-${project.identity}`}>
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID={`project-group-kanban-failure-${project.identity}`}>
           {t("settings.saveFailed", { reason: t(failure) })}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );

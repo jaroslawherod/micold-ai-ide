@@ -49,7 +49,7 @@ export function GitAuthorEditor({ project, author, busy, onSave, headed = true }
       <AppText role="caption" tone="muted">{t("settings.orchestratorProjects.git.hint")}</AppText>
       {field("name", name, setName)}
       {field("email", email, setEmail)}
-      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.sm }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: spacing.sm }}>
         <AppButton label={t("settings.orchestratorProjects.git.clear", { project })} disabled={busy || author === null} onPress={() => onSave(null, () => setError(null))} />
         <AppButton label={t("settings.orchestratorProjects.git.save", { project })} emphasis="tonal" disabled={busy} onPress={save} />
       </View>
