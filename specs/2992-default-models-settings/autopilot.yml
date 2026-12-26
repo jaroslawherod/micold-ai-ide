@@ -288,6 +288,18 @@ reviews:
     snapshot: "9368ea4007ad3cd19c6ff691cbe67033a578534d:cbf80c3dab81b8778ca8b7cbaf9192ffdbec29dd"
     head: cbf80c3dab81b8778ca8b7cbaf9192ffdbec29dd
     verdict: CLEAN
+  - review: Close review
+    round: 1
+    scope: design
+    snapshot: "7126c583387e9b3b896d85fa570fef240b002866:4850fc13ce489b6e8112781ef040e5dd42deb0a1"
+    head: 4850fc13ce489b6e8112781ef040e5dd42deb0a1
+    verdict: "CHANGES (1 MAJOR, 3 MINOR, all fixed)"
+  - review: Close review
+    round: 2
+    scope: design
+    snapshot: "7126c583387e9b3b896d85fa570fef240b002866:5dc20efd19930dcbedaf191bb8d6f1c86469af73"
+    head: 5dc20efd19930dcbedaf191bb8d6f1c86469af73
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
