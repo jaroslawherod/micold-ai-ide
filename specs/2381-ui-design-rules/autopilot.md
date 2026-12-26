@@ -81,8 +81,26 @@ Append-only, written at each phase end and at the handoff by `scripts/autopilot-
 
 ### M5.9 handover
 
-Done: survey, "before" screenshots (60), a working local Chromium, new entries in `e2e/visual/screens.ts` (and its quick-switcher
-entry repaired: it waited for a `dialog` role that does not exist). No product code is changed yet. Next: T067 (failing tests), then T068.
+Done by part 1: survey, "before" screenshots (60), a working local Chromium, new entries in `e2e/visual/screens.ts`. Done by part 2: T067's tests
+(`tests/lint/kitOnly.test.ts`, `e2e/dialogs.spec.ts`, not yet run in a browser) and the kit half of T068: `AppDialog` (surface, title, action row,
+`size`), `AppDialogScroll`, `AppMenu`, `floating.ts`, `AppTextField`'s new props, `ConfirmDialog` (`destructive`), `OverflowMenu`, `SelectField`, and
+the menu of `ChoiceChip` (only its menu: the chip is T049's). `tests/ui` is green; `kitOnly` stays red for `Dialog` and `Searchbar` until the feature
+dialogs move. No task is ticked and no PR is open.
+
+**Next, in order.**
+1. Move the 14 feature dialogs that still import Paper's `Dialog` (`kitOnly` lists them; not `LargeEditor`) as *Dialogs* below says: `title` and
+   `actions` props, content as direct children (the gap is `AppDialog`'s), `AppDialogScroll` for each `Dialog.ScrollArea`.
+2. Pass `destructive` to `ConfirmDialog` in its callers where the action removes something.
+3. Lint, typecheck, the whole client Jest, the mock build and e2e (`dialogs.spec.ts` first), "after" screenshots; look at `LargeEditor`,
+   `ShortcutSheet` and the quick switcher, which were not edited.
+4. T069, T070, then *Before the PR*. Add `Menu` and `Searchbar` to `paperBan` in `eslint.config.js`, with its comment.
+
+**Changed from the design below, because two questions are open** (coordinator, unanswered; do neither): (1) side gutters and a maximum height for
+`AppDialog` on phones, (2) removing its `style` prop, which needs edits in `QuickSwitcher`, `ShortcutSheet` and `LargeEditor`. So `style` stays,
+`size` is `large` 560 by default (the width those three have today) or `small` 400 (questions, one field), and Setup and `RunFirstDialog` keep their
+own `style`. A dialog without `actions` gets no bottom padding from the kit, since the switcher pads its own end. `LargeEditor` is the one exception
+in `kitOnly`. SC-004 (no Paper `Dialog` outside the kit) and T068's `style` removal cannot be met until (2) is answered: if only these are left,
+return HANDOVER before the PR.
 
 **Tools.** `. /tmp/claude-65532/m59/env.sh` in every Bash call: it sets PATH, the browser libraries, `$S` and enters `apps/client`. `pnpm` is
 `corepack pnpm`. Build the mock with `env -u LD_LIBRARY_PATH corepack pnpm web:export:mock` (about 95 s). Capture: copy
@@ -91,7 +109,7 @@ Contact sheet: `cd $S; node sheet.mjs before out.png <name>-<wide|narrow>-<light
 Never write `../..` paths in Bash: a hook refuses them.
 
 **Kit design.**
-- `AppDialog`: drop `style`; add `size` `default` 400, `large` 560, `wide` 640 (quick switcher), `editor` 900 (large editor), so that the two
+- `AppDialog` (superseded in part, see above): drop `style`; add `size` `default` 400, `large` 560, `wide` 640 (quick switcher), `editor` 900 (large editor), so that the two
   screens of other workers keep their widths with a one-line edit; `ShortcutSheet` gets `size="large"`. Keep Paper's `Dialog` as the shell, with all
   children in one padded `View`: padding `lg`, gap `md`, `flexShrink: 1`, title as `AppText role="title"`, actions as a plain right-aligned
   row with gap `sm` (Paper's `Dialog.Title` and `Dialog.Actions` go). `surfaceContainerLow` fill (the mockup's surface), 1 px `outlineVariant`,

@@ -6,6 +6,7 @@ import { AppDialog } from "../../src/ui/AppDialog";
 import { OverflowMenu, type OverflowMenuItem } from "../../src/ui/OverflowMenu";
 import { isEmpty } from "../../src/platform/dialogStack";
 import { buildTheme } from "../../src/theme/buildTheme";
+import { typeScale } from "../../src/theme/tokens.generated";
 import { pressEscape } from "../support/escape";
 import { renderWithApi } from "../support/renderWithApi";
 
@@ -77,6 +78,6 @@ describe("OverflowMenu", () => {
   it("draws its items in bodyMedium", async () => {
     await show();
     await open();
-    expect(screen.getByText("Rename")).toHaveStyle({ fontSize: 14, lineHeight: 20 });
+    expect(screen.getByText("Rename")).toHaveStyle({ fontSize: typeScale.bodyMedium.size, lineHeight: typeScale.bodyMedium.lineHeight });
   });
 });
