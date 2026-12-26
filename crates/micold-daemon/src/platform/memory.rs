@@ -9,21 +9,43 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use micold_core::platform::memory::{deltas, MemoryEvents, MemorySnapshot, MemorySource};
+use micold_core::platform::memory::{
+    deltas, Measured, MemoryEvents, MemorySnapshot, MemorySource, Meter,
+};
 use micold_core::platform::protocol::messages::DaemonMsg;
+use micold_core::platform::unix_time::unix_secs;
 
 use crate::platform::state::DaemonState;
 
 /// The file under the data directory holding the last `oom_kill` counter seen.
 pub const LAST_FILE: &str = "memory-last.json";
 
+/// The file in the pod's `tmp` volume that counts the starts of its daemon (#2996): the volume goes
+/// with the pod, and stays when only the container starts again.
+pub const STARTS_FILE: &str = "micold-daemon-starts";
+
 /// The last sample the daemon holds, for a new client and for `MemoryRequest`.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct MemoryHub {
     /// `None` until the first sample; then the sample, itself `None` when unavailable.
     last: Mutex<Option<Option<MemorySnapshot>>>,
+    /// What the daemon tells its orchestrator of it (#2996).
+    measured: Mutex<Measured>,
+}
+
+impl Default for MemoryHub {
+    /// The hub of a daemon whose process begins now.
+    fn default() -> Self {
+        Self {
+            last: Mutex::default(),
+            measured: Mutex::new(Measured {
+                process_started_at: Some(unix_secs()),
+                ..Measured::default()
+            }),
+        }
+    }
 }
 
 impl MemoryHub {
@@ -42,6 +64,35 @@ impl MemoryHub {
         held.clone().flatten()
     }
 
+    /// What was measured since the process began.
+    #[must_use]
+    pub fn measured(&self) -> Measured {
+        *self.measured.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The daemon runs in a pod and has started there `starts` times.
+    pub fn started_in_pod(&self, starts: Option<u64>) {
+        let mut held = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
+        held.pod_starts = starts;
+    }
+
+    /// The daemon keeps its sessions from working, or no more (#2996).
+    pub fn set_resume_held(&self, is: bool) {
+        let mut held = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
+        held.resume_held = is.then_some(true);
+    }
+
+    /// Hold what a sample `measured`, beside what is known of the process itself.
+    fn measure(&self, measured: Measured) {
+        let mut held = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
+        *held = Measured {
+            process_started_at: held.process_started_at,
+            pod_starts: held.pod_starts,
+            resume_held: held.resume_held,
+            ..measured
+        };
+    }
+
     /// Hold `next`; true when it differs in `percent_used`, `events` or availability from the one
     /// held (or none was held yet).
     pub fn replace(&self, next: &Option<MemorySnapshot>) -> bool {
@@ -57,6 +108,35 @@ impl MemoryHub {
     }
 }
 
+/// Count one more start of the daemon in the pod whose `tmp` volume is `tmp`: how many there are
+/// now, or `None` when it cannot be kept.
+#[must_use]
+pub fn count_start(tmp: &Path) -> Option<u64> {
+    let file = tmp.join(STARTS_FILE);
+    let before = match std::fs::read_to_string(&file) {
+        // One that cannot be understood was written by an earlier start.
+        Ok(text) => text.trim().parse::<u64>().unwrap_or(1),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(_) => return None,
+    };
+    let starts = before.saturating_add(1);
+    std::fs::write(&file, format!("{starts}\n")).ok()?;
+    Some(starts)
+}
+
+/// The free space, in MiB, of the volume that holds `dir`.
+fn free_mib(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `path` is a NUL-terminated string and `stat` a zeroed `statvfs`, which the call fills
+    // and keeps no pointer to; it is read only when the call succeeded.
+    let stat = unsafe {
+        let mut stat: libc::statvfs = std::mem::zeroed();
+        (libc::statvfs(path.as_ptr(), &mut stat) == 0).then_some(stat)?
+    };
+    Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64) / (1024 * 1024))
+}
+
 /// One sampler: the source, the counters it last saw, and whether it has logged "unavailable".
 pub struct Sampler {
     source: Box<dyn MemorySource>,
@@ -65,6 +145,9 @@ pub struct Sampler {
     stored_kill: Option<u64>,
     dir: Option<PathBuf>,
     unavailable_logged: bool,
+    meter: Meter,
+    /// What [`Meter`] counts its intervals from.
+    began: Instant,
 }
 
 impl Sampler {
@@ -83,12 +166,19 @@ impl Sampler {
             stored_kill,
             dir,
             unavailable_logged: false,
+            meter: Meter::default(),
+            began: Instant::now(),
         }
     }
 
     /// Take one sample: log the deltas, push a changed state, persist the counter. Blocking (it
     /// reads files), so a caller on the runtime runs it off the async threads.
     pub fn tick(&mut self) {
+        self.tick_at(self.began.elapsed(), unix_secs());
+    }
+
+    /// [`Self::tick`] at `at`, any monotonic time, which is `wall` in Unix seconds.
+    pub fn tick_at(&mut self, at: Duration, wall: u64) {
         let snapshot = match self.source.snapshot() {
             Ok(s) => Some(s),
             Err(e) => {
@@ -99,6 +189,12 @@ impl Sampler {
                 None
             }
         };
+        let cpu = self.source.cpu();
+        let disk_free_mib = self.dir.as_deref().and_then(free_mib);
+        self.state.memory().measure(Measured {
+            disk_free_mib,
+            ..self.meter.record(snapshot.as_ref(), cpu, at, wall)
+        });
         if let Some(s) = &snapshot {
             self.log_deltas(&s.events);
             self.keep_counter(s.events.oom_kill);

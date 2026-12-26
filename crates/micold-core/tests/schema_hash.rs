@@ -401,7 +401,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 131 → 132 for #2811's session picks (`SessionCreate.effort`, `CoordinatorSessionStart` and
 /// `WorkspaceProvision` `{model, effort}`, `SessionSummary.reported_model`).
 /// 132 → 133 for #2999, which removes the messages and settings only a desktop window used.
-const FEATURE_026_PROTOCOL_VERSION: u32 = 133;
+/// 133 → 134 for #2996's held worker (`ClientMsg::{WorkerResume, WorkerHold}`,
+/// `OperationResult::WorkerHold`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 134;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

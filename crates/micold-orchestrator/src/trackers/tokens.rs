@@ -256,6 +256,15 @@ pub struct TokenService {
     pub(crate) messages: Arc<crate::coordination::messages_store::SqlMessageStore>,
     /// The rows of workers' pods (#2915, migration 0032), on the same store.
     pub(crate) worker_pods: crate::coordination::worker_pods_store::SqlWorkerPodStore,
+    /// What they failed of and used (#2996, migration 0040), on the same store.
+    pub(crate) worker_evidence: crate::coordination::worker_evidence_store::SqlWorkerEvidenceStore,
+    /// What coordinators propose to change of their workers (#2996, migration 0040).
+    pub(crate) worker_proposals:
+        crate::coordination::worker_proposals_store::SqlWorkerProposalStore,
+    /// What users confirmed of it, and the writes to the cluster under way (#2996).
+    pub(crate) worker_changes: crate::coordination::worker_settings_store::SqlWorkerSettingsStore,
+    /// What the cluster last said of the settings of each project's workers (#2996).
+    pub(crate) settings_seen: crate::coordination::worker_settings::SeenSettings,
     /// What makes them, where the backend does.
     worker_service: std::sync::OnceLock<Arc<crate::coordination::worker_pods::WorkerPods>>,
     /// The coordinators' task queues (#2778 M5, migration 0024), on the same store.
@@ -335,6 +344,21 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             ),
+            worker_evidence:
+                crate::coordination::worker_evidence_store::SqlWorkerEvidenceStore::new(
+                    Arc::clone(&db),
+                    tenant.clone(),
+                ),
+            worker_proposals:
+                crate::coordination::worker_proposals_store::SqlWorkerProposalStore::new(
+                    Arc::clone(&db),
+                    tenant.clone(),
+                ),
+            worker_changes: crate::coordination::worker_settings_store::SqlWorkerSettingsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
+            settings_seen: Default::default(),
             worker_service: std::sync::OnceLock::new(),
             queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
                 Arc::clone(&db),
@@ -706,6 +730,12 @@ impl TokenService {
                 id.as_str(),
                 &change_detail(&change.added(), &change.removed()),
             );
+            self.withdraw_lost(id.as_str(), |project| {
+                let mut all = change.after.iter();
+                all.any(|entry| {
+                    crate::coordination::coordinator_calls::names_project(project, "", entry)
+                })
+            });
             self.coordinator_runtime.changes().notify_waiters();
         }
         self.coordinator_row(&id)

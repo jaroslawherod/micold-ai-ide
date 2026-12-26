@@ -3,6 +3,9 @@
 import type { WorkerPodState, WorkerPodView } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
+/** Its next pod asks for more than the last one, which the cluster has no room for (#2996 FR-030): it is not unreachable. */
+const WAITS_FOR_ROOM = "worker.pod.waiting_for_room";
+
 const CAUSES: Readonly<Record<string, MessageId>> = {
   "worker.pod.not_online": "coordinator.worker.cause.notOnline",
   "worker.pod.failed": "coordinator.worker.cause.failed",
@@ -19,6 +22,7 @@ const CAUSES: Readonly<Record<string, MessageId>> = {
   "worker.pod.quota": "coordinator.worker.cause.quota",
   "worker.pod.listener_not_running": "coordinator.worker.cause.listenerNotRunning",
   "worker.pod.unreachable": "coordinator.worker.cause.unreachable",
+  [WAITS_FOR_ROOM]: "coordinator.worker.cause.waitingForRoom",
   "worker.pod.lost": "coordinator.worker.cause.lost",
 };
 
@@ -41,5 +45,6 @@ export const isUsers = (pod: WorkerPodView | null | undefined): pod is WorkerPod
 /** What a pod's state shows; nothing while its worker runs, or in a state this build does not know. */
 export function podMark(pod: WorkerPodView): { icon: string; text: MessageId; values?: { attempt: number } } | undefined {
   if (pod.state === "starting" && pod.attempt) return { icon: STATES.starting.icon, text: "coordinator.worker.startingAttempt", values: { attempt: pod.attempt } };
+  if (pod.state === "unreachable" && pod.cause === WAITS_FOR_ROOM) return { icon: "timer-sand", text: "coordinator.worker.waitingForRoom" };
   return Object.hasOwn(STATES, pod.state) ? STATES[pod.state as keyof typeof STATES] : undefined;
 }

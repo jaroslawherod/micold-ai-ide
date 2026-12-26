@@ -441,7 +441,9 @@ pub fn control_body(inner: &[u8]) -> Option<&[u8]> {
 /// The requests only the orchestrator itself sends a daemon: a coordinator's state area (#2460
 /// M1). The orchestrator refuses one a client sends to be relayed; a daemon serves them only on
 /// its link. M5 adds the area restore.
-pub const ORCHESTRATOR_ONLY: [&str; 7] = [
+pub const ORCHESTRATOR_ONLY: [&str; 9] = [
+    "WorkerResume",
+    "WorkerHold",
     "CheckUnsavedWork",
     "WorkspaceProvision",
     "WorkspaceHold",
@@ -644,6 +646,8 @@ mod tests {
                 repositories: Vec::new(),
                 saved: Vec::new(),
             },
+            ClientMsg::WorkerResume { req: 8, go: true },
+            ClientMsg::WorkerHold { req: 9 },
             // #2460 M5: the restore, too.
             ClientMsg::CoordinatorAreaRestore {
                 req: 5,

@@ -312,6 +312,7 @@ impl PodProvisioner {
                 ca_sha256: &grant.ca_sha256,
                 token: grant.token.expose(),
             }),
+            worker: false,
         });
         self.create(
             &run,

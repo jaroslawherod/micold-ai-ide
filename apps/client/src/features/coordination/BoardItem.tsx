@@ -123,7 +123,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
           testID={`task-block-${id}-${b.cause}`}
           icon="alert-octagon-outline"
           colour={theme.colors.error}
-          text={t("board.blocked", { cause: t(BLOCK_KEY[b.cause]) })}
+          text={t("board.blocked", { cause: b.detail ? `${t(BLOCK_KEY[b.cause])} (${b.detail})` : t(BLOCK_KEY[b.cause]) })}
         />
       ))}
       {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}

@@ -195,6 +195,18 @@ pub struct WorkerSession {
     pub terminal: bool,
     /// What it starts on.
     pub picks: SessionPicks,
+    /// Which of these are the project's confirmed values (#2996 FR-020).
+    #[serde(default)]
+    pub of_project: OfProject,
+}
+
+/// Which picks of a worker's session are the confirmed values of its project (#2996 FR-020).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfProject {
+    /// The model.
+    pub model: bool,
+    /// The effort.
+    pub effort: bool,
 }
 
 impl WorkerSession {
@@ -204,11 +216,12 @@ impl WorkerSession {
         if structured == Some(false) {
             return Self {
                 terminal: true,
-                picks: SessionPicks::default(),
+                ..Self::default()
             };
         }
         Self {
             terminal: false,
+            of_project: OfProject::default(),
             picks: SessionPicks {
                 model: named.model.unwrap_or_else(|| workers.model.clone()),
                 effort: named.effort.unwrap_or_else(|| workers.effort.clone()),

@@ -14,6 +14,7 @@ pub mod output_log;
 pub mod permission;
 pub mod plan_usage;
 pub mod resume;
+pub mod resume_hold;
 pub mod session_exec;
 pub mod session_extras;
 pub mod session_records;

@@ -418,6 +418,15 @@ pub async fn run() -> io::Result<()> {
     // #2915: only a pod's daemon is asked for unsaved work before its pod is deleted, so nothing is
     // written to the repositories of a user's own machine.
     if state.in_pod() {
+        // #2996: before the link tells its first facts.
+        let starts = crate::platform::memory::count_start(&std::env::temp_dir());
+        state.memory().started_in_pod(starts);
+        let settings = crate::platform::settings::current();
+        let config = settings.config_path.as_deref();
+        if config.is_some_and(|config| crate::sessions::resume_hold::holds(config, starts)) {
+            tracing::info!("another start in this pod: the orchestrator says when to resume");
+            state.hold_resume();
+        }
         tokio::spawn(crate::workspaces::unsaved_work::keep(Arc::clone(&state)));
     }
     spawn_history_saver(Arc::clone(&state));
@@ -489,6 +498,7 @@ pub async fn run() -> io::Result<()> {
     let restoring = Arc::clone(&state);
     let areas = tokio::task::spawn_blocking(move || restoring.restore_existing_areas()).await;
     if areas.is_ok_and(|sessions| sessions > 0) {
+        // Only a coordinator's daemon has an area, and only a worker's waits here (#2996).
         resume_restored(Arc::clone(&state)).await;
     }
 
@@ -553,19 +563,39 @@ fn memory_source() -> Box<dyn micold_core::platform::memory::MemorySource> {
 /// The startup resume sweep (#2383, FR-010): resume what was running, and keep planning for the
 /// sessions queued behind the memory gate until none waits.
 async fn resume_after_restart(state: Arc<DaemonState>) {
+    let held = state.turns_held();
     let config =
         crate::sessions::resume::ResumeConfig::from_settings(&crate::platform::settings::current());
     let source = memory_source();
     let launch = crate::sessions::resume::launch_resume(&state);
     let data_dir = micold_core::platform::paths::data_dir();
-    let (_, waiting) = crate::sessions::resume::startup(
-        &state,
-        config,
-        source.as_ref(),
-        data_dir.as_deref(),
-        &launch,
-    )
-    .await;
+    // At once also when the pass has to wait for the orchestrator (#2996): the sampler rewrites what
+    // it reads.
+    let begun =
+        crate::sessions::resume::begin(&state, config, source.as_ref(), data_dir.as_deref());
+    let Some(oom_lost) = begun else {
+        return;
+    };
+    let resuming = async move {
+        use crate::sessions::resume::first_pass;
+        let waiting = first_pass(&state, config, source.as_ref(), oom_lost, &launch).await;
+        keep_waiting(state, config, source, waiting);
+    };
+    if held {
+        // Not awaited: the link that brings the answer comes up after it.
+        tokio::spawn(resuming);
+    } else {
+        resuming.await;
+    }
+}
+
+/// Plan again for the `waiting` sessions that are queued behind the memory gate, if any.
+fn keep_waiting(
+    state: Arc<DaemonState>,
+    config: crate::sessions::resume::ResumeConfig,
+    source: Box<dyn micold_core::platform::memory::MemorySource>,
+    waiting: usize,
+) {
     if waiting > 0 {
         tracing::info!(waiting, "sessions wait for memory before they resume");
         tokio::spawn(crate::sessions::resume::run_waiting(
@@ -592,14 +622,7 @@ async fn resume_restored(state: Arc<DaemonState>) {
     let launch = crate::sessions::resume::launch_resume(&state);
     let waiting =
         crate::sessions::resume::after_restore(&state, config, source.as_ref(), &launch).await;
-    if waiting > 0 {
-        tokio::spawn(crate::sessions::resume::run_waiting(
-            state,
-            config,
-            source,
-            micold_core::platform::memory::sample_interval(None),
-        ));
-    }
+    keep_waiting(state, config, source, waiting);
 }
 
 /// Spawn the memory sampler (#2383, FR-012): the daemon's cgroup on Linux, nothing elsewhere,
@@ -2681,6 +2704,8 @@ where
             // --- #2460 M1: a coordinator's state area (contracts/link-protocol.md) ---
             // The orchestrator's requests: refused on any connection but its link.
             ClientMsg::CheckUnsavedWork { req, .. }
+            | ClientMsg::WorkerResume { req, .. }
+            | ClientMsg::WorkerHold { req }
             | ClientMsg::WorkspaceProvision { req, .. }
             | ClientMsg::WorkspaceHold { req, .. }
             | ClientMsg::CoordinatorSessionStart { req, .. }
@@ -2717,6 +2742,17 @@ where
                         result: OperationResult::UnsavedWork(work),
                     },
                 );
+            }
+            // #2996: whether this worker's sessions may work in this pod.
+            ClientMsg::WorkerResume { req, go } => {
+                if go {
+                    crate::sessions::resume_hold::release(state).await;
+                }
+                send_ack(state, id, req);
+            }
+            ClientMsg::WorkerHold { req } => {
+                let result = OperationResult::WorkerHold(state.hold_turns());
+                state.send(id, DaemonMsg::OperationOk { req, result });
             }
             // #2816: the access of a workspace session, again: held before the session resumes.
             ClientMsg::WorkspaceHold {

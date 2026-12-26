@@ -21,7 +21,7 @@ Two pull requests: (1) diagnostics, proposals, persistence, memory, CPU, model a
 **Performance Goals**: message within 60 s of a kill; confirmed worker back within 240 s; measurements at most 30 s old.
 **Constraints**: no right on pods for the orchestrator; one added field on DaemonInstance; 512 KiB of values per project.
 **Scale/Scope**: 10 places by default, tens of projects.
-No open clarification blocks the design. FR-020 is provisional (R10).
+No open clarification blocks the design.
 
 ## Constitution Check
 
@@ -60,7 +60,7 @@ crates/micold-orchestrator/
 ├── src/fleet/provisioning/worker_settings.rs                # NEW: read, write, fence
 ├── src/coordination/worker_{settings,proposals,proposals_store,evidence,evidence_store,diagnostics,resize,status}.rs   # NEW
 ├── src/coordination/{messages,worker_pods,coordinator_calls}.rs
-└── migrations/{sqlite,postgres}/0037_worker_tuning.sql      # NEW (next free number at merge)
+└── migrations/{sqlite,postgres}/0040_worker_tuning.sql      # NEW (next free number at merge)
 crates/micold-e2e/tests/workers/{tuning,additions}.rs         # NEW
 apps/client/src/features/coordination/{QuestionCard,ProposalBody}.tsx     # ProposalBody NEW
 apps/client/src/features/workspaces/WorkerSettingsGroup.tsx   # NEW
@@ -107,7 +107,7 @@ Where a message of #2915 (`worker_start_failed`, `worker_unreachable`) covers th
 
 The pure checks of the data model run in `propose_worker_setting` and again at the confirmation. Insert, replacement, the closing of the old question and the audit entry are one transaction; the unique index decides between calls at the same moment.
 `answer_worker_proposal` follows R8. `user_only` gets the new event type, so the coordinator's `answer_question` is refused, and `answer` refuses free text for a proposal. A removed coordinator, or one that loses the project, has its open proposals withdrawn.
-`worker_settings::choice` decides model and effort of a start (R10).
+`worker_settings::choice` decides model and effort of a start (R10); a confirmed project value goes before the coordinator's worker default of #2811 and before the worker default of Settings (#2992).
 
 ### 6. Changes and revert (FR-031, FR-032)
 
@@ -197,7 +197,7 @@ A delivery is one pull request that collects its milestones. The tasks unit spli
 | M12 Additions | instructions, skills, hooks with their guard, MCP servers, `not_in_effect` | daemon tests | M11 |
 | M13 Client, docs, proof | texts and diffs of the new settings, docs, e2e | e2e on kind, Playwright | M12 |
 
-M1 to M9 are built and reviewed on the branch while #2995 is open. FR-020 is provisional (ledger D12, D13); another answer changes one function (R10).
+M1 to M9 are built and reviewed on the branch while #2995 is open. FR-020 is decided by the user (ledger D12, D13) and sits in one function (R10).
 
 ## Risks
 

@@ -59,6 +59,16 @@ describe("the reducer over the boards of the projects (#2814 FR-012)", () => {
     ]);
     expect(after.projectBoards).toEqual([board("a", 5)]);
   });
+
+  it("keeps a word per project for what its workers' settings are (#2996)", () => {
+    const mark = (project: string, revision: string) => ({ project, revision });
+    const wire = { epoch: 1, seq: 1, daemons: [], projects: [], locations: [], sessions: [], worker_settings: [mark("a", "1.x"), mark("b", "2.y")] };
+    const after = applyChanges(snapshotFromWire(wire), [
+      changeFromWire({ seq: 2, kind: "upsert", entity: { type: "worker_settings", value: mark("a", "2.z") } }),
+      changeFromWire({ seq: 3, kind: "remove", entity: { type: "worker_settings", id: "b" } }),
+    ]);
+    expect(after.workerSettings).toEqual([mark("a", "2.z")]);
+  });
 });
 
 describe("the mock's queue (#2778 M5, T064)", () => {

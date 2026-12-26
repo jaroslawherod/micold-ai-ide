@@ -1280,6 +1280,39 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The user's decision.
+       */
+      answer: ProposalAnswer;
+      /**
+       * A note to the coordinator, up to 2,000 characters.
+       */
+      note?: string | null;
+      /**
+       * The proposal's id.
+       */
+      proposal: string;
+      type: "answer_worker_proposal";
+    }
+  | {
+      /**
+       * The id of the last change that is shown already: the changes before it.
+       */
+      before?: string | null;
+      /**
+       * The project's registry identity.
+       */
+      project: string;
+      type: "worker_settings";
+    }
+  | {
+      /**
+       * The change's id.
+       */
+      change: string;
+      type: "revert_worker_change";
+    }
+  | {
+      /**
        * The question's request id.
        */
       request_id: string;
@@ -1753,6 +1786,10 @@ export type QuestionStatus = "pending" | "answered" | "asker_gone" | "dismissed"
  * What a user decides about an item in REVIEW/SHIP (#2814 FR-041).
  */
 export type TaskDecision = "approve" | "request_changes" | "reject_close" | "reject_todo";
+/**
+ * A user's answer to a proposal (#2996 FR-010).
+ */
+export type ProposalAnswer = "confirm" | "decline";
 /**
  * Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
  */
@@ -2536,6 +2573,31 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * What came of it.
+       */
+      outcome: ProposalOutcome;
+      /**
+       * The proposal's question as stored now.
+       */
+      question: QuestionRow;
+      type: "worker_proposal_answered";
+    }
+  | {
+      /**
+       * How the project's workers run.
+       */
+      settings: WorkerSettingsView;
+      type: "worker_settings";
+    }
+  | {
+      /**
+       * What came of it.
+       */
+      outcome: RevertOutcome;
+      type: "worker_change_reverted";
+    }
+  | {
+      /**
        * The coordinator's runtime.
        */
       runtime: CoordinatorRuntimeView;
@@ -2866,6 +2928,24 @@ export type PrReview = "none" | "approved" | "changes_requested";
  */
 export type PrState = "open" | "merged" | "closed";
 /**
+ * What a record is evidence of.
+ */
+export type EvidenceKind =
+  | "out_of_memory"
+  | "error"
+  | "evicted"
+  | "no_room"
+  | "script_failed"
+  | "could_not_start"
+  | "unknown"
+  | "memory_use"
+  | "cpu_use";
+/**
+ * How far a proposal is. Only an open one takes an answer, a withdrawal or a replacement; all but
+ * `Open` and `Applying` are final.
+ */
+export type ProposalState = "open" | "applying" | "confirmed" | "declined" | "withdrawn" | "outdated" | "replaced";
+/**
  * Why an item is BLOCKED (FR-036). A mark, never a phase: the item keeps its phase and its slot.
  */
 export type BlockCause =
@@ -2878,7 +2958,8 @@ export type BlockCause =
   | "worker_stopped"
   | "workspace_lost"
   | "pr_closed"
-  | "unreachable";
+  | "unreachable"
+  | "waiting_for_room";
 /**
  * What was decided about an item in REVIEW/SHIP.
  */
@@ -3163,6 +3244,10 @@ export type Entity =
   | {
       type: "project_board";
       value: ProjectBoard;
+    }
+  | {
+      type: "worker_settings";
+      value: WorkerSettingsMark;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -3215,6 +3300,10 @@ export type EntityRef =
   | {
       id: string;
       type: "project_board";
+    }
+  | {
+      id: string;
+      type: "worker_settings";
     };
 /**
  * Why a resume cannot be served.
@@ -3342,6 +3431,82 @@ export type StartupRunOutcome = "ok" | "skipped" | "warned" | "failed";
  * See [`StartupRunReason::kind`].
  */
 export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "file_missing";
+/**
+ * What came of a user's answer to a proposal (#2996 FR-016).
+ */
+export type ProposalOutcome =
+  | {
+      outcome: "confirmed";
+    }
+  | {
+      outcome: "declined";
+    }
+  | {
+      /**
+       * How.
+       */
+      answer: ProposalState;
+      /**
+       * Who.
+       */
+      by: string;
+      outcome: "already_answered";
+    }
+  | {
+      /**
+       * The newer one's id.
+       */
+      by_proposal: string;
+      outcome: "replaced";
+    }
+  | {
+      outcome: "withdrawn";
+    }
+  | {
+      outcome: "outdated";
+      /**
+       * What is different now.
+       */
+      why: string;
+    }
+  | {
+      outcome: "not_written";
+      /**
+       * Why not.
+       */
+      why: string;
+    }
+  | {
+      outcome: "settling";
+    };
+/**
+ * How the project's value stands to what is allowed.
+ */
+export type Mark = "cut_to_limit" | "above_limit" | "not_in_effect";
+/**
+ * Where the value in force comes from.
+ */
+export type Source = "template" | "default" | "chosen_at_start" | "project" | "cluster";
+/**
+ * What came of a user's revert of a change (#2996 FR-032).
+ */
+export type RevertOutcome =
+  | {
+      outcome: "reverted";
+    }
+  | {
+      outcome: "not_in_force";
+    }
+  | {
+      outcome: "not_written";
+      /**
+       * Why not.
+       */
+      why: string;
+    }
+  | {
+      outcome: "settling";
+    };
 /**
  * Where a project's setup run is (#2061 M6a2).
  */
@@ -4643,6 +4808,10 @@ export interface Snapshot {
    * The coordinators' queued tasks, each queue in position order (#2778 M5, FR-064).
    */
   tasks?: TaskRow[];
+  /**
+   * The projects whose workers' settings were changed or looked at (#2996).
+   */
+  worker_settings?: WorkerSettingsMark[];
 }
 /**
  * A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
@@ -5111,6 +5280,11 @@ export interface QuestionRow {
    */
   options: string[];
   /**
+   * What a coordinator proposes to change, when that is the question (#2996):
+   * `answer_worker_proposal` answers it.
+   */
+  proposal?: WorkerProposal | null;
+  /**
    * The question's request id.
    */
   request_id: string;
@@ -5139,6 +5313,125 @@ export interface Answerer {
    * The user's name; absent for the coordinator.
    */
   name?: string | null;
+}
+/**
+ * A coordinator's proposal to change one setting of a project's workers (#2996 FR-009).
+ */
+export interface WorkerProposal {
+  /**
+   * The administrator's largest limit, when the new value is above it.
+   */
+  above_limit?: string | null;
+  /**
+   * Whom it reaches; nobody once it is not open.
+   */
+  affects: ProposalAffects;
+  /**
+   * The coordinator that made it.
+   */
+  coordinator: string;
+  /**
+   * Unix seconds.
+   */
+  created_at: number;
+  /**
+   * The measurements it rests on, as they were then.
+   */
+  evidence: Cited[];
+  /**
+   * Its id, which is its question's request id.
+   */
+  id: string;
+  /**
+   * The new value; absent to go back to the default.
+   */
+  new_value?: string | null;
+  /**
+   * The user's note; of an outdated one, why it is.
+   */
+  note?: string | null;
+  /**
+   * The value in force when it was made; absent for the default of the CLI.
+   */
+  old_value?: string | null;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Why, in the coordinator's words: plain text.
+   */
+  reason: string;
+  /**
+   * The new value of the open proposal whose place it took; `default` when that removed one.
+   */
+  replaces_value?: string | null;
+  /**
+   * `memory`, `cpu`, `model` or `effort`.
+   */
+  setting: string;
+  /**
+   * How far it is.
+   */
+  state: ProposalState;
+  /**
+   * No measurement supports it: the coordinator says that a user asked for it.
+   */
+  user_asked: boolean;
+}
+/**
+ * The workers that a proposed change reaches (#2996 FR-009).
+ */
+export interface ProposalAffects {
+  /**
+   * How many of them ran out of memory and are started again for it.
+   */
+  restarts: number;
+  /**
+   * The workers of the project now: each has the new value from its next pod on.
+   */
+  workers: number;
+}
+/**
+ * A record of evidence as a proposal keeps it: a copy, which outlives the record.
+ */
+export interface Cited {
+  /**
+   * How often it was seen.
+   */
+  count: number;
+  /**
+   * The exit code, when there is one.
+   */
+  exit_code?: number | null;
+  /**
+   * When it was seen first, in Unix seconds.
+   */
+  first_at: number;
+  /**
+   * The record's id.
+   */
+  id: string;
+  /**
+   * What it is evidence of.
+   */
+  kind: EvidenceKind;
+  /**
+   * When it was seen last, in Unix seconds.
+   */
+  last_at: number;
+  /**
+   * What was measured last.
+   */
+  measured: string;
+  /**
+   * The queue task of the worker, when there was one.
+   */
+  task?: string | null;
+  /**
+   * The limit that the worker had; empty when nobody said.
+   */
+  value_in_force: string;
 }
 /**
  * A coordinator's task as the client sees it (#2778 M5, FR-064; #2814): an item of its project's
@@ -5468,6 +5761,20 @@ export interface AccessRefusal {
    * The project as the coordinator reads it.
    */
   project: string;
+}
+/**
+ * That how a project's workers run is not what it was (#2996): a window that shows it asks for
+ * `worker_settings` again. Keyed by `project`.
+ */
+export interface WorkerSettingsMark {
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Another one for other values, limits or changes; it says nothing else.
+   */
+  revision: string;
 }
 /**
  * One command of a session's own list, as the web menu gets it (FR-003).
@@ -6137,6 +6444,128 @@ export interface TaskName {
    * Its title.
    */
   title: string;
+}
+/**
+ * How the workers of a project run, and how that came about (#2996 FR-031).
+ */
+export interface WorkerSettingsView {
+  /**
+   * The changes, the newest first: at most [`WORKER_CHANGES_PAGE`].
+   */
+  changes: WorkerChangeRow[];
+  /**
+   * There are older ones: ask with the last one's id as `before`.
+   */
+  more_changes: boolean;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * The open proposals, the oldest first.
+   */
+  proposals: WorkerProposal[];
+  /**
+   * What its next worker gets: memory, cpu, model, effort.
+   */
+  settings: WorkerSettingRow[];
+}
+/**
+ * A change of how a project's workers run, which a user confirmed or made by a revert (#2996
+ * FR-031).
+ */
+export interface WorkerChangeRow {
+  /**
+   * Unix seconds.
+   */
+  at: number;
+  /**
+   * The user who confirmed or reverted.
+   */
+  by: string;
+  /**
+   * The coordinator that proposed it; absent for a revert.
+   */
+  coordinator?: string | null;
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its value is still in force: `revert_worker_change` takes it.
+   */
+  in_force: boolean;
+  /**
+   * The limit that `new_value` was confirmed above.
+   */
+  new_above_limit?: string | null;
+  /**
+   * The project's value after it; absent when it removed the value.
+   */
+  new_value?: string | null;
+  /**
+   * The limit that `old_value` was confirmed above.
+   */
+  old_above_limit?: string | null;
+  /**
+   * The project's value before it; absent when it had none.
+   */
+  old_value?: string | null;
+  /**
+   * Why, in the coordinator's words: plain text. Of a revert, what it took back.
+   */
+  reason: string;
+  /**
+   * The change that this one took back.
+   */
+  reverts?: string | null;
+  /**
+   * `memory`, `cpu`, `model` or `effort`.
+   */
+  setting: string;
+}
+/**
+ * One setting of a project's workers as the client shows it (#2996 FR-031).
+ */
+export interface WorkerSettingRow {
+  /**
+   * The administrator's limits, of a size.
+   */
+  allowed?: SizeRange | null;
+  /**
+   * Why the project's value is not in effect.
+   */
+  because?: string | null;
+  /**
+   * How the project's value stands to the administrator's limits.
+   */
+  mark?: Mark | null;
+  /**
+   * `memory`, `cpu`, `model` or `effort`.
+   */
+  setting: string;
+  /**
+   * Where it comes from; `cluster` when it was changed there. Absent when that is not known.
+   */
+  source?: Source | null;
+  /**
+   * The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot
+   * be read now; `unavailable`: this installation makes no pods for workers.
+   */
+  value: string;
+}
+/**
+ * The smallest and the largest size a project may give its workers.
+ */
+export interface SizeRange {
+  /**
+   * The largest, a Kubernetes quantity.
+   */
+  max: string;
+  /**
+   * The smallest, a Kubernetes quantity.
+   */
+  min: string;
 }
 /**
  * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon

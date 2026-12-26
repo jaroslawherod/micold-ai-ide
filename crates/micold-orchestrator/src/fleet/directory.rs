@@ -38,7 +38,7 @@ use micold_core::coordination::work_order::{
 };
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, HeldToken,
-    ListRows, OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess,
+    HoldAnswer, ListRows, OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess,
     SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, WireLifecycle,
     WorktreeSnapshot, WorktreeStatus,
 };
@@ -515,6 +515,18 @@ pub trait LinkDirectory: Send + Sync {
     ) -> BoxFuture<'a, UnsavedWork> {
         async { UnsavedWork::unknown(Why::NotSupported) }.boxed()
     }
+    /// Ask the worker's `daemon` to run no turn and to begin none (#2996 R5): `None` for one that
+    /// did not announce `worker-hold/1`. A test double has no daemon to ask.
+    fn hold_worker<'a>(
+        &'a self,
+        _daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Option<HoldAnswer>, ApiError>> {
+        async { Ok(None) }.boxed()
+    }
+    /// Tell the worker's `daemon`, which holds, that its sessions may go on in this pod (#2996 R5).
+    fn resume_worker<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        async { Ok(()) }.boxed()
+    }
     /// Restore a coordinator's state area on `daemon` from its backup (#2460 M5, FR-024): the
     /// bundle in parts on one conversation, the last part's answer handed back. Refused
     /// `daemon_too_old` for a daemon that did not announce `coordinator-area-restore/1`, and
@@ -963,6 +975,8 @@ pub struct PrFileRequest {
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a daemon has to say what is unsaved on it (#2915 research R9).
 const UNSAVED_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
+/// How long a worker's daemon has to say whether it holds (#2996); it only looks at its sessions.
+const HOLD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long a state-area request may take: a first start creates a repository and a session.
 const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -3801,6 +3815,24 @@ impl InProcess {
         .await
     }
 
+    /// The answer of `daemon` to one message about its hold; `None` when it knows none.
+    async fn of_hold(
+        &self,
+        daemon: &str,
+        request: ClientMsg,
+    ) -> Result<Option<OperationResult>, ApiError> {
+        self.online(daemon)?;
+        if !self.announced(
+            daemon,
+            micold_core::coordination::work_order::CAP_WORKER_HOLD,
+        ) {
+            return Ok(None);
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let answer = Self::operation(&mut conversation, &request, HOLD_DEADLINE).await;
+        answer.map(Some)
+    }
+
     /// [`LinkDirectory::check_unsaved_work`], without its bound.
     async fn check_unsaved_work_of(
         &self,
@@ -5235,6 +5267,27 @@ impl LinkDirectory for InProcess {
         self.provision_workspace_of(daemon, ask).boxed()
     }
 
+    fn hold_worker<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<Option<HoldAnswer>, ApiError>> {
+        async move {
+            let answer = self
+                .of_hold(daemon, ClientMsg::WorkerHold { req: REQ })
+                .await?;
+            Ok(answer.and_then(|answer| match answer {
+                OperationResult::WorkerHold(answer) => Some(answer),
+                _ => None,
+            }))
+        }
+        .boxed()
+    }
+
+    fn resume_worker<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        let go = ClientMsg::WorkerResume { req: REQ, go: true };
+        async move { self.of_hold(daemon, go).await.map(|_| ()) }.boxed()
+    }
+
     fn check_unsaved_work<'a>(
         &'a self,
         daemon: &'a str,
@@ -5443,6 +5496,14 @@ impl LinkDirectory for InProcess {
                     .flatten(),
                 None => Some(Vec::new()),
             };
+            // #2996: the projects whose workers' settings were changed; `None` keeps the last.
+            let settings = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => tokio::task::spawn_blocking(move || tokens.settings_marks().ok())
+                    .await
+                    .ok()
+                    .flatten(),
+                None => Some(Vec::new()),
+            };
             let mut last = self
                 .last
                 .lock()
@@ -5460,6 +5521,7 @@ impl LinkDirectory for InProcess {
             next.tasks = tasks.unwrap_or_else(|| last.tasks.clone());
             next.prs = prs.unwrap_or_else(|| last.prs.clone());
             next.project_boards = boards.unwrap_or_else(|| last.project_boards.clone());
+            next.worker_settings = settings.unwrap_or_else(|| last.worker_settings.clone());
             let prompting = crate::coordination::messages::prompting_sessions(&answered);
             crate::coordination::messages::mark_prompting(&mut next.children, |s| {
                 prompting.contains(s)

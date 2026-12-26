@@ -45,5 +45,7 @@ spec:
   {{- if $t.rolloutConcurrency }}
   rolloutConcurrency: {{ int64 $t.rolloutConcurrency }}
   {{- end }}
+  workerLimits:
+    {{- include "micold.workerLimits" $.Values.workerLimits | nindent 4 }}
 {{- end }}
 {{- end }}

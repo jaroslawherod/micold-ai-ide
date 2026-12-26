@@ -842,7 +842,10 @@ const TOOLS: &[Tool] = &[
         description: "Create a worktree exactly as the app's create-worktree dialog does: under \
             the project's .claude/worktrees/, recorded as created by the app, shown in every \
             window. A coordinator's worker starts on its workers' default model and effort \
-            unless the call names its own; with no such model, on the default model of Settings. Two alternatives. (1) A literal branch: branch, with \
+            unless the call names its own; with no such model, on the default model of Settings. \
+            Where a user confirmed a model or an effort for the project, the one that the user \
+            confirmed for the project goes before those defaults, and a call that names another one \
+            is refused project_value. Two alternatives. (1) A literal branch: branch, with \
             mode new_branch (default, \
             starts a new branch at HEAD), existing_local (checks out a local branch no worktree \
             holds) or track_remote (starts a local branch from <remote>/<branch>), and name as the \
@@ -1278,6 +1281,82 @@ const TOOLS: &[Tool] = &[
         shipped: true,
     },
     Tool {
+        name: "get_worker_diagnostics",
+        description: "Read how a worker you started is doing (coordinators only), also one that ended \
+            or does not answer, until its pod is released: its status, why it failed last, its \
+            restarts, its memory, processor use and free disk with their limits and the time of the \
+            measurement, and each setting it runs with (its value, where that comes from, the value \
+            that waits for its next pod, the range the administrator allows). While it changes to a \
+            pod of another size: that size, whether that pod waits for room, and why its session \
+            does not resume yet. unit is the unit or \
+            project / worktree. unknown means never measured, unavailable that this installation \
+            cannot tell. Call it after a worker_failed event.",
+        properties: || json!({"unit": {"type": "string", "minLength": 1}}),
+        required: &["unit"],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "list_worker_settings",
+        description: "Read what the next workers of a project run with (coordinators only): each \
+            setting with where its value comes from, the administrator's limits, the open proposals, the evidence of \
+            the last 30 days that workers there failed or used nearly all of a limit, and the \
+            changes that users confirmed or took back, the newest first.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "before": {"type": "string", "minLength": 1,
+                    "description": "The id of the last change you have, when more_changes is true: \
+                        the 50 changes before it."},
+            })
+        },
+        required: &["project"],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "propose_worker_setting",
+        description: "Propose to the user a change of what the workers of a project run with \
+            (coordinators only): setting memory, cpu, model or effort, and either value or remove: \
+            true, which goes back to the default. Nothing changes before the user confirms it on \
+            your page, under Chat or Needs you; what they write to you is no answer. More memory \
+            or cpu needs evidence: ids from list_worker_settings of a worker that had the value in \
+            force; at most double that value. A declined change needs newer evidence. user_asked \
+            stands for evidence when a user asked you for this change in the chat. A newer proposal \
+            for the setting takes the place of the open one. A worker_proposal_answered event in \
+            your inbox tells you the answer; do not wait for it.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "setting": {"type": "string", "minLength": 1},
+                "value": {"type": "string", "minLength": 1,
+                    "description": "A quantity like 8Gi or 500m, a model (sonnet, opus or haiku) or an \
+                        effort level."},
+                "remove": {"type": "boolean"},
+                "reason": {"type": "string", "minLength": 1,
+                    "description": "Why, for the user; up to 2,000 characters."},
+                "evidence": {"type": "array", "items": {"type": "string"}},
+                "user_asked": {"type": "boolean"},
+            })
+        },
+        required: &["project", "setting", "reason"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "withdraw_worker_proposal",
+        description: "Take back a proposal of yours that the user has not answered (coordinators \
+            only), by the id that propose_worker_setting and list_worker_settings give.",
+        properties: || json!({"proposal": {"type": "string", "minLength": 1}}),
+        required: &["proposal"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
         name: "start_task",
         description: "Start a task of your queue (coordinators only): a worker on its project, its \
             brief as the first prompt. It enters PLAN, or IMPLEMENT when its issue has the \
@@ -1287,7 +1366,9 @@ const TOOLS: &[Tool] = &[
             comes before the worker runs: a worker_started, worker_start_failed or worker_no_room \
             event tells you how the start went, so go on with other work and do not start the \
             task again before it. The worker starts on the model and effort you were given as your \
-            workers' default; with no such model, on the default model of Settings.",
+            workers' default; with no such model, on the default model of Settings. Where \
+            a user confirmed a model or an effort for the project, the one that the user confirmed \
+            for the project goes before those defaults.",
         properties: || json!({"task": {"type": "string", "minLength": 1}}),
         required: &["task"],
         read_only: false,
@@ -1828,6 +1909,10 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         | "close_unit"
         | "enqueue_task"
         | "list_queue"
+        | "get_worker_diagnostics"
+        | "list_worker_settings"
+        | "propose_worker_setting"
+        | "withdraw_worker_proposal"
         | "start_task"
         | "reorder_task"
         | "set_task_after"
@@ -2415,6 +2500,20 @@ mod tests {
             let text = words.join(" ");
             assert!(
                 text.contains("the default model of Settings"),
+                "{name}: {text}"
+            );
+        }
+    }
+
+    /// #2996 FR-020: both say that a value confirmed for the project goes before the defaults.
+    #[test]
+    fn a_confirmed_project_value_is_named_by_the_tools_that_start_a_worker() {
+        for name in ["create_worktree", "start_task"] {
+            let tool = TOOLS.iter().find(|t| t.name == name).unwrap();
+            let words: Vec<_> = tool.description.split_whitespace().collect();
+            let text = words.join(" ");
+            assert!(
+                text.contains("the one that the user confirmed for the project goes before"),
                 "{name}: {text}"
             );
         }

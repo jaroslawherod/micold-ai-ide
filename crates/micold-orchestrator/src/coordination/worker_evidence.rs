@@ -1,0 +1,182 @@
+//! What a worker's daemon and the listener say of its size and failures (#2996, FR-003, FR-005,
+//! FR-040): the driver of the worker's pod asks [`worker_tuning::look`] at each of its looks, and
+//! stores the evidence, the row's columns and the message to the coordinator in one transaction.
+
+use micold_core::coordination::message::NewMessage;
+use micold_core::coordination::worker_pod::{step, Change, Seen, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_tuning::{self, EvidenceKind, Sources, WorkerFailure};
+use micold_core::fleet::daemon_instance::names::instance_name;
+use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
+use serde_json::json;
+
+use super::worker_evidence_store::Tell;
+use super::worker_pods::{of_worker, ref_of, text, told, WorkerPods, FAILED_EVENT};
+use crate::fleet::edge_controller::parse_rfc3339;
+use crate::trackers::tokens::TokenService;
+
+/// At every how many looks the instance of a linked worker is read: what the listener writes is
+/// known within a quarter of the minute that a message has (FR-005).
+const STATUS_LOOKS: u32 = 8;
+
+/// How far the clocks of the cluster and of the orchestrator may be apart, for what belongs to one
+/// absence.
+const CLOCKS_SECS: i64 = 60;
+
+fn secs(at: u64) -> i64 {
+    i64::try_from(at).unwrap_or(i64::MAX)
+}
+
+impl WorkerPods {
+    /// Look at what `row`'s worker failed of and used, and tell its coordinator, before the change
+    /// is stored that what was `seen` of it makes. `status` is that of its instance, when this look
+    /// read it already; `status_age` is kept from look to look.
+    pub(super) async fn measure(
+        &self,
+        row: &WorkerRecord,
+        seen: &Seen,
+        status: Option<DaemonInstanceStatus>,
+        status_age: &mut u32,
+    ) {
+        let Some(id) = row.instance.as_deref() else {
+            return;
+        };
+        if row.over.is_some() || row.state == WorkerState::Releasing {
+            return;
+        }
+        let facts = self.shared.upgrade().and_then(|s| s.facts().of(id));
+        let linked = seen.linked == Some(true);
+        let away = !linked || row.state != WorkerState::Running || row.unlinked_since.is_some();
+        let status = match status {
+            None if away || *status_age == 0 => self.status(id).await,
+            read => read,
+        };
+        *status_age = (*status_age + 1) % STATUS_LOOKS;
+        if facts.is_none() && status.is_none() {
+            return;
+        }
+        let tells = step(row, seen, &self.bounds).change == Some(Change::Unreachable);
+        let row = row.clone();
+        let unit = row.unit.clone();
+        let stored = self
+            .db(move |tokens| {
+                let Some(known) = tokens.worker_evidence.health(&row.unit).map_err(text)? else {
+                    return Ok(None);
+                };
+                let ended = status.as_ref().and_then(|s| s.last_termination.as_ref());
+                let now = tokens.now();
+                let sources = Sources {
+                    row: &row,
+                    facts: facts.as_ref().map(|f| (&f.facts, secs(f.wall_secs))),
+                    status: status.as_ref(),
+                    ended_at: ended
+                        .and_then(|end| parse_rfc3339(&end.finished_at))
+                        .map(secs),
+                    now,
+                    linked,
+                    told_away: tells.then(|| absence_from(row.unlinked_since.unwrap_or(now))),
+                };
+                let Some(found) = worker_tuning::look(&known, &sources) else {
+                    return Ok(None);
+                };
+                let tell: Vec<Tell> = found.tell.iter().map(|f| tell(tokens, &row, f)).collect();
+                let told_now = tokens
+                    .worker_evidence
+                    .record(&row, &found, &tell, now)
+                    .map_err(text)?;
+                let env = tokens.queue_env();
+                let messages = told_now.unwrap_or_default();
+                if messages.is_empty() {
+                    return Ok(None);
+                }
+                let pointers = super::messages::pointers_of(&env.message_env(), &messages);
+                pointers.map(Some).map_err(told)
+            })
+            .await;
+        match stored {
+            Ok(None) => {}
+            Ok(Some(pointers)) => self.tell(pointers).await,
+            Err(error) => {
+                tracing::warn!(unit, %error, "worker pod: what it failed of was not stored");
+            }
+        }
+    }
+
+    async fn status(&self, id: &str) -> Option<DaemonInstanceStatus> {
+        match self.hands.template.instances.get(&instance_name(id)).await {
+            Ok(view) => view?.status,
+            Err(error) => {
+                tracing::warn!(
+                    id,
+                    ?error,
+                    "worker pod: the status of its instance was not read"
+                );
+                None
+            }
+        }
+    }
+
+    /// Delete the evidence whose time is over (FR-040).
+    pub(super) async fn expire_evidence(&self) {
+        let done = self.db(|tokens| tokens.worker_evidence.expire(tokens.now()).map_err(text));
+        if let Err(error) = done.await {
+            tracing::warn!(%error, "worker evidence: what is over was not deleted");
+        }
+    }
+}
+
+/// `worker_failed` for `failure` of `row`'s worker.
+fn tell(tokens: &TokenService, row: &WorkerRecord, failure: &WorkerFailure) -> Tell {
+    let same = format!("{FAILED_EVENT}:{}:{}:", row.unit, failure.kind.as_str());
+    let mut body = json!({
+        "unit": row.unit,
+        "task": row.task,
+        "ref": ref_of(tokens, row),
+        "reason": failure.kind.as_str(),
+        "cause": format!("its workspace {}", failure.words()),
+        "next": "get_worker_diagnostics has more",
+    });
+    if let Some(limit) = &failure.limit {
+        body["limit"] = json!(limit);
+    }
+    if let Some(code) = failure.exit_code {
+        body["exit_code"] = json!(code);
+    }
+    let subject = format!("a worker {}", failure.kind.words());
+    let key = format!("{same}{}", failure.source);
+    let message: NewMessage = of_worker(row, &key, FAILED_EVENT, &subject, &body);
+    Tell { message, same }
+}
+
+fn last_failure(tokens: &TokenService, row: &WorkerRecord) -> Option<WorkerFailure> {
+    match tokens.worker_evidence.health(&row.unit) {
+        Ok(health) => health?.failure,
+        Err(error) => {
+            tracing::warn!(unit = row.unit, %error, "worker pod: its last failure was not read");
+            None
+        }
+    }
+}
+
+/// When the first failure can have been that belongs to the absence that began at `since`.
+pub(super) fn absence_from(since: i64) -> i64 {
+    since - CLOCKS_SECS
+}
+
+/// What the attempt that ends now failed of, `row` being the worker's row before its end, for
+/// `worker_start_failed`, whose own cause names what kept the pod from starting already. A start
+/// can also end between two attempts, by itself.
+pub(super) fn of_start(tokens: &TokenService, row: &WorkerRecord) -> Option<String> {
+    row.step?;
+    let failure = last_failure(tokens, row)?;
+    let named = matches!(
+        failure.kind,
+        EvidenceKind::NoRoom | EvidenceKind::CouldNotStart
+    );
+    (!named && failure.attempt == row.attempts).then(|| failure.words())
+}
+
+/// Why `row`'s worker is away `since` then, for `worker_unreachable`.
+pub(super) fn of_absence(tokens: &TokenService, row: &WorkerRecord, since: i64) -> Option<String> {
+    let failure = last_failure(tokens, row)?;
+    (failure.at >= absence_from(since)).then(|| failure.words())
+}

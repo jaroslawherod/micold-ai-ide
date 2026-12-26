@@ -35,7 +35,9 @@ exists that has not ended. With `Recreate`, a waiting value would so keep a work
 **Decision**: a worker's Deployment uses `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`. It scales the old ReplicaSet to 0 and then makes the new pod
 without waiting for a `Terminating` one. What `Recreate` gave, one pod at a time on the volume, the gate now gives: the listener opens it only when every other
 pod of the instance is gone, has ended (`Succeeded`, `Failed`), or is more than 10 seconds past its `deletionTimestamp` (which has the grace period in it). A pod
-of a live node is gone by then; one of a lost node is not waited for, as today. This is also stricter than today for a deleted or evicted pod, whose replacement is not held back at all.
+of a live node is gone by then; one of a lost node is not waited for, as today. The API server writes the `deletionTimestamp`, the listener compares it with its
+own clock: assumed is that both are synchronised (NTP) to well under the 10 seconds. A listener clock that is
+more than that ahead would open the gate while a pod still uses its grace period; one that is behind only waits longer. The gate is also stricter than today for a deleted or evicted pod, whose replacement is not held back at all.
 The first patch after the upgrade changes the strategy together with the pod template (`template_patch` leaves the strategy alone now). Coordinators have no gate and keep `Recreate`.
 "The pod" of an instance is from now on its newest pod that is not being deleted (`current_pod` in the listener's executor).
 Whether the new pod gets the volume of a lost node depends on the storage, as today; #2915 FR-034 (reported as unreachable, discard by the user) is unchanged.
@@ -112,7 +114,8 @@ The value is in the cluster, the proposal in the database. **Decision**: the pro
 written with its `resourceVersion` as a precondition and the change id, then one transaction stores `confirmed`, the change, the audit entry and the message.
 The change id does not stand in the value but in `spec.changes`, a map from the setting to the id of its last change. A removal, and a revert to "no value", so leave a trace too: the value is gone,
 the entry names the change that took it away. An unclear write is settled by reading that entry: the id is there, so finish; it is not, so *fence* the object (write an annotation under the version just read, or create the
-empty object), which makes a late write fail, and go back to `open`. The same runs at boot and every 30 seconds for writes that are under way.
+empty object), which makes a late write fail, and go back to `open`. A conflict is settled the same way, since the client sends a write again
+whose answer was 429, 503 or 504, and the second one conflicts with the first. The same runs at boot and every 30 seconds for writes that are under way.
 A setting has at most one write under way, confirmation or revert (primary key of `worker_settings_writes`), so no later write of this product can cover the entry of one that is not settled. A decline is refused
 while the state is `applying`, so no declined value can appear later.
 **Rejected**: the change id beside the value (a removal has no place for it: a landed one reads as not written and could not be reverted); write first and record afterwards (a crash leaves a value without a user's name, SC-008); record first (FR-016).
@@ -126,7 +129,10 @@ already, so they cannot disagree and nothing new passes configuration. It is not
 ## R10. Model and effort
 
 **Decision**: read from the custom resource when a worker is accepted, as the model and effort of its session. With a project value, a start that asks for another one is refused
-before the unit exists. *Provisional* (ledger D12, D13): the check is one function, `worker_settings::choice`, so that another answer of the user changes one place.
+before the unit exists. The user confirmed this (ledger D12, D13). The check is one function, `worker_settings::choice`.
+In order: what the start names (with a project value, only that value), the confirmed project value, the worker default of its coordinator (#2811), for the model the worker default of Settings (#2992), the CLI's default; for model and effort each on
+its own. The user decided that the project value goes before the coordinator's default (ledger D41); a default that differs refuses nothing. A session that takes no such choice
+(#2811 FR-004a) skips the project value as it skips the default.
 
 ## R11. "The user asked for it"
 
@@ -155,4 +161,5 @@ No branch, commit or spec of #2995 is on the remote on 2026-12-25; only the issu
 is, and who sends the notice for a failure. On main today the seam reads the unit's state and pod phase, and the failure notice is sent by this feature. M10 connects both to #2995.
 The delivery merges after #2995, as the spec says. If only #2995 is missing, the orchestrator of the run asks the user whether delivery 1 goes first
 without the *interrupted* mark.
+**Since M4** #2995 is on main: the seam is `worker_state.rs`, whose one function says the status in `list_queue` and in the diagnostics; the notices follow in M10.
 **Rejected**: building a status here (the spec forbids a second one); waiting with the whole delivery.

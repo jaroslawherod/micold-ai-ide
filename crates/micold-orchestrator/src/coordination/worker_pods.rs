@@ -20,6 +20,7 @@ use micold_core::coordination::worker_pod::{
     step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Over, Seen,
     SessionSeen, StartSeen, StartStep, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
 };
+use micold_core::coordination::worker_resize::Resize;
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::spec::Role as InstanceRole;
 use micold_core::fleet::provisioning::{ProvisionState, Room, RoomWait, Step};
@@ -45,14 +46,16 @@ use super::queue::QueueEnv;
 use super::reservations_store::SqlReservationStore;
 use super::start_flow::{start_unit, StartOps as _, StartRefusal};
 use super::worker_pods_store::{Inserted, PodWrite};
+use super::worker_settings::SETTLE_LOOKS;
 use crate::fleet::directory::{InProcess, LinkDirectory};
 use crate::fleet::link_start::{project_holding, LinkStartOps};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
+use crate::fleet::provisioning::worker_settings::{refer_to_settings, SettingsError};
 use crate::fleet::provisioning::{ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::runtime::Shared;
 use crate::trackers::tokens::TokenService;
-use crate::workspaces::projects_store::{ProjectRow, Reconcile};
+use crate::workspaces::projects_store::{GoneProjects, ProjectRow, Reconcile};
 
 /// The event of a start whose worker runs.
 pub const STARTED_EVENT: &str = "worker_started";
@@ -65,8 +68,12 @@ pub const KEPT_EVENT: &str = "worker_kept";
 
 /// The event of a worker whose daemon is away longer than the relink bound.
 pub const UNREACHABLE_EVENT: &str = "worker_unreachable";
+/// The event of a worker whose larger pod finds no room (#2996 FR-030).
+pub const WAITING_EVENT: &str = "worker_waiting_for_room";
 /// The event of an unreachable worker that is back.
 pub const BACK_EVENT: &str = "worker_back";
+/// The event of a worker that ran and failed (#2996 FR-005).
+pub const FAILED_EVENT: &str = "worker_failed";
 /// The event of a worker whose work is gone.
 pub const LOST_EVENT: &str = "worker_lost";
 
@@ -93,13 +100,15 @@ pub(super) fn lost_key(unit: &str) -> String {
 
 /// The pods of workers, where the backend makes them. Not installed anywhere else (FR-006).
 pub struct WorkerPods {
-    hands: Arc<PodHands>,
-    shared: Weak<Shared>,
+    pub(super) hands: Arc<PodHands>,
+    pub(super) shared: Weak<Shared>,
     runtime: tokio::runtime::Handle,
-    bounds: Bounds,
+    pub(super) bounds: Bounds,
     poll: Duration,
     /// Held while places are counted and taken (plan *Design* 2 and 6).
     place: tokio::sync::Mutex<()>,
+    /// Held while a confirmed change is written to the cluster, or one is settled (#2996).
+    pub(super) writes: tokio::sync::Mutex<()>,
     /// The rows that have a task, each with what wakes it.
     driven: Mutex<HashMap<String, Arc<Notify>>>,
     /// Cancelled when the orchestrator stops serving.
@@ -129,6 +138,8 @@ struct Memory {
     in_turn: bool,
     /// Whether an earlier look could tell if its daemon is linked.
     looked: bool,
+    /// How many looks ago the instance's status was read (#2996).
+    status_age: u32,
 }
 
 impl WorkerPods {
@@ -155,12 +166,15 @@ impl WorkerPods {
             bounds,
             poll,
             place: tokio::sync::Mutex::new(()),
+            writes: tokio::sync::Mutex::new(()),
             driven: Mutex::default(),
             stopped: CancellationToken::new(),
         });
         let guard = pods.stopped.clone().drop_guard();
         tokens.set_worker_service(Arc::clone(&pods));
         pods.boot();
+        pods.drop_settings(tokens.projects.gone());
+        pods.keep_settling();
         Some(guard)
     }
 
@@ -183,7 +197,16 @@ impl WorkerPods {
                     }
                 }
             }
+            let mut referred = false;
             loop {
+                if !referred {
+                    match pods.refer_to_settings().await {
+                        Ok(()) => referred = true,
+                        Err(error) => {
+                            tracing::warn!(%error, "worker pods: not all refer to their project's values yet");
+                        }
+                    }
+                }
                 match pods.orphans().await {
                     Ok(ids) => {
                         for id in ids {
@@ -194,12 +217,90 @@ impl WorkerPods {
                         tracing::warn!(%error, "worker pods: those without a worker were not read");
                     }
                 }
+                pods.expire_evidence().await;
                 tokio::time::sleep(pods.poll * ORPHAN_LOOKS).await;
             }
         };
         let stopped = self.stopped.clone();
         self.runtime
             .spawn(async move { stopped.run_until_cancelled_owned(boot).await });
+    }
+
+    /// Give the instances from before #2996 the reference to their project's values. Each one made
+    /// since has it, so one pass over all of them is enough.
+    async fn refer_to_settings(&self) -> Result<(), String> {
+        let workers = self
+            .db(|tokens| {
+                let rows = tokens.worker_pods.list().map_err(text)?.into_iter();
+                let named = rows.filter_map(|row| {
+                    let instance = instance_name(row.instance.as_deref()?);
+                    Some((instance, tokens.worker_pods.settings_name(&row.project)))
+                });
+                Ok(named.collect::<Vec<_>>())
+            })
+            .await?;
+        refer_to_settings(&*self.hands.template.instances, &workers).await
+    }
+
+    /// Delete in the cluster the values of every project that left the registry, deleted or empty
+    /// and unplaced (`gone`), each tried again until it is done or the orchestrator stops. The
+    /// object is named by the project's identity, so until then a project that was added again has
+    /// the old values, and loses new ones: a confirmation has to wait while its project is in `gone`
+    /// (ledger D27).
+    fn drop_settings(self: &Arc<Self>, gone: Arc<GoneProjects>) {
+        let pods = Arc::clone(self);
+        let dropping = async move {
+            loop {
+                let mut left = false;
+                for (project, told) in gone.next().await {
+                    match pods.settings_deleted(&project).await {
+                        Ok(()) => gone.done(&project, told),
+                        Err(error) => {
+                            left = true;
+                            tracing::warn!(
+                                project,
+                                error,
+                                "worker settings of a removed project are not deleted yet"
+                            );
+                        }
+                    }
+                }
+                if left {
+                    tokio::time::sleep(pods.poll).await;
+                }
+            }
+        };
+        let stopped = self.stopped.clone();
+        self.runtime
+            .spawn(async move { stopped.run_until_cancelled_owned(dropping).await });
+    }
+
+    /// Settle the writes of confirmed changes now, and then every 30 seconds, and look whether the open
+    /// proposals still hold.
+    fn keep_settling(self: &Arc<Self>) {
+        let pods = Arc::clone(self);
+        let settling = async move {
+            loop {
+                if let Err(error) = pods.settle_writes().await {
+                    tracing::warn!(error, "worker settings: the writes were not settled");
+                }
+                if let Err(error) = pods.look_at_all().await {
+                    tracing::warn!(error, "worker settings: the proposals were not looked at");
+                }
+                tokio::time::sleep(pods.poll * SETTLE_LOOKS).await;
+            }
+        };
+        let stopped = self.stopped.clone();
+        self.runtime
+            .spawn(async move { stopped.run_until_cancelled_owned(settling).await });
+    }
+
+    async fn settings_deleted(&self, project: &str) -> Result<(), String> {
+        let name = self.hands.tokens()?.worker_pods.settings_name(project);
+        match self.hands.template.settings.delete(&name).await {
+            Ok(()) | Err(SettingsError::NotFound) => Ok(()),
+            Err(error) => Err(format!("{error:?}")),
+        }
     }
 
     /// Give `unit`'s row its task, or wake the one it has.
@@ -235,7 +336,7 @@ impl WorkerPods {
     }
 
     /// Run `work` on the stores, off the runtime.
-    async fn db<T: Send + 'static>(
+    pub(super) async fn db<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Arc<TokenService>) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
@@ -392,6 +493,9 @@ impl WorkerPods {
         };
         let mut started = None;
         let mut seen = self.observe(&row, memory, &mut started).await;
+        let status = self.size_up(&row, &mut seen, memory.status_age).await;
+        self.measure(&row, &seen, status, &mut memory.status_age)
+            .await;
         for _ in 0..STEPS {
             let stepped = step(&row, &seen, &self.bounds);
             if stepped.record != row || stepped.change.is_some() {
@@ -411,7 +515,7 @@ impl WorkerPods {
                 row = stepped.record;
             }
             (seen.start, seen.prompt_sent, seen.unsaved) = (None, false, None);
-            seen.turn_ended = false;
+            (seen.turn_ended, seen.hold_answer) = (false, None);
             let mut fed = false;
             for effect in stepped.effects {
                 fed |= self.perform(&row, effect, &mut seen, &mut started).await;
@@ -529,7 +633,7 @@ impl WorkerPods {
     }
 
     /// The sessions on `daemon`, as [`sessions_of`] tells them.
-    async fn sessions(&self, daemon: &str) -> Option<SessionSeen> {
+    pub(super) async fn sessions(&self, daemon: &str) -> Option<SessionSeen> {
         let directory = self.hands.directory().ok()?;
         sessions_of(&directory.list().await, daemon)
     }
@@ -713,6 +817,13 @@ impl WorkerPods {
                 seen.prompt_sent = self.brief(row, started.as_ref()).await;
                 return seen.prompt_sent;
             }
+            Effect::Hold => {
+                seen.hold_answer = self.hold_turns(row).await;
+                return seen.hold_answer.is_some();
+            }
+            Effect::Resume => self.release_turns(row).await,
+            Effect::Suspend => self.suspend(row, true).await,
+            Effect::Unsuspend => self.suspend(row, false).await,
             Effect::EndSession => {
                 if let Some(daemon) = &row.instance {
                     self.end_sessions(daemon).await;
@@ -1100,11 +1211,11 @@ fn there_is_one(tokens: &TokenService, row: &WorkerRecord) -> Result<bool, Strin
     }))
 }
 
-fn text(error: impl std::fmt::Display) -> String {
+pub(super) fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-fn told(error: CoordinatorCallError) -> String {
+pub(super) fn told(error: CoordinatorCallError) -> String {
     format!("{}: {}", error.code, error.message)
 }
 
@@ -1341,7 +1452,7 @@ pub(super) fn start_failed(tokens: &TokenService, row: &WorkerRecord, cause: &st
 }
 
 /// What `row` says of its last failure, for a coordinator.
-fn cause_text(row: &WorkerRecord) -> String {
+pub(super) fn cause_text(row: &WorkerRecord) -> String {
     let cause = row.cause.as_deref().and_then(WorkerCause::parse);
     let words = match cause {
         Some(WorkerCause::NotOnline) => "its pod was not ready in time",
@@ -1357,6 +1468,7 @@ fn cause_text(row: &WorkerRecord) -> String {
         Some(WorkerCause::NoNode) => "no node of the cluster has room for its pod",
         Some(WorkerCause::Quota) => "the quota of the cluster is used up",
         Some(WorkerCause::ListenerNotRunning) => "the service that makes pods is not running",
+        Some(WorkerCause::WaitingForRoom) => "its next pod is larger and finds no room",
         // The last two belong to a worker that has run, whose messages say it themselves.
         Some(WorkerCause::Failed | WorkerCause::Unreachable | WorkerCause::Lost) | None => {
             "its pod failed"
@@ -1395,7 +1507,13 @@ pub(super) fn tell_lost(tokens: &TokenService, beside: &mut Beside, row: &Worker
 }
 
 /// The message `kind` about the worker of `row`, stored once under `key`.
-fn of_worker(row: &WorkerRecord, key: &str, kind: &str, subject: &str, body: &Value) -> NewMessage {
+pub(super) fn of_worker(
+    row: &WorkerRecord,
+    key: &str,
+    kind: &str,
+    subject: &str,
+    body: &Value,
+) -> NewMessage {
     let unit = Some(row.unit.as_str());
     event(
         &row.coordinator,
@@ -1459,7 +1577,11 @@ fn store_change(
             match kind {
                 NoWorker::Failed => {
                     beside.ended_start = ended(LastStart::Failed);
-                    let message = start_failed(tokens, &new, &cause_text(&new));
+                    let mut cause = cause_text(&new);
+                    if let Some(failed) = super::worker_evidence::of_start(tokens, old) {
+                        cause = format!("{cause}; its workspace {failed}");
+                    }
+                    let message = start_failed(tokens, &new, &cause);
                     beside.messages.push(message);
                 }
                 NoWorker::NoRoom { quiet } => {
@@ -1490,12 +1612,18 @@ fn store_change(
             // Both name the same absence: a worker that goes away again is told again.
             let since = old.unlinked_since.unwrap_or(new.updated_at);
             let absence = format!("{UNREACHABLE_EVENT}:{}:{since}", new.unit);
+            let away = match super::worker_evidence::of_absence(tokens, &new, since) {
+                Some(failed) => {
+                    format!("its workspace {failed} and does not answer; nothing in it is lost")
+                }
+                None => "its workspace does not answer; nothing in it is lost".to_owned(),
+            };
             let (key, event, subject, cause, next) = if kind == Change::Unreachable {
                 (
                     absence,
                     UNREACHABLE_EVENT,
                     "a worker cannot be reached",
-                    "its workspace does not answer; nothing in it is lost",
+                    away.as_str(),
                     "wait: you are told when it is back, and its conversation goes on then. Do not \
                      start its work again; tell the user, who can discard it",
                 )
@@ -1504,7 +1632,12 @@ fn store_change(
                     format!("{absence}:back"),
                     BACK_EVENT,
                     "a worker is back",
-                    "its workspace answers again",
+                    match old.resize {
+                        Resize::Starting | Resize::WaitingForRoom => {
+                            "its workspace is up again, with the size it has now"
+                        }
+                        _ => "its workspace answers again",
+                    },
                     if kind == (Change::Back { resumed: true }) {
                         "its conversation goes on where it was; you are told when its turn was cut off"
                     } else {
@@ -1521,6 +1654,11 @@ fn store_change(
             });
             let message = of_worker(&new, &key, event, subject, &body);
             beside.messages.push(message);
+        }
+        Some(Change::WaitingForRoom) => {
+            beside
+                .messages
+                .push(super::worker_resize::waits_for_room(tokens, old, &new));
         }
         Some(Change::Lost) => tell_lost(tokens, &mut beside, &new),
     }

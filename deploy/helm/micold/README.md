@@ -115,6 +115,8 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `web.service.nodePort` | `0` | not `0`: the web Service is a `NodePort` on this node port; refused with `networkPolicy.enabled` |
 | `daemons.image` | `""` | the image of provisioned daemons (`packaging/orchestrator/Dockerfile --target daemon`: a shell and git); empty uses the orchestrator image, which has neither. A `daemonTemplates` entry's `image` overrides it |
 | `daemons.env` | `[]` | extra environment of each provisioned daemon's container (tests only); a template's own `env` replaces it |
+| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project may give its workers, at least `64Mi`; a `min` above its `max` is refused ([daemon templates](../../../docs/user-guide/daemon-templates.md)); written into every `DaemonTemplate`. A changed limit restarts nothing |
+| `workerLimits.cpu.min` / `max` | `500m` / `8` | the same for the processor, between `50m` and `64` |
 | `resources` | `{}` | the orchestrator container's requests and limits |
 
 | `testDaemon.enabled` | `false` | test only (`deploy/environments/e2e/micold.yaml`): a second container, same image, running `micold-daemon e2e-link idle` on the shared `/run/micold` volume |

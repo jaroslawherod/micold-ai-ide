@@ -12,11 +12,15 @@ use micold_core::fleet::provisioning::{
     FailureCause, KindSettings, KubernetesSettings, ProvisionEvent, ProvisionFailure,
     ProvisionKind, ProvisionState, Room, RoomWait,
 };
+use micold_core::fleet::store::StoreError;
 use micold_core::platform::cancel::CancelToken;
 use micold_orchestrator::fleet::listener::lease::{LeaseApi, LeaseRecord, MemoryLease};
 use micold_orchestrator::fleet::provisioned_store::{Desired, MadeFor, ProvisionedRow};
 use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner};
 use micold_orchestrator::fleet::provisioning::fake_instances::FakeInstances;
+use micold_orchestrator::fleet::provisioning::worker_settings::{
+    refer_to_settings, SettingsOfWorker,
+};
 use micold_orchestrator::fleet::provisioning::{
     FakeMinter, Ledger, LinkOutcome, LinkOutcomeSink, Provisioner, RoomPolicy, StartRun, Started,
     TargetState,
@@ -479,4 +483,121 @@ async fn reinstate_makes_a_missing_instance_and_leaves_a_present_one() {
     assert_eq!(rig.instances.creates(), 1);
     rig.instances.set_down(true);
     assert!(rig.provisioner.reinstate(&row()).await.is_err());
+}
+
+/// The daemon of [`row`] works on a project whose values are `project-1`, unless the store is down.
+struct OfWorker(Result<Option<&'static str>, ()>);
+
+impl SettingsOfWorker for OfWorker {
+    fn settings_of(&self, daemon: &str) -> Result<Option<String>, StoreError> {
+        assert_eq!(daemon, ID);
+        let down = |()| StoreError::Unavailable {
+            target: "worker pods".into(),
+            reason: "down".into(),
+        };
+        self.0.map(|name| name.map(str::to_owned)).map_err(down)
+    }
+}
+
+fn provisioner_of(instances: &Arc<FakeInstances>, of_worker: OfWorker) -> CrdProvisioner {
+    CrdProvisioner::new(
+        instances.clone(),
+        Arc::new(MemoryLease::default()),
+        "default",
+        CrdBounds::default(),
+        Arc::new(|| 1_000_000),
+    )
+    .with_settings(Arc::new(of_worker))
+}
+
+fn reference(instances: &FakeInstances, name: &str) -> Option<String> {
+    let view = instances.instance(name).unwrap();
+    view.spec.worker_settings_ref.map(|r| r.name)
+}
+
+/// #2996 FR-037: a worker's instance names its project's values, a coordinator's names none, and a
+/// worker is not made without them because the store did not answer.
+#[tokio::test]
+async fn a_worker_instance_refers_to_its_projects_values_and_a_coordinators_does_not() {
+    let worker = ProvisionedRow {
+        made_for: worker(),
+        ..row()
+    };
+    let instances = Arc::new(FakeInstances::new());
+    let made = provisioner_of(&instances, OfWorker(Ok(Some("project-1"))));
+    assert_eq!(made.reinstate(&worker).await, Ok(true));
+    assert_eq!(reference(&instances, &name()).as_deref(), Some("project-1"));
+    let spec = instances.instance(&name()).unwrap().spec;
+    assert_eq!(spec.refusal(), None);
+
+    for made_for in [MadeFor::Owner, MadeFor::Coordinator] {
+        let instances = Arc::new(FakeInstances::new());
+        let made = provisioner_of(&instances, OfWorker(Ok(Some("project-1"))));
+        let coordinator = ProvisionedRow { made_for, ..row() };
+        assert_eq!(made.reinstate(&coordinator).await, Ok(true));
+        assert_eq!(reference(&instances, &name()), None);
+    }
+
+    let instances = Arc::new(FakeInstances::new());
+    let made = provisioner_of(&instances, OfWorker(Err(())));
+    assert!(made.reinstate(&worker).await.is_err());
+    assert_eq!(instances.instance(&name()), None);
+}
+
+/// #2996 R1: workers made before the upgrade get the reference once; what has one, what is no
+/// worker and what is gone are left alone, and one that fails does not keep the others.
+#[tokio::test]
+async fn an_existing_worker_instance_is_given_the_reference_once() {
+    let instances = Arc::new(FakeInstances::new());
+    let made = provisioner_of(&instances, OfWorker(Ok(None)));
+    let of = |id: &str, made_for| ProvisionedRow {
+        id: id.to_owned(),
+        made_for,
+        ..row()
+    };
+    assert_eq!(made.reinstate(&of(ID, worker())).await, Ok(true));
+    assert_eq!(
+        made.reinstate(&of("c1", MadeFor::Coordinator)).await,
+        Ok(true)
+    );
+    assert_eq!(reference(&instances, &name()), None);
+    let workers = [
+        (instance_name("gone"), "project-0".to_owned()),
+        (instance_name("c1"), "project-0".to_owned()),
+        (name(), "project-1".to_owned()),
+    ];
+
+    instances.set_down(true);
+    assert!(refer_to_settings(&*instances, &workers).await.is_err());
+    instances.set_down(false);
+    for _ in 0..2 {
+        assert_eq!(refer_to_settings(&*instances, &workers).await, Ok(()));
+        assert_eq!(reference(&instances, &name()).as_deref(), Some("project-1"));
+        assert_eq!(reference(&instances, &instance_name("c1")), None);
+    }
+    assert_eq!(instances.referred(), [name()], "patched once");
+}
+
+/// #2996: the reference makes a new generation of the instance, and the listener writes no other
+/// status on a worker whose volume is gone. The loss is still told, whether it was found before the
+/// reference was given or between the read and the write.
+#[tokio::test]
+async fn a_lost_volume_is_still_told_after_the_instance_got_the_reference() {
+    let instances = Arc::new(FakeInstances::new());
+    let made = provisioner_of(&instances, OfWorker(Ok(None)));
+    let worker = ProvisionedRow {
+        made_for: worker(),
+        ..row()
+    };
+    assert_eq!(made.reinstate(&worker).await, Ok(true));
+    let lost = DaemonInstanceStatus {
+        observed_generation: Some(1),
+        ..DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::IdentityMissing)
+    };
+    instances.set_status(&name(), lost);
+    assert_eq!(made.state(&worker).await, TargetState::Emptied);
+    let workers = [(name(), "project-1".to_owned())];
+    assert_eq!(refer_to_settings(&*instances, &workers).await, Ok(()));
+    assert_eq!(instances.instance(&name()).unwrap().generation, 2);
+    assert_eq!(made.state(&worker).await, TargetState::Emptied);
 }

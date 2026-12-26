@@ -2,7 +2,8 @@
 //! created, can refuse a create and reports a scripted pod status. It also plays the Deployment
 //! controller (#2794): before every call, each Deployment has `spec.replicas` pods named
 //! `<deployment>-rs-<n>` (made and deleted without a call of their own) and a status that counts
-//! them. A claim a pod uses is only marked deleted, and goes once none does (`pvc-protection`).
+//! them. A pod with a scheduling gate waits, on no node, until a patch takes the gate away (#2996).
+//! A claim a pod uses is only marked deleted, and goes once none does (`pvc-protection`).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -19,6 +20,7 @@ struct Inner {
     refuse_delete: Vec<String>,
     pod_status: Option<Value>,
     pod_refused: Option<String>,
+    lingers_until: Option<u64>,
     calls: Vec<String>,
     next_uid: u64,
     down: bool,
@@ -61,6 +63,21 @@ impl FakeCluster {
         self.inner.lock().unwrap().pod_refused = message.map(str::to_owned);
     }
 
+    /// From now on a pod on a node stays `Terminating` when it is deleted, as on a lost node; it had
+    /// to be gone by `gone_by` (Unix seconds).
+    pub fn pods_linger(&self, gone_by: u64) {
+        self.inner.lock().unwrap().lingers_until = Some(gone_by);
+    }
+
+    /// The pod `name` reports `status` from now on.
+    pub fn set_status_of(&self, name: &str, status: Value) {
+        let mut inner = self.inner.lock().unwrap();
+        let key = (ObjectKind::Pod, name.to_owned());
+        if let Some((view, _)) = inner.objects.get_mut(&key) {
+            view.status = status;
+        }
+    }
+
     /// An object that exists before the orchestrator acts, with `labels`.
     pub fn seed(&self, kind: ObjectKind, name: &str, labels: &[(&str, &str)]) {
         let mut inner = self.inner.lock().unwrap();
@@ -76,6 +93,15 @@ impl FakeCluster {
         inner
             .objects
             .insert((kind, name.to_owned()), (view, Value::Null));
+    }
+
+    /// [`Self::seed`] an object older than all others.
+    pub fn seed_older(&self, kind: ObjectKind, name: &str, labels: &[(&str, &str)]) {
+        self.seed(kind, name, labels);
+        let mut inner = self.inner.lock().unwrap();
+        if let Some((view, _)) = inner.objects.get_mut(&(kind, name.to_owned())) {
+            view.created = MADE_FROM;
+        }
     }
 
     /// `name` of `kind` is being deleted (`deletionTimestamp` set) but still there, as a pod in its
@@ -150,11 +176,42 @@ impl FakeCluster {
             name: name.to_owned(),
             uid: format!("uid-{}", inner.next_uid),
             labels,
+            created: MADE_FROM + inner.next_uid,
             status,
-            generation: None,
-            replicas: None,
-            spec: Value::Null,
-            deleting: false,
+            ..ObjectView::default()
+        }
+    }
+
+    /// Put the pod on a node, unless a gate or the scripted status keeps it from one.
+    fn schedule(pod_status: Option<&Value>, view: &mut ObjectView, body: &mut Value) {
+        let gates = body["spec"]["schedulingGates"].as_array();
+        if gates.is_some_and(|gates| !gates.is_empty()) {
+            view.status = json!({"phase": "Pending", "conditions": [{
+                "type": "PodScheduled", "status": "False", "reason": "SchedulingGated",
+                "message": "Scheduling is blocked due to non-empty scheduling gates"}]});
+        } else {
+            let running = || json!({"phase": "Running"});
+            view.status = pod_status.cloned().unwrap_or_else(running);
+            let conditions = view.status["conditions"].as_array().into_iter().flatten();
+            let refused = |c: &Value| c["type"] == "PodScheduled" && c["status"] == "False";
+            if !conditions.into_iter().any(refused) {
+                body["spec"]["nodeName"] = json!("node-1");
+            }
+        }
+        view.spec = body["spec"].clone();
+    }
+
+    /// Delete the pod `key`: at once, or only marked where pods linger and it is on a node.
+    fn remove_pod(inner: &mut Inner, key: &(ObjectKind, String)) {
+        let until = inner.lingers_until;
+        match (until, inner.objects.get_mut(key)) {
+            (Some(until), Some((view, _))) if view.spec["nodeName"].is_string() => {
+                view.deleting = true;
+                view.gone_by = Some(until);
+            }
+            _ => {
+                inner.objects.remove(key);
+            }
         }
     }
 
@@ -204,48 +261,49 @@ impl FakeCluster {
         for (name, body) in deployments {
             let want = usize::try_from(body["spec"]["replicas"].as_i64().unwrap_or(1)).unwrap_or(0);
             let template = &body["spec"]["template"];
-            // `Recreate`: a pod of an older template goes before the new one is made.
-            let outdated: Vec<(ObjectKind, String)> = inner
-                .objects
-                .iter()
-                .filter(|((k, _), (_, b))| {
-                    *k == ObjectKind::Pod
-                        && owner_of(b).as_deref() == Some(&name)
-                        && (b["spec"] != template["spec"]
-                            || b["metadata"]["annotations"] != template["metadata"]["annotations"])
-                })
-                .map(|(key, _)| key.clone())
-                .collect();
-            for key in outdated {
-                inner.objects.remove(&key);
-            }
-            let mut pods: Vec<String> = inner
-                .objects
-                .iter()
-                .filter(|((k, _), (_, b))| {
-                    *k == ObjectKind::Pod && owner_of(b).as_deref() == Some(&name)
+            let annotations = &template["metadata"]["annotations"];
+            let of_it = |b: &Value| {
+                b["madeFrom"] == template["spec"] && b["metadata"]["annotations"] == *annotations
+            };
+            let owned = |inner: &Inner, chosen: &dyn Fn(&ObjectView, &Value) -> bool| {
+                let all = inner.objects.iter();
+                all.filter(|((k, _), (v, b))| {
+                    *k == ObjectKind::Pod && owner_of(b).as_deref() == Some(&name) && chosen(v, b)
                 })
                 .map(|((_, n), _)| n.clone())
-                .collect();
+                .collect::<Vec<String>>()
+            };
+            // Both strategies let a pod of an older template go first; only `Recreate` then waits
+            // until it is gone.
+            // A pod that has ended stays listed and is counted by nobody.
+            let active = |v: &ObjectView| {
+                let ended = matches!(v.status["phase"].as_str(), Some("Failed" | "Succeeded"));
+                !v.deleting && !ended
+            };
+            for outdated in owned(inner, &|v, b| active(v) && !of_it(b)) {
+                Self::remove_pod(inner, &(ObjectKind::Pod, outdated));
+            }
+            let recreate = body["spec"]["strategy"]["type"] == "Recreate";
+            let holds = |v: &ObjectView, b: &Value| !of_it(b) && (v.deleting || active(v));
+            let held = recreate && !owned(inner, &holds).is_empty();
+            let mut pods = owned(inner, &|v, _| active(v));
             while pods.len() > want {
                 let gone = pods.pop().unwrap_or_default();
-                inner.objects.remove(&(ObjectKind::Pod, gone));
+                Self::remove_pod(inner, &(ObjectKind::Pod, gone));
             }
-            while pods.len() < want && inner.pod_refused.is_none() {
+            while pods.len() < want && inner.pod_refused.is_none() && !held {
                 let pod_name = format!("{name}-rs-{}", inner.next_uid + 1);
-                let pod_body = json!({
+                let mut pod_body = json!({
                     "apiVersion": "v1", "kind": "Pod",
                     "metadata": {"name": pod_name, "labels": template["metadata"]["labels"],
-                        "annotations": template["metadata"]["annotations"],
+                        "annotations": annotations,
                         "ownerReferences": [{"kind": "ReplicaSet", "name": format!("{name}-rs")}]},
                     "spec": template["spec"],
+                    "madeFrom": template["spec"],
                 });
-                let status = inner
-                    .pod_status
-                    .clone()
-                    .unwrap_or_else(|| json!({"phase": "Running"}));
-                let mut view = Self::view(inner, &pod_name, labels_of(&pod_body), status);
-                view.spec = pod_body["spec"].clone();
+                let mut view = Self::view(inner, &pod_name, labels_of(&pod_body), Value::Null);
+                view.annotations = texts_of(annotations);
+                Self::schedule(inner.pod_status.as_ref(), &mut view, &mut pod_body);
                 inner
                     .objects
                     .insert((ObjectKind::Pod, pod_name.clone()), (view, pod_body));
@@ -285,9 +343,15 @@ impl FakeCluster {
     }
 }
 
+/// When the first object was made, Unix seconds; each later one a second after it.
+const MADE_FROM: u64 = 1_600_000_000;
+
 fn labels_of(body: &Value) -> BTreeMap<String, String> {
-    body["metadata"]["labels"]
-        .as_object()
+    texts_of(&body["metadata"]["labels"])
+}
+
+fn texts_of(map: &Value) -> BTreeMap<String, String> {
+    map.as_object()
         .map(|m| {
             m.iter()
                 .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
@@ -402,6 +466,10 @@ impl Cluster for FakeCluster {
                     view.deleting = true;
                     Ok(())
                 }
+                Some(_) if kind == ObjectKind::Pod => {
+                    Self::remove_pod(&mut inner, &key);
+                    Ok(())
+                }
                 Some(_) => {
                     inner.objects.remove(&key);
                     Ok(())
@@ -421,6 +489,7 @@ impl Cluster for FakeCluster {
             let mut inner = self.inner.lock().unwrap();
             inner.calls.push(format!("patch {} {name}", kind.plural()));
             let key = (kind, name.to_owned());
+            let pod_status = inner.pod_status.clone();
             let (view, body) = inner.objects.get_mut(&key).ok_or(ClusterError::NotFound)?;
             let before = body["spec"].clone();
             merge(body, patch);
@@ -431,6 +500,9 @@ impl Cluster for FakeCluster {
                     view.generation = Some(view.generation.unwrap_or(0) + 1);
                 }
                 view.replicas = Some(body["spec"]["replicas"].as_i64().unwrap_or(1));
+            }
+            if kind == ObjectKind::Pod && !view.spec["nodeName"].is_string() {
+                Self::schedule(pod_status.as_ref(), view, body);
             }
             Self::converge(&mut inner);
             Ok(inner.objects[&key].0.clone())

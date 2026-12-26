@@ -11,55 +11,59 @@ labels:
 effort: default
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-256ucw
+worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
-phase: tasks
-next_step: "Design PR open as draft; then M1. The user's card on FR-020 (D12, D13) is still open: the recommended answer is provisional (orchestrator, 2026-12-25)."
+phase: milestones
+next_step: "Merge #3009 with M1-M8 (jaro 2026-12-26: start to merge), then M9 and M10 in a follow-up PR."
 prs:
   - pr: 2997
     purpose: Design
+    state: merged
+    sha: f84caf0d4c307b53fbaecfe89a8f09a2296be30c
+  - pr: 3009
+    purpose: "Delivery 1 (M1 to M10)"
     state: open
 milestones:
   - id: M1
     tasks: T001-T011
     tier: full
     deliverable: "the cluster has the `WorkerSettings` kind, worker instances refer to it, the chart renders the limits and rights."
-    state: queued
+    state: done
   - id: M2
     tasks: T012-T019
     tier: full
     deliverable: "a worker pod is made with the project's values, waits at a gate until they match, and no running pod is touched by a value change."
-    state: queued
+    state: done
   - id: M3
     tasks: T020-T028
     tier: full
     deliverable: "an out-of-memory kill reaches the coordinator as one `worker_failed` message and as a stored evidence record."
-    state: queued
+    state: done
   - id: M4
     tasks: T029-T034
     tier: full
     deliverable: "a coordinator reads a worker's diagnostics and the project's worker settings."
-    state: queued
+    state: done
   - id: M5
     tasks: T035-T043
     tier: full
     deliverable: "a coordinator proposes a change, it appears as a question the user can decline, and nothing changes."
-    state: queued
+    state: done
   - id: M6
     tasks: T044-T048
     tier: full
     deliverable: "a confirmed proposal is in the custom resource, listed once, and the next worker pod has it."
-    state: queued
+    state: done
   - id: M7
     tasks: T049-T057
     tier: full
     deliverable: "the changes of a project are listed and revertible; a confirmed model or effort binds new workers."
-    state: queued
+    state: done
   - id: M8
     tasks: T058-T064
     tier: full
     deliverable: "a worker killed for want of memory starts again with the confirmed value after its turn; a pod that finds no room shows as waiting for room."
-    state: queued
+    state: done
   - id: M9
     tasks: T065-T073
     tier: full
@@ -126,6 +130,218 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: M1
+    unit: Milestone M1 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-orchestrator, micold-e2e, all targets"
+      - gate: core-tests
+        status: run
+        result: "5073 pass; 2 fail here only because the container runs as root and a file without rights is still readable (settings_refuses_save_over_failed_read, settings_write_is_logged); neither file is touched"
+      - gate: orchestrator-tests
+        status: run
+        result: "green: lib, main, crd_provisioner, provisioning_supervisor, and of the suite orchestrator worker_pods, coordinator_pods, project"
+      - gate: chart-tests
+        status: run
+        result: "green with helm 4.3.2: every scripts/tests/chart-*.test.sh, e2e-inventory, ci-plan, ci-plan-select, check-ci-paths"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind or kubectl here: tuning::t1 (T011) compiles and is unrun; it is in the full set, so the PR needs the label run-e2e"
+      - gate: client
+        status: excluded
+        reason: no client file and nothing visible changed
+  - id: M2
+    unit: Milestone M2 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-orchestrator, micold-e2e, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: --lib fleet:: (820), --test main daemon_instance_crd (13). The rest of the crate is left to CI: nothing there uses the changed code"
+      - gate: orchestrator-tests
+        status: run
+        result: "green: lib, main, listener_reconcile, listener_enrollment, crd_provisioner, every provisioning_* suite, and of the suite orchestrator worker_pods, coordinator_pods, project"
+      - gate: script-tests
+        status: run
+        result: "green: e2e-inventory, ci-plan, ci-plan-select, ci-plan-miss, check-ci-paths, chart-listener, chart-defaults"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind or kubectl here: tuning::t2 (T019) compiles and is unrun; it is in the full set, so the PR needs the label run-e2e"
+      - gate: client
+        status: excluded
+        reason: no client file and nothing visible changed
+  - id: M3
+    unit: Milestone M3 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-daemon, micold-orchestrator, micold-e2e, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: --lib coordination, fleet, platform; --test main daemon_instance_crd"
+      - gate: daemon-tests
+        status: run
+        result: "green: --lib, --test sampler. The other suites of the crate are left to CI"
+      - gate: orchestrator-tests
+        status: run
+        result: "green, SQLite and PostgreSQL: --lib (327; one test of access::auth_http fails now and then by itself, see followups), listener_reconcile (48), crd_provisioner (21), and the whole suite orchestrator (1184), after the merge of main. After the fixes of review A round 1: listener_reconcile (49) and, of suite orchestrator, the tests of workers (155, after the merge of #2995), boards, messages, coordinators and queues (283). After the fixes of round 2: every worker_ test of suite orchestrator (157); clippy and fmt again"
+      - gate: script-tests
+        status: run
+        result: "green: chart-listener, chart-defaults, e2e-inventory, ci-plan, ci-plan-select, check-ci-paths"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here, and M3 has no kind test: T028 is a real orchestrator and a real daemon over sockets. The PR needs the label run-e2e for M1 and M2"
+      - gate: client
+        status: excluded
+        reason: no client file and nothing visible changed
+  - id: M4
+    unit: Milestone M4 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-daemon, micold-orchestrator, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: --lib mcp, coordination, daemon_instance, permission (511); --test main mcp, role_prompt, coordinator (172). After the fixes of round 1: --lib worker_ (65)"
+      - gate: daemon-tests
+        status: run
+        result: "green: mcp_audit_log (13), mcp_binding_spawn (27), mcp_read_latency (1). The other suites of the crate are left to CI"
+      - gate: orchestrator-tests
+        status: run
+        result: "green on SQLite: --lib coordination (124); --test orchestrator, every worker_ test (166 over two runs: three new ones had wrong test data in the first) and worker_tuning (20). PostgreSQL is left to CI: one new SELECT. After the merge of main: store_migrations, default_models and worker_tuning (70). After the fixes of round 1: --lib worker_ (17); --test orchestrator worker_tuning, worker_pod_store, worker_news (41); fmt and clippy of core and orchestrator again. After the second merge of main (#2492): listener_reconcile, listener_enrollment, crd_provisioner, main (130); --test orchestrator worker_, store_migrations, default_models (220); core fleet, coordination, platform (742); clippy of core, daemon, orchestrator and e2e"
+      - gate: script-tests
+        status: run
+        result: "green: autopilot-schema-drift, supervisor, autopilot-bot-status (they read the coordinator skill)"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here, and M4 has no kind test: T034 is a real orchestrator and a real daemon over sockets. The PR needs the label run-e2e for M1 and M2"
+      - gate: client
+        status: excluded
+        reason: no client file and nothing visible changed
+  - id: M5
+    unit: Milestone M5 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-daemon, micold-orchestrator, micold-e2e, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: --lib mcp, coordination, client_api (525); --test main (1879 pass; the 2 that fail here only as root: settings_refuses_save_over_failed_read, settings_write_is_logged)"
+      - gate: daemon-tests
+        status: run
+        result: "green: mcp_audit_log (13), mcp_binding_spawn (27), mcp_read_latency (1). The other suites of the crate are left to CI"
+      - gate: orchestrator-tests
+        status: run
+        result: "green: --lib (115 of the touched modules); --test orchestrator worker_, messages, coordinator, queue, projects, board, default_models, token, holds, store_migrations (593) on SQLite; worker_pod_store (20) on SQLite and PostgreSQL 16. After the fixes of round 1: worker_, messages, coordinator, queue, projects, board, default_models, store_ (719) with PostgreSQL 16, --lib workspaces, coordination, trackers (160); core --lib (527) and --test main mcp, role_prompt (150); clippy and fmt of both crates"
+      - gate: client
+        status: run
+        result: "green: typecheck of both packages, tests of @micold/protocol (475), after the types were generated anew. Nothing visible changed: the card of a proposal is M9"
+      - gate: script-tests
+        status: run
+        result: "green: autopilot-schema-drift. The other suites are left to CI"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here, and M5 has no kind test: T043 is a real orchestrator and a real daemon over sockets. The PR needs the label run-e2e for M1 and M2"
+  - id: M6
+    unit: Milestone M6 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: core-tests
+        status: run
+        result: "green: the whole crate but the 4 that fail here only as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers x2)"
+      - gate: orchestrator-tests
+        status: run
+        result: "green: --lib (361), --test main (55), --test orchestrator on SQLite (983 without store_, then store_ with PostgreSQL 16: 279 pass, store_slow needs a password in the URL that the local one has not). The other test targets are left to CI. After the fixes of round 1: --lib projects_store, coordination, provisioning (151), main (54), crd_provisioner (21), --test orchestrator worker_tuning (49) on SQLite; clippy and fmt of the crate"
+      - gate: clippy
+        status: run
+        result: "green: the workspace, all targets; fmt"
+      - gate: client
+        status: run
+        result: "green: typecheck of @micold/protocol after the types were generated anew. Nothing visible changed: the card is M9"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here; T048 is a real orchestrator and a real daemon over sockets, with a fake cluster"
+  - id: M7
+    unit: Milestone M7 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on the workspace, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: the whole crate but the 2 that fail here only as root (settings_refuses_save_over_failed_read, settings_write_is_logged)"
+      - gate: orchestrator-tests
+        status: run
+        result: "green: --lib (360), --test main (54), --test listener_reconcile (50), --test orchestrator worker_, messages, coordinator, queue, projects, board, default_models, store_migrations, start_flow, ws_ (857 of 858) with PostgreSQL 16 for worker_pod_store and store_migrations. The one that failed is the known the_worker_of_a_deleted_worktree_is_not_revived_by_its_session; alone it passes twice. The other targets are left to CI. After the fixes of round 1: --test orchestrator board_sessions, worker_, coordinator_calls, queue, default_models (307) with SQLite; clippy and fmt of the crate"
+      - gate: daemon-tests
+        status: run
+        result: "mcp: green but with_no_setting_the_view_reports_the_default_mode_warn, which fails while this machine's load is above 4; the crate is not changed"
+      - gate: client
+        status: run
+        result: "green: typecheck of both packages, tests of @micold/protocol (476), api-types.sh --check. Nothing visible changed: the view is M9"
+      - gate: script-tests
+        status: run
+        result: "green: autopilot-schema-drift. The other suites are left to CI"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here; T057 is a real orchestrator and a real daemon over sockets, with a fake cluster"
+  - id: M8
+    unit: Milestone M8 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on the workspace, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: the whole crate but the 4 that fail here only as root (settings_refuses_save_over_failed_read, settings_write_is_logged, 2 of worktree_leftovers)"
+      - gate: daemon-tests
+        status: run
+        result: "green: --lib (560), hold_resume, auto_resume, sampler, structured_input, structured_resume, structured_lifecycle, stateless_order, one_session_per_worktree, mcp_binding_spawn, main, connection, startup_script, sessions, settings and mcp, but 2 that fail here only as root and with_no_setting_the_view_reports_the_default_mode_warn (load above 4)"
+      - gate: orchestrator-tests
+        status: run
+        result: "green with SQLite: --lib (360), --test orchestrator worker_, board, queue, store_migrations, coordinator, default_models, ws_stateless (497). Not run here: PostgreSQL, the other targets; left to CI"
+      - gate: client
+        status: run
+        result: "green: typecheck of both packages, tests/features/coordination (306), @micold/protocol (476), api-types.sh --check. Text only: a new cause in words that exist beside it"
+      - gate: script-tests
+        status: run
+        result: "green: agent-tools-parent-docs, session-tool-list, documentation-set, check-user-guide-updated, autopilot-coordinator-resume-doc, autopilot-schema-drift, links, api-types. The other suites are left to CI"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here; T064 is a real orchestrator and the process of a real daemon over sockets, with a fake cluster"
 decisions:
   - id: D1
     phase: spec
@@ -196,15 +412,15 @@ decisions:
   - id: D12
     phase: clarify
     question: "May a coordinator still choose model and effort per start without asking?"
-    answer: "PROVISIONAL, the card of 2026-12-25 is not answered: freely as today while the project has no confirmed value; once it has one, another choice waits for a confirmation (FR-020)."
-    by: agent-resolved
-    evidence: "recommended option of the card in the thread, 2026-12-25; spec.md FR-020"
+    answer: "freely as today while the project has no confirmed value; once it has one, another choice waits for a confirmation (FR-020)."
+    by: user
+    evidence: "confirmed by jaro on the card of 2026-12-25 (relayed by the coordinator): a per-start model needs confirmation only if it differs from the confirmed project value"
   - id: D13
     phase: clarify
     question: "What waits when a worker start asks for another model than the confirmed one?"
-    answer: "PROVISIONAL with D12: the start is refused and the coordinator can propose a new project value. No value for one worker only (FR-020)."
-    by: agent-resolved
-    evidence: "spec.md Out of scope, FR-037"
+    answer: "the start is refused and the coordinator can propose a new project value. No value for one worker only (FR-020)."
+    by: user
+    evidence: "confirmed by jaro on the card of 2026-12-25 (relayed by the coordinator): a per-start model needs confirmation only if it differs from the confirmed project value"
   - id: D14
     phase: clarify
     question: "What happens to an open proposal when a newer one for the same setting arrives?"
@@ -266,23 +482,317 @@ decisions:
     by: agent-resolved
     evidence: "plan review round 1 F5; constitution, task size gate"
   - id: D24
-    phase: tasks
+    phase: milestones
     question: "How are the milestones cut?"
     answer: "Thirteen, as the plan has them: session-sized units, delivery 1 (M1 to M10) in one pull request, delivery 2 (M11 to M13) in one. This departs from milestones.md rules 1 and 9 (M1 does not hold the whole P1 story), because the units are not merged alone."
     by: agent-resolved
     evidence: "plan.md#Milestones; orchestrator prompt: one PR per delivery, milestones as units of work"
   - id: D25
-    phase: tasks
+    phase: milestones
     question: "Where does the daemon read hold_resume?"
     answer: "From worker.toml, a second file in the config Secret, not from daemon.toml: DaemonConfig refuses unknown keys, so an older daemon image would not start."
     by: agent-resolved
     evidence: "speckit-analyze C2; crates/micold-core/src/platform/daemon_config/mod.rs"
   - id: D26
-    phase: tasks
+    phase: milestones
     question: "How does each milestone meet the end-to-end rule?"
     answer: "Each milestone has its own end-to-end task, over a real orchestrator and daemon on sockets or on kind."
     by: agent-resolved
     evidence: "speckit-analyze C1; constitution I"
+  - id: D27
+    phase: milestones
+    question: "When does the object of a deleted project go?"
+    answer: "After the project's row is gone, by a deletion or by itself (empty and placed nowhere), tried again until the cluster took it. A project added again under its identity before that has the old values, and would lose new ones: from M6 on a confirmation waits while its project is in GoneProjects (T046), and a project with confirmed changes does not go by itself. It is not swept by comparing the cluster with the registry: a restored or empty database would then delete confirmed values (FR-026). An orchestrator that stops between the two leaves the object behind."
+    by: agent-resolved
+    evidence: "spec.md Edge Cases; review A of M1, findings A3 and A5; crates/micold-orchestrator/src/coordination/worker_pods.rs drop_settings"
+  - id: D28
+    phase: milestones
+    question: "What of a worker whose project cannot be read when its instance is made?"
+    answer: "The instance is not made; the start fails as other store failures do. One made without the reference would run without the project's values, unnoticed."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/fleet/provisioning/crd.rs settings_of"
+  - id: D29
+    phase: milestones
+    question: "Where is the fake of the listener's read of WorkerSettings?"
+    answer: "In M2 with its reader (T017). M1 has the orchestrator's fake in fake_instances.rs only; the chart's rights are asserted in chart-listener.test.sh, where the others are."
+    by: agent-resolved
+    evidence: "tasks.md T007, T010, T017"
+  - id: D30
+    phase: milestones
+    question: "Which phase has a worker whose pod is not placed, once its pod template is replaced?"
+    answer: "Updating when it was in a rollout already, else Starting. So a start that fails afterwards does not hold the rollout queue of the template, as today."
+    by: agent-resolved
+    evidence: "contracts/daemon-and-cluster.md, below the listener's table; reconcile.rs plan"
+  - id: D31
+    phase: milestones
+    question: "When are the project's values read?"
+    answer: "Once per worker and pass, after its pods were listed, not once per pass: a pod that is seen and was made after a confirmation is so held against the confirmed value (FR-027). An object that does not parse counts as not read, not as absent."
+    by: agent-resolved
+    evidence: "spec.md FR-027; executor.rs reconcile"
+  - id: D32
+    phase: milestones
+    question: "What does the settings hash cover in delivery 1?"
+    answer: "The two sizes in force and, as they are written, script, instructions, variables and additions. The pod does not have the latter yet; when delivery 2 brings them, POD_BUILDER_VERSION goes up."
+    by: agent-resolved
+    evidence: "research.md R3; worker_settings.rs pod_values"
+  - id: D33
+    phase: milestones
+    question: "How is a restart counted once a pod is replaced?"
+    answer: "status.countedPod {name, restarts, created} beside status.restarts says what is counted; only a pod made later is counted next, since an evicted one can be the current pod again. FR-038 limits the fields of the spec, not of the status."
+    by: agent-resolved
+    evidence: "fleet/daemon_instance/termination.rs count; data-model.md"
+  - id: D34
+    phase: milestones
+    question: "What is the end of a pod that is being deleted?"
+    answer: "Other, unless it was OOMKilled with exit code 137 (the cluster says OOMKilled also of a container that only lost a process): a rollout, a suspension and a drain end a pod too, and are no failure."
+    by: agent-resolved
+    evidence: "termination.rs Termination::of_pod"
+  - id: D35
+    phase: milestones
+    question: "Which message tells a failure of a worker that does not come back?"
+    answer: "worker_failed at once, because worker_unreachable comes after 180 s and FR-005 allows 60. The later worker_unreachable is another fact and names the reason too. When worker_unreachable goes out in the same look, it tells the last failure of that absence and every other one has its worker_failed. Failures of a start that goes on are kept over its attempts (measurements.untold) and told once the worker runs; only a pod that did not come up is not told then. A start that fails has worker_start_failed alone; no room has never a worker_failed (worker_waiting_for_room in M8)."
+    by: agent-resolved
+    evidence: "spec.md FR-005; worker_tuning.rs look"
+  - id: D36
+    phase: milestones
+    question: "When is a new pod that finds no image or no room a failure?"
+    answer: "After 30 s for a worker that ran, at once while it starts: a pull that is tried again and a node that is being made are none. The same for every reason of the listener except RolloutPending, StorageDrift and a crash loop whose container failed by itself (one that ends well again and again has no other word), and never while the daemon is linked: a failed change of the workload leaves its pod running."
+    by: agent-resolved
+    evidence: "worker_tuning.rs STUCK_SECS"
+  - id: D37
+    phase: milestones
+    question: "How do the daemon and the listener name one limit alike?"
+    answer: "In whole MiB, all that a daemon can tell. M5 has to compare values in force with the same function."
+    by: agent-resolved
+    evidence: "worker_tuning.rs memory_value, cpu_value"
+  - id: D38
+    phase: milestones
+    question: "Where are the failure and the measured values of a worker kept?"
+    answer: "In columns of worker_pods outside WorkerRecord, so that the driver's write of the row leaves them alone. Measured values are stored every 30 s and at an event."
+    by: agent-resolved
+    evidence: "worker_evidence_store.rs; worker_tuning.rs MEASURED_SECS"
+  - id: D39
+    phase: milestones
+    question: "Which names of the data model changed?"
+    answer: "The column user is by_user, since user is a reserved word of PostgreSQL. The migration is 0040, since main took 0037 to 0039; delivery 2 has 0041."
+    by: agent-resolved
+    evidence: "migrations/postgres/0040_worker_tuning.sql"
+  - id: D40
+    phase: milestones
+    question: "Which kinds of evidence does nothing produce yet?"
+    answer: "script_failed (delivery 2) and unknown (M4, M8). A cluster with cgroup v1 has no processor values."
+    by: agent-resolved
+    evidence: "worker_tuning.rs EvidenceKind; platform/memory.rs cpu_of"
+  - id: D41
+    phase: milestones
+    question: "Which wins when a coordinator's worker default of model or effort (#2811) differs from the confirmed project value?"
+    answer: "The confirmed project value. Nothing is refused, since the start named nothing; the default counts only without a project value. Sessions that take no such choice (#2811 FR-004a) skip both. T053 and T054 implement it."
+    by: user
+    evidence: "jaro's card of 2026-12-25: Confirmed project value; spec.md FR-020, research.md R10"
+  - id: D42
+    phase: milestones
+    question: "Where is the seam worker_status of research R13?"
+    answer: "In worker_state.rs of #2995, which is on main now: its function of one worker serves list_queue and the diagnostics, so both always say the same. There is no worker_status.rs, and the status half of T074 is done with it."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/worker_state.rs of_unit"
+  - id: D43
+    phase: milestones
+    question: "Which source has a model or effort that came from the coordinator's worker default (#2811)?"
+    answer: "chosen_at_start: it was resolved when the start was accepted, and the row does not keep whether the call or the default named it. In list_worker_settings, which is about the project and not about one coordinator, such a default does not show."
+    by: agent-resolved
+    evidence: "worker_settings_view.rs Source; coordination/coordinator.rs WorkerSession::resolve"
+  - id: D44
+    phase: milestones
+    question: "What does mark say while a newer value waits?"
+    answer: "It is about the project's value now, so about waiting_value. A value that is ignored has not_in_effect with because, and the source of what is used instead."
+    by: agent-resolved
+    evidence: "contracts/agent-tools.md; worker_settings_view.rs size"
+  - id: D45
+    phase: milestones
+    question: "What is unknown and what is unavailable?"
+    answer: "unknown: a worker with a pod of its own of which it was never measured or cannot be read now. unavailable: a worker on a daemon that others share, or an installation without worker pods; the values of that daemon are not the worker's. A worker without a pod is read until its unit is over."
+    by: agent-resolved
+    evidence: "spec.md Edge Cases; worker_diagnostics.rs"
+  - id: D46
+    phase: milestones
+    question: "Where does the worker default of Settings (#2992, on main since 2026-12-26) stand?"
+    answer: "After the coordinator's worker default, as #2992 FR-005 has it, so also after the confirmed project value. It is resolved when the start is accepted, so the diagnostics say chosen_at_start (D43)."
+    by: agent-resolved
+    evidence: "jaro's card of 2026-12-25: Confirmed project value; specs/2992-default-models-settings/spec.md FR-005"
+  - id: D47
+    phase: milestones
+    question: "Which failure is a start's last one, and which source has a size that the pod was made with?"
+    answer: "The cause in the row is of the attempt that failed last, or of the one under way for a wait and for what ends a start at once; it goes before a known failure that is older, and before one that only kept the pod off when the clone failed after it. A size of the pod that differs from the next one is the project's when a confirmed change wrote it, the template's when it is that of the template or the project never had a value, and has no source when both or neither holds."
+    by: agent-resolved
+    evidence: "review A of M4, round 1, A1 to A5; worker_diagnostics.rs of_start; worker_settings_view.rs source_of_running"
+  - id: D48
+    phase: milestones
+    question: "Which evidence lifts a decline?"
+    answer: "For a raise, one record that FR-013 takes for it, so under the value in force, and that is newer than the decline: another failure does not speak for more memory, nor does a newer one under another limit. For a size that is lowered, any newer record; for model and effort, any newer failure. Every decline of the setting counts, not only the last."
+    by: agent-resolved
+    evidence: "spec.md FR-012, FR-013; worker_tuning/proposal.rs speaks, declined_at"
+  - id: D49
+    phase: milestones
+    question: "What is a removal of a size judged as?"
+    answer: "As the change to the size of the template: it needs evidence when that is more, and is refused above double. The smallest and largest limit do not count for it, since the size is the administrator's own."
+    by: agent-resolved
+    evidence: "spec.md FR-006, FR-018; proposal.rs within"
+  - id: D50
+    phase: milestones
+    question: "What can be proposed when double the value in force is below the smallest limit?"
+    answer: "Nothing: FR-018 allows neither. The refusal says that the administrator can change the template."
+    by: agent-resolved
+    evidence: "spec.md FR-018"
+  - id: D51
+    phase: milestones
+    question: "What of user_asked beside evidence that is enough?"
+    answer: "The evidence counts and the word is dropped, so that no proposal says that no measurement supports it when one does, and the word is not used up."
+    by: agent-resolved
+    evidence: "spec.md FR-014"
+  - id: D52
+    phase: milestones
+    question: "Does the coordinator have its own proposal in its inbox?"
+    answer: "No. Its question is stored as read by it, since it made it; list_worker_settings has the open ones. The answer comes as one event."
+    by: agent-resolved
+    evidence: "worker_proposals_store.rs propose"
+  - id: D53
+    phase: milestones
+    question: "Does an open proposal keep a project from going by itself?"
+    answer: "No. It goes with the project, and its question closes. Only confirmed changes keep a project (D27)."
+    by: agent-resolved
+    evidence: "projects_store.rs delete_row"
+  - id: D54
+    phase: milestones
+    question: "Which models can be proposed (FR-020, US4.3)?"
+    answer: "MODEL_SHORTCUTS: sonnet, opus and haiku, as the coordinator's worker default and the default of Settings have it. What a CLI reports is only in a session's transcript on its daemon and reaches no store of the orchestrator, so a full model id cannot be proposed; an administrator can still write one in the cluster, and it is in force. M7 (T053) checks with the same list."
+    by: agent-resolved
+    evidence: "tokens.rs set_default_model; core coordination/coordinator.rs listed; proposal.rs proposed; review A of M5, A4"
+  - id: D55
+    phase: milestones
+    question: "The tests of T037, T038, T040, T041 and T043 were written with or after their code, against the order of the tasks. What of it?"
+    answer: "A deviation from test-first, found by review B of M5 (B1). Made up for: every behaviour of them was broken on purpose, its test seen to fail and the code restored (cycle-log.md, cycle 22). M6 on writes the failing test first and logs its red before the code."
+    by: agent-resolved
+    evidence: "tdd/cycle-log.md cycles 19, 20 and 22"
+  - id: D56
+    phase: milestones
+    question: "What keeps a proposal from outliving its project, its selection or its coordinator?"
+    answer: "The lock of the board, as for the start of a worker: propose takes it and reads the registry, the selection and the coordinator's state in its transaction; every path that deletes a project takes it first; withdraw_lost lists the open proposals under it. A project that is gone is refused not_found, a coordinator that is being removed `removed`."
+    by: agent-resolved
+    evidence: "worker_proposals_store.rs barred_in, open_of; projects_store.rs lock_deletion_in; review A of M5, A2"
+  - id: D57
+    phase: milestones
+    question: "What does settling a write store as its change after a crash? The table of the writes had neither the value before nor the limit."
+    answer: "Migration 0040, which is not shipped, gets by_name, old_value, old_above_limit, new_value and new_above_limit in worker_settings_writes. They are the record of the change only; no value in force is read from them (FR-026)."
+    by: agent-resolved
+    evidence: "migrations/*/0040_worker_tuning.sql; data-model.md worker_settings_writes; worker_settings_store.rs"
+  - id: D58
+    phase: milestones
+    question: "What does a second answer get while a confirmation is being stored?"
+    answer: "A confirmation waits for the one before it (one lock per orchestrator over the write and its settling), so it is told who was first. When the write is unclear, and for a decline at any time of it, the outcome is `settling`: neither is taken."
+    by: agent-resolved
+    evidence: "contracts/client-api.md; worker_proposals.rs confirm; WorkerPods::writes"
+  - id: D59
+    phase: milestones
+    question: "Which failed writes are known not to have landed?"
+    answer: "Every 4xx but 408, 409 and 429; a 404 of a create is one too (the kind is missing). All others, a timeout of 3 seconds too, are settled by spec.changes and the fence. So is a 409 (corrected after review A of M6, A1): kube-client sends any request again that was answered 429, 503 or 504, so a write that landed can conflict with itself. Once it is settled that it did not land, the object is judged again, up to 5 times. Left open: a write that landed behind a 503 or 504 and whose second try is refused for another reason, such as a right that was taken away in between, counts as not written."
+    by: agent-resolved
+    evidence: "fleet/provisioning/worker_settings.rs settings_error, write_change, settle_change; coordination/worker_settings.rs settled; kube-client 5.3.0 config default_retry"
+  - id: D60
+    phase: milestones
+    question: "Where does a proposal keep why it is outdated, and does a confirmation take a note?"
+    answer: "In note, which the client gets with it. A confirmation takes none and one beside it is refused invalid_answer, so that no note is dropped in silence (FR-015 has a note only for a decline)."
+    by: agent-resolved
+    evidence: "worker_proposals_store.rs End::Outdated; contracts/client-api.md"
+  - id: D61
+    phase: milestones
+    question: "What of a write that lands after its project was deleted?"
+    answer: "Its end finds no row, and the project is put into GoneProjects again, so its object is deleted, unless a user confirmed a change for a project added since. A project with a change or a write under way does not go by itself. One that is put there while its object is being deleted stays, and is deleted again (review A of M6, A2)."
+    by: agent-resolved
+    evidence: "coordination/worker_settings.rs drop_orphan; projects_store.rs EMPTY, GoneProjects::done"
+  - id: D62
+    phase: milestones
+    question: "Is a revert to a value outside the limits of now refused?"
+    answer: "No. It is put back with its aboveLimit mark, and cut when the pod is made, as every other confirmed value over a later limit (FR-019). Where it is cut, the settings show it."
+    by: agent-resolved
+    evidence: "spec.md FR-019, FR-032; worker_settings.rs revert"
+  - id: D63
+    phase: milestones
+    question: "How does a coordinator hear of a revert?"
+    answer: "It does not: no message goes to it, as FR-015 has one only for the answer to a proposal. It reads the change in list_worker_settings. Its open proposal that no longer holds ends as outdated, and that is told."
+    by: agent-resolved
+    evidence: "spec.md FR-015, FR-016; worker_settings.rs look_at"
+  - id: D64
+    phase: milestones
+    question: "What does the feed carry of the settings of a project?"
+    answer: "A word per project ({project, revision}), not the settings: they come from the cluster, which the feed does not wait for. The word is the count of changes and a hash of what was last read; a window that shows the settings asks again when it changes. A pass every 30 seconds sees what an administrator did."
+    by: agent-resolved
+    evidence: "contracts/client-api.md; worker_settings.rs settings_marks, look_at_all"
+  - id: D65
+    phase: milestones
+    question: "What of a start while the project's values cannot be read?"
+    answer: "Refused no_capacity, which a coordinator tries again; a queued task stays. Else a worker would start past a value that a user confirmed. A terminal session asks for no value and starts."
+    by: agent-resolved
+    evidence: "coordinator_calls.rs worker_session; worker_settings.rs for_start"
+  - id: D66
+    phase: milestones
+    question: "Is create_session on a running worker held to the project's value?"
+    answer: "Yes, when it names a model or effort: it would change it for the session. Without one it changes nothing, also where the worker started before the value was confirmed (US4.4)."
+    by: agent-resolved
+    evidence: "coordinator_calls.rs keeps_project_value"
+  - id: D67
+    phase: milestones
+    question: "How do the diagnostics know that a pick was the project's?"
+    answer: "Two columns of worker_pods (model_of_project, effort_of_project) in 0040, which is not shipped, set at the start. The source is project while the session still has that pick."
+    by: agent-resolved
+    evidence: "worker_pods_store.rs; worker_diagnostics.rs"
+  - id: D68
+    phase: milestones
+    question: "Which efforts can be proposed?"
+    answer: "Those of EFFORT_LEVELS, which a start takes. Before, any lowercase word could be."
+    by: agent-resolved
+    evidence: "worker_tuning/proposal.rs proposed"
+  - id: D69
+    phase: milestones
+    question: "Where are the rules of the resize?"
+    answer: "In core worker_resize.rs, as a part of the pure step of a worker's pod; the orchestrator's worker_resize.rs only reads, asks and suspends. The step and the size are in the worker's row, written with every other change of it."
+    by: agent-resolved
+    evidence: "One owner of the row; a second driver beside it would race for the same transitions."
+  - id: D70
+    phase: milestones
+    question: "What is resize = held?"
+    answer: "A value beyond the data model: the daemon holds its resume and nobody can say yet whether it may go on. The worker counts as away from then on, without a time limit and without worker_unreachable."
+    by: agent-resolved
+    evidence: "FR-028, research R5"
+  - id: D71
+    phase: milestones
+    question: "Is a killed worker started again when the size of its pod is unknown?"
+    answer: "No. Its next pod would be unknown too, and it would be started again without end. The size is that of the listener, else the limit that its daemon reports. ProposalAffects.restarts uses the same rule."
+    by: agent-resolved
+    evidence: "core worker_resize.rs restarts_for"
+  - id: D72
+    phase: milestones
+    question: "Where is the size of WaitingForRoom?"
+    answer: "In the detail of the mark and the cause_detail of the pod, not in BlockCause, which stays Copy and is stored as one word."
+    by: agent-resolved
+    evidence: "tasks.md T062 writes WaitingForRoom {size}"
+  - id: D73
+    phase: milestones
+    question: "Which state has a worker that waits for room?"
+    answer: "The stored state stays unreachable, so discard and places work as in #2915; the coordinator reads waiting_for_room, and the client shows it in words of its own."
+    by: agent-resolved
+    evidence: "FR-030; worker_state.rs"
+  - id: D74
+    phase: milestones
+    question: "What of a daemon that cannot hold?"
+    answer: "It is suspended when none of its sessions shows a turn. A turn that begins in that moment is cut off, and is told as interrupted."
+    by: agent-resolved
+    evidence: "worker-hold/1 is announced from protocol 133 on"
+  - id: D75
+    phase: milestones
+    question: "Is a unit closed in the middle of a resize?"
+    answer: "Its instance is taken out of the suspension first, since what is unsaved in it is still to be read."
+    by: agent-resolved
+    evidence: "#2915 FR-018"
 reviews:
   - review: Spec review
     round: 1
@@ -320,7 +830,689 @@ reviews:
     snapshot: "0cb107a742e7b532211f9c5aa713956fc9f23e27:8e6327c6a5fa2a76f583430d17d8e72610ba3ad7"
     head: 8e6327c6a5fa2a76f583430d17d8e72610ba3ad7
     verdict: "CLEAN: 3 MINOR (script-told test A-B-A, report only from a current pod, T093 observable), all fixed"
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
+    head: 2e1fded84f2b9ac26c1c46cb727933db96775757
+    verdict: pending
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
+    head: 2e1fded84f2b9ac26c1c46cb727933db96775757
+    verdict: pending
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
+    head: 39ee80ba4955398da3e7fdeba14d85af88bd6a1f
+    verdict: "CHANGES: 4 MAJOR 2 MINOR (A1 to A6), all fixed; round 2 on the fix diff"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
+    head: 39ee80ba4955398da3e7fdeba14d85af88bd6a1f
+    verdict: "CHANGES: 1 MAJOR 2 MINOR; B1 fixed (drift rows), B2 stated in the cycle log, B3 is the run-e2e label of the PR; round 2 on the fix diff"
+  - review: Review A M1
+    round: 2
+    scope: M1
+    snapshot: "fdcd4eeff0b81144165c1b02e93852daac47bdb6:a76a82303ff78c8382eaed4cb4b402b518e94b75"
+    head: a76a82303ff78c8382eaed4cb4b402b518e94b75
+    verdict: "CLEAN: MINOR only, fixed in M2's first commit"
+  - review: Review B M1
+    round: 2
+    scope: M1
+    snapshot: "fdcd4eeff0b81144165c1b02e93852daac47bdb6:a76a82303ff78c8382eaed4cb4b402b518e94b75"
+    head: a76a82303ff78c8382eaed4cb4b402b518e94b75
+    verdict: "CLEAN: MINOR only"
+  - review: Review A M2
+    round: 1
+    scope: M2
+    snapshot: "6ee6ef113c2fb29203a177a0f9389bd4a4601113:2a5a54a0e7aa34673e20d757326657964d986293"
+    head: 2a5a54a0e7aa34673e20d757326657964d986293
+    verdict: pending
+  - review: Review B M2
+    round: 1
+    scope: M2
+    snapshot: "6ee6ef113c2fb29203a177a0f9389bd4a4601113:2a5a54a0e7aa34673e20d757326657964d986293"
+    head: 2a5a54a0e7aa34673e20d757326657964d986293
+    verdict: pending
+  - review: Review A M2
+    round: 1
+    scope: M2
+    snapshot: "6ee6ef113c2fb29203a177a0f9389bd4a4601113:2a5a54a0e7aa34673e20d757326657964d986293"
+    head: b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d
+    verdict: "CHANGES: 1 MAJOR 2 MINOR; A1 and A2 fixed with tests, A3 fixed, prose only (clock assumption, research R2); round 2 on the fix diff"
+  - review: Review B M2
+    round: 1
+    scope: M2
+    snapshot: "6ee6ef113c2fb29203a177a0f9389bd4a4601113:2a5a54a0e7aa34673e20d757326657964d986293"
+    head: b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d
+    verdict: "CLEAN: 2 MINOR; B1 done (both tests seen red, cycle log), B2 is the run-e2e label of the PR"
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "3e98e2cf19dfb5110a0cb42d290b7202288f3942:b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d"
+    head: b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d
+    verdict: pending
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "3e98e2cf19dfb5110a0cb42d290b7202288f3942:b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d"
+    head: 317ef5a5d5d0058fc92129bddd59c1c9655a5144
+    verdict: "CLEAN: 1 MINOR (the fake cluster's Recreate counted an ended pod), fixed with it; test fake only"
+  - review: Review A M3
+    round: 1
+    scope: M3
+    snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
+    head: 6c54b223b730364e1e02f9c949a2116082a91a20
+    verdict: pending
+  - review: Review B M3
+    round: 1
+    scope: M3
+    snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
+    head: 6c54b223b730364e1e02f9c949a2116082a91a20
+    verdict: pending
+  - review: Review A M3
+    round: 1
+    scope: M3
+    snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
+    head: e2fbb58a77747f3db431c42be02184a26075ac74
+    verdict: "CHANGES: 8 MAJOR (A1 to A8), all fixed with tests; round 2 on the fix diff"
+  - review: Review B M3
+    round: 1
+    scope: M3
+    snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
+    head: e2fbb58a77747f3db431c42be02184a26075ac74
+    verdict: "CLEAN: 2 MINOR (B1 drift and task line of T027, B2 deletion of a project's rows in T037 and T046), fixed, prose only"
+  - review: Review A M3
+    round: 2
+    scope: M3
+    snapshot: "102b0342bc0f9f28a0dc1293703cff01143d8014:e2fbb58a77747f3db431c42be02184a26075ac74"
+    head: e2fbb58a77747f3db431c42be02184a26075ac74
+    verdict: pending
+  - review: Review A M3
+    round: 2
+    scope: M3
+    snapshot: "102b0342bc0f9f28a0dc1293703cff01143d8014:e2fbb58a77747f3db431c42be02184a26075ac74"
+    head: 576135462b3c94a50b3e853ff077ccb14b8f572c
+    verdict: "CHANGES: 1 MAJOR 1 MINOR (F1, F2), both fixed with tests; round 3 on the fix diff"
+  - review: Review A M3
+    round: 3
+    scope: M3
+    snapshot: "7164057365080d1ec6229d2d271d32110ede553b:576135462b3c94a50b3e853ff077ccb14b8f572c"
+    head: 576135462b3c94a50b3e853ff077ccb14b8f572c
+    verdict: pending
+  - review: Review A M3
+    round: 3
+    scope: M3
+    snapshot: "7164057365080d1ec6229d2d271d32110ede553b:576135462b3c94a50b3e853ff077ccb14b8f572c"
+    head: 576135462b3c94a50b3e853ff077ccb14b8f572c
+    verdict: "CLEAN: 2 MINOR (row of #2811 in the spec's table of changed rules, T054 names the text of start_task), both fixed, prose only"
+  - review: Review A M4
+    round: 1
+    scope: M4
+    snapshot: "1ec4a12b9b10d52dcca8a0c4fabc483289b177a8:e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5"
+    head: e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5
+    verdict: pending
+  - review: Review B M4
+    round: 1
+    scope: M4
+    snapshot: "1ec4a12b9b10d52dcca8a0c4fabc483289b177a8:e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5"
+    head: e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5
+    verdict: pending
+  - review: Review A M4
+    round: 1
+    scope: M4
+    snapshot: "1ec4a12b9b10d52dcca8a0c4fabc483289b177a8:e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5"
+    head: abb47f03b2931e7129e1126473d7c168a5086646
+    verdict: "CHANGES: A1 to A5, all fixed with tests; round 2 on the fix diff"
+  - review: Review B M4
+    round: 1
+    scope: M4
+    snapshot: "1ec4a12b9b10d52dcca8a0c4fabc483289b177a8:e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5"
+    head: abb47f03b2931e7129e1126473d7c168a5086646
+    verdict: "CHANGES: 2 MAJOR (B1 failed-start cause, B2 diagnostics tests of US1.2) 2 MINOR (B3 chosen_at_start, B4 plain session), all fixed; round 2 on the fix diff"
+  - review: Review A M4
+    round: 2
+    scope: M4
+    snapshot: "83da3055f7912e16b6d7d8613bdc37819d0da022:abb47f03b2931e7129e1126473d7c168a5086646"
+    head: abb47f03b2931e7129e1126473d7c168a5086646
+    verdict: pending
+  - review: Review B M4
+    round: 2
+    scope: M4
+    snapshot: "83da3055f7912e16b6d7d8613bdc37819d0da022:abb47f03b2931e7129e1126473d7c168a5086646"
+    head: abb47f03b2931e7129e1126473d7c168a5086646
+    verdict: pending
+  - review: Review A M4
+    round: 2
+    scope: M4
+    snapshot: "83da3055f7912e16b6d7d8613bdc37819d0da022:abb47f03b2931e7129e1126473d7c168a5086646"
+    head: abb47f03b2931e7129e1126473d7c168a5086646
+    verdict: "CLEAN: MINOR only, fixed, prose only"
+  - review: Review B M4
+    round: 2
+    scope: M4
+    snapshot: "83da3055f7912e16b6d7d8613bdc37819d0da022:abb47f03b2931e7129e1126473d7c168a5086646"
+    head: abb47f03b2931e7129e1126473d7c168a5086646
+    verdict: "CLEAN: MINOR only, fixed, prose only"
+  - review: Review A M5
+    round: 1
+    scope: M5
+    snapshot: "3b14a86d913c838e7a2ce9937de1b37eef277f03:e510807e04aadce2bb6024cc1729bc4930398d8f"
+    head: d5469c6a1032579680e60fe4f05f88bd1e44f1b7
+    verdict: "CHANGES: 2 MAJOR (A1 decline lifted by two records, A2 proposal outlives its project) 2 MINOR (A3 successor, A4 unknown model), all fixed; round 2 on the fix diff"
+  - review: Review B M5
+    round: 1
+    scope: M5
+    snapshot: "3b14a86d913c838e7a2ce9937de1b37eef277f03:e510807e04aadce2bb6024cc1729bc4930398d8f"
+    head: d5469c6a1032579680e60fe4f05f88bd1e44f1b7
+    verdict: "CHANGES: 1 MAJOR (B1 behaviours without a red) 2 MINOR (B2 T071, B3 drift), all fixed; round 2 on the fix diff"
+  - review: Review A M5
+    round: 2
+    scope: M5
+    snapshot: "6ca2441870e5bbb1e38d3fef9587c66767c74b2b:34e4baf5f28fe50faadeebf83baee6ae471a5608"
+    head: 34e4baf5f28fe50faadeebf83baee6ae471a5608
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR (lock order of end against a project deletion), fixed, 35 worker_tuning tests green"
+  - review: Review B M5
+    round: 2
+    scope: M5
+    snapshot: "6ca2441870e5bbb1e38d3fef9587c66767c74b2b:34e4baf5f28fe50faadeebf83baee6ae471a5608"
+    head: 34e4baf5f28fe50faadeebf83baee6ae471a5608
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR (lock order of end against a project deletion), fixed, 35 worker_tuning tests green"
+  - review: Review A M6
+    round: 1
+    scope: M6
+    snapshot: "52b4730a9742e53760aa989374853610b2c50530:1c225096588083adbb53b1741063b5019673d263"
+    head: 1c225096588083adbb53b1741063b5019673d263
+    verdict: "CHANGES: 1 MAJOR (A1: a conflict is no proof that the write did not land), 3 MINOR; all four hold and are fixed in 032b92a0, round 2 is due"
+  - review: Review B M6
+    round: 1
+    scope: M6
+    snapshot: "52b4730a9742e53760aa989374853610b2c50530:1c225096588083adbb53b1741063b5019673d263"
+    head: 1c225096588083adbb53b1741063b5019673d263
+    verdict: "CLEAN: 1 MINOR, about the way of work: keep test-first for the revert path of M7 (see followups)"
+  - review: Review A M6
+    round: 2
+    scope: M6
+    snapshot: "eec68d198eef649b8c19480bc2c4b39eb04d4d10:a1cc1904fcbe6736b51ceb8ae31f7fb39f829eea"
+    head: a1cc1904fcbe6736b51ceb8ae31f7fb39f829eea
+    verdict: "CLEAN: 1 MINOR left open (a refused retry of a landed write counts as not written, D59)"
+  - review: Review A M7
+    round: 1
+    scope: M7
+    snapshot: "44713ed4749a9632f7431eaf01ff337de7b37cb0:49d87d9189dea294eeb3a8e2b58eaf8b9506f63e"
+    head: 49d87d9189dea294eeb3a8e2b58eaf8b9506f63e
+    verdict: "CHANGES: 1 MAJOR (A1: a replaced session takes the default model and no effort, not the project's values), 1 MINOR (A2: values of any named project are read and kept); both hold and are fixed in 732a2e87 with tests, round 2 on the fix diff is due"
+  - review: Review B M7
+    round: 1
+    scope: M7
+    snapshot: "44713ed4749a9632f7431eaf01ff337de7b37cb0:49d87d9189dea294eeb3a8e2b58eaf8b9506f63e"
+    head: 49d87d9189dea294eeb3a8e2b58eaf8b9506f63e
+    verdict: "CHANGES: 1 MAJOR (B1, the same as A1); fixed in 732a2e87 with a test, round 2 on the fix diff is due"
+  - review: Review A M7
+    round: 2
+    scope: M7
+    snapshot: "f1e1449b2a25e5d19c6097ba738a6b30449b3780:73572dd4283dd8273d59c12ee306fc0a3695bb51"
+    head: 73572dd4283dd8273d59c12ee306fc0a3695bb51
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B"
+  - review: Review B M7
+    round: 2
+    scope: M7
+    snapshot: "f1e1449b2a25e5d19c6097ba738a6b30449b3780:73572dd4283dd8273d59c12ee306fc0a3695bb51"
+    head: 73572dd4283dd8273d59c12ee306fc0a3695bb51
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B"
+  - review: Review A M8
+    round: 1
+    scope: M8
+    snapshot: "107d7a5812fb7f0b808662337a3702452c0f7068:2c799564e3e56a7199436143f926055ba20943d6"
+    head: 2c799564e3e56a7199436143f926055ba20943d6
+    verdict: "CHANGES: 3 MAJOR (A1: a held daemon is not released while its worker starts or is over; A2: input typed as a hold ends drops the held input; A3: a submission to a terminal bypasses the hold), 3 MINOR (A4 to A6); all hold and are fixed in 630d9df6 with tests, round 2 on the fix diff is due"
+  - review: Review B M8
+    round: 1
+    scope: M8
+    snapshot: "107d7a5812fb7f0b808662337a3702452c0f7068:2c799564e3e56a7199436143f926055ba20943d6"
+    head: 2c799564e3e56a7199436143f926055ba20943d6
+    verdict: "MINOR-ONLY: 3 MINOR (B1 to B3: two missing tests, and a wait for room that another failure did not end); all fixed in 630d9df6, no new round needed"
+  - review: Review A M8
+    round: 2
+    scope: M8
+    snapshot: "1b0ab854c914862e543ce2326d9b2f9eda8b91e5:bf729810e48bd692527b0b84ab8e500bc8ee1fc8"
+    head: bf729810e48bd692527b0b84ab8e500bc8ee1fc8
+    verdict: "CLEAN: 2 MINOR kept as followups"
 declined: []
-handover: None.
+tokens:
+  - phase: M1
+    kind: unit
+    unit: "implement (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 321746
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "review A round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 126082
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "review B round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 117070
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "fixes of round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 225121
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "review A round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 97685
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "review B round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 79380
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M2
+    kind: unit
+    unit: "implement (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 342042
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M2
+    kind: unit
+    unit: "review A round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 115232
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M2
+    kind: unit
+    unit: "review B round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 127859
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M2
+    kind: unit
+    unit: "fixes of round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 158169
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M2
+    kind: unit
+    unit: "review A round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 86712
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "implement (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 176381
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "review A round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 122515
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "review B round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 142973
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "fixes of round 1, part 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 271023
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "merge of main by a worker (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 69812
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "review A round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 122402
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "fixes of round 2, part 3 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 147071
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "review A round 3 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 104505
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M4
+    kind: unit
+    unit: "implement (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 297114
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M4
+    kind: unit
+    unit: "review A round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 124283
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M4
+    kind: unit
+    unit: "review B round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 114578
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M4
+    kind: unit
+    unit: "fixes of round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 262230
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M4
+    kind: unit
+    unit: "review A round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 114080
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M4
+    kind: unit
+    unit: "review B round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 87912
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M6
+    kind: unit
+    unit: "Milestone M6 2996 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 285611
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M7
+    kind: unit
+    unit: "Milestone M7 2996 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 185027
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M8
+    kind: unit
+    unit: "Milestone M8 2996 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 380725
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M7 with their reviews; M8 implemented and pushed, its reviews A and B done once and their findings fixed in 630d9df6; round 2 of A is due. Next: M9 and M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
-followups: []
+followups:
+  - "M8 (review A round 2): a terminal session's first prompt can be refused by a hold taken while its CLI gets ready, and is not typed again (workspaces/ops.rs type_first_prompt)."
+  - "M8 (review A round 2): shell input of a session applied during a hold moves the serial past the held AI input, which is then dropped (state.rs session_input_to)."
+  - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn (micold-daemon) fails while the machine's load is above 4. Not touched by #2996."
+  - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
+  - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
+  - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42); M10 (D21) connects the notices; until then worker_failed and the notices of #2995 are not matched with each other."
+  - "M9: the user guide's agent-tools.md has worker_waiting_for_room and the state waiting_for_room since M8; it still needs the two tools, `worker_failed` and, in its table of refusals, that `worker_queue` is also the refusal of a worker that calls them."
+  - "Delivery 1: a daemon without worker-hold/1 (D74) has no test."
+  - "M9: until ProposalBody is there, the client shows a proposal as a question whose two options are refused use_the_proposal. A replaced or withdrawn one has the status dismissed and proposal.state says which."

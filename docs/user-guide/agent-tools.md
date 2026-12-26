@@ -591,7 +591,7 @@ A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and 
 tasks that could start and the phase each would enter. Only a coordinator refused for capacity
 is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
-`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost` or `pr_closed`. When a pull request still has no check
+`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable` or `waiting_for_room`. When a pull request still has no check
 after 10 minutes, one `no_checks` event says so.
 
 A task on hold is refused `on_hold` by `start_task`, and by `start_session` for its worker. What a coordinator sends to such
@@ -627,7 +627,8 @@ several is told as `worker_unreachable` and `worker_back` too.
 | Event | Means |
 |---|---|
 | `worker_unreachable` | the pod does not answer; the work is kept there and the worker goes on when it is back. Do not start its task again and do not close its unit |
-| `worker_back` | the pod answers again and the worker goes on, from where it was; `worker_interrupted` follows when its turn was cut off |
+| `worker_waiting_for_room` | the pod has to start again with a larger size that a user confirmed, and the cluster has no room for it. It comes instead of `worker_unreachable`, and the same holds |
+| `worker_back` | the pod answers again, also a new one with another size, and the worker goes on, from where it was; `worker_interrupted` follows when its turn was cut off |
 | `worker_lost` | the pod's volume is gone, or a user discarded it: what was not pushed is lost, the unit is stopped and the task is blocked with `workspace_lost`. Look at what is on the `branch`, close the unit, and enqueue the rest again |
 
 After the loss of the coordinator's own pod, the first prompt of its new session lists the workers in pods of their own as running.
@@ -647,6 +648,7 @@ review or room, and no process runs), and whether it is `interrupted`, since `in
 | `idle` | it is in no turn and asks nothing |
 | `starting` | its pod or its session starts |
 | `unreachable` | its pod or its daemon does not answer |
+| `waiting_for_room` | its next pod is larger than the last one and the cluster has no room for it |
 | `stopped` | its session does not run: it is parked, was stopped or failed |
 | `lost` | its workspace is gone |
 

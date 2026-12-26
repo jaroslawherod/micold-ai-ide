@@ -7,6 +7,7 @@
 use super::messages::{
     ChangeKind, ChildRow, CoordinatorView, Daemon, Entity, EntityRef, Location, PrRow, Project,
     ProjectBoard, ProjectRepositories, ProvisionedSummary, QuestionRow, Session, Snapshot, TaskRow,
+    WorkerSettingsMark,
 };
 
 /// A row of one of the snapshot's lists.
@@ -187,6 +188,18 @@ impl Row for ProjectBoard {
     }
 }
 
+impl Row for WorkerSettingsMark {
+    fn id(&self) -> &str {
+        &self.project
+    }
+    fn entity(self) -> Entity {
+        Entity::WorkerSettings(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::WorkerSettings(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -278,6 +291,12 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
         &mut removes,
         &mut upserts,
     );
+    list(
+        &old.worker_settings,
+        &new.worker_settings,
+        &mut removes,
+        &mut upserts,
+    );
     if let Some(pair) = &new.default_models {
         if old.default_models.as_ref() != Some(pair) {
             upserts.push(ChangeKind::DefaultModels {
@@ -336,6 +355,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     Entity::Task(r) => upsert(&mut out.tasks, r, after),
                     Entity::Pr(r) => upsert(&mut out.prs, r, after),
                     Entity::ProjectBoard(r) => upsert(&mut out.project_boards, r, after),
+                    Entity::WorkerSettings(r) => upsert(&mut out.worker_settings, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -353,6 +373,9 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 EntityRef::Task(id) => out.tasks.retain(|r| r.id != id),
                 EntityRef::Pr(id) => out.prs.retain(|r| r.key != id),
                 EntityRef::ProjectBoard(id) => out.project_boards.retain(|r| r.project != id),
+                EntityRef::WorkerSettings(id) => {
+                    out.worker_settings.retain(|r| r.project != id);
+                }
             },
         }
     }
@@ -401,6 +424,29 @@ mod tests {
             interrupted_at: None,
             paused_on_user: false,
             process: Default::default(),
+        }
+    }
+
+    /// #2996: a window hears of changed settings of a project's workers, and of a project that is
+    /// gone.
+    #[test]
+    fn a_change_of_the_workers_settings_reaches_a_follower() {
+        let with = |marks: &[(&str, &str)]| Snapshot {
+            worker_settings: marks
+                .iter()
+                .map(|(project, revision)| WorkerSettingsMark {
+                    project: (*project).into(),
+                    revision: (*revision).into(),
+                })
+                .collect(),
+            ..Snapshot::default()
+        };
+        let mut old = with(&[("a", "1"), ("b", "1")]);
+        for next in [with(&[("a", "2"), ("b", "1")]), with(&[("a", "2")])] {
+            let changes = diff(&old, &next);
+            assert_eq!(changes.len(), 1, "{changes:?}");
+            old = apply(&old, &changes);
+            assert_eq!(old.worker_settings, next.worker_settings);
         }
     }
 

@@ -3,14 +3,17 @@
 //! executor runs the actions and stamps `lastTransitionTime`. An instance runs as one Deployment
 //! ([`super::workload`]); Kubernetes, not the listener, replaces its pod. A template change rolls
 //! out by patching the Deployment's pod template, at most `rolloutConcurrency` instances of a
-//! template at once (#2794 M2).
+//! template at once (#2794 M2). A worker's pod also has its project's values (#2996): a change of
+//! them never touches a pod on a node; the next pod waits at its gate until it is made from them.
 
 use std::time::Duration;
 
 use super::spec::{
-    settings_for, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, Phase, Reason,
-    Retention, Role,
+    settings_for, AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
+    Phase, Reason, Retention, Role,
 };
+use super::termination::{count, CountedPod, Termination};
+use super::worker_settings::{pod_values, source_hash, PodValues, WorkerSettingsSpec};
 use super::workload::template_hash;
 pub use super::workload::Workload;
 use crate::fleet::provisioning::KubernetesSettings;
@@ -30,6 +33,38 @@ pub enum PodState {
     Running,
     /// Failed or stuck for `Reason` (image pull, no node, crash loop, storage).
     Failing(Reason),
+}
+
+/// Where the instance's pod is: its newest one that is not being deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// Not on a node: there is none, no node took it yet, or it has ended.
+    Nowhere,
+    /// Not on a node, and it waits at the gate of a worker's pod (#2996).
+    Gated,
+    /// Bound to a node, and not ended.
+    Bound,
+}
+
+/// The project's values for a worker's pod (#2996), as they were read after its pods were: a pod
+/// that is seen here is not newer than they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectValues<'a> {
+    /// What the object says; `None` when there is no object.
+    Known(Option<&'a WorkerSettingsSpec>),
+    /// They could not be read, which is not "there are none".
+    Unreadable,
+}
+
+/// What a pod says it was made from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PodStamp<'a> {
+    /// The hash of the template's part.
+    pub template: Option<&'a str>,
+    /// The hash of the project's values in force.
+    pub settings: Option<&'a str>,
+    /// The hash of the same values before the cut to the limits.
+    pub source: Option<&'a str>,
 }
 
 /// What the cluster holds for one instance.
@@ -52,6 +87,21 @@ pub struct Observed<'a> {
     pub workload: Option<Workload>,
     /// The template hash on that Deployment's pod template (none on an M1 Deployment).
     pub workload_hash: Option<&'a str>,
+    /// The hash of the project's values on that pod template (#2996; none for a coordinator).
+    pub workload_settings: Option<&'a str>,
+    /// What the next pod is made from, as that pod template says it.
+    pub wanted: Option<AppliedSettings>,
+    /// The project's values (a worker only).
+    pub settings: ProjectValues<'a>,
+    /// Where the pod is.
+    pub place: Place,
+    /// What the pod says it was made from.
+    pub pod_stamp: PodStamp<'a>,
+    /// What the pod is made from, when it is bound to a node, also after it has ended.
+    pub applied: Option<AppliedSettings>,
+    /// Whether another pod of the instance may still use the volume: it has not ended, and the
+    /// time it had to go is not over.
+    pub others_run: bool,
     /// The instance's volume claim as made, when it exists, for storage drift.
     pub claim: Option<Claim<'a>>,
     /// The Deployment's pod, only for failure reasons.
@@ -60,6 +110,12 @@ pub struct Observed<'a> {
     pub pod_detail: Option<&'a str>,
     /// That pod's name.
     pub pod_name: Option<&'a str>,
+    /// How often that pod's container started again.
+    pub pod_restarts: u32,
+    /// When that pod was made, in Unix seconds.
+    pub pod_created: u64,
+    /// The newest end of a container among all pods of the instance.
+    pub last_end: Option<Termination>,
     /// A bare pod #2689 made (M7), which the Deployment replaces; a terminating one counts.
     pub bare_pod: bool,
     /// Whether that bare pod is already terminating.
@@ -98,15 +154,23 @@ pub enum Action {
         replicas: u32,
         /// The template hash for the pod template.
         hash: String,
+        /// A worker's values, for the marks on its pod template.
+        values: Option<PodValues>,
     },
     /// Replace the Deployment's pod template with one built from `settings`: Kubernetes rolls the
-    /// pod (`Recreate`). The Secrets are made again as for `ApplyWorkload`; the claim is kept.
+    /// pod. The Secrets are made again as for `ApplyWorkload`; the claim is kept.
     UpdateWorkload {
         /// The pod's settings, from the template only (FR-005).
         settings: KubernetesSettings,
         /// The template hash for the pod template.
         hash: String,
+        /// A worker's values, for the marks on its pod template.
+        values: Option<PodValues>,
+        /// The phase the instance is in until that is done.
+        phase: Phase,
     },
+    /// Let the instance's pod past its gate (#2996).
+    OpenGate,
     /// Set the Deployment's replicas: 0 suspends, 1 resumes on the same claim.
     ScaleWorkload {
         /// The replicas.
@@ -124,9 +188,98 @@ pub enum Action {
     /// Remove the finalizer: everything is released.
     RemoveFinalizer,
     /// Write this status.
-    SetStatus(DaemonInstanceStatus),
+    SetStatus(Box<DaemonInstanceStatus>),
     /// Look again after this long.
     RequeueAfter(Duration),
+}
+
+impl PodStamp<'_> {
+    /// Whether the pod is made from the template's part `hash` and `values`.
+    fn is(&self, hash: &str, values: Option<&PodValues>) -> bool {
+        self.template == Some(hash) && self.settings == values.map(|v| v.settings_hash.as_str())
+    }
+}
+
+/// What the instance's pod is to be made from now.
+struct Made<'a> {
+    template: &'a DaemonTemplateSpec,
+    generation: i64,
+    settings: KubernetesSettings,
+    /// Of the template's part alone: a project's value rolls nothing out (#2996 R3).
+    hash: String,
+    /// A worker's, when they are known.
+    values: Option<PodValues>,
+}
+
+impl<'a> Made<'a> {
+    /// From a `template` that is no [`DaemonTemplateSpec::refusal`], and for a worker the
+    /// project's values.
+    fn of(
+        (template, generation): (&'a DaemonTemplateSpec, i64),
+        role: Role,
+        project: ProjectValues<'_>,
+    ) -> Self {
+        let mut settings = settings_for(template, role);
+        let hash = template_hash(&settings, &template.env);
+        let values = match (role, project) {
+            (Role::Worker, ProjectValues::Known(values)) => pod_values(values, template),
+            _ => None,
+        };
+        if let Some(values) = &values {
+            settings.memory_bytes = values.memory_bytes;
+            settings.cpu_milli = values.cpu_milli;
+        }
+        Self {
+            template,
+            generation,
+            settings,
+            hash,
+            values,
+        }
+    }
+
+    /// Whether the Deployment's pod template is made from this.
+    fn is_in(&self, observed: &Observed<'_>) -> bool {
+        let there = PodStamp {
+            template: observed.workload_hash,
+            settings: observed.workload_settings,
+            source: None,
+        };
+        there.is(&self.hash, self.values.as_ref())
+    }
+
+    fn update(&self, phase: Phase) -> Action {
+        Action::UpdateWorkload {
+            settings: self.settings.clone(),
+            hash: self.hash.clone(),
+            values: self.values.clone(),
+            phase,
+        }
+    }
+
+    /// `next` once the pod template is made from this.
+    fn told(&self, mut next: DaemonInstanceStatus) -> DaemonInstanceStatus {
+        next.template_generation = Some(self.generation);
+        next.template_hash = Some(self.hash.clone());
+        next.wanted = self.values.as_ref().map(AppliedSettings::from);
+        next
+    }
+}
+
+impl DaemonInstanceStatus {
+    /// Take over what `prev` says of the ends and restarts of the instance's container, with what
+    /// is `observed` now: every status has it, also one that says that a write failed (#2996).
+    pub fn has_ended(&mut self, prev: Option<&Self>, observed: &Observed<'_>) {
+        let known = prev.and_then(|p| p.last_termination.clone());
+        self.last_termination = Termination::newest(known, observed.last_end.clone());
+        let pod = observed.pod_name.map(|name| CountedPod {
+            name: name.to_owned(),
+            restarts: observed.pod_restarts,
+            created: observed.pod_created,
+        });
+        let counted = prev.and_then(|p| p.counted_pod.clone());
+        (self.restarts, self.counted_pod) = count(prev.and_then(|p| p.restarts), counted, pod);
+    }
 }
 
 /// The actions for `spec` with last `status`, given `observed`.
@@ -142,11 +295,18 @@ pub fn plan(
     let mut set = |out: &mut Vec<Action>, mut next: DaemonInstanceStatus| {
         next.observed_generation = Some(observed.generation);
         next.pod_name = observed.pod_name.map(str::to_owned);
+        next.applied = observed.applied.clone().or_else(|| prev.applied.clone());
+        let waits = observed.place != Place::Bound && !spec.suspended && !observed.deleting;
+        next.wanted = next
+            .wanted
+            .or_else(|| observed.wanted.clone())
+            .filter(|_| waits);
+        next.has_ended(Some(&prev), observed);
         if next.phase == prev.phase {
             next.last_transition_time = prev.last_transition_time.clone();
         }
         if status != Some(&next) {
-            out.push(Action::SetStatus(next));
+            out.push(Action::SetStatus(Box::new(next)));
         }
     };
 
@@ -235,35 +395,85 @@ pub fn plan(
         apply(spec, &prev, observed, &mut out, &mut set);
         return out;
     };
+    let worker = spec.role == Role::Worker;
+    // Not known is not "none": no pod is made and none is let go with the wrong values (#2996).
+    let unreadable = worker && observed.settings == ProjectValues::Unreadable;
+    let made = observed
+        .template
+        .filter(|(t, _)| t.refusal().is_none())
+        .map(|t| Made::of(t, spec.role, observed.settings));
     if workload.replicas == 0 {
+        if unreadable {
+            set(&mut out, unread(&prev, Phase::Starting));
+            out.push(Action::RequeueAfter(STARTING_POLL));
+            return out;
+        }
+        let mut next = carry(&prev, Phase::Starting, None);
+        // A coordinator's pod has no gate: it starts as it was and rolls out in its turn.
+        if let Some(made) = made.as_ref().filter(|m| worker && !m.is_in(observed)) {
+            out.push(made.update(Phase::Starting));
+            next = made.told(next);
+        }
         out.push(Action::ScaleWorkload { replicas: 1 });
-        set(&mut out, carry(&prev, Phase::Starting, None));
+        set(&mut out, next);
         out.push(Action::RequeueAfter(STARTING_POLL));
         return out;
     }
-    let usable = observed
-        .template
-        .filter(|(t, _)| t.refusal().is_none())
-        .map(|(t, generation)| {
-            let settings = settings_for(t, spec.role);
-            let hash = template_hash(&settings, &t.env);
-            (t, generation, settings, hash)
-        });
-    if let Some((t, generation, settings, hash)) = &usable {
-        if observed.workload_hash != Some(hash.as_str()) {
-            roll_out(
-                &prev,
-                observed,
-                (t, *generation),
-                settings,
-                hash,
-                &mut out,
-                &mut set,
-            );
+    let placed = observed.place == Place::Bound;
+    let rolls = made
+        .as_ref()
+        .is_some_and(|m| observed.workload_hash != Some(m.hash.as_str()));
+    if let Some(made) = made.as_ref().filter(|_| !unreadable) {
+        if worker && !placed && !made.is_in(observed) {
+            // Nothing runs that this could disturb, so it needs no turn, and another worker's
+            // failed rollout does not keep this one away (#2996).
+            let phase = if prev.phase == Phase::Updating {
+                Phase::Updating
+            } else {
+                Phase::Starting
+            };
+            out.push(made.update(phase));
+            set(&mut out, made.told(carry(&prev, phase, None)));
+            out.push(Action::RequeueAfter(STARTING_POLL));
+            return out;
+        }
+        if rolls {
+            roll_out(&prev, observed, made, &mut out, &mut set);
             return out;
         }
     }
-    let mut next = if workload.ready {
+    if unreadable && rolls && prev.reason == Some(Reason::RolloutPending) {
+        out.push(Action::RequeueAfter(STARTING_POLL));
+        return out;
+    }
+    let gated = worker && observed.place == Place::Gated;
+    // Whether the pod at the gate is the one to let go.
+    let right = match (&made, observed.settings) {
+        (_, ProjectValues::Unreadable) => false,
+        (Some(made), _) => observed.pod_stamp.is(&made.hash, made.values.as_ref()),
+        // No limits and no pod can be made out: it comes back only as it was (#2996 R3).
+        (None, ProjectValues::Known(values)) => {
+            observed.pod_stamp.source == Some(source_hash(values).as_str())
+        }
+    };
+    if gated && made.is_none() && !unreadable && !right {
+        let reason = match observed.template {
+            None => Reason::TemplateMissing,
+            Some(_) => Reason::TemplateInvalid,
+        };
+        let mut next = carry(&prev, Phase::Starting, Some(reason));
+        next.message = Some(format!(
+            "{}; the project's worker settings changed since the waiting pod was made, so it \
+             waits until the template is repaired",
+            reason.message()
+        ));
+        set(&mut out, next);
+        out.push(Action::RequeueAfter(STARTING_POLL));
+        return out;
+    }
+    // The Deployment may still count a worker's pod that has just gone.
+    let ready = workload.ready && (placed || !worker);
+    let mut next = if ready {
         carry(&prev, Phase::Ready, None)
     } else {
         // Kubernetes retries a crash loop or a pull failure; the listener only names it, and
@@ -284,16 +494,19 @@ pub fn plan(
         }
         next
     };
-    if let Some((t, generation, _, hash)) = &usable {
-        next.template_generation = Some(*generation);
-        next.template_hash = Some(hash.clone());
-        if let (None, Some(message)) = (next.reason, drift(t, observed.claim)) {
+    if let Some(made) = made.as_ref().filter(|_| !rolls) {
+        next.template_generation = Some(made.generation);
+        next.template_hash = Some(made.hash.clone());
+        if let (None, Some(message)) = (next.reason, drift(made.template, observed.claim)) {
             next = next.with_reason(Reason::StorageDrift);
             next.message = Some(message);
         }
     }
     set(&mut out, next);
-    if !workload.ready {
+    if gated && right && !observed.others_run {
+        out.push(Action::OpenGate);
+    }
+    if !ready || (unreadable && rolls) {
         out.push(Action::RequeueAfter(STARTING_POLL));
     }
     out
@@ -305,26 +518,18 @@ pub fn plan(
 fn roll_out(
     prev: &DaemonInstanceStatus,
     observed: &Observed<'_>,
-    (template, generation): (&DaemonTemplateSpec, i64),
-    settings: &KubernetesSettings,
-    hash: &str,
+    made: &Made<'_>,
     out: &mut Vec<Action>,
     set: &mut impl FnMut(&mut Vec<Action>, DaemonInstanceStatus),
 ) {
-    if observed.others_rolling >= template.rollout_concurrency {
+    if observed.others_rolling >= made.template.rollout_concurrency {
         return set(
             out,
             carry(prev, Phase::Updating, Some(Reason::RolloutPending)),
         );
     }
-    out.push(Action::UpdateWorkload {
-        settings: settings.clone(),
-        hash: hash.to_owned(),
-    });
-    let mut next = carry(prev, Phase::Updating, None);
-    next.template_generation = Some(generation);
-    next.template_hash = Some(hash.to_owned());
-    set(out, next);
+    out.push(made.update(Phase::Updating));
+    set(out, made.told(carry(prev, Phase::Updating, None)));
     out.push(Action::RequeueAfter(STARTING_POLL));
 }
 
@@ -371,20 +576,39 @@ fn apply(
     if !prev.counts() && observed.others_counted >= template.max_instances {
         return set(out, pending(Reason::TemplateFull));
     }
-    let settings = settings_for(template, spec.role);
-    let hash = template_hash(&settings, &template.env);
+    if spec.role == Role::Worker && observed.settings == ProjectValues::Unreadable {
+        // `Pending` says that no claim was ever made; one that was is not forgotten.
+        let phase = if prev.phase == Phase::Pending {
+            Phase::Pending
+        } else {
+            Phase::Creating
+        };
+        set(out, unread(prev, phase));
+        return out.push(Action::RequeueAfter(STARTING_POLL));
+    }
+    let made = Made::of((template, generation), spec.role, observed.settings);
+    let mut next = made.told(carry(prev, Phase::Creating, None));
+    next.workload_name = Some(super::names::instance_name(&spec.daemon_id));
     out.push(Action::ApplyWorkload {
-        settings,
+        settings: made.settings,
         pvc: !observed.pvc,
         replicas: 1,
-        hash: hash.clone(),
+        hash: made.hash,
+        values: made.values,
     });
-    let mut next = carry(prev, Phase::Creating, None);
-    next.workload_name = Some(super::names::instance_name(&spec.daemon_id));
-    next.template_generation = Some(generation);
-    next.template_hash = Some(hash);
     set(out, next);
     out.push(Action::RequeueAfter(STARTING_POLL));
+}
+
+/// `prev` moved to `phase`, where it waits for the project's values (#2996). Without a status the
+/// orchestrator would take the listener for not running. `Internal`: a cluster whose CRDs are older
+/// has no `WorkerSettings` to read, and would refuse a status with a reason it does not know.
+fn unread(prev: &DaemonInstanceStatus, phase: Phase) -> DaemonInstanceStatus {
+    let mut next = carry(prev, phase, Some(Reason::Internal));
+    next.message = Some(
+        "the project's worker settings cannot be read, so no pod is made; tried again".to_owned(),
+    );
+    next
 }
 
 /// `prev` moved to `phase` with `reason`, keeping the workload, generation and attempts.
@@ -410,6 +634,7 @@ fn carry(
 mod tests {
     use super::*;
     use crate::fleet::daemon_instance::spec::{ParentRef, TemplateRef};
+    use crate::fleet::daemon_instance::termination::EndReason;
     use serde_json::json;
 
     fn template() -> DaemonTemplateSpec {
@@ -434,6 +659,7 @@ mod tests {
             parent: None,
             daemon_id: "d1".into(),
             display_name: "coord-1".into(),
+            worker_settings_ref: None,
             suspended: false,
         }
     }
@@ -448,10 +674,20 @@ mod tests {
             others_rolling: 0,
             workload: None,
             workload_hash: Some(hash(t)),
+            workload_settings: None,
+            wanted: None,
+            settings: ProjectValues::Known(None),
+            place: Place::Nowhere,
+            pod_stamp: PodStamp::default(),
+            applied: None,
+            others_run: false,
             claim: None,
             pod: PodState::Absent,
             pod_detail: None,
             pod_name: None,
+            pod_restarts: 0,
+            pod_created: 0,
+            last_end: None,
             bare_pod: false,
             bare_pod_deleting: false,
             secrets: false,
@@ -656,12 +892,12 @@ mod tests {
                 Some("the volume is gone")
             );
             // A deletion of the workload that failed is made again, and nothing else is.
-            let again = plan(&s, said.as_ref(), &o);
+            let again = plan(&s, said.as_deref(), &o);
             assert_eq!(again.contains(&Action::DeleteWorkload), drops, "{again:?}");
             assert!(phase_set(&again).is_none(), "{again:?}");
             o.workload = None;
             o.pvc = false;
-            assert!(plan(&s, said.as_ref(), &o).is_empty(), "nothing after it");
+            assert!(plan(&s, said.as_deref(), &o).is_empty(), "nothing after it");
         }
         // One that was never made is made, and one whose files are still there is made again.
         let mut o = observed(&t);
@@ -1101,5 +1337,517 @@ mod tests {
         assert!(plan(&s, Some(&failed), &o).is_empty());
         s.suspended = false;
         assert!(plan(&s, Some(&failed), &o).is_empty());
+    }
+
+    // #2996: one test per row of the listener's table (contracts/daemon-and-cluster.md).
+
+    fn worker() -> DaemonInstanceSpec {
+        DaemonInstanceSpec {
+            role: Role::Worker,
+            parent: Some(ParentRef {
+                name: "coordinator-c1".into(),
+            }),
+            ..spec()
+        }
+    }
+
+    /// The project's memory for its workers.
+    fn memory(value: &str) -> WorkerSettingsSpec {
+        serde_json::from_value(json!({"project": "p", "memory": {"value": value}})).unwrap()
+    }
+
+    /// What a worker's pod of one template and one set of values carries.
+    struct Marks {
+        template: String,
+        values: PodValues,
+    }
+
+    impl Marks {
+        fn of(t: &DaemonTemplateSpec, settings: Option<&WorkerSettingsSpec>) -> Self {
+            Self {
+                template: template_hash(&settings_for(t, Role::Worker), &t.env),
+                values: pod_values(settings, t).unwrap(),
+            }
+        }
+
+        fn stamp(&self) -> PodStamp<'_> {
+            PodStamp {
+                template: Some(&self.template),
+                settings: Some(&self.values.settings_hash),
+                source: Some(&self.values.source_hash),
+            }
+        }
+
+        /// A worker of `t` whose Deployment and pod are made from this, the pod at `place`, while
+        /// the project's values are `settings`.
+        fn seen<'a>(
+            &'a self,
+            t: &'a DaemonTemplateSpec,
+            settings: Option<&'a WorkerSettingsSpec>,
+            place: Place,
+        ) -> Observed<'a> {
+            let of_pod = AppliedSettings::from(&self.values);
+            Observed {
+                workload: workload(1, place == Place::Bound),
+                workload_hash: Some(&self.template),
+                workload_settings: Some(&self.values.settings_hash),
+                wanted: Some(of_pod.clone()),
+                applied: (place == Place::Bound).then_some(of_pod),
+                settings: ProjectValues::Known(settings),
+                place,
+                pod_stamp: self.stamp(),
+                pod: if place == Place::Bound {
+                    PodState::Running
+                } else {
+                    PodState::Pending
+                },
+                pod_name: Some("micold-d1-1"),
+                ..observed(t)
+            }
+        }
+    }
+
+    /// What `phase` with everything of `seen` written looks like, so that nothing is left to say.
+    fn told(o: &Observed<'_>, phase: Phase) -> DaemonInstanceStatus {
+        DaemonInstanceStatus {
+            template_hash: o.workload_hash.map(str::to_owned),
+            pod_name: o.pod_name.map(str::to_owned),
+            applied: o.applied.clone(),
+            wanted: o.wanted.clone().filter(|_| o.place != Place::Bound),
+            restarts: o.pod_name.map(|_| 0),
+            counted_pod: o.pod_name.map(|name| CountedPod {
+                name: name.to_owned(),
+                restarts: 0,
+                created: o.pod_created,
+            }),
+            ..status(phase)
+        }
+    }
+
+    fn opens(actions: &[Action]) -> bool {
+        actions.contains(&Action::OpenGate)
+    }
+
+    /// The values and the phase of a replaced pod template.
+    fn replaced(actions: &[Action]) -> Option<(&KubernetesSettings, &PodValues, Phase)> {
+        actions.iter().find_map(|a| match a {
+            Action::UpdateWorkload {
+                settings,
+                values: Some(values),
+                phase,
+                ..
+            } => Some((settings, values, *phase)),
+            _ => None,
+        })
+    }
+
+    fn written(actions: &[Action]) -> Option<&DaemonInstanceStatus> {
+        actions.iter().find_map(|a| match a {
+            Action::SetStatus(s) => Some(&**s),
+            _ => None,
+        })
+    }
+
+    const GIB: u64 = 1 << 30;
+
+    #[test]
+    fn a_new_worker_is_made_with_the_values_in_force() {
+        let t = template();
+        let eight = memory("8Gi");
+        let marks = Marks::of(&t, Some(&eight));
+        let mut o = observed(&t);
+        o.pvc = false;
+        o.settings = ProjectValues::Known(Some(&eight));
+        let a = plan(&worker(), None, &o);
+        let made = a.iter().find_map(|a| match a {
+            Action::ApplyWorkload {
+                settings,
+                hash,
+                values,
+                ..
+            } => Some((settings, hash, values)),
+            _ => None,
+        });
+        let (settings, hash, values) = made.expect("a workload");
+        assert_eq!((settings.memory_bytes, settings.cpu_milli), (8 * GIB, 100));
+        assert_eq!(
+            *hash, marks.template,
+            "a value is no part of the template's hash"
+        );
+        assert_eq!(values.as_ref(), Some(&marks.values));
+        assert_eq!(phase_set(&a), Some((Phase::Creating, None)));
+        // A coordinator's pod is made from its template alone.
+        let a = plan(&spec(), None, &o);
+        let plain = a.iter().any(|a| {
+            matches!(a, Action::ApplyWorkload { settings, values: None, .. }
+                if *settings == settings_for(&t, Role::Coordinator))
+        });
+        assert!(plain, "{a:?}");
+    }
+
+    #[test]
+    fn unreadable_values_make_no_pod_and_replace_and_open_nothing() {
+        let t = template();
+        let mut edited = template();
+        edited.image = "micold-daemon:2".into();
+        let marks = Marks::of(&t, None);
+        let again = Action::RequeueAfter(STARTING_POLL);
+        let quiet = |a: &[Action]| {
+            !a.iter().any(|a| {
+                matches!(
+                    a,
+                    Action::ApplyWorkload { .. }
+                        | Action::UpdateWorkload { .. }
+                        | Action::ScaleWorkload { .. }
+                        | Action::OpenGate
+                )
+            })
+        };
+        let mut new = observed(&t);
+        new.pvc = false;
+        let mut resumed = marks.seen(&t, None, Place::Nowhere);
+        resumed.workload = workload(0, false);
+        for (mut o, last) in [
+            (new, None),
+            (resumed, Some(status(Phase::Suspended))),
+            (
+                marks.seen(&t, None, Place::Gated),
+                Some(status(Phase::Starting)),
+            ),
+            (
+                marks.seen(&edited, None, Place::Nowhere),
+                Some(status(Phase::Starting)),
+            ),
+            (
+                marks.seen(&edited, None, Place::Bound),
+                Some(status(Phase::Ready)),
+            ),
+        ] {
+            o.settings = ProjectValues::Unreadable;
+            let a = plan(&worker(), last.as_ref(), &o);
+            assert!(quiet(&a), "{a:?}");
+            assert!(a.contains(&again), "tried again: {a:?}");
+            // The same is done at once when they can be read.
+            o.settings = ProjectValues::Known(None);
+            assert!(!quiet(&plan(&worker(), last.as_ref(), &o)));
+        }
+        // A start that waits for them says so: a status that stays away reads as a listener that is
+        // not running. A claim that was made once is not forgotten.
+        let mut made_once = observed(&t);
+        made_once.settings = ProjectValues::Unreadable;
+        let mut new = made_once.clone();
+        new.pvc = false;
+        let mut resumed = marks.seen(&t, None, Place::Nowhere);
+        resumed.workload = workload(0, false);
+        resumed.settings = ProjectValues::Unreadable;
+        for (o, last, phase) in [
+            (&new, None, Phase::Pending),
+            (&made_once, Some(Phase::Ready), Phase::Creating),
+            (&resumed, Some(Phase::Suspended), Phase::Starting),
+        ] {
+            let a = plan(&worker(), last.map(status).as_ref(), o);
+            assert_eq!(phase_set(&a), Some((phase, Some(Reason::Internal))));
+            let said = written(&a).unwrap().clone();
+            let why = said.message.as_deref().unwrap_or_default();
+            assert!(why.contains("worker settings cannot be read"), "{why}");
+            let a = plan(&worker(), Some(&said), o);
+            assert!(written(&a).is_none(), "said once: {a:?}");
+        }
+        // What is not done yet is not said to be done.
+        let mut o = marks.seen(&edited, None, Place::Bound);
+        o.settings = ProjectValues::Unreadable;
+        let last = told(&o, Phase::Ready);
+        let a = plan(&worker(), Some(&last), &o);
+        assert!(written(&a).is_none(), "{a:?}");
+        let mut waits = told(&o, Phase::Updating).with_reason(Reason::RolloutPending);
+        waits.template_hash = Some(marks.template.clone());
+        let a = plan(&worker(), Some(&waits), &o);
+        assert!(written(&a).is_none(), "it still waits its turn: {a:?}");
+        // A coordinator has no such values.
+        let mut o = observed(&t);
+        o.settings = ProjectValues::Unreadable;
+        assert!(applies(&plan(&spec(), None, &o)).is_some());
+    }
+
+    #[test]
+    fn a_resumed_worker_gets_the_values_before_its_pod() {
+        let t = template();
+        let eight = memory("8Gi");
+        let marks = Marks::of(&t, None);
+        let mut o = marks.seen(&t, Some(&eight), Place::Nowhere);
+        o.workload = workload(0, false);
+        let a = plan(&worker(), Some(&status(Phase::Suspended)), &o);
+        let (settings, _, phase) = replaced(&a).expect("a new pod template");
+        assert_eq!(settings.memory_bytes, 8 * GIB);
+        assert_eq!(phase, Phase::Starting);
+        let at = |want: fn(&Action) -> bool| a.iter().position(want).unwrap();
+        assert!(
+            at(|a| matches!(a, Action::UpdateWorkload { .. }))
+                < at(|a| matches!(a, Action::ScaleWorkload { replicas: 1 })),
+            "{a:?}"
+        );
+        assert_eq!(phase_set(&a), Some((Phase::Starting, None)));
+        // Up to date already, or no template to bring it up to date from: only the scale.
+        o.settings = ProjectValues::Known(None);
+        let same = plan(&worker(), Some(&status(Phase::Suspended)), &o);
+        assert!(replaced(&same).is_none(), "{same:?}");
+        assert!(same.contains(&Action::ScaleWorkload { replicas: 1 }));
+        o.settings = ProjectValues::Known(Some(&eight));
+        o.template = None;
+        let blind = plan(&worker(), Some(&status(Phase::Suspended)), &o);
+        assert!(replaced(&blind).is_none(), "{blind:?}");
+        assert!(blind.contains(&Action::ScaleWorkload { replicas: 1 }));
+    }
+
+    #[test]
+    fn without_a_template_a_gated_pod_of_the_same_values_comes_back() {
+        let t = template();
+        let eight = memory("8Gi");
+        let marks = Marks::of(&t, Some(&eight));
+        let mut invalid = template();
+        invalid.image = String::new();
+        for (bad, reason) in [
+            (None, Reason::TemplateMissing),
+            (Some((&invalid, 4)), Reason::TemplateInvalid),
+        ] {
+            let mut o = marks.seen(&t, Some(&eight), Place::Gated);
+            o.template = bad;
+            let last = told(&o, Phase::Starting);
+            let a = plan(&worker(), Some(&last), &o);
+            assert!(opens(&a), "{a:?}");
+            assert!(written(&a).is_none(), "{a:?}");
+            o.others_run = true;
+            let a = plan(&worker(), Some(&last), &o);
+            assert_eq!(a, [Action::RequeueAfter(STARTING_POLL)]);
+            o.others_run = false;
+            // Other values: it waits, and says for what.
+            let ten = memory("10Gi");
+            o.settings = ProjectValues::Known(Some(&ten));
+            for phase in [Phase::Starting, Phase::Updating] {
+                let a = plan(&worker(), Some(&told(&o, phase)), &o);
+                assert!(!opens(&a) && replaced(&a).is_none(), "{a:?}");
+                assert_eq!(phase_set(&a), Some((Phase::Starting, Some(reason))));
+                let said = written(&a).unwrap();
+                let message = said.message.as_deref().unwrap();
+                assert!(message.starts_with(reason.message()), "{message}");
+                assert!(message.contains("worker settings"), "{message}");
+                assert!(a.contains(&Action::RequeueAfter(STARTING_POLL)));
+                assert!(written(&plan(&worker(), Some(said), &o)).is_none(), "once");
+                // The values are back, or the template is repaired: decided again.
+                let mut back = o.clone();
+                back.settings = ProjectValues::Known(Some(&eight));
+                let a = plan(&worker(), Some(said), &back);
+                assert!(opens(&a), "{a:?}");
+                assert_eq!(phase_set(&a), Some((Phase::Starting, None)));
+                let mut repaired = o.clone();
+                repaired.template = Some((&t, 5));
+                let a = plan(&worker(), Some(said), &repaired);
+                assert_eq!(replaced(&a).unwrap().0.memory_bytes, 10 * GIB);
+            }
+            // Any other pod: as before, nothing.
+            for place in [Place::Bound, Place::Nowhere] {
+                let mut o = marks.seen(&t, Some(&ten), place);
+                o.template = bad;
+                let phase = if place == Place::Bound {
+                    Phase::Ready
+                } else {
+                    Phase::Starting
+                };
+                let a = plan(&worker(), Some(&told(&o, phase)), &o);
+                assert!(written(&a).is_none() && replaced(&a).is_none(), "{a:?}");
+                assert!(!opens(&a), "{a:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pod_that_is_not_placed_gets_the_template_and_values_of_now_without_a_slot() {
+        let t = template();
+        let mut edited = template();
+        edited.image = "micold-daemon:2".into();
+        let eight = memory("8Gi");
+        let marks = Marks::of(&t, None);
+        let wanted = AppliedSettings::from(&Marks::of(&edited, Some(&eight)).values);
+        let no_room = PodState::Failing(Reason::Unschedulable);
+        for (place, pod, name) in [
+            (Place::Gated, PodState::Pending, Some("micold-d1-1")),
+            (Place::Nowhere, no_room, Some("micold-d1-1")),
+            (Place::Nowhere, PodState::Absent, None),
+        ] {
+            let mut o = marks.seen(&edited, Some(&eight), place);
+            (o.pod, o.pod_name) = (pod, name);
+            // Others at the limit, or a failed rollout, which holds the queue the same way.
+            o.others_rolling = 5;
+            for (last, phase) in [
+                (told(&o, Phase::Ready), Phase::Starting),
+                (told(&o, Phase::Starting), Phase::Starting),
+                (
+                    told(&o, Phase::Updating).with_reason(Reason::RolloutPending),
+                    Phase::Updating,
+                ),
+            ] {
+                let a = plan(&worker(), Some(&last), &o);
+                let (settings, values, meanwhile) = replaced(&a).expect("at once");
+                assert_eq!(settings.image, "micold-daemon:2");
+                assert_eq!(settings.memory_bytes, 8 * GIB);
+                assert_eq!(*values, Marks::of(&edited, Some(&eight)).values);
+                assert_eq!(meanwhile, phase);
+                assert_eq!(phase_set(&a), Some((phase, None)), "no RolloutPending");
+                assert_eq!(written(&a).unwrap().wanted.as_ref(), Some(&wanted));
+                assert!(!opens(&a), "the pod that goes stays where it is: {a:?}");
+                assert!(a.contains(&Action::RequeueAfter(STARTING_POLL)));
+            }
+            // Only the values differ: the same.
+            o.template = Some((&t, 3));
+            let a = plan(&worker(), Some(&told(&o, Phase::Starting)), &o);
+            assert_eq!(replaced(&a).unwrap().0.memory_bytes, 8 * GIB);
+        }
+    }
+
+    #[test]
+    fn a_template_change_of_a_placed_pod_waits_its_turn_and_brings_the_values() {
+        let mut edited = template();
+        edited.image = "micold-daemon:2".into();
+        let eight = memory("8Gi");
+        let marks = Marks::of(&template(), None);
+        let mut o = marks.seen(&edited, Some(&eight), Place::Bound);
+        o.others_rolling = 1;
+        let a = plan(&worker(), Some(&told(&o, Phase::Ready)), &o);
+        assert!(replaced(&a).is_none(), "{a:?}");
+        let pending = Some((Phase::Updating, Some(Reason::RolloutPending)));
+        assert_eq!(phase_set(&a), pending);
+        o.others_rolling = 0;
+        let a = plan(&worker(), Some(&told(&o, Phase::Ready)), &o);
+        let (settings, values, phase) = replaced(&a).expect("its turn");
+        assert_eq!(settings.memory_bytes, 8 * GIB);
+        assert_eq!(*values, Marks::of(&edited, Some(&eight)).values);
+        assert_eq!(phase, Phase::Updating);
+    }
+
+    #[test]
+    fn values_that_change_under_a_placed_pod_change_nothing() {
+        let t = template();
+        let eight = memory("8Gi");
+        let marks = Marks::of(&t, None);
+        let mut o = marks.seen(&t, Some(&eight), Place::Bound);
+        o.others_rolling = 5;
+        let ready = told(&o, Phase::Ready);
+        assert!(plan(&worker(), Some(&ready), &o).is_empty());
+        assert_eq!(ready.applied, Some(AppliedSettings::from(&marks.values)));
+        // Busy with its start on the node, it is left alone too.
+        o.workload = workload(1, false);
+        let a = plan(&worker(), Some(&told(&o, Phase::Starting)), &o);
+        assert_eq!(a, [Action::RequeueAfter(STARTING_POLL)]);
+    }
+
+    #[test]
+    fn the_gate_opens_for_the_pod_made_from_the_values_in_force_when_no_other_runs() {
+        let t = template();
+        let eight = memory("8Gi");
+        let marks = Marks::of(&t, Some(&eight));
+        let mut o = marks.seen(&t, Some(&eight), Place::Gated);
+        // The Deployment still counts the pod that just went.
+        o.workload = workload(1, true);
+        for phase in [Phase::Starting, Phase::Updating] {
+            let last = told(&o, phase);
+            let a = plan(&worker(), Some(&last), &o);
+            assert_eq!(a, [Action::OpenGate, Action::RequeueAfter(STARTING_POLL)]);
+            let mut held = o.clone();
+            held.others_run = true;
+            let a = plan(&worker(), Some(&last), &held);
+            assert_eq!(a, [Action::RequeueAfter(STARTING_POLL)]);
+        }
+        // The Deployment is right already, and the pod seen is the one of before.
+        let old = Marks::of(&t, None);
+        let mut edited = t.clone();
+        edited.image = "micold-daemon:0".into();
+        let older = Marks::of(&edited, Some(&eight));
+        for stale in [&old, &older] {
+            let mut o = o.clone();
+            o.pod_stamp = stale.stamp();
+            let a = plan(&worker(), Some(&told(&o, Phase::Starting)), &o);
+            assert_eq!(a, [Action::RequeueAfter(STARTING_POLL)]);
+        }
+        // Past its gate it goes as before.
+        let mut o = marks.seen(&t, Some(&eight), Place::Nowhere);
+        o.pod = PodState::Failing(Reason::Unschedulable);
+        let a = plan(&worker(), Some(&told(&o, Phase::Starting)), &o);
+        let no_node = Some((Phase::Starting, Some(Reason::Unschedulable)));
+        assert_eq!(phase_set(&a), no_node);
+        assert!(!opens(&a) && replaced(&a).is_none(), "{a:?}");
+    }
+
+    /// `applied` is the last pod on a node, `wanted` the next one while there is none.
+    #[test]
+    fn the_status_says_what_the_last_pod_had_and_what_the_next_one_gets() {
+        let t = template();
+        let eight = memory("8Gi");
+        let (before, after) = (Marks::of(&t, None), Marks::of(&t, Some(&eight)));
+        let had = Some(AppliedSettings::from(&before.values));
+        let gets = Some(AppliedSettings::from(&after.values));
+        let o = before.seen(&t, Some(&eight), Place::Bound);
+        let a = plan(&worker(), Some(&status(Phase::Starting)), &o);
+        let ready = written(&a).unwrap().clone();
+        assert_eq!(
+            (ready.phase, &ready.applied, &ready.wanted),
+            (Phase::Ready, &had, &None)
+        );
+        // The next pod waits: refused by the quota, so there is none at all.
+        let mut o = after.seen(&t, Some(&eight), Place::Nowhere);
+        (o.pod, o.pod_name) = (PodState::Absent, None);
+        let a = plan(&worker(), Some(&ready), &o);
+        let waits = written(&a).unwrap().clone();
+        assert_eq!((&waits.applied, &waits.wanted), (&had, &gets));
+        let mut off = worker();
+        off.suspended = true;
+        let a = plan(&off, Some(&waits), &o);
+        let off = written(&a).unwrap();
+        assert_eq!(
+            (&off.applied, &off.wanted),
+            (&had, &None),
+            "while suspended"
+        );
+        let o = after.seen(&t, Some(&eight), Place::Bound);
+        let a = plan(&worker(), Some(&waits), &o);
+        let runs = written(&a).unwrap();
+        assert_eq!((&runs.applied, &runs.wanted), (&gets, &None));
+    }
+
+    /// #2996 FR-002: how the last container ended and how often it started again outlive the pod,
+    /// a suspension and a start that fails.
+    #[test]
+    fn the_last_end_and_the_restarts_are_kept_over_pods() {
+        let t = template();
+        let mut o = observed(&t);
+        (o.workload, o.pod) = (workload(1, true), PodState::Running);
+        (o.pod_name, o.pod_restarts) = (Some("a"), 1);
+        let killed = Termination {
+            reason: EndReason::OutOfMemory,
+            exit_code: Some(137),
+            finished_at: "2026-12-25T10:00:00Z".into(),
+            memory_limit: "4Gi".into(),
+            pod_name: "a".into(),
+            restart_count: 1,
+        };
+        o.last_end = Some(killed.clone());
+        let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
+        let first = written(&a).unwrap().clone();
+        assert_eq!(first.last_termination.as_ref(), Some(&killed));
+        assert_eq!(first.restarts, Some(1));
+
+        let mut off = spec();
+        off.suspended = true;
+        (o.pod, o.pod_name, o.pod_restarts, o.last_end) = (PodState::Absent, None, 0, None);
+        let a = plan(&off, Some(&first), &o);
+        let off = written(&a).unwrap().clone();
+        assert_eq!((off.phase, off.pod_name.as_ref()), (Phase::Suspended, None));
+        assert_eq!(off.last_termination.as_ref(), Some(&killed));
+        assert_eq!(off.restarts, Some(1));
+
+        (o.pod, o.pod_name, o.pod_created) = (PodState::Running, Some("b"), 1);
+        let a = plan(&spec(), Some(&off), &o);
+        let next = written(&a).unwrap();
+        assert_eq!(next.last_termination.as_ref(), Some(&killed));
+        assert_eq!(next.restarts, Some(2), "the replaced pod counts too");
     }
 }

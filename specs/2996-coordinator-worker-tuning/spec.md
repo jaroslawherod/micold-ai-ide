@@ -67,11 +67,13 @@ way of passing the configuration".
 ### Session 2026-12-25
 
 - Q: May a coordinator still choose the model and effort of each worker it starts without asking? → A: Yes, as today, while the project has no
-  confirmed value for that setting. Once it has one, using another waits for the user's confirmation. _(provisional: the recommended option of the
-  card shown to the user on 2026-12-25, not answered yet)_ Effect: FR-020, US4.5.
+  confirmed value for that setting. Once it has one, using another waits for the user's confirmation. _(user, card of
+  2026-12-25: a model or effort for one start needs a confirmation only when it differs from the confirmed project value)_ Effect: FR-020, US4.5.
 - Q: What waits for the confirmation when a coordinator wants another model or effort than the project value for one worker? → A: A proposal to change
   the project value. The start with the other choice is refused; there is no value for one worker only.
-  _(agent-resolved: spec.md#Out of scope, FR-037; provisional with the answer above)_ Effect: FR-020.
+  _(user, the same card; spec.md#Out of scope, FR-037)_ Effect: FR-020.
+- Q: Which wins when the worker default of a coordinator (#2811) differs from the confirmed project value? → A: The confirmed project value. The start is not
+  refused, since it named nothing. _(user, card of 2026-12-25: "Confirmed project value")_ Effect: FR-020.
 - Q: What happens to an open proposal when a newer one for the same setting arrives? → A: The newer one replaces it, whichever coordinator of the project made it.
   An answer to the replaced one changes nothing. _(agent-resolved: design doc shown to the user, "One open proposal per setting; a newer one replaces
   it")_ Effect: US3.2, US3.9, FR-011, FR-015, FR-016, FR-033.
@@ -290,7 +292,7 @@ width, by keyboard and with a screen reader. An answer given in one window shows
   memory, ended with an error (with exit code), evicted, no room, start-up script failed, could not start (with the cause of #2915
   FR-009), or unknown; its time; the count of restarts; memory now, peak and limit; CPU use and limit; free disk; the start-up
   script's result; and every worker setting in force with its value, source (template, product default, chosen at its start,
-  project value, or changed in the cluster), whether a newer value waits for its next pod, and, for memory and CPU, the allowed range.
+  project value, or changed in the cluster), whether a newer value waits for its next pod, and, for memory and CPU, the allowed range. The source is left out when it cannot be known, and a size that is unknown has only its allowed range.
 - **FR-003**: Measured values of a reachable worker MUST be at most 30 seconds old and carry their time. The peak and the last
   failure MUST outlive the pod they were measured in, while the unit is not over. What supports a proposal is kept longer (FR-040).
 - **FR-040**: The runtime MUST keep an evidence record per project for each failure of FR-002, each peak of memory above 90% of the limit and each use of CPU
@@ -365,8 +367,9 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 - **FR-020**: Memory, CPU, model and effort MUST be possible settings. A model or effort that the worker's CLI does not accept MUST be
   refused. While the project has no project value for the model, a coordinator MAY choose the model of each worker it starts, as today, without a confirmation. Once
   it has one, a worker's start with another model MUST be refused, naming the project value and that a change can be proposed; no worker is started by that call.
-  Without a choice the worker gets the project value. The same holds for effort, on its own. An open proposal is no project value. Workers already running keep what they have (FR-027).
-  *Provisional*: the user has not answered this question yet (*Clarifications*).
+  Without a choice the worker gets the project value, also when its coordinator has another worker default (#2811 FR-004) or Settings a default model (#2992 FR-005); those count, in that order, only while the
+  project has no value. A session that takes no model or effort (#2811 FR-004a, a terminal session) starts as today: the project value is skipped for it and
+  refuses nothing. The same holds for effort, on its own. An open proposal is no project value. Workers already running keep what they have (FR-027).
 - **FR-021**: The start-up script MUST be a setting of up to 64 KiB. It MUST run at every start of a worker's environment, also when
   the container restarts inside the same pod, before the session starts or resumes, with the worker's rights and no more, for at most 10 minutes. A failure or a timeout MUST NOT keep the
   session from starting; it MUST be told to the coordinator once per change of the script and shown in the diagnostics.
@@ -477,6 +480,8 @@ Rules without an issue number are those of #2915 and of the user guide.
 | #2778 FR-091: managed settings, then the harness repository, then every other repository | One more source, the weakest: (4) the project's confirmed harness additions and environment variables. None overrides a stronger one (FR-022 to FR-024). |
 | #2778 FR-092: the runtime provides the harness repository's files at the workspace root and "merges nothing" | Still so for the repository's files. The additions are given to the session beside them, outside every worktree, and change none of them (FR-023). |
 | User guide, *A restart*: after an end for want of memory "nobody is told" | The coordinator is told (FR-005). The pod still comes back by itself and no attempt is spent. |
+| #2811 FR-004: a start that names no model or effort takes the coordinator's worker default | A confirmed project value goes before that default, which counts only without one. A default that differs refuses nothing. Sessions that take no such choice (#2811 FR-004a) skip both (FR-020). |
+| #2992 FR-005: the model of a worker is the one its start names, its coordinator's worker default, the worker default of Settings, or the CLI's | A confirmed project value stands after the one that the start names and before both defaults (FR-020). |
 | FR-013: a start that finds no room is put back in TODO | Unchanged for a start. A worker that has run and waits for a bigger pod stays (FR-030). |
 | FR-034: a worker whose pod is not placed again is reported once as unreachable, its item BLOCKED with that cause | Not when a new pod of it that asks for more because of a confirmed memory or CPU value finds no room: then the item is BLOCKED with the cause "waiting for room" and its size, and that one message replaces the unreachable one (FR-030). Unchanged for every other cause. |
 | #2814 FR-036: causes of BLOCKED | One more: the worker waits for room for a bigger pod (FR-030). |

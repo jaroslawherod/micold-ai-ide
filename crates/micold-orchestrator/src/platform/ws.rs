@@ -19,8 +19,8 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{
-    clone_refusal, Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
-    SignedInUser,
+    clone_refusal, Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody,
+    ServerMessage, SignedInUser,
 };
 use micold_core::platform::client_api::origin::OriginAllowList;
 use tokio::net::{TcpListener, TcpStream};
@@ -41,6 +41,8 @@ use crate::access::user_ops::wire_role;
 use crate::coordination::coordinator_runtime;
 use crate::coordination::coordinator_runtime::Removal;
 use crate::coordination::worker_loss::Accept;
+use crate::coordination::worker_proposals::confirm;
+use crate::coordination::worker_settings;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
     ReviewedFile,
@@ -1363,6 +1365,10 @@ impl Connection {
                     .send_prompt(&daemon, &session, &text, images)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
+                if let Ok(store) = self.coordinator_tokens(id) {
+                    // A coordinator may say that a user asked for something (#2996 FR-014).
+                    let _ = tokio::task::spawn_blocking(move || store.user_wrote(&session)).await;
+                }
                 ServerBody::Ok
             }
             RequestBody::AnswerPermission {
@@ -1964,6 +1970,47 @@ impl Connection {
                         .map(|(question, pointer)| (ServerBody::Question { question }, pointer))
                 })
                 .await?
+            }
+            RequestBody::AnswerWorkerProposal {
+                proposal,
+                answer,
+                note,
+            } => {
+                let user = self.named_user();
+                let confirmed = match answer {
+                    ProposalAnswer::Decline => None,
+                    ProposalAnswer::Confirm => {
+                        let (tokens, id) = (self.coordinator_tokens(id)?, proposal.clone());
+                        Some(confirm(tokens, user.clone(), id, note.as_deref()).await)
+                    }
+                };
+                self.messages(id, move |s| {
+                    let answered = match confirmed {
+                        Some(came) => s.answered(&proposal, came?),
+                        None => s.decline_proposal(&user, &proposal, note.as_deref()),
+                    };
+                    answered.map(|(outcome, question, pointer)| {
+                        (
+                            ServerBody::WorkerProposalAnswered { outcome, question },
+                            pointer,
+                        )
+                    })
+                })
+                .await?
+            }
+            RequestBody::WorkerSettings { project, before } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let shown = worker_settings::view(&tokens, project, before).await;
+                let body = shown.map(|settings| ServerBody::WorkerSettings {
+                    settings: Box::new(settings),
+                });
+                body.map_err(|error| refused_call(id, error))?
+            }
+            RequestBody::RevertWorkerChange { change } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let came = worker_settings::revert(tokens, self.named_user(), change).await;
+                let body = came.map(|outcome| ServerBody::WorkerChangeReverted { outcome });
+                body.map_err(|error| refused_call(id, error))?
             }
             RequestBody::DismissQuestion { request_id } => {
                 let now = unix_now();
@@ -2588,6 +2635,15 @@ impl Connection {
         (user, name)
     }
 
+    /// [`Self::decider`], whose name is that of the role where the user has none.
+    fn named_user(&self) -> (String, String) {
+        let mut user = self.decider();
+        if user.1.trim().is_empty() {
+            self.role().as_str().clone_into(&mut user.1);
+        }
+        user
+    }
+
     /// Carries a decision out now rather than at the next tick; the answer does not wait for GitHub.
     fn run_merge_gate(&self, id: u64) {
         if let Ok(tokens) = self.coordinator_tokens(id) {
@@ -2761,15 +2817,7 @@ impl Connection {
                 "the message store failed",
             ))
         })?;
-        done.map_err(
-            |e: micold_core::platform::protocol::messages::CoordinatorCallError| {
-                Box::new(if e.code == "internal" {
-                    ServerMessage::error(Some(id), ErrorCode::Internal, e.message)
-                } else {
-                    ServerMessage::refused(id, e.code, e.message)
-                })
-            },
-        )
+        done.map_err(|error| refused_call(id, error))
     }
 
     /// The directory's list, on its own task so a panic there is an internal failure.
@@ -2826,6 +2874,18 @@ impl Connection {
             }
         }
     }
+}
+
+/// The answer to request `id` that `error` refuses.
+fn refused_call(
+    id: u64,
+    error: micold_core::platform::protocol::messages::CoordinatorCallError,
+) -> Box<ServerMessage> {
+    Box::new(if error.code == "internal" {
+        ServerMessage::error(Some(id), ErrorCode::Internal, error.message)
+    } else {
+        ServerMessage::refused(id, error.code, error.message)
+    })
 }
 
 /// The terminal key of a session named on the wire; `None` for a string that is no session id.

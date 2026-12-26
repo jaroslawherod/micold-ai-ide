@@ -70,7 +70,7 @@ impl Stand {
     /// The worker events after its start: each one's type and body. Without `worker_idle`, which the
     /// stand-in is told as whenever the clock moves on after its turn
     /// ([`a_worker_that_ends_its_turn_early_is_told_once`]).
-    async fn told_since(&self, office: &Office) -> Vec<(String, Value)> {
+    pub(super) async fn told_since(&self, office: &Office) -> Vec<(String, Value)> {
         let mut told = self.told(office).await;
         told.retain(|(event, _)| event != "worker_idle");
         assert_eq!(told.remove(0).0, "worker_started");
@@ -109,7 +109,7 @@ impl Stand {
             ..DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::IdentityMissing)
         };
         let daemon = row.instance.as_ref().unwrap();
-        self.listener.play_for(daemon, Play::Refuse(gone));
+        self.listener.play_for(daemon, Play::Refuse(gone.into()));
     }
 }
 

@@ -6,12 +6,15 @@ use std::sync::Mutex;
 
 use futures_util::future::BoxFuture;
 use micold_core::fleet::daemon_instance::crd::{
-    GROUP, INSTANCE_KIND, INSTANCE_PLURAL, TEMPLATE_KIND, TEMPLATE_PLURAL, VERSION,
+    GROUP, INSTANCE_KIND, INSTANCE_PLURAL, SETTINGS_KIND, SETTINGS_PLURAL, TEMPLATE_KIND,
+    TEMPLATE_PLURAL, VERSION,
 };
 use micold_core::fleet::daemon_instance::names::FINALIZER;
 use micold_core::fleet::daemon_instance::{
-    DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
+    DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, WorkerSettingsSpec,
 };
+
+use crate::fleet::provisioning::worker_settings::{KubeWorkerSettings, WorkerSettingsApi};
 
 /// One `DaemonInstance` as the listener reads it.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +52,12 @@ pub trait InstanceStore: Send + Sync {
     fn instances(&self) -> BoxFuture<'_, Result<Vec<InstanceObject>, String>>;
     /// Every template that parses.
     fn templates(&self) -> BoxFuture<'_, Result<Vec<TemplateObject>, String>>;
+    /// The values of the `WorkerSettings` object `name` (#2996); `None` only when there is no such
+    /// object. One that cannot be read, or not understood, is an error.
+    fn worker_settings<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<WorkerSettingsSpec>, String>>;
     /// Write the status of `name`.
     fn set_status<'a>(
         &'a self,
@@ -66,6 +75,8 @@ pub struct MemoryStore {
         BTreeMap<String, InstanceObject>,
         BTreeMap<String, TemplateObject>,
     )>,
+    /// The values by object name; `Err` while they cannot be read.
+    settings: Mutex<BTreeMap<String, Result<WorkerSettingsSpec, String>>>,
 }
 
 impl MemoryStore {
@@ -77,6 +88,11 @@ impl MemoryStore {
             spec,
         };
         self.state.lock().unwrap().1.insert(name.into(), template);
+    }
+
+    /// Add or replace the values `name`; `Err` for an object that cannot be read.
+    pub fn put_settings(&self, name: &str, values: Result<WorkerSettingsSpec, String>) {
+        self.settings.lock().unwrap().insert(name.into(), values);
     }
 
     /// Create an instance named after its daemon id.
@@ -133,6 +149,14 @@ impl InstanceStore for MemoryStore {
         Box::pin(async move { Ok(list) })
     }
 
+    fn worker_settings<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<WorkerSettingsSpec>, String>> {
+        let found = self.settings.lock().unwrap().get(name).cloned();
+        Box::pin(async move { found.transpose() })
+    }
+
     fn set_status<'a>(
         &'a self,
         name: &'a str,
@@ -165,6 +189,7 @@ impl InstanceStore for MemoryStore {
 pub struct KubeStore {
     instances: kube::Api<kube::api::DynamicObject>,
     templates: kube::Api<kube::api::DynamicObject>,
+    settings: KubeWorkerSettings,
 }
 
 /// The field manager of the listener's writes.
@@ -192,12 +217,19 @@ pub fn templates_api(client: kube::Client, namespace: &str) -> kube::Api<kube::a
     dynamic_api(client, namespace, TEMPLATE_KIND, TEMPLATE_PLURAL)
 }
 
+/// The `WorkerSettings` API in `namespace`, for the watch: a new value reaches a pod that waits at
+/// its gate at once (#2996).
+pub fn settings_api(client: kube::Client, namespace: &str) -> kube::Api<kube::api::DynamicObject> {
+    dynamic_api(client, namespace, SETTINGS_KIND, SETTINGS_PLURAL)
+}
+
 impl KubeStore {
     /// The store over `client` in `namespace`.
     pub fn new(client: kube::Client, namespace: &str) -> Self {
         Self {
             instances: instances_api(client.clone(), namespace),
-            templates: templates_api(client, namespace),
+            templates: templates_api(client.clone(), namespace),
+            settings: KubeWorkerSettings::new(client, namespace),
         }
     }
 }
@@ -255,6 +287,13 @@ impl InstanceStore for KubeStore {
                 })
                 .collect())
         })
+    }
+
+    fn worker_settings<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<WorkerSettingsSpec>, String>> {
+        Box::pin(async move { Ok(self.settings.get(name).await?.map(|found| found.spec)) })
     }
 
     fn set_status<'a>(

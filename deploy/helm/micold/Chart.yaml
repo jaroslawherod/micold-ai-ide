@@ -2,6 +2,8 @@ apiVersion: v2
 name: micold
 description: The micold orchestrator, and optionally the web UI, on Kubernetes (#1981, #1740).
 type: application
+# A worker's pod waits at a scheduling gate, stable since 1.30 (#2996). `-0` takes a provider's pre-release suffix.
+kubeVersion: ">=1.30.0-0"
 # The chart's own version; bumped by hand when the templates or values change.
 version: 0.1.0
 # The image tag used when `image.tag` is empty. CI and the kind harness set `image.tag=dev`.
