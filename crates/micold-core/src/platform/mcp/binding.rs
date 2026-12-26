@@ -82,7 +82,7 @@ impl fmt::Display for SkipReason {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BindingNotice {
-    /// The tool server is turned off in Settings.
+    /// The tool server is turned off: only a daemon of an earlier version reports this.
     Disabled,
     /// The CLI cannot reach an MCP server; the provider's reason.
     Unsupported { reason: String },
