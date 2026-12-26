@@ -147,16 +147,13 @@ function Home() {
       const y = e.nativeEvent.contentOffset.y;
       setScrolled(y > 0);
       if (!onList) return;
-      if (restore.current === undefined) {
-        listMemory.offset = y;
-        // The list is beside the Changes panel: closing that mounts the screen afresh, at this offset.
-        if (beside) listMemory.saved = y;
-      }
+      if (restore.current === undefined) listMemory.offset = y;
       else if (Math.abs(y - restore.current) < 1) {
         // Restored once: a later return to the list by another path starts at its top. Cleared only
         // when the list is there, not when the effect starts: a level shown and dropped before it is
         // (a transient render or a remount) would otherwise take the offset with it.
         restore.current = undefined;
+        // Kept beside the Changes panel: closing that mounts the screen afresh.
         if (!beside) listMemory.saved = 0;
       }
     },
@@ -207,7 +204,12 @@ function Home() {
   const pad = spacing.lg;
   const estimatedWidth = width - (beside ? CHANGES_PANEL_WIDTH : 0) - 2 * pad;
   // A file's level closes to what is behind the view, as the view itself does.
-  const closeChanges = () => (history.file === undefined ? history.up() : history.replace(open));
+  const closeChanges = () => {
+    // The list beside the panel comes back where it was scrolled to.
+    if (beside) leaveList();
+    if (history.file === undefined) history.up();
+    else history.replace(open);
+  };
   const content = runsOf && !full ? (
     <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
       <RunsView project={runsOf.project} location={runsOf.location} onBack={history.up} onOpenSession={openSession} />
@@ -222,7 +224,7 @@ function Home() {
         wide={wide && (!beside || fitsBeside(width - CHANGES_PANEL_WIDTH))}
         focus={!history.fromHistory && !changesOf}
         // Back is up to the list, also past a Changes panel.
-        onBack={history.changes ? () => history.go(undefined) : history.up}
+        onBack={history.changes ? () => history.replace(undefined) : history.up}
         onOpenChanges={(location) => history.openChanges(location)}
         onEnded={history.leaveSession}
         onOpenSession={history.changes ? history.switchSession : openSession}

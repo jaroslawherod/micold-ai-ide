@@ -213,3 +213,16 @@ test("the session's Back goes to the list past the drawer, and a resize keeps a 
   await page.getByTestId("session-back").click();
   await expect(page).not.toHaveURL(/session=|changes=/);
 });
+
+test("closing the drawer beside the Overview leaves it scrolled where it was", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  const scroller = page.getByTestId("home-scroll");
+  await scroller.evaluate((n) => void (n.scrollTop = 600));
+  await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click();
+  await expect(page.getByTestId("changes-panel")).toBeVisible();
+  await expect.poll(() => scroller.evaluate((n) => n.scrollTop)).toBe(600);
+  await page.getByTestId("changes-close").click();
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await expect.poll(() => scroller.evaluate((n) => n.scrollTop)).toBe(600);
+});
