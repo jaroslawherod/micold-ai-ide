@@ -671,6 +671,10 @@ impl SqlProjectStore {
             if placed > 0 {
                 return Ok(RowDelete::StillPlaced);
             }
+            crate::coordination::worker_proposals_store::delete_of_project_in(
+                &mut tx, &tenant, &identity,
+            )
+            .await?;
             for statement in [
                 "DELETE FROM project_tokens WHERE tenant_id = $1 AND project_identity = $2",
                 "DELETE FROM project_upstreams WHERE tenant_id = $1 AND project_identity = $2",
@@ -765,6 +769,8 @@ const EVIDENCE_DELETE: &str = "DELETE FROM worker_evidence WHERE tenant_id = $1 
 
 /// Delete row `identity` of `tenant`; how many went (0 or 1).
 async fn delete_row(tx: &mut WriteTx, tenant: &str, identity: &str) -> Result<u64, sqlx::Error> {
+    crate::coordination::worker_proposals_store::delete_of_project_in(&mut *tx, tenant, identity)
+        .await?;
     sqlx::query(EVIDENCE_DELETE)
         .bind(tenant.to_owned())
         .bind(identity.to_owned())

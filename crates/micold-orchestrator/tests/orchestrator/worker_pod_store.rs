@@ -605,7 +605,7 @@ mod evidence {
             SqlWorkerEvidenceStore::new(Arc::clone(&self.db), TenantId::default())
         }
 
-        fn worker(&self, unit: &str) -> WorkerRecord {
+        pub(super) fn worker(&self, unit: &str) -> WorkerRecord {
             let row = self.row(unit, Some("t1"));
             assert_eq!(self.pods.insert(&row, &places(9)).unwrap(), Inserted::Done);
             row
@@ -620,7 +620,7 @@ mod evidence {
             assert!(wrote.unwrap().is_some());
         }
 
-        fn release(&self, row: &WorkerRecord) {
+        pub(super) fn release(&self, row: &WorkerRecord) {
             let going = WorkerRecord {
                 state: WorkerState::Releasing,
                 ..row.clone()
@@ -837,6 +837,273 @@ mod evidence {
             // The same event, stored once whatever became of the message.
             messages.patch(&first[0].id, &read).unwrap();
             assert_eq!(see(130, "a"), []);
+        });
+    }
+}
+
+mod proposals {
+    //! #2996 T037: the proposals of coordinators and their questions.
+
+    use micold_core::coordination::message::{question_status, MessageState, QuestionStatus};
+    use micold_core::coordination::worker_settings_view::Setting;
+    use micold_core::coordination::worker_tuning::proposal::{Draft, Proposal, ProposalState};
+    use micold_orchestrator::coordination::worker_proposals_store::{
+        standing, End, SqlWorkerProposalStore, With,
+    };
+
+    use super::*;
+
+    impl Rig {
+        fn proposals(&self) -> SqlWorkerProposalStore {
+            SqlWorkerProposalStore::new(Arc::clone(&self.db), TenantId::default())
+        }
+
+        fn proposal(&self, id: &str, setting: Setting, replaces: Option<&str>) -> Proposal {
+            Proposal {
+                id: id.into(),
+                project: PROJECT.into(),
+                setting,
+                coordinator: self.coordinator.clone(),
+                reason: "it ran out".into(),
+                draft: Draft {
+                    old_value: Some("6Gi".into()),
+                    new_value: Some("12Gi".into()),
+                    user_asked: true,
+                    above_limit: Some("8Gi".into()),
+                    ..Draft::default()
+                },
+                replaces: replaces.map(str::to_owned),
+                state: ProposalState::Open,
+                answered_by: None,
+                answered_at: None,
+                note: None,
+                created_at: 100,
+            }
+        }
+
+        fn said(&self, kind: MessageKind, request: &str) -> NewMessage {
+            NewMessage {
+                coordinator: self.coordinator.clone(),
+                kind,
+                from_session: "runtime".into(),
+                to_session: None,
+                unit: None,
+                request_id: request.into(),
+                reply_to: None,
+                subject: "s".into(),
+                body: "b".into(),
+                options: vec![],
+                outcome: None,
+                prs: vec![],
+                event_type: Some("worker_setting".into()),
+            }
+        }
+
+        /// Whether `new` was stored, with a message and an audit entry of its own.
+        fn propose(&self, new: &Proposal) -> bool {
+            let question = self.said(MessageKind::Question, &new.id);
+            let stored = self
+                .proposals()
+                .propose(new, &question, &self.with(&new.id));
+            stored.unwrap().is_some()
+        }
+
+        fn with(&self, about: &str) -> With {
+            With {
+                tell: vec![self.said(MessageKind::Event, &format!("told:{about}"))],
+                audits: vec![NewAuditEntry::new(1, "a", "worker_setting", PROJECT, about).unwrap()],
+                ..With::default()
+            }
+        }
+
+        fn question(&self, id: &str) -> MessageState {
+            let all = SqlMessageStore::new(Arc::clone(&self.db), TenantId::default())
+                .list(&self.coordinator)
+                .unwrap();
+            let mut its = all.into_iter().filter(|(m, _)| {
+                m.message.kind == MessageKind::Question && m.message.request_id == id
+            });
+            its.next().unwrap().1
+        }
+
+        fn states(&self) -> Vec<(String, ProposalState)> {
+            let all = self.proposals().of_project(PROJECT).unwrap();
+            all.into_iter().map(|p| (p.id, p.state)).collect()
+        }
+
+        fn audited(&self) -> usize {
+            let audit = SqlAuditStore::new(Arc::clone(&self.db), TenantId::default());
+            let all = audit.recent(50, None).unwrap();
+            all.iter().filter(|e| e.action == "worker_setting").count()
+        }
+    }
+
+    #[test]
+    fn a_proposal_reads_back_and_asks_the_user_at_once() {
+        each(|rig| {
+            let new = rig.proposal("p1", Setting::Memory, None);
+            assert!(rig.propose(&new));
+            let store = rig.proposals();
+            assert_eq!(store.get("p1").unwrap(), Some(new.clone()));
+            assert_eq!(store.of_coordinator(&rig.coordinator).unwrap(), [new]);
+            assert_eq!(store.get("p2").unwrap(), None);
+            let asked = rig.question("p1");
+            assert_eq!(question_status(&asked), QuestionStatus::Pending);
+            assert_eq!((asked.escalated_at, asked.acked_at), (Some(100), Some(100)));
+            assert!(!asked.pointer_pending, "its coordinator made it");
+        });
+    }
+
+    /// FR-011: a newer one takes the place of the open one, all of it or nothing.
+    #[test]
+    fn a_newer_proposal_takes_the_place_of_the_one_it_names() {
+        each(|rig| {
+            assert!(rig.propose(&rig.proposal("p1", Setting::Memory, None)));
+            assert!(rig.propose(&rig.proposal("cpu", Setting::Cpu, None)));
+            let blind = rig.proposal("p2", Setting::Memory, None);
+            assert!(!rig.propose(&blind), "another one is open");
+            assert_eq!(
+                (rig.states().len(), rig.audited()),
+                (2, 2),
+                "nothing of it is stored"
+            );
+            assert!(rig.propose(&rig.proposal("p2", Setting::Memory, Some("p1"))));
+            let late = rig.proposal("p3", Setting::Memory, Some("p1"));
+            assert!(!rig.propose(&late), "p1 is open no more");
+            let (open, replaced) = (ProposalState::Open, ProposalState::Replaced);
+            let mut states = rig.states();
+            states.sort_by(|a, b| a.0.cmp(&b.0));
+            let expected = [("cpu", open), ("p1", replaced), ("p2", open)];
+            assert_eq!(states, expected.map(|(id, state)| (id.to_owned(), state)));
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Dismissed
+            );
+            assert_eq!(
+                question_status(&rig.question("p2")),
+                QuestionStatus::Pending
+            );
+            assert_eq!(
+                rig.proposals().successor("p1").unwrap().as_deref(),
+                Some("p2")
+            );
+            assert_eq!(rig.audited(), 3);
+        });
+    }
+
+    /// FR-011: of calls at the same moment one is stored; the others judge again.
+    #[test]
+    fn calls_at_the_same_moment_leave_one_open() {
+        each(|rig| {
+            for replaces in [None, Some("p0")] {
+                let round = replaces.unwrap_or("p");
+                let stored = std::thread::scope(|scope| {
+                    let calls: Vec<_> = (0..4)
+                        .map(|n| {
+                            let id = if replaces.is_none() && n == 0 {
+                                "p0".to_owned()
+                            } else {
+                                format!("{round}-{n}")
+                            };
+                            let new = rig.proposal(&id, Setting::Memory, replaces);
+                            scope.spawn(move || rig.propose(&new))
+                        })
+                        .collect();
+                    let done = calls.into_iter().map(|call| call.join().unwrap());
+                    done.filter(|stored| *stored).count()
+                });
+                assert_eq!(stored, 1);
+                let all = rig.proposals().of_project(PROJECT).unwrap();
+                let (open, _) = standing(&all, Setting::Memory);
+                let open = open.unwrap().id.clone();
+                if replaces.is_none() && open != "p0" {
+                    // The second round replaces p0, whichever came first here.
+                    let new = rig.proposal("p0", Setting::Memory, Some(&open));
+                    assert!(rig.propose(&new));
+                }
+            }
+            let open = |s: &(String, ProposalState)| s.1 == ProposalState::Open;
+            assert_eq!(rig.states().iter().filter(|s| open(s)).count(), 1);
+        });
+    }
+
+    #[test]
+    fn a_proposal_ends_once() {
+        each(|rig| {
+            for id in ["p1", "p2"] {
+                assert!(rig.propose(&rig.proposal(id, Setting::Memory, None)));
+                let declined = End::Declined {
+                    by: "ada".into(),
+                    note: Some("no".into()),
+                };
+                let (end, other) = if id == "p1" {
+                    (declined, End::Withdrawn)
+                } else {
+                    (End::Withdrawn, declined)
+                };
+                let store = rig.proposals();
+                let with = rig.with(&format!("end {id}"));
+                let told = store.end(id, &end, &with, 150).unwrap().unwrap();
+                assert_eq!(told.len(), 1);
+                assert_eq!(store.end(id, &other, &rig.with("late"), 160).unwrap(), None);
+            }
+            let declined = rig.proposals().get("p1").unwrap().unwrap();
+            assert_eq!(declined.state, ProposalState::Declined);
+            assert_eq!(declined.answered_by.as_deref(), Some("ada"));
+            assert_eq!(
+                (declined.answered_at, declined.note.as_deref()),
+                (Some(150), Some("no"))
+            );
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Answered
+            );
+            assert_eq!(
+                question_status(&rig.question("p2")),
+                QuestionStatus::Dismissed
+            );
+            let all = rig.proposals().of_project(PROJECT).unwrap();
+            let (open, declines) = standing(&all, Setting::Memory);
+            assert_eq!((open, declines.len(), declines[0].at), (None, 1, 150));
+            assert_eq!(standing(&all, Setting::Cpu), (None, vec![]));
+            assert_eq!(rig.audited(), 4);
+        });
+    }
+
+    #[test]
+    fn a_users_prompt_is_known_to_its_coordinator() {
+        each(|rig| {
+            let store = rig.proposals();
+            assert_eq!(store.last_user_prompt(&rig.coordinator).unwrap(), None);
+            store.user_wrote(&rig.coordinator, 70).unwrap();
+            assert_eq!(store.last_user_prompt(&rig.coordinator).unwrap(), Some(70));
+            assert_eq!(store.last_user_prompt("nobody").unwrap(), None);
+        });
+    }
+
+    #[test]
+    fn the_proposals_of_a_project_go_with_it() {
+        each(|rig| {
+            assert!(rig.propose(&rig.proposal("p1", Setting::Memory, None)));
+            let worker = rig.worker("u1");
+            assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            rig.release(&worker);
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            assert_eq!(rig.states(), []);
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Dismissed
+            );
+
+            // One that goes by itself.
+            rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+            assert!(rig.propose(&rig.proposal("p2", Setting::Memory, None)));
+            assert!(rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            assert_eq!(rig.states(), []);
+            assert_eq!(
+                question_status(&rig.question("p2")),
+                QuestionStatus::Dismissed
+            );
         });
     }
 }
