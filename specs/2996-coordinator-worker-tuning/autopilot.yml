@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Reviews A (opus) and B (sonnet) of M7 (b43bc18a..HEAD), then M8 (T058-T064) with an autopilot-unit on opus. See handover."
+next_step: "Round 2 of reviews A and B of M7 on the fix diff (49d87d91..732a2e87, sonnet), then M8 (T058-T064) with an autopilot-unit on opus. See handover."
 prs:
   - pr: 2997
     purpose: Design
@@ -301,7 +301,7 @@ tasks:
         result: "green: the whole crate but the 2 that fail here only as root (settings_refuses_save_over_failed_read, settings_write_is_logged)"
       - gate: orchestrator-tests
         status: run
-        result: "green: --lib (360), --test main (54), --test listener_reconcile (50), --test orchestrator worker_, messages, coordinator, queue, projects, board, default_models, store_migrations, start_flow, ws_ (857 of 858) with PostgreSQL 16 for worker_pod_store and store_migrations. The one that failed is the known the_worker_of_a_deleted_worktree_is_not_revived_by_its_session; alone it passes twice. The other targets are left to CI"
+        result: "green: --lib (360), --test main (54), --test listener_reconcile (50), --test orchestrator worker_, messages, coordinator, queue, projects, board, default_models, store_migrations, start_flow, ws_ (857 of 858) with PostgreSQL 16 for worker_pod_store and store_migrations. The one that failed is the known the_worker_of_a_deleted_worktree_is_not_revived_by_its_session; alone it passes twice. The other targets are left to CI. After the fixes of round 1: --test orchestrator board_sessions, worker_, coordinator_calls, queue, default_models (307) with SQLite; clippy and fmt of the crate"
       - gate: daemon-tests
         status: run
         result: "mcp: green but with_no_setting_the_view_reports_the_default_mode_warn, which fails while this machine's load is above 4; the crate is not changed"
@@ -970,6 +970,18 @@ reviews:
     snapshot: "eec68d198eef649b8c19480bc2c4b39eb04d4d10:a1cc1904fcbe6736b51ceb8ae31f7fb39f829eea"
     head: a1cc1904fcbe6736b51ceb8ae31f7fb39f829eea
     verdict: "CLEAN: 1 MINOR left open (a refused retry of a landed write counts as not written, D59)"
+  - review: Review A M7
+    round: 1
+    scope: M7
+    snapshot: "44713ed4749a9632f7431eaf01ff337de7b37cb0:49d87d9189dea294eeb3a8e2b58eaf8b9506f63e"
+    head: 49d87d9189dea294eeb3a8e2b58eaf8b9506f63e
+    verdict: "CHANGES: 1 MAJOR (A1: a replaced session takes the default model and no effort, not the project's values), 1 MINOR (A2: values of any named project are read and kept); both hold and are fixed in 732a2e87 with tests, round 2 on the fix diff is due"
+  - review: Review B M7
+    round: 1
+    scope: M7
+    snapshot: "44713ed4749a9632f7431eaf01ff337de7b37cb0:49d87d9189dea294eeb3a8e2b58eaf8b9506f63e"
+    head: 49d87d9189dea294eeb3a8e2b58eaf8b9506f63e
+    verdict: "CHANGES: 1 MAJOR (B1, the same as A1); fixed in 732a2e87 with a test, round 2 on the fix diff is due"
 declined: []
 tokens:
   - phase: M1
@@ -1364,11 +1376,11 @@ tokens:
     review_rounds: "-"
   - phase: M7
     kind: unit
-    unit: "Milestone M7 2996 (harness total not shown to the unit)"
+    unit: "Milestone M7 2996 (harness total under input, not split)"
     model_name: not given
     effort_level: high
     executes: unit
-    input: 0
+    input: 185027
     cache_read: 0
     cache_write: 0
     output: 0
@@ -1377,10 +1389,9 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M6 with their reviews; M7 implemented and pushed, its reviews A and B are due. Next: M8-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
+handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M6 with their reviews; M7 implemented and pushed, round 1 of its reviews A and B is fixed in 732a2e87, round 2 is due. Next: M8-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
 followups:
-  - "M7, small: where a queued task gets a new session because its old one is gone and nothing tells what that was on, board_sessions.rs takes the coordinator's or Settings' default for it, not the project's confirmed value (FR-020). env.worker_model there knows only the coordinator; the picks of the row in worker_pods would be the right source."
   - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn (micold-daemon) fails while the machine's load is above 4. Not touched by #2996."
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
