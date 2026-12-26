@@ -589,6 +589,8 @@
   "changes.loading": "Loading changes…",
   "changes.failed": "Changes could not be read: {reason}",
   "changes.empty": "No changes.",
+  "changes.emptyHint": "Refresh to read the files again.",
+  "changes.fileCount": "{count, plural, one {# file} other {# files}}",
   "changes.branch": "Branch {branch}",
   "changes.noBranch": "No branch (detached)",
   "changes.baseMergeBase": "compared with {branch}",

@@ -69,6 +69,22 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     });
   });
 
+  it("AppText says its accessibility label in place of the text", async () => {
+    await show(<AppText accessibilityLabel="PR 5, open" testID="t">#5</AppText>, scheme);
+    expect(screen.getByTestId("t").props.accessibilityLabel).toBe("PR 5, open");
+  });
+
+  it("AppButton says whether the part it opens is open", async () => {
+    await show(<><AppButton label="Shut" expanded={false} onPress={jest.fn()} testID="s" /><AppButton label="Open" expanded onPress={jest.fn()} testID="o" /></>, scheme);
+    expect(screen.getByTestId("s").props.accessibilityState.expanded).toBe(false);
+    expect(screen.getByTestId("o").props.accessibilityState.expanded).toBe(true);
+  });
+
+  it("AppTextField takes the focus when asked", async () => {
+    await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} autoFocus testID="f" />, scheme);
+    expect(screen.getByTestId("f").props.autoFocus).toBe(true);
+  });
+
   describe("AppSpan", () => {
     it("keeps the size and colour of the text around it, and adds only its emphasis", async () => {
       await show(<AppText role="bodyLarge"><AppSpan testID="p">a</AppSpan><AppSpan bold italic strike testID="b">b</AppSpan></AppText>, scheme);

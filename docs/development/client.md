@@ -126,3 +126,11 @@ or in a view under `TRANSCRIPT_LOW_HEIGHT`, which also has no header), then the 
 leaves, then the box, which scrolls in its own area to its row of controls. One whole notice or command (`COMPOSER_NOTICE_MIN`,
 `COMPOSER_COMMAND_MIN`) stays above even then, and a session on the desk under `SESSION_LOW_HEIGHT` has no header. The constants are in `src/theme/layout.ts`, with what they were
 measured from; `e2e/desk-bottom.spec.ts` E12 and E14 pin the result.
+
+### Changes view
+
+`features/review/` holds the diff view. `app/(app)/sessions.tsx` shows it in `ChangesPanel` (400 px, on the right,
+beside the list or the session) when the content pane passes `fitsBeside`, else in place of them. The address keeps
+the session behind it (`?session=…&changes=…`, `features/platform/navigation/history.ts`). In the panel
+`ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
+`AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.

@@ -145,7 +145,7 @@ test("the review drawer and hand marks (#2061 M5f3): a range comment, open from 
 });
 
 // 2174 T032 (US9 scenarios 1-2, FR-030): Changes opens on its first file's diff, beside the list.
-test("opens on the first file's diff, beside the list at 1440 px", async ({ page }) => {
+test("opens on the first file's diff, under the list in the drawer at 1440 px", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openChanges(page, false);
   await expect(rows(page).first()).toHaveAttribute("aria-selected", "true");
@@ -153,5 +153,76 @@ test("opens on the first file's diff, beside the list at 1440 px", async ({ page
   await expect(page.getByTestId("diff-line-added")).toHaveCount(3);
   const list = await page.getByTestId("changes-list").boundingBox();
   const diff = await page.getByTestId("changes-diff").boundingBox();
-  expect(list && diff && diff.x >= list.x + list.width).toBe(true);
+  expect(list && diff && diff.y >= list.y + list.height).toBe(true);
+});
+
+test("beside a session: the drawer opens on demand and closing it keeps the conversation (#2381 M5.5)", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const title = page.getByTestId("session-title");
+  await expect(title).toBeVisible();
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await page.getByTestId("breadcrumb-worktree").click();
+  const panel = page.getByTestId("changes-panel");
+  await expect(panel.getByTestId("changes-view")).toBeVisible();
+  await expect(title).toBeVisible();
+  const conversation = (await page.getByTestId("overview-pane").boundingBox())!;
+  const drawer = (await panel.boundingBox())!;
+  expect(drawer.x).toBeGreaterThanOrEqual(conversation.x + conversation.width - 1);
+  expect(Math.round(drawer.x + drawer.width)).toBe(1280);
+  await page.getByTestId("changes-close").click();
+  await expect(panel).toHaveCount(0);
+  await expect(title).toBeVisible();
+  await expect(page).toHaveURL(/session=/);
+  await expect(page).not.toHaveURL(/changes=/);
+});
+
+test("in a narrow window the changes fill the pane instead of a drawer (#2381 M5.5)", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 800 });
+  await openChanges(page, false);
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await expect(page.getByTestId("overview-card")).toHaveCount(0);
+});
+
+test("a saved address of a session with its changes opens both, and Back closes the drawer only", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  await expect(page.getByTestId("session-title")).toBeVisible();
+  await page.getByTestId("breadcrumb-worktree").click();
+  await expect(page.getByTestId("changes-panel")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await expect(page.getByTestId("session-title")).toBeVisible();
+});
+
+test("the session's Back goes to the list past the drawer, and a resize keeps a comment being typed", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  await page.getByTestId("breadcrumb-worktree").click();
+  await rows(page).first().click();
+  await page.getByRole("button", { name: "Comment on new line 1" }).click();
+  await page.getByRole("textbox", { name: "Comment" }).fill("kept");
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Comment" })).toHaveValue("kept");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByRole("textbox", { name: "Comment" })).toHaveValue("kept");
+  await page.getByTestId("session-back").click();
+  await expect(page).not.toHaveURL(/session=|changes=/);
+});
+
+test("closing the drawer beside the Overview leaves it scrolled where it was", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  const scroller = page.getByTestId("home-scroll");
+  await scroller.evaluate((n) => void (n.scrollTop = 600));
+  await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click();
+  await expect(page.getByTestId("changes-panel")).toBeVisible();
+  await expect.poll(() => scroller.evaluate((n) => n.scrollTop)).toBe(600);
+  await page.getByTestId("changes-close").click();
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await expect.poll(() => scroller.evaluate((n) => n.scrollTop)).toBe(600);
 });

@@ -31,10 +31,12 @@ export interface AppTextProps extends Pick<TextProps, "accessibilityRole"> {
   numberOfLines?: number;
   ellipsizeMode?: "head" | "middle" | "tail" | "clip";
   selectable?: boolean;
+  /** What a screen reader says in place of the text, where the text alone is not enough. */
+  accessibilityLabel?: string;
   testID?: string;
 }
 
-export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, testID, accessibilityRole }: AppTextProps) {
+export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, testID, accessibilityRole, accessibilityLabel }: AppTextProps) {
   const { colors } = useTheme();
   const color = { default: colors.onSurface, muted: colors.onSurfaceVariant, danger: colors.error, accent: colors.primary, onAccent: colors.onPrimary }[tone];
   return (
@@ -44,6 +46,7 @@ export function AppText({ role = "body", tone = "default", children, italic = fa
       ellipsizeMode={ellipsizeMode}
       selectable={selectable}
       testID={testID}
+      accessibilityLabel={accessibilityLabel}
       accessibilityRole={accessibilityRole ?? (role === "title" || role === "heading" ? "header" : undefined)}
       style={{ color, ...(role === "code" ? { fontFamily: monoFamily } : {}), ...(italic ? { fontStyle: "italic" } : {}), ...(align ? { textAlign: align } : {}) }}
     >
