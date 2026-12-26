@@ -3,7 +3,8 @@
 // closes it alone, and a dialog under it stays open.
 import React from "react";
 import { StyleSheet } from "react-native";
-import { Chip, Menu, useTheme } from "react-native-paper";
+import { Chip, useTheme } from "react-native-paper";
+import { AppMenu } from "../../../ui/AppMenu";
 import { useMenuOverlay } from "../../../ui/useMenuOverlay";
 import { useFocusRing } from "../../../platform/focusRing";
 
@@ -43,11 +44,12 @@ export function ChoiceChip({ label, value, options, onChange, repick = false, di
   );
   if (!open) return chip;
   return (
-    <Menu visible onDismiss={() => setOpen(false)} anchor={chip}>
-      {options.map((o) => (
-        <Menu.Item key={o.value} testID={testID ? `${testID}-${o.value}` : undefined} title={o.label} onPress={() => pick(o.value)} accessibilityState={{ selected: o.value === value }} />
-      ))}
-    </Menu>
+    <AppMenu
+      placement="over"
+      onDismiss={() => setOpen(false)}
+      anchor={chip}
+      items={options.map((o) => ({ key: o.value, testID: testID ? `${testID}-${o.value}` : undefined, label: o.label, selected: o.value === value, onPress: () => pick(o.value) }))}
+    />
   );
 }
 

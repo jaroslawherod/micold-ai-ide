@@ -40,13 +40,13 @@ const colourLiterals = [
 ];
 
 // The kit (src/ui) wraps these Paper components; a screen uses AppButton, AppTextField, AppDialog,
-// AppText, AppCard instead (#2381 M4). Other Paper imports (Menu, Icon, ...) stay allowed.
+// AppText, AppCard, OverflowMenu or SelectField instead (#2381 M4, M5.9). Other Paper imports (Icon, ...) stay allowed.
 const paperBan = {
   paths: [
     {
       name: "react-native-paper",
-      importNames: ["Button", "TextInput", "Dialog", "Text", "Surface", "Card"],
-      message: "Use the kit in src/ui (AppButton, AppTextField, AppDialog, AppText, AppCard), not Paper directly (docs/development/ui-design-rules.md).",
+      importNames: ["Button", "TextInput", "Dialog", "Menu", "Searchbar", "Text", "Surface", "Card"],
+      message: "Use the kit in src/ui (AppButton, AppTextField, AppDialog, AppText, AppCard, OverflowMenu, SelectField), not Paper directly (docs/development/ui-design-rules.md).",
     },
   ],
 };

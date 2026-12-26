@@ -23,12 +23,18 @@ export interface AppTextFieldProps {
   /** The lower field, for a toolbar or the sidebar. */
   dense?: boolean;
   testID?: string;
+  /** The text under the field; `<testID>-note` unless given. */
+  noteTestID?: string;
+  numberOfLines?: number;
+  autoCapitalize?: TextInputProps["autoCapitalize"];
+  autoCorrect?: boolean;
+  keyboardType?: TextInputProps["keyboardType"];
   autoFocus?: boolean;
   onKeyPress?: TextInputProps["onKeyPress"];
   onSubmitEditing?: TextInputProps["onSubmitEditing"];
 }
 
-export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, placeholder, trailing, dense, testID, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
+export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
@@ -46,6 +52,10 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         multiline={multiline}
         disabled={disabled}
         testID={testID}
+        numberOfLines={numberOfLines}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
+        keyboardType={keyboardType}
         autoFocus={autoFocus}
         onKeyPress={onKeyPress}
         onSubmitEditing={onSubmitEditing}
@@ -61,7 +71,7 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         }}
       />
       {note ? (
-        <HelperText type={error ? "error" : "info"} visible testID={testID ? `${testID}-note` : undefined}>
+        <HelperText type={error ? "error" : "info"} visible accessibilityRole={error ? "alert" : undefined} testID={noteTestID ?? (testID ? `${testID}-note` : undefined)}>
           {note}
         </HelperText>
       ) : null}
