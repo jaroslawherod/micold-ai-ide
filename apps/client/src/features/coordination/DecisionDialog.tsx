@@ -4,11 +4,14 @@
 // It stays open when the item leaves the phase, so that a written note can still be copied.
 import React, { useState } from "react";
 import { Linking, View } from "react-native";
-import { Button, Dialog, HelperText, Text, TextInput } from "react-native-paper";
 import type { TaskDecision, TaskRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useCallerRole } from "../../platform/api/useMayChange";
+import { AppButton } from "../../ui/AppButton";
 import { AppDialog } from "../../ui/AppDialog";
+import { AppSpan } from "../../ui/AppSpan";
+import { AppText } from "../../ui/AppText";
+import { AppTextField } from "../../ui/AppTextField";
 import { ChoiceGroup } from "../../ui/ChoiceGroup";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
@@ -65,94 +68,84 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
   return (
     <AppDialog
       visible
+      size="small"
       onDismiss={onDismiss}
       busy={busy}
       title={t(words.title, { title: opened.title })}
       testID="decision-dialog"
       actions={
         <>
-          <Button testID="decision-cancel" onPress={onDismiss} disabled={busy}>
-            {t("decision.cancel")}
-          </Button>
-          <Button testID="decision-submit" onPress={submit} disabled={busy || gone || stale || !ready}>
-            {t(words.submit)}
-          </Button>
+          <AppButton testID="decision-cancel" label={t("decision.cancel")} onPress={onDismiss} disabled={busy} />
+          <AppButton testID="decision-submit" label={t(words.submit)} emphasis={ask === "reject" ? "destructive" : "primary"} onPress={submit} disabled={busy || gone || stale || !ready} />
         </>
       }
     >
-      <Dialog.Content style={{ gap: spacing.sm }}>
-        <Text variant="bodyMedium">{t(words.hint)}</Text>
-        {shown.map((p) => {
-          const name = prLabel(projectLabel(p.project, snapshot?.projects), p.repository, p.number);
-          const line = t("decision.head", { pr: name, commit: (p.head_full ?? "").slice(0, 12) });
-          const url = p.url;
-          return (
-            <Text
-              key={p.key}
-              variant="bodySmall"
-              testID={`decision-head-${p.repository}-${p.number}`}
-              {...(url ? { accessibilityRole: "link" as const, style: { textDecorationLine: "underline" as const }, onPress: () => void Linking.openURL(url) } : {})}
-            >
-              {line}
-            </Text>
-          );
-        })}
-        {stale ? (
-          <View style={{ gap: spacing.xs, alignItems: "flex-start" }}>
-            <Text accessibilityRole="alert" variant="bodySmall" testID="decision-stale">
-              {t("refusal.decision.headsChanged")}
-            </Text>
-            <Button mode="outlined" compact testID="decision-refresh" onPress={() => setShown(live)}>
-              {t("decision.refresh")}
-            </Button>
-          </View>
-        ) : null}
-        {obstacle && !gone && !stale ? (
-          <Text accessibilityRole="alert" variant="bodySmall" testID="decision-why">
-            {t(obstacle)}
-          </Text>
-        ) : null}
-        {ask === "reject" ? (
-          <ChoiceGroup<End>
-            label={t("decision.reject.end")}
-            value={end}
-            options={ENDS.map((e) => ({ value: e.value, label: t(e.label) }))}
-            onChange={setEnd}
-            testID="decision-end"
-            optionTestIDPrefix="decision-end-"
-          />
-        ) : null}
-        {ask === "approve" ? null : (
-          <View>
-            <TextInput
-              mode="outlined"
-              dense
-              multiline
-              numberOfLines={4}
-              label={t("decision.note")}
-              accessibilityLabel={t("decision.note")}
-              testID="decision-note"
-              value={text}
-              onChangeText={setText}
-              error={tooLong}
-              disabled={busy}
-            />
-            <HelperText type={tooLong ? "error" : "info"} testID="decision-note-hint">
-              {t(tooLong ? "decision.noteTooLong" : "decision.noteHint")}
-            </HelperText>
-          </View>
-        )}
-        {gone ? (
-          <Text accessibilityRole="alert" variant="bodySmall" testID="decision-gone">
-            {[t(task?.hold ? "refusal.hold.onHold" : task?.phase === "review_ship" ? "refusal.decision.alreadyDecided" : "refusal.decision.notInReview"), decided].filter(Boolean).join(" ")}
-          </Text>
-        ) : null}
-        {failure && !gone ? (
-          <Text accessibilityRole="alert" variant="bodySmall" testID="decision-failure">
-            {t(failure)}
-          </Text>
-        ) : null}
-      </Dialog.Content>
+      <AppText>{t(words.hint)}</AppText>
+      {shown.map((p) => {
+        const name = prLabel(projectLabel(p.project, snapshot?.projects), p.repository, p.number);
+        const line = t("decision.head", { pr: name, commit: (p.head_full ?? "").slice(0, 12) });
+        const url = p.url;
+        const testID = `decision-head-${p.repository}-${p.number}`;
+        return (
+          <AppText key={p.key} role="caption" testID={url ? undefined : testID}>
+            {url ? (
+              <AppSpan testID={testID} link={{ onPress: () => void Linking.openURL(url) }}>
+                {line}
+              </AppSpan>
+            ) : (
+              line
+            )}
+          </AppText>
+        );
+      })}
+      {stale ? (
+        <View style={{ gap: spacing.xs, alignItems: "flex-start" }}>
+          <AppText role="caption" tone="danger" accessibilityRole="alert" testID="decision-stale">
+            {t("refusal.decision.headsChanged")}
+          </AppText>
+          <AppButton compact testID="decision-refresh" label={t("decision.refresh")} onPress={() => setShown(live)} />
+        </View>
+      ) : null}
+      {obstacle && !gone && !stale ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID="decision-why">
+          {t(obstacle)}
+        </AppText>
+      ) : null}
+      {ask === "reject" ? (
+        <ChoiceGroup<End>
+          label={t("decision.reject.end")}
+          value={end}
+          options={ENDS.map((e) => ({ value: e.value, label: t(e.label) }))}
+          onChange={setEnd}
+          testID="decision-end"
+          optionTestIDPrefix="decision-end-"
+        />
+      ) : null}
+      {ask === "approve" ? null : (
+        <AppTextField
+          dense
+          multiline
+          numberOfLines={4}
+          label={t("decision.note")}
+          testID="decision-note"
+          noteTestID="decision-note-hint"
+          value={text}
+          onChangeText={setText}
+          error={tooLong ? t("decision.noteTooLong") : undefined}
+          helper={t("decision.noteHint")}
+          disabled={busy}
+        />
+      )}
+      {gone ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID="decision-gone">
+          {[t(task?.hold ? "refusal.hold.onHold" : task?.phase === "review_ship" ? "refusal.decision.alreadyDecided" : "refusal.decision.notInReview"), decided].filter(Boolean).join(" ")}
+        </AppText>
+      ) : null}
+      {failure && !gone ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID="decision-failure">
+          {t(failure)}
+        </AppText>
+      ) : null}
     </AppDialog>
   );
 }

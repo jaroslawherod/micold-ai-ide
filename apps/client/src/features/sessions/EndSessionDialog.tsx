@@ -1,7 +1,8 @@
 // Ending a session asks first (#2061 US1 scenario 6): confirm stops it on its daemon, cancel keeps it.
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Dialog, Text } from "react-native-paper";
+import { AppButton } from "../../ui/AppButton";
 import { AppDialog } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
 import type { DaemonId, SessionId } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
@@ -49,24 +50,26 @@ export function EndSessionDialog({ visible, daemon, session, name, onDismiss, on
     );
   };
   return (
-    <AppDialog visible={visible} onDismiss={dismiss} busy={busy} testID="end-session-dialog">
-      <Dialog.Title>{t("session.end.title")}</Dialog.Title>
-      <Dialog.Content>
-        <Text variant="bodyMedium">{t("session.end.body", { name })}</Text>
-        {failure ? (
-          <Text accessibilityRole="alert" variant="bodySmall">
-            {t(failure)}
-          </Text>
-        ) : null}
-      </Dialog.Content>
-      <Dialog.Actions>
-        <Button onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
-          {t("common.cancel")}
-        </Button>
-        <Button onPress={confirm} disabled={busy} accessibilityLabel={t("session.end.action")}>
-          {t("session.end.action")}
-        </Button>
-      </Dialog.Actions>
-      </AppDialog>
+    <AppDialog
+      visible={visible}
+      size="small"
+      onDismiss={dismiss}
+      busy={busy}
+      title={t("session.end.title")}
+      testID="end-session-dialog"
+      actions={
+        <>
+          <AppButton label={t("common.cancel")} onPress={dismiss} disabled={busy} />
+          <AppButton label={t("session.end.action")} emphasis="destructive" onPress={confirm} disabled={busy} />
+        </>
+      }
+    >
+      <AppText>{t("session.end.body", { name })}</AppText>
+      {failure ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
+          {t(failure)}
+        </AppText>
+      ) : null}
+    </AppDialog>
   );
 }

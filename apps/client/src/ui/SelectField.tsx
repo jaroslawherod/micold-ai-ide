@@ -1,13 +1,16 @@
 // A dropdown field (2310 contracts/client-ui.md SelectField): a labelled field showing the selected
-// option, which opens a Paper Menu of the options, and the selected option's `hint` beneath it. The
+// option, which opens an AppMenu of the options, and the selected option's `hint` beneath it. The
 // open menu registers in the overlay stack, so Escape closes it alone and a dialog under it stays open;
 // closing returns the keyboard to the field.
 import React from "react";
 import { Pressable, View } from "react-native";
-import { Menu, Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
+import { AppIcon } from "./AppIcon";
+import { AppMenu } from "./AppMenu";
+import { AppText } from "./AppText";
 import { useMenuOverlay } from "./useMenuOverlay";
 import { useFocusRing } from "../platform/focusRing";
-import { spacing } from "../theme/tokens.generated";
+import { shape, spacing } from "../theme/tokens.generated";
 
 export interface SelectOption<T extends string> {
   value: T;
@@ -53,7 +56,7 @@ export function SelectField<T extends string>({ value, options, onChange, disabl
           gap: spacing.sm,
           paddingHorizontal: spacing.md,
           borderWidth: 1,
-          borderRadius: 4,
+          borderRadius: shape.small,
           borderColor: theme.colors.outline,
           opacity: disabled ? 0.5 : 1,
         },
@@ -61,42 +64,41 @@ export function SelectField<T extends string>({ value, options, onChange, disabl
       ]}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+        <AppText role="caption" tone="muted">
           {label}
-        </Text>
-        <Text variant="bodyLarge" numberOfLines={1}>
-          {selected?.label}
-        </Text>
+        </AppText>
+        <AppText numberOfLines={1}>{selected?.label}</AppText>
       </View>
-      <Text style={{ color: theme.colors.onSurfaceVariant }}>{open ? "▴" : "▾"}</Text>
+      <AppIcon name={open ? "chevron-up" : "chevron-down"} size={20} color={theme.colors.onSurfaceVariant} />
     </Pressable>
   );
   return (
     <View>
       {/* Mounted only while open, as ChoiceChip's: Paper's Menu shows and hides on animation frames. */}
       {open ? (
-        <Menu visible onDismiss={() => setOpen(false)} anchor={anchor} anchorPosition="bottom" style={{ alignSelf: "stretch" }}>
-          {options.map((o) => (
-            <Menu.Item
-              key={o.value}
-              testID={testID ? `${testID}-${o.value}` : undefined}
-              title={o.label}
-              trailingIcon={o.value === value ? "check" : undefined}
-              onPress={() => {
-                setOpen(false);
-                onChange(o.value);
-              }}
-              accessibilityState={{ selected: o.value === value }}
-            />
-          ))}
-        </Menu>
+        <AppMenu
+          onDismiss={() => setOpen(false)}
+          anchor={anchor}
+          items={options.map((o) => ({
+            key: o.value,
+            testID: testID ? `${testID}-${o.value}` : undefined,
+            label: o.label,
+            selected: o.value === value,
+            onPress: () => {
+              setOpen(false);
+              onChange(o.value);
+            },
+          }))}
+        />
       ) : (
         anchor
       )}
       {selected?.hint ? (
-        <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, marginTop: spacing.xs }}>
-          {selected.hint}
-        </Text>
+        <View style={{ marginTop: spacing.xs }}>
+          <AppText role="caption" tone="muted">
+            {selected.hint}
+          </AppText>
+        </View>
       ) : null}
     </View>
   );
