@@ -1568,6 +1568,7 @@ mod changes {
                 (Some("m"), None)
             );
             rig.selects(&[]);
+            rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap();
             assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
             let gone = store.begin_revert(&back("r3", "m")).unwrap();
             assert_eq!(gone, Begun::Barred(Barred::Unregistered));

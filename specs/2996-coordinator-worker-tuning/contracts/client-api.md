@@ -10,8 +10,13 @@ Generated types (`docs/development/api-types.md`); additive.
   While a confirmation is being stored, a second one waits for it and is told what came of it: `already_answered` with who was first, or its own turn when nothing was written. A decline meanwhile gets `settling` at once,
   and so does every answer while the write is unclear; none of them is taken. An `outdated` proposal has its `why` in the place of the note, and the question's status `dismissed`.
 - `answer_question` on a proposal: refused with `use_the_proposal`.
-- `worker_settings {project}`: values, sources, marks, limits, changes (paged). Every role.
-- `revert_worker_change {change}`: owner or operator. Also for a change that removed a value. Outcomes: `reverted`, `not_in_force`, `not_written`, `settling`.
-- The feed carries every change of these, so other windows follow without a reload.
+- `worker_settings {project, before?}`: every role. Answered `worker_settings {settings: {project, settings[], proposals[], changes[], more_changes}}`; an unknown project is `not_found`.
+  - `settings[]`, one of each setting: `{setting, value, source, mark?, allowed?, ...}` as `list_worker_settings` has them. `proposals[]`: the open ones and those that are being stored, as `proposal?` above.
+  - `changes[]`, the newest first, 50 per page: `{id, setting, old_value?, old_above_limit?, new_value?, new_above_limit?, coordinator?, reverts?, by, reason, at, in_force}`. `before` is the id of the last change of the page before;
+    `more_changes` says that there are older ones. `in_force` is true where `revert_worker_change` would find the change in force. It is false while the cluster cannot be read.
+- `revert_worker_change {change}`: owner or operator. Also for a change that removed a value. Answered `worker_change_reverted {outcome}`: `reverted`, `not_in_force`, `not_written {why}`, `settling` (a write of this setting is under way or unclear). An unknown change is `not_found`.
+  The value is put back with its `aboveLimit` mark and held to the limits of now: over them it is cut, as any other value, and not refused. The revert is a change with `reverts`, no `coordinator` and the reason `Takes back the change from X to Y.` Its coordinators get no message;
+  a proposal that no longer holds after it does (`outdated`).
+- The feed carries `worker_settings: [{project, revision}]`, the entity `worker_settings` keyed by the project: `revision` is another one after a change, a revert, and once the runtime saw another value, limit or template in the cluster (it looks every 30 seconds). A window that shows the settings asks for them again then, so it follows without a reload.
 
 Each request is classified in `micold-core/src/platform/client_api/classify.rs` and `permission.rs`: both writes need the operator role; `worker_settings` is a read.

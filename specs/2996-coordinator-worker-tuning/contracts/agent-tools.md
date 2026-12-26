@@ -7,7 +7,7 @@ A worker or a plain session that calls one is refused as with the other coordina
 | `get_worker_diagnostics` | `unit` | `status` (#2995), `last_failure?` `{reason, exit_code?, cause?, at}`, `restarts`, `memory` `{now, peak, peak_at, limit, at}`, `cpu` `{use, limit, at}`, `disk_free`, `startup_script?`, `settings[]` `{setting, value, source, waiting_value?, mark?, allowed?}`, `waiting_for_room?`, `resume_held?` (with `because`). A value never measured is `"unknown"`. A unit of another coordinator: `not_found` |
 | `propose_worker_setting` | `project`, `setting`, `value` or `remove: true`, `reason` (1 to 2,000), `evidence?` (record ids), `user_asked?` | `{proposal, state: "open", above_limit?, replaced?, already_open?}` or a refusal |
 | `withdraw_worker_proposal` | `proposal` | `{state}`; only its own, else `not_found`; `question_closed` when it is not open |
-| `list_worker_settings` | `project` | values in force with source and mark, limits, open proposals, evidence records, changes (newest first, 50 per page) |
+| `list_worker_settings` | `project`, `before?` | values in force with source and mark, limits, open proposals, evidence records, changes (newest first, 50 per page) |
 
 `source`: `template`, `default`, `chosen_at_start`, `project`, `cluster`. `mark`: `cut_to_limit`, `above_limit`, `not_in_effect` (with `because`). `mark` is about the project's value now, which is `waiting_value` when there is one. `chosen_at_start` is what the start named or the worker default of its coordinator (#2811) or of Settings (#2992). `source` is absent when it is not known: of a size that the pod was made with and that neither the template now nor a confirmed change has, or that both have, unless the project never had a value, then `template`. A size that is `"unknown"` has `allowed` only.
 
@@ -23,6 +23,10 @@ the refusal says so. Evidence speaks for a raise as FR-013 has it, also after a 
 `proposals[]` of `list_worker_settings`: `{proposal, setting, old_value, new_value, above_limit, reason, own, created_at}`, the open ones.
 
 `create_session` and `create_worktree` for a worker: when the project has a value for the model or effort and the call asks for another, the refusal `project_value` names it and `propose_worker_setting`; no unit is made (FR-020).
+`model: "default"` is another one too. A start that names none, `start_task` too, gets the project's value, and its diagnostics say `project` for it. A terminal session (`structured: false`) takes none and is not refused. `create_session` for a worker that runs is refused alike, and without a model or effort it changes none.
+While the values cannot be read from the cluster nothing starts: the refusal is `no_capacity`, and a queued task stays in its queue.
+
+`changes[]` of `list_worker_settings` are the rows of `worker_settings` in [client-api.md](client-api.md), with `before` and `more_changes`. The efforts that can be proposed are those that a start takes.
 A call that names none gets the project value, before the worker default of the coordinator (#2811) and that of Settings (#2992), which count only without a project value. A session that takes no model or effort (#2811 FR-004a) skips both and is not refused.
 
 ## Messages to the coordinator (stored, once)

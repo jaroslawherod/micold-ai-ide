@@ -551,7 +551,10 @@ mod tests {
 
     fn named(model: Option<&str>, effort: Option<&str>) -> NamedPicks {
         let picks = |name: &str| SessionPicks::stored(Some(name.into()), Some(name.into()));
-        let of = |name: &str| (name != "default").then(|| picks(name)).unwrap_or_default();
+        let of = |name: &str| match name {
+            "default" => Default::default(),
+            name => picks(name),
+        };
         NamedPicks {
             model: model.map(|name| of(name).model),
             effort: effort.map(|name| of(name).effort),

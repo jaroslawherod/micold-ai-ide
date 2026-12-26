@@ -290,3 +290,31 @@ red was only a `todo!`, the code was broken on purpose, the test seen to fail an
   revert in `worker_tuning_write` (`not_yet`), the faults among them
 - red after the code was there: `a_change_in_force_is_reverted_to_the_value_before_it`: the model stayed `opus`, since a revert of one setting within the
   second of a change of another one was listed below it; the time of a change now rises within its project, not within its setting
+- green on SQLite: `worker_`, `coordinator`, `queue`, `default_models`, `store_migrations` (386); `worker_pod_store` also on PostgreSQL 16
+
+### Cycle 29: the client keeps the mark (T056), the order and the pages of the store
+
+- red: `@micold/protocol` `queue.test`: `1 failed; 6 passed`: the entity `worker_settings` had no counterpart (`TypeError`); green: 476
+- `changes_are_paged_and_a_revert_needs_the_one_it_takes_back` (both databases) was written after its code. The red of its order is that of cycle 28
+- the end-to-end case `a_change_is_taken_back_and_a_confirmed_model_binds` (T057) was written after the code; what it goes through was broken below
+
+### Cycle 30: what `not_yet` cannot show, and T055
+
+The red of the tests of cycle 28 was the refusal `not_yet` or a start that was taken, and the code of T055 was there since M2. So the code was broken on purpose, the
+test seen to fail and the code restored:
+
+| Broken | Test, and what it saw |
+|---|---|
+| no audit entry of a revert | `a_change_in_force_is_reverted_to_the_value_before_it`, `a_revert_changes_nothing_that_it_cannot_put_back`, `a_revert_with_an_unknown_end_is_settled` (also when a pass settles it): 0, not 1 |
+| no look whether the change is in force | the first two, and `a_change_is_reverted_once`: `reverted`, not `not_in_force` |
+| no end of a proposal that no longer holds | `an_open_proposal_that_no_longer_holds_is_outdated`: `open` |
+| the word for the feed leaves the cluster out | `another_window_hears_that_the_settings_changed`: nothing in 20 seconds. The first form of the test did not see it and was made stricter |
+| the values of a project count as none when they are not read | `no_worker_starts_while_the_projects_values_cannot_be_read`: it starts |
+| a terminal session needs them | the same: `no_capacity` |
+| `create_session` is not held to them | `a_new_prompt_does_not_change_the_model_past_the_project`: not `project_value` |
+| `start_task` leaves them out | `a_confirmed_model_binds_the_starts_of_the_project`: `haiku`, `low` |
+| the diagnostics leave the source out | the same: `chosen_at_start` |
+| the pod's processor is the template's (T055) | `a_confirmed_cpu_value_reaches_the_next_pod`: `100m` |
+
+Not seen red: the refusal of a revert while the values of a removed project are not deleted (`OF_REMOVED` in `try_revert`). The changes go with the project, so only a removal
+within the revert reaches it.

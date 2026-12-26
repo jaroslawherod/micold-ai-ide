@@ -170,6 +170,9 @@ async fn no_worker_starts_while_the_projects_values_cannot_be_read() {
     assert_eq!(stand.workers().await.len(), 0);
     let row = stand.task(&office, &task).await;
     assert_eq!(row["phase"], "todo", "{row}");
+    // A terminal session asks nothing of the values.
+    let terminal = json!({"structured": false});
+    stand.starts(&office, "feat/two", terminal).await.unwrap();
     stand.listener.settings.set_down(false);
     stand.call(&office, "start_task", start).await.unwrap();
 }

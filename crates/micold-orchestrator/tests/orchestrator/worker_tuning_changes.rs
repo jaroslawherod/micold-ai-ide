@@ -100,7 +100,8 @@ async fn a_value_that_was_changed_in_the_cluster_says_so() {
         .confirmed(&office, &mut ws, named("model", "opus"))
         .await;
     let written = stand.values().unwrap();
-    let edits: [(&str, fn(&mut WorkerSettingsSpec)); 3] = [
+    type Edit = (&'static str, fn(&mut WorkerSettingsSpec));
+    let edits: [Edit; 3] = [
         ("another value", |spec| {
             spec.model.as_mut().unwrap().value = "haiku".into();
         }),
@@ -172,14 +173,19 @@ async fn another_window_hears_that_the_settings_changed() {
     let (mut ws, mut other) = (stand.api.client().await, stand.api.client().await);
     let subscribed = other.ask(json!({"id": 1, "type": "subscribe"})).await;
     assert_eq!(subscribed["type"], "subscribed", "{subscribed}");
-    async fn hears(other: &mut Ws, what: &str) -> Value {
-        within(what, async {
+    // The next word for the project after `count` changes.
+    async fn hears(other: &mut Ws, count: u32) -> Value {
+        let begins = format!("{count}.");
+        within("the window hears it", async {
             loop {
                 for change in other.changes().await {
                     let entity = &change["entity"];
                     if entity["type"] == "worker_settings" && change["kind"] == "upsert" {
                         assert_eq!(entity["value"]["project"], A, "{change}");
-                        return entity["value"]["revision"].clone();
+                        let revision = &entity["value"]["revision"];
+                        if revision.as_str().unwrap().starts_with(&begins) {
+                            return revision.clone();
+                        }
                     }
                 }
             }
@@ -189,21 +195,23 @@ async fn another_window_hears_that_the_settings_changed() {
     stand
         .confirmed(&office, &mut ws, named("model", "opus"))
         .await;
-    let first = hears(&mut other, "the change").await;
+    hears(&mut other, 1).await;
     let change = listed_changes(&mut ws).await[0]["id"].clone();
     let done = revert(&mut ws, change.as_str().unwrap()).await;
     assert_eq!(done["outcome"], json!({"outcome": "reverted"}), "{done}");
-    let second = hears(&mut other, "the revert").await;
-    assert_ne!(first, second);
+    hears(&mut other, 2).await;
+
+    // A window that comes later has all of it, and hears only of the edit.
+    settings(&mut ws, None).await;
+    tokio::time::sleep(LOOK * 10).await;
+    let mut late = stand.api.client().await;
+    let subscribed = late.ask(json!({"id": 1, "type": "subscribe"})).await;
+    let known = subscribed["snapshot"]["worker_settings"][0]["revision"].clone();
+    assert!(known.as_str().unwrap().starts_with("2."), "{subscribed}");
     let mut edited = stand.values().unwrap();
     edited.memory = serde_json::from_value(json!({"value": "7Gi"})).unwrap();
     stand.listener.settings.put(&object(), edited);
-    within("the edit", async {
-        while settings(&mut ws, None).await["settings"][0]["value"] != "7Gi"
-            || hears(&mut other, "the edit").await == second
-        {}
-    })
-    .await;
+    assert_ne!(hears(&mut late, 2).await, known, "a pass sees the edit");
 }
 
 /// FR-016: what a proposal was made for no longer holds, because of a revert, a new limit, another

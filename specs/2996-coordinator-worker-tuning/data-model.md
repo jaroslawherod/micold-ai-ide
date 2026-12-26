@@ -73,7 +73,7 @@ open ──▶ declined | withdrawn | outdated | replaced      (all final; so is
 
 ### `worker_changes`
 
-`id`, `project`, `setting`, `old_value?`, `old_above_limit?`, `new_value?`, `new_above_limit?`, `proposal?`, `reverts?`, `coordinator?`, `by_user`, `reason`, `at`. `old_value` and `new_value` are empty for "no value".
+`id`, `project`, `setting`, `old_value?`, `old_above_limit?`, `new_value?`, `new_above_limit?`, `proposal?`, `reverts?`, `coordinator?`, `by_user`, `reason`, `at`. `old_value` and `new_value` are empty for "no value". `at` rises within a project, so that it orders its changes. A revert has no `proposal` and no `coordinator`, and the reason `Takes back the change from X to Y.`
 Never read to decide a value in force (FR-026). A change can be reverted when `spec.changes` still names it for its setting and the resource has what it wrote. This holds for a removal too: its revert puts `old_value` back,
 and the revert of a first value removes it. Else the answer is `not_in_force`.
 
@@ -85,7 +85,7 @@ The write that is under way (R8), of a confirmation or a revert: `project`, `set
 
 ### Columns
 
-- `worker_pods`: `resize` (`none`, `holding`, `suspending`, `starting`, `waiting_for_room`), `resize_memory?`, `resize_cpu?`, `failure` (last failure, JSON), `memory_peak?`, `memory_peak_at?`, `measurements?` (the last measured values with their time, JSON, so that a gone or unreachable worker still shows them, FR-003). Delivery 2, migration `0041`: `script_result?`, `not_in_effect?` (this worker's last report, JSON, for its diagnostics).
+- `worker_pods`: `model_of_project`, `effort_of_project` (0 or 1: the pick of the start was the project's value; the diagnostics say so while the session still has it), `resize` (`none`, `holding`, `suspending`, `starting`, `waiting_for_room`), `resize_memory?`, `resize_cpu?`, `failure` (last failure, JSON), `memory_peak?`, `memory_peak_at?`, `measurements?` (the last measured values with their time, JSON, so that a gone or unreachable worker still shows them, FR-003). Delivery 2, migration `0041`: `script_result?`, `not_in_effect?` (this worker's last report, JSON, for its diagnostics).
 - Delivery 2, migration `0041`, two tables that outlive `worker_pods`, whose row goes when a unit is released; their rows go with the project:
   - `worker_script_told`: `project`, `coordinator`, `script_hash`, `told_at`; primary key `(tenant_id, project, coordinator, script_hash)`. A row means this failure was told (FR-021). A change of the script (confirmation, revert, or one seen in the cluster) deletes the rows with the new script's hash, so an earlier script taken again is told again.
   - `worker_setting_reports`: `project`, `setting`, `unit`, `reported_at`, `script_result?`, `because?`; primary key `(tenant_id, project, setting)`: the newest report of the project's workers, which the project's worker settings show. Only a report from a pod built with the value in force writes or deletes a row (its `micold.dev/worker-settings-source`, R3, is that of the values in force: the script or setting it reports on is the current one); a report from an older pod changes only that worker's `worker_pods` columns. A newer such report that no longer lists the setting, or a change of that setting, deletes the row.
