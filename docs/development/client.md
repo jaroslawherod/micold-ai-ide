@@ -124,5 +124,6 @@ then on their choice stands. Markdown text is `AppText`, its emphasis, code and 
 row of the Model, Mode and Effort chips (`ChoiceChip`, an `AppChip` over an `AppMenu`), Attach as the same
 `AppChip`, the slash-command and large-editor icon buttons, the key hint and Send. The command list, the
 disconnected message and the refusals are below the box. The hint keeps its room while the field is unfocused, so a
-blur moves nothing; with no room left on the line it goes under the chips.
+blur moves nothing; with no room left on the line it goes under the chips. On a phone the row is one line that scrolls sideways, without
+the hint.
 `e2e/geometry.spec.ts` pins the row.

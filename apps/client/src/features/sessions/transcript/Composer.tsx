@@ -5,10 +5,11 @@
 // Pictures are picked or dropped (#2061 T060), checked against the daemon's limits, and sent with it.
 // One box (#2381 M5.4, R-COMP-1): the field above one row of controls: the Model, Mode and Effort chips and
 // Attach as the same chip, quiet buttons for slash commands and the large editor, and Send, the one primary.
-// The hint naming the keys shows only while the field is focused (2174 FR-028).
+// The hint naming the keys shows only while the field is focused (2174 FR-028). On a phone the row is one
+// line that scrolls sideways, without the hint, so the box leaves the desk's waiting item its room.
 // Up and Down step through the messages sent to the session (2376, useInputHistory).
 import React, { useEffect, useRef, useState } from "react";
-import { useWindowDimensions, View, type TextInputKeyPressEvent } from "react-native";
+import { ScrollView, useWindowDimensions, View, type TextInputKeyPressEvent } from "react-native";
 import { useTheme } from "react-native-paper";
 import type { ContentEntry, DaemonId, PermissionMode, ReportedModel, SessionId } from "@micold/protocol";
 import { isWide } from "../../../theme/layout";
@@ -240,9 +241,21 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const slash = () => {
     if (!idle && text === "") edit("/");
   };
+  // The row of choices and actions.
+  const controls = (
+    <>
+      <ModelChip daemon={daemon} sessionId={sessionId} model={model} models={models} resolved={resolvedModel} provider={provider} enabled={enabled} />
+      <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} />
+      <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} />
+      <AppChip testID="composer-attach" label={t("composer.attach")} accessibilityLabel={t("attach.action")} onPress={choosePicture} disabled={idle} />
+      {/* A phone takes the full target (R-DENS-1). */}
+      <IconAction compact={wide} testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
+      <IconAction compact={wide} testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle} />
+    </>
+  );
   return (
     <View testID="composer" ref={dropZone} style={{ gap: spacing.xs }}>
-      <View testID="composer-bar" style={{ borderRadius: shape.large, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow, padding: spacing.sm, gap: spacing.xs }}>
+      <View testID="composer-bar" style={{ borderRadius: shape.large, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow, padding: wide ? spacing.sm : spacing.xs, gap: wide ? spacing.xs : 0 }}>
         <AppTextField
           bare
           multiline
@@ -270,24 +283,25 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
           </View>
         ) : null}
         <View testID="composer-actions" style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
-          <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", minHeight: BUTTON_HEIGHT, gap: spacing.xs }}>
-            <ModelChip daemon={daemon} sessionId={sessionId} model={model} models={models} resolved={resolvedModel} provider={provider} enabled={enabled} />
-            <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} />
-            <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} />
-            <AppChip testID="composer-attach" label={t("composer.attach")} accessibilityLabel={t("attach.action")} onPress={choosePicture} disabled={idle} />
-            {/* A phone takes the full target (R-DENS-1). */}
-            <IconAction compact={wide} testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
-            <IconAction compact={wide} testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle} />
-            {/* The hint keeps its room while unfocused, so a blur (a click on a chip) moves nothing; with no
-                room left on the line it goes under the chips. */}
-            {sendsOnEnter ? (
-              <View aria-hidden={!focused} style={{ flexGrow: 1, flexShrink: 1, alignItems: "flex-end", opacity: focused ? 1 : 0 }}>
-                <AppText testID={focused ? "composer-hint" : undefined} role="caption" tone="muted">
-                  {t("composer.hint", { key: isMac() ? "Option" : "Alt" })}
-                </AppText>
-              </View>
-            ) : null}
-          </View>
+          {wide ? (
+            <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", minHeight: BUTTON_HEIGHT, gap: spacing.xs }}>
+              {controls}
+              {/* The hint keeps its room while unfocused, so a blur (a click on a chip) moves nothing; with no
+                  room left on the line it goes under the chips. */}
+              {sendsOnEnter ? (
+                <View aria-hidden={!focused} style={{ flexGrow: 1, flexShrink: 1, alignItems: "flex-end", opacity: focused ? 1 : 0 }}>
+                  <AppText testID={focused ? "composer-hint" : undefined} role="caption" tone="muted">
+                    {t("composer.hint", { key: isMac() ? "Option" : "Alt" })}
+                  </AppText>
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            // A phone has one line that scrolls sideways, so the box stays low.
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ alignItems: "center", gap: spacing.xs }}>
+              {controls}
+            </ScrollView>
+          )}
           <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
         </View>
       </View>
