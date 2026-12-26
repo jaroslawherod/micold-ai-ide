@@ -228,14 +228,15 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 | `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`, `onAccent` for text on an accent fill) | R-TYPE-1..4 |
 | `AppSpan` | a run inside an `AppText`: `bold`, `italic`, `strike`, `code` or a `link`; keeps the size and colour around it | R-TYPE-3 |
 | `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
-| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper`; `placeholder` (in place of the floating label), a `trailing` icon button and `dense` for the sidebar filter | R-INPUT-1 |
+| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper`; `placeholder` (in place of the floating label), a `trailing` icon button and `dense` for the sidebar filter; `bare` (no outline, fill or label) inside a surface that draws the edge, such as the composer | R-INPUT-1 |
 | `AppCard` | flat surface; `padding` `none`/`sm`/`md`/`lg`, `gap`; `status` `error`/`warning` colours the edge of a failed or waiting item; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
+| `AppChip` | a choice, an action or (with `onClose`) a removable item; `expanded` for a chip that opens something; 30 px, 40 px on a phone | R-CHIP-1, R-DENS-1 |
 | `AppPill` | a state in one word, with an optional icon; `tone` `neutral`/`success`/`warning`/`error` | R-SHAPE-1, R-COLOR-2/4 |
 | `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
 | `StateMark` | a glyph and a word in a state tone (`success`, `attention`, `error`, `muted`); pulses only on request and never with reduced motion | R-COLOR-3, R-MOTION-3 |
 | `EmptyState` | what is so, one line on what it means, at most one action | R-STATE-1 |
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
-| `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`, `size` `small`/`large`; `AppDialogScroll` is its scrolling part; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+| `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`, `size` `small`/`large`/`wide` (900 px, for long text); `AppDialogScroll` is its scrolling part; Escape and scrim close it unless `busy` | R-DIALOG-1 |
 | `OverflowMenu`, `SelectField` | the two menus: actions behind a button, and a labelled dropdown field; both draw `AppMenu` | R-MENU-1 |
 
 Usage rules not enforced by code: one `primary` button per view or dialog; `destructive` only in a dialog action

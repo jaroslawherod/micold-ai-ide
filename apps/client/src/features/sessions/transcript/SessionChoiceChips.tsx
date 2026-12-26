@@ -5,11 +5,11 @@ import { formatModelId } from "./modelName";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, effortLabel, modelLabel } from "./sessionChoices";
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Text } from "react-native-paper";
 import { modelValues, type DaemonId, type PermissionMode, type ReportedModel, type SessionId } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
+import { AppText } from "../../../ui/AppText";
 import { ChoiceChip } from "./ChoiceChip";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { BypassConfirmDialog } from "../BypassConfirmDialog";
@@ -41,8 +41,8 @@ export function ChipFailure({ title, failure }: { title: MessageId; failure: Mes
   if (!failure) return null;
   return (
     <View accessible accessibilityRole="alert">
-      <Text variant="bodySmall">{t(title)}</Text>
-      <Text variant="bodySmall">{t(failure)}</Text>
+      <AppText role="caption" tone="danger">{t(title)}</AppText>
+      <AppText role="caption" tone="danger">{t(failure)}</AppText>
     </View>
   );
 }

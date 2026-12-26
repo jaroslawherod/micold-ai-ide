@@ -93,15 +93,15 @@ production export.
 Every screen follows the [UI design rules](ui-design-rules.md) (layout L1 Focus, theme A): spacing, type roles,
 radii, colour roles and per-component rules. Read them before changing anything visual.
 
-The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
+The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppChip`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
 `apps/client/src/ui/` and is imported from `src/ui`; see [Primitives kit](ui-design-rules.md#primitives-kit).
 
 ### Dialogs and menus
 
 A dialog is an `AppDialog` with `title` and `actions` props and its content as direct children; a part that may be
 taller than the window goes in an `AppDialogScroll`. `ConfirmDialog` asks for a confirmation (`destructive` when it
-removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a value), never Paper's `Menu`. The
-composer's large editor is the one dialog still built on Paper's `Dialog` (`tests/lint/kitOnly.test.ts`).
+removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a value), never Paper's `Menu`;
+`tests/lint/kitOnly.test.ts` keeps Paper's `Dialog`, `Menu` and `Searchbar` inside the kit.
 
 ### Shell chrome
 
@@ -117,6 +117,16 @@ refused, span the pane above it. The start and the end of a transcript stay in t
 closed. A `ToolCard` derives its fold from the call's status (a failed one is open) until the reader presses it; from
 then on their choice stands. Markdown text is `AppText`, its emphasis, code and links `AppSpan` inside it.
 `e2e/geometry.spec.ts` pins the column, `e2e/transcript-state.spec.ts` the open failed card and the banner.
+
+### Composer
+
+`features/sessions/transcript/Composer.tsx` is one `shape.large` box (R-COMP-1): a `bare` `AppTextField` above one
+row of the Model, Mode and Effort chips (`ChoiceChip`, an `AppChip` over an `AppMenu`), Attach as the same
+`AppChip`, the slash-command and large-editor icon buttons, the key hint and Send. The command list, the
+disconnected message and the refusals are below the box. The hint keeps its room while the field is unfocused, so a
+blur moves nothing; with no room left on the line it goes under the chips. On a phone, and on the desk under a waiting item (`tight`),
+the row is one line that scrolls sideways, without the hint.
+`e2e/geometry.spec.ts` pins the row.
 
 ### Changes view
 

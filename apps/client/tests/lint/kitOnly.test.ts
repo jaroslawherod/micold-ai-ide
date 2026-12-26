@@ -23,11 +23,7 @@ describe("Paper outside the kit", () => {
   it("finds an import that is there", () => {
     expect(importers("useTheme").length).toBeGreaterThan(0);
   });
-  // The composer's large editor belongs to the composer area, which moves it.
-  it("has no Dialog but the large editor's", () => {
-    expect(importers("Dialog")).toEqual([path.join("features", "sessions", "transcript", "LargeEditor.tsx")]);
-  });
-  it.each(["Menu", "Searchbar"])("has no %s", (name) => {
+  it.each(["Dialog", "Menu", "Searchbar"])("has no %s", (name) => {
     expect(importers(name)).toEqual([]);
   });
 });

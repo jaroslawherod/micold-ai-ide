@@ -6,7 +6,7 @@ import { PaperProvider } from "react-native-paper";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
-import { AppBanner, AppButton, AppCard, AppDialog, AppListRow, AppPill, AppSpan, AppText, AppTextField } from "../../src/ui";
+import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppPill, AppSpan, AppText, AppTextField } from "../../src/ui";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
 
@@ -213,6 +213,36 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     });
   });
 
+  describe("AppTextField inside another surface", () => {
+    it("bare draws no outline and no label, and keeps the label as its accessible name", async () => {
+      await show(<AppTextField bare label="Prompt" placeholder="Write a prompt." value="" onChangeText={jest.fn()} testID="f" />, scheme);
+      expect(screen.queryByText("Prompt")).toBeNull();
+      expect(screen.queryByTestId("text-input-outline")).toBeNull();
+      const input = screen.getByLabelText("Prompt");
+      expect(input.props.placeholder).toBe("Write a prompt.");
+      expect(flat(input)).toMatchObject({ fontSize: typeScale.bodyMedium.size, paddingHorizontal: 0 });
+    });
+
+    it("passes focus, the caret and the number of lines through", async () => {
+      const on = { onFocus: jest.fn(), onBlur: jest.fn(), onSelectionChange: jest.fn() };
+      await show(<AppTextField bare multiline numberOfLines={3} selection={{ start: 1, end: 2 }} label="Prompt" value="abc" onChangeText={jest.fn()} {...on} />, scheme);
+      const input = screen.getByLabelText("Prompt");
+      expect(input.props).toMatchObject({ numberOfLines: 3, selection: { start: 1, end: 2 } });
+      const caret = { nativeEvent: { selection: { start: 0, end: 0 } } };
+      await act(async () => fireEvent(input, "focus"));
+      await act(async () => fireEvent(input, "selectionChange", caret));
+      await act(async () => fireEvent(input, "blur"));
+      expect(on.onFocus).toHaveBeenCalledTimes(1);
+      expect(on.onSelectionChange).toHaveBeenCalledWith(caret);
+      expect(on.onBlur).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the caret alone when no selection is given", async () => {
+      await show(<AppTextField label="Prompt" value="abc" onChangeText={jest.fn()} />, scheme);
+      expect("selection" in screen.getByLabelText("Prompt").props).toBe(false);
+    });
+  });
+
   describe("AppCard", () => {
     it("is flat: surfaceContainerLow, a 1 px outlineVariant border, shape.medium, spacing.md, no shadow", async () => {
       await show(<AppCard testID="card"><AppText>in</AppText></AppCard>, scheme);
@@ -304,6 +334,11 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(styleOf(screen.getByText("Title"), "padding")).toBe(spacing.lg);
       expect(flat(screen.getByText("Title")).fontSize).toBe(typeScale.titleLarge.size);
     });
+
+    it("is at most 900 px wide when wide", async () => {
+      await show(<AppDialog visible size="wide" onDismiss={jest.fn()} testID="d" title="Wide"><AppText>b</AppText></AppDialog>, scheme);
+      expect(JSON.stringify(screen.toJSON())).toContain('"maxWidth":900');
+    });
   });
 
   it("gallery: every variant renders together", async () => {
@@ -313,6 +348,8 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
         {(["title", "heading", "body", "bodyStrong", "label", "caption", "code", "bodyLarge", "labelMedium"] as const).map((r) => <AppText key={r} role={r}>{`role ${r}`}</AppText>)}
         {(["neutral", "success", "warning", "error"] as const).map((t) => <AppPill key={t} tone={t} label={`pill ${t}`} />)}
         <AppText>plain <AppSpan bold>bold</AppSpan></AppText>
+        <AppChip label="chip" onPress={jest.fn()} />
+        <AppChip label="item" onClose={jest.fn()} closeLabel="Remove item" />
         <AppTextField label="Plain" value="v" onChangeText={jest.fn()} />
         <AppTextField label="Wrong" value="" onChangeText={jest.fn()} error="Needed" />
         <AppCard><AppListRow title="One" subtitle="two" /><AppListRow title="Child" level={1} selected /></AppCard>

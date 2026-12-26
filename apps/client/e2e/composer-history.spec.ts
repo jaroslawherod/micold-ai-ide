@@ -151,7 +151,7 @@ test.describe("US2: the draft is kept", () => {
       ["ArrowUp", "b"],
       ["ArrowDown", "dr"],
     ]);
-    await expect(page.getByTestId("composer-picture")).toHaveText("a.png");
+    await expect(page.getByTestId("composer-picture")).toContainText("a.png");
     await presses(box, [["ArrowUp", "b"]]);
     await box.press("Enter");
     await expect(box).toHaveValue("");
