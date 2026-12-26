@@ -978,12 +978,14 @@ the page you came from, or to the coordinator desk when you opened Settings from
 for example `/settings?section=tokens`), so you can bookmark a section; opening it scrolls to that
 section.
 
-The page is one scrolling column of cards. Each of its sections (Account, Appearance, Projects,
-Coordinators, Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
-of its own with a title and an outline, so you see where one ends and the next starts. A screen
-reader lists every card as a named region, and Tab moves through them in the order you see them.
-The section index stays in place while the cards scroll: on a wide window it is a column beside
-them, below 600 px a row of chips under the title. Picking a section scrolls to its card, and the
+The page is one scrolling grid of cards across the window. Account and Appearance share a row, the other
+sections take a row each, and the groups of Daemons and Tokens stand in columns; below 600 px
+everything is one column. Each of its sections (Account, Appearance, Projects,
+Coordinators, Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a block
+under its own divider and title, so you see where one ends and the next starts. A screen
+reader lists every card and group as a named region, and Tab moves through them in the order you see them.
+The section index is a row of tabs under the title; it stays in place while the cards scroll and
+scrolls sideways when the window is narrow. Picking a section scrolls to its card, and the
 index marks the section you are looking at.
 
 ### Projects
