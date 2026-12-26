@@ -12,6 +12,20 @@ Files that no task names:
 | `apps/client/src/features/sessions/PickerRow.tsx` | It imports what was moved. |
 | `apps/client/tests/features/sessions/NewSessionPicker.test.tsx` | The import of what was moved. |
 | `apps/client/src/features/sessions/transcript/SplitSendButton.tsx` | T006: no margin of its own, so that the row is as high as its chips. |
+| `apps/client/tests/features/sessions/sessionHeader.test.tsx` | T007's `SessionContent.tsx`: the session header in very little height (review round 1, UI-F1). |
+
+Named by a task and not touched:
+
+| Path | Reason |
+|---|---|
+| `apps/client/src/features/platform/shell/useShellDrawer.tsx` | T010: `railFoot` and `waits` are fields of `ShellDrawer`, which `AppShell.tsx` declares, and only the desk's `CoordinatorList.tsx` sets them; All sessions, which this hook serves, has neither. |
+| `apps/client/tests/features/coordination/coordinatorFlows.test.tsx` | T004: it opens the dialogs and never uses the pickers, so the new chip anchor changes nothing in it. The pickers' names, picks and disabled state are in `coordinatorChoices.test.tsx`. |
+| `apps/client/tests/features/sessions/transcript/commandPalette.test.tsx` | T003: it types "/" and works on the list by its test ids, which stayed. Opening from "+" and the place above the box are in `composerLayout.test.tsx`, the row in view in E12 and E14. |
+| `apps/client/tests/features/sessions/transcript/largeEditor.test.tsx` | T003: `composer-expand` keeps its id and name in the wide row. Opening from "+" is in `composerLayout.test.tsx` and E2. |
+| `apps/client/tests/features/sessions/transcript/readOnly.test.tsx` | T003: a read-only user has no message box, as before. |
+| `apps/client/e2e/composer-enter.spec.ts` | T012: the keys and the hint kept their behaviour, ids and texts; it passes as it is. |
+| `apps/client/e2e/composer-history.spec.ts` | T012: the same, for the message history. |
+| `apps/client/e2e/new-session-picker.spec.ts` | T012: it reads the model from `model-chip` in `composer-actions`, both kept; it passes as it is. |
 
 Named by a task, with its short path:
 
@@ -23,6 +37,7 @@ Named by a task, with its short path:
 | `apps/client/src/ui/Tooltip.tsx` | T002 |
 | `apps/client/src/ui/IconAction.tsx` | T002 |
 | `apps/client/tests/ui/ActionChip.test.tsx` | T001 |
+| `apps/client/tests/features/coordination/coordinatorChoices.test.tsx` | T004 |
 | `apps/client/tests/ui/OverflowMenu.test.tsx` | T001 |
 | `apps/client/tests/ui/IconAction.test.tsx` | T001 |
 | `apps/client/e2e/desk-bottom.spec.ts` | T011 |

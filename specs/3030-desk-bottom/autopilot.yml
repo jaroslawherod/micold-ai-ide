@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
 phase: milestones
-next_step: "Run the diff reviews of M1 (A, B, ui-review); fix, then open the one PR from /tmp/scratch-3030/pr-title and pr-body"
+next_step: "Run round 2 of the diff reviews of M1 (A, B, ui-review; sonnet, the fix diff only; prompts /tmp/scratch-3030/m1-review2-*.txt), then open the one PR from /tmp/scratch-3030/pr-title and pr-body"
 prs: []
 milestones:
   - id: M1
@@ -58,10 +58,10 @@ tasks:
     gates:
       - gate: "client: tsc, eslint, Jest"
         status: run
-        result: "clean; 280 suites, 2957 tests, on the merge of main 1535de49"
+        result: "clean; 280 suites, 2963 tests, after the fixes of review round 1"
       - gate: "Playwright, Chromium, the whole suite"
         status: run
-        result: "478 tests passed (two shards), on the merge of main 1535de49; desk-bottom.spec.ts on the old build: 22 failed, 3 passed (E8, which held before)"
+        result: "482 tests passed after the fixes of review round 1; E7, E10, E14 and E15 also with --repeat-each 8; desk-bottom.spec.ts on the old build: 22 failed, 3 passed (E8, which held before); red runs in tdd/cycle-log.md"
       - gate: "quickstart.md §B visual pass"
         status: run
         result: "19 screens and the coordinator dialogs, light, dark, Polish, right to left, 320 px, 1024x420; no change needed"
@@ -141,6 +141,18 @@ decisions:
     answer: "From the measured width in which the usual English values fit in one row; longer values wrap to a second line instead of going into +"
     by: agent-resolved
     evidence: "orchestrator's unit prompt; the mock shows them; research.md R1"
+  - id: D11
+    phase: milestones
+    question: What gives way in a window as low as a phone on its side (844x390, 667x375, 1024x420)
+    answer: "An agent session on the desk has no header of its own below 244 px (its Rename, Restart and End stay in All sessions), and one whole notice or command stays above the box, which scrolls behind its row with Send"
+    by: agent-resolved
+    evidence: "ui-review round 1; research.md R3, Lower still; FR-005"
+  - id: D12
+    phase: milestones
+    question: How is the red-green evidence kept
+    answer: "A short tdd/cycle-log.md from the commits and runs; the full audit is speckit-tdd-verify's at close"
+    by: agent-resolved
+    evidence: "Review B round 1, F4"
 reviews:
   - review: Review spec
     round: 1
@@ -171,22 +183,23 @@ reviews:
     scope: M1
     snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
     head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
-    verdict: pending
+    verdict: "CHANGES (1 MAJOR: the Commands chip kept its tip and focus ring once off; 3 MINOR: a kept tip held back the shortcuts, a tip too high for the window lost its first line, the rule on the menu's mark; all fixed, none declined)"
   - review: Review B
     round: 1
     scope: M1
     snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
     head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
-    verdict: pending
+    verdict: "CHANGES (2 MAJOR: E10 measured a moving drawer; planned files not touched had no reason and the pickers' disabled state no test; 2 MINOR: row L26 written after the code, no cycle log; all fixed, none declined)"
   - review: ui-review
     round: 1
     scope: M1
     snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
     head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
-    verdict: pending
+    verdict: "CHANGES (1 MAJOR: in windows as low as 844x390, 667x375 and 1024x420 the notes had 0 to 17 px and the box was cut; fixed, none declined)"
 declined: []
 handover: None.
 escalation: None.
 followups:
+  - "In a window about 390 px high and at least 600 wide, a waiting item, the workers' row and the desk's header leave 20 to 39 px for the chat, so the message box is out of view until the item is answered. It did before #3030 too."
   - "The top bar at 320 px in Polish: the logo and the quick switcher's button overlap. It did before #3030 too."
   - "ChoiceChip's menu does not say which option is current to a screen reader on the web: React Native Web drops accessibilityState. It did before #3030 too; the + menu's choices use aria props."

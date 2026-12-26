@@ -116,5 +116,6 @@ then on their choice stands. Markdown text is `AppText`, its emphasis, code and 
 The composer is two scroll areas: `composer-notes`, what it has to say, above `composer-scroll` with the box. When height is
 short they give way in this order, so that the whole box stays in view: the conversation (no least height while there are notes,
 or in a view under `TRANSCRIPT_LOW_HEIGHT`, which also has no header), then the notes down to `COMPOSER_NOTES_MIN` or what the box
-leaves, then the box, which scrolls in its own area. The constants are in `src/theme/layout.ts`, with what they were
+leaves, then the box, which scrolls in its own area to its row of controls. One whole notice or command (`COMPOSER_NOTICE_MIN`,
+`COMPOSER_COMMAND_MIN`) stays above even then, and a session on the desk under `SESSION_LOW_HEIGHT` has no header. The constants are in `src/theme/layout.ts`, with what they were
 measured from; `e2e/desk-bottom.spec.ts` E12 and E14 pin the result.

@@ -117,6 +117,9 @@ All in `features/sessions/transcript/` unless named.
     trouble (a refused transcript) keeps its banner.
   - *At any height*: while the notes hold more than the status line, or the transcript's banner shows, the transcript's least
     height is 0 too.
+  - *Very low view* (added in M1's review round 1; numbers in R3): below `SESSION_LOW_HEIGHT` (244) an agent session on the desk has no
+    `session-header`, and one whole notice (`COMPOSER_NOTICE_MIN`, 64) or command (`COMPOSER_COMMAND_MIN`, 48) stays in view even where
+    the box leaves less: the box then scrolls behind its row of controls.
   The jump button is not drawn while the
   transcript is lower than it, so that it covers neither banner nor header. `Composer` tells `TranscriptView` through `onNotes(shown)`.
 - **What is in view in the notes**: a notice, picture or refusal that appears is scrolled into view, and `CommandPalette` keeps its
@@ -182,7 +185,7 @@ New ids in `en.json` and `pl.json`, listed in the contract. Existing ids and the
 | FR-010, FR-011 | *Collapsed list*; badges and rows of 2989 unchanged |
 | FR-012 | *Phone's menu button* |
 | FR-013, FR-014 | *Texts*; *Design rules used* |
-| FR-015 | *Test strategy*, E1 to E14 |
+| FR-015 | *Test strategy*, E1 to E15 |
 | FR-016 | *Documentation* |
 
 ## Test strategy
@@ -197,7 +200,7 @@ Each row is written first and seen failing. No Rust changes, so no core unit tes
 | Jest `coordination/desk/` | `deskStatus` (new): every state of the data model, several daemons, warning, failed reading, reconnect; `usePlanUsages`: with d1 and d2 read, d2 going keeps d1's reading and timer without a new request and a late reply for d2 changes nothing, d3 coming is read at once and alone, an empty list clears all; `coordinatorList`: footer, rail badge, `waits` rule | FR-007 to FR-012 |
 | Jest `platform/` | `planUsage`, `statusBar`, `home` unchanged and green; `NavigationRail` foot; `TopAppBar` mark | FR-007, FR-010, FR-012 |
 | Jest `i18n/` | catalogue completeness | FR-013 |
-| Playwright, mock, 3 engines | E1 to E14 below | FR-015, SC-001 to SC-007 |
+| Playwright, mock, 3 engines | E1 to E15 below | FR-015, SC-001 to SC-007 |
 | Pixel (`e2e/visual/screens.ts`) | new screens `desk`, `desk-menu`, `desk-status-warning`, `desk-rail`; `composer-menu` opens "+" narrow and the mode chip wide; `desk-edit` opens a coordinator's dialog with its two pickers; four variants each. The present screens that show a composer (`session-transcript`, `session-offline-banner`, `session-menu`) change with it | FR-014, SC-005 |
 | Real stack, row L26 | in `e2e-desk-browser.mjs`: with a real daemon connected, `desk-status` says Connected and counts it online, the desk has no `status-bar`, and the running coordinator's `composer-box` names it and takes text | Principle I |
 | Quickstart §B | visual pass | FR-014 |
@@ -228,6 +231,9 @@ E1 to E3 run at 1440x900 and 390x844.
   (`refuseNextPrompt`), then the connection dropped, which adds the app-wide `connection-banner` above the desk; `composer-box` is
   wholly in view (`toBeInViewport({ ratio: 1 })`) at each step; also with the connection only dropped, no send refused. Lower
   than what these parts need (R3) the box scrolls in its own area: that is the stated limit
+  "In a window as low as a phone on its side" at 844x390, 667x375 and 1024x420, nothing waiting: the box whole at rest, then a refused
+  send, a refused file and the first and last command each whole in view, with Send whole too.
+- **E15** "Commands opened from its chip leaves neither its tip nor its focus ring": by keyboard at 1440x900, the chip is off then.
 
 Extended: `rtl.spec.ts` "the coordinator desk mirrors and passes axe" (box, status, rail mark), `pseudo.spec.ts` "…the coordinator
 list, its dialog and the desk", `desk.spec.ts` "a long question at …" (the whole `composer-box` in view, no longer only the

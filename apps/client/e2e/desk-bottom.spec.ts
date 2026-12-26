@@ -1,5 +1,5 @@
 // #3030: the bottom of the main screen, against the mock: one message box as wide as its pane with nothing
-// below it, the status under the coordinator list, and what waits elsewhere. The rows E1 to E14 are those of
+// below it, the status under the coordinator list, and what waits elsewhere. The rows E1 to E15 are those of
 // specs/3030-desk-bottom/plan.md. The mock holds two daemons and thirteen waiting sessions.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openAllSessions, openDeskPart, pushChange, startInLocale } from "./helpers";
@@ -315,6 +315,18 @@ test("E7 the collapsed list has a mark that tells its state on hover, focus and 
   await mark.click();
   await page.keyboard.press("Escape");
   await expect(tip).toHaveCount(0);
+  // Kept by the keyboard, it goes with the focus, and the shortcuts work again.
+  await mark.focus();
+  await page.keyboard.press("Enter");
+  await page.mouse.move(700, 300);
+  await expect(tip).toBeVisible();
+  await page.getByTestId("rail-expand").focus();
+  await page.getByTestId("rail-expand").evaluate((n) => (n as HTMLElement).blur());
+  await expect(tip).toHaveCount(0);
+  await page.keyboard.press("?");
+  await expect(page.getByTestId("shortcut-sheet")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("shortcut-sheet")).toHaveCount(0);
   await mock(page, "setPlanUsage", "d1", plan(850));
   await mock(page, "dropConnection");
   await expect(mark).toHaveAccessibleName(/Not connected$/);
@@ -380,9 +392,9 @@ for (const locale of ["en", "pl"])
     expect(await fits(page)).toBe(true);
     await openMenu(page);
     await whole(page.getByTestId("desk-status-connection"));
-    const drawer = await box(page.getByTestId("modal-drawer"));
-    const status = await box(page.getByTestId("desk-status"));
-    expect(status.x + status.width).toBeLessThanOrEqual(drawer.x + drawer.width);
+    // Both in one reading: the drawer may still be sliding in.
+    const over = await page.getByTestId("modal-drawer").evaluate((drawer) => drawer.querySelector('[data-testid="desk-status"]')!.getBoundingClientRect().right - drawer.getBoundingClientRect().right);
+    expect(over).toBeLessThanOrEqual(0.5);
     expect(await fits(page)).toBe(true);
   });
 
@@ -516,6 +528,53 @@ test("E14 a full desk in a low window keeps the whole message box in view", asyn
   await expect(page.getByTestId("connection-banner")).toBeVisible();
   await whole(boxed);
   await expect(page.getByTestId("composer-failed")).toBeInViewport();
+});
+
+for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 1024, height: 420 }])
+  test(`E14 in a window as low as a phone on its side, a notice, a command and Send are in view, at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await desk(page);
+    const send = page.getByTestId("composer-send");
+    // At rest.
+    await whole(page.getByTestId("composer-box"));
+    await mock(page, "refuseNextPrompt");
+    await field(page).fill("refused");
+    await send.click();
+    /** In view, and not cut by the area it scrolls in. */
+    const shows = async (l: Locator) => {
+      await whole(l);
+      await whole(send);
+    };
+    await shows(page.getByTestId("composer-failed"));
+    await expect(field(page)).toHaveValue("refused");
+    await send.click();
+    await expect(page.getByTestId("composer-failed")).toHaveCount(0);
+    await dropFile(page, "notes.txt", "aGVsbG8=", "text/plain");
+    await shows(page.getByTestId("composer-attach-refused"));
+    await field(page).fill("/");
+    const rows = page.getByTestId("command-palette").getByRole("menuitem");
+    await expect(rows.first()).toBeVisible();
+    await field(page).press("ArrowUp");
+    await shows(rows.last());
+    await field(page).press("ArrowDown");
+    await shows(rows.first());
+  });
+
+test("E15 Commands opened from its chip leaves neither its tip nor its focus ring, as the chip is off then", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await desk(page);
+  const chip = page.getByTestId("composer-commands");
+  await page.getByTestId("composer-attach").focus();
+  await chip.focus();
+  await expect(page.getByTestId("tooltip")).toHaveText("Slash commands");
+  await expect(chip).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("command-palette")).toBeVisible();
+  await expect(chip).toBeDisabled();
+  await field(page).click();
+  await page.mouse.move(700, 300);
+  await expect(page.getByTestId("tooltip")).toHaveCount(0);
+  await expect(chip).not.toHaveCSS("outline-style", "solid");
 });
 
 test("the seven controls show in the row at 1280x800, with the list and the right column", async ({ page }) => {

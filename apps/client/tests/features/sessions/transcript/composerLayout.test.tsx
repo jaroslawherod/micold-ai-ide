@@ -157,6 +157,29 @@ describe("composer layout", () => {
       expect(styleOf("composer-notes").minHeight).toBe(0);
     });
 
+    it("keeps one whole command or notice where the box leaves less, and the box its row of controls", async () => {
+      const { mock } = await show();
+      mock.api.orchestrator.sendPrompt = async () => {
+        throw new ApiError("refused");
+      };
+      await boxWidth(700);
+      await palette();
+      await notesHeight(400);
+      await viewHeight(150);
+      expect(styleOf("composer-notes").minHeight).toBe(48);
+      await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), "hello"));
+      await act(async () => fireEvent.press(screen.getByTestId("composer-send")));
+      await notesHeight(400);
+      expect(styleOf("composer-notes").minHeight).toBe(64);
+      // A notice of one line and the status line: the notice.
+      const line = StyleSheet.flatten(screen.getByTestId("composer-status").props.style).minHeight as number;
+      await notesHeight(41 + 5 + line);
+      expect(styleOf("composer-notes").minHeight).toBe(41);
+      await notesHeight(400);
+      await viewHeight(100);
+      expect(styleOf("composer-notes").minHeight).toBe(100 - 5 - 5 - (48 + 5 + 1));
+    });
+
     it("the transcript keeps its least height at rest, and gives it up for notes at any height", async () => {
       await show();
       await viewHeight(800);

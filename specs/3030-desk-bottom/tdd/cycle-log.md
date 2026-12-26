@@ -1,0 +1,25 @@
+# Cycle log, M1
+
+Red before green, from the commits and the runs of M1. The full audit is left to `speckit-tdd-verify` at close.
+
+| Behaviour | Red | Green |
+|---|---|---|
+| Kit: chip, menu choices, tip on press (T001, T002) | `31c5e4ffc`, tests only | `923df39e9` |
+| E1 to E14 on the desk's bottom (T011) | `31c5e4ffc`; `desk-bottom.spec.ts` on the old build: 22 failed, 3 passed (E8, which held before) | `57548fa47`, `fa15dfa94` |
+| US1: the message box (T003, T004) | `8e222353f`, tests only | `b79387cba` |
+| US2, US3: status, marks, counts (T008) | `dd2b7d2ba`, tests only | `57548fa47` |
+| Row L26 on the real stack (T012) | **none**: written after the code, never run here (no Docker or kind) | CI, first run |
+
+## Review round 1 fixes
+
+Browser red: the reviewed build (`0d8232d0f`), Chromium. Jest red: the new tests over the reviewed `src/`.
+
+| Finding | Red | Green |
+|---|---|---|
+| UI-F1, low windows: E14 at 844x390, 1024x420 (667x375 added after the fix, measured before it: notice 0 px) | box 0.88 in view at rest; refused send 0.39 in view | E14 at the three sizes |
+| UI-F1, unit: one notice or command kept; session header in little height | `composerLayout`, `sessionHeader`: failed | passed |
+| A-F1: tip and ring of a chip that went off | E15: tooltip count 1; `ActionChip`: failed | passed |
+| A-F2: a kept tip goes with the focus | E7: tooltip count 1; `IconAction`: failed | passed |
+| A-F3: a tip too high for the window | `IconAction` (`tipPlace`): failed | passed |
+| B-F2: pickers off while saving | none: it held before; the assertion was missing | `coordinatorChoices` |
+| B-F1: E10 measured a moving drawer | 4 of 16 failed with `--repeat-each 8` (reviewer's run) | `--repeat-each 8`: all passed |

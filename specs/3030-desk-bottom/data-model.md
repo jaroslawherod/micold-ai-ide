@@ -49,7 +49,8 @@ What `useModeChoice`, `useEffortChoice` and `useModelChoice` return: `label` ("M
 | Value | Rule |
 |---|---|
 | `notes shown` | anything of the contract's *Notes* other than the status line |
-| least height | `min(content height, COMPOSER_NOTES_MIN)` (96) |
+| least height | `min(content height, COMPOSER_NOTES_MIN)` (96), at most what the box leaves; with `notes shown` not less than one notice (`COMPOSER_NOTICE_MIN`, 64) or command (`COMPOSER_COMMAND_MIN`, 48), as long as the box's row of controls fits |
+| session header on the desk | not drawn for an agent session while `session-content` is lower than `SESSION_LOW_HEIGHT` (244) |
 | greatest height | half of `transcript-view` (`COMPOSER_NOTES_MAX_SHARE`), or the least height if that is more; it scrolls beyond |
 | `low` | `transcript-view` is lower than `TRANSCRIPT_LOW_HEIGHT`, whatever is shown: no transcript header |
 | transcript's banner | as today; not drawn while `low` and the app-wide `connection-banner` says that the connection is lost |

@@ -17,7 +17,7 @@ import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { COMPOSER_NOTES_MAX_SHARE, COMPOSER_NOTES_MIN, COMPOSER_ROW_MIN } from "../../../theme/layout";
+import { COMPOSER_COMMAND_MIN, COMPOSER_NOTES_MAX_SHARE, COMPOSER_NOTES_MIN, COMPOSER_NOTICE_MIN, COMPOSER_ROW_MIN } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { ActionChip, AppBanner, AppText } from "../../../ui";
 import { ICON_TARGET, IconAction } from "../../../ui/IconAction";
@@ -54,6 +54,8 @@ const NO_PICTURES: Picture[] = [];
 const GAP = spacing.xs;
 /** So much more than the box that a browser rounds the box's own share to nothing. */
 const NOTES_SHRINK = 1_000_000;
+/** The box's row of controls with the padding and the border under it. */
+const ROW_HEIGHT = ICON_TARGET + spacing.xs + 1;
 
 export interface ComposerProps {
   daemon: DaemonId;
@@ -136,11 +138,8 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const { width: windowWidth } = useWindowDimensions();
   const [box, setBox] = useState<{ width: number; height: number } | undefined>(undefined);
   const wide = (box?.width ?? windowWidth) >= COMPOSER_ROW_MIN;
-  // The notes keep their least height as long as the box has its own (a reported height is rounded: 1 px less),
-  // and take at most a share of the room.
   const [notesHeight, setNotesHeight] = useState(0);
-  const least = Math.max(0, Math.min(notesHeight, COMPOSER_NOTES_MIN, room === undefined || !box ? Infinity : room - box.height - GAP - 1));
-  const most = room === undefined ? undefined : Math.max(least, room * COMPOSER_NOTES_MAX_SHARE);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [highlight, setHighlight] = useState(0);
   // Escape closes the list for the text it was pressed on; typing opens it again.
   const [closedFor, setClosedFor] = useState<string | null>(null);
@@ -300,11 +299,20 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     if (!idle && text === "") edit("/");
   };
   const refusals = [mode.refusal, level.refusal, modelChoice.refusal].filter((x) => x !== null);
-  const shown = failure !== null || refusal !== null || terminalRefused !== null || !!autoUnavailable || refusals.length > 0 || pictures.length > 0 || query !== null;
+  const notice = failure !== null || refusal !== null || terminalRefused !== null || !!autoUnavailable || refusals.length > 0 || pictures.length > 0;
+  const shown = notice || query !== null;
   useEffect(() => onNotes?.(shown), [shown, onNotes]);
   useEffect(() => () => onNotes?.(false), [onNotes]);
   // The status line keeps its height where Enter sends, so a blur (a click on Send) moves nothing.
   const status = sendsOnEnter || !connected;
+  // The notes keep their least height as long as the box has its own (a reported height is rounded: 1 px less),
+  // and take at most a share of the room. With less room than that, one whole notice or command stays in view, and
+  // the box scrolls behind its row of controls.
+  const statusHeight = status ? theme.fonts.bodySmall.lineHeight + GAP : 0;
+  const one = shown ? Math.min(notesHeight - statusHeight, notice ? COMPOSER_NOTICE_MIN : COMPOSER_COMMAND_MIN) : 0;
+  const left = room === undefined || !box ? Infinity : Math.max(room - box.height - GAP - 1, Math.min(one, room - GAP - ROW_HEIGHT));
+  const least = Math.max(0, Math.min(notesHeight, COMPOSER_NOTES_MIN, left));
+  const most = room === undefined ? undefined : Math.max(least, room * COMPOSER_NOTES_MAX_SHARE);
   const expand = () => setEditing(true);
   const muted = theme.colors.onSurfaceVariant;
   return (
@@ -370,8 +378,8 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
           ) : null}
         </ScrollView>
       ) : null}
-      {/* Only a window too low for the box itself scrolls it. */}
-      <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
+      {/* Only a window too low for the box itself, or for it and one notice, scrolls it: to its row of controls. */}
+      <ScrollView ref={scroll} testID="composer-scroll" onLayout={() => scroll.current?.scrollToEnd({ animated: false })} style={{ flexGrow: 0, flexShrink: 1 }}>
         <View
           testID="composer-box"
           onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}

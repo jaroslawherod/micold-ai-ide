@@ -1,6 +1,6 @@
 // The kit's chip (#3030, R-CHIP-1): one short line on the container tone in a 40 px target. It may show less
 // than its accessible name says ("Default" for "Model: Default"), which its tooltip shows in full.
-import React, { forwardRef } from "react";
+import React, { forwardRef, useEffect } from "react";
 import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import type { AppTheme } from "../theme/buildTheme";
@@ -30,6 +30,11 @@ const ICON_SIZE = 16;
 export const ActionChip = forwardRef<React.ComponentRef<typeof View>, ActionChipProps>(function ActionChip({ label, text = label, onPress, icon, disabled = false, expanded, testID }, ref) {
   const { colors, extraColors } = useTheme<AppTheme>();
   const ring = useFocusRing(colors.primary);
+  // A browser tells no blur of a control that went off while it had the focus.
+  const { onBlur } = ring;
+  useEffect(() => {
+    if (disabled) onBlur();
+  }, [disabled]);
   const ink = disabled ? colors.onSurfaceDisabled : colors.onSurface;
   return (
     <Tooltip title={label} fit>

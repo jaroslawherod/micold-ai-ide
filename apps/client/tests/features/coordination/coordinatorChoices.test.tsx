@@ -93,6 +93,24 @@ describe("a coordinator's choices on the desk", () => {
     expect(own()).toHaveTextContent("Coordinator: model Haiku, effort Low");
   });
 
+  it("keeps the pickers off while the change is being saved, each named by its whole label", async () => {
+    const { mock } = await desk(1440);
+    let saved: () => void = () => undefined;
+    jest.spyOn(mock.api.orchestrator, "setCoordinatorChoices").mockImplementation(() => new Promise((done) => (saved = () => done(undefined as never))));
+    await edit();
+    const pickers = ["coordinator-own-choices-model", "coordinator-own-choices-effort", "coordinator-worker-choices-model", "coordinator-worker-choices-effort"];
+    for (const id of pickers) expect(screen.getByTestId(id)).toBeEnabled();
+    expect(screen.getByTestId("coordinator-worker-choices-effort")).toHaveAccessibleName("Effort: Default");
+    await press("coordinator-worker-choices-model");
+    await press("coordinator-worker-choices-model-sonnet");
+    await save();
+    for (const id of pickers) expect(screen.getByTestId(id)).toBeDisabled();
+    await press("coordinator-worker-choices-effort");
+    expect(screen.queryByTestId("coordinator-worker-choices-effort-low")).toBeNull();
+    await act(async () => saved());
+    await waitFor(() => expect(screen.queryByTestId("new-coordinator-dialog")).toBeNull());
+  });
+
   it("refuses an emptied selection, and sends the projects alone when only they changed", async () => {
     const { mock, id } = await desk(1440);
     const projects = jest.spyOn(mock.api.orchestrator, "setCoordinatorProjects");

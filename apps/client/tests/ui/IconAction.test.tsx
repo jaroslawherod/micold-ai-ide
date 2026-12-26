@@ -101,6 +101,17 @@ describe("IconAction", () => {
       expect(isEmpty()).toBe(true);
     });
 
+    it("lets it go with the focus, so that the shortcuts are not held back", async () => {
+      await show({ tipOnPress: true });
+      await act(async () => fireEvent(screen.getByTestId("action"), "focus"));
+      await press();
+      await leave();
+      expect(isEmpty()).toBe(false);
+      await act(async () => fireEvent(screen.getByTestId("action"), "blur"));
+      expect(screen.queryByTestId("tooltip")).toBeNull();
+      expect(isEmpty()).toBe(true);
+    });
+
     it("lets it go on Escape", async () => {
       await show({ tipOnPress: true });
       await press();
@@ -121,5 +132,7 @@ describe("IconAction", () => {
     expect(tipPlace({ x: 150, y: 100, width: 48, height: 48 }, tip, win)).toEqual({ top: 153, start: 124 });
     expect(tipPlace({ x: 0, y: 740, width: 48, height: 48 }, tip, win)).toEqual({ top: 675, start: 10 });
     expect(tipPlace({ x: 380, y: 100, width: 20, height: 48 }, tip, win).start).toBe(290);
+    // Too high for both: its first lines are in the window.
+    expect(tipPlace({ x: 0, y: 700, width: 48, height: 48 }, { width: 100, height: 760 }, win).top).toBe(10);
   });
 });

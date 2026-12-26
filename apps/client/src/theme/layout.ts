@@ -40,10 +40,17 @@ export const COMPOSER_ROW_MIN = 600;
  * one notice of three lines, or two commands. The most is this share of the transcript's view. */
 export const COMPOSER_NOTES_MIN = 96;
 export const COMPOSER_NOTES_MAX_SHARE = 0.5;
+/** Where the box leaves less than that, one whole thing stays in view and the box gives way and scrolls: a notice of
+ * two lines (62 measured), or a command with its reason (46). */
+export const COMPOSER_NOTICE_MIN = 64;
+export const COMPOSER_COMMAND_MIN = 48;
 /** Below this height the transcript's view has no header and its text no least height, so that the message box
  * stays whole: the measured header (56) and "Connection lost" banner (62 on a phone), COMPOSER_NOTES_MIN, the box (117)
  * and the gaps (50). */
 export const TRANSCRIPT_LOW_HEIGHT = 380;
+/** Below this height an agent session on the desk has no header of its own, so that the message box and a notice fit
+ * under the desk's: that header and its gap (53), the box (117), the gaps (10) and COMPOSER_NOTICE_MIN. */
+export const SESSION_LOW_HEIGHT = 244;
 
 /** The plan usage under the coordinator list (#3030): its most height, and its most share of the window's, before
  * it scrolls. */

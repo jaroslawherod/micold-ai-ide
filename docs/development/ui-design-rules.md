@@ -211,7 +211,8 @@ The main screen (#2989) has the one persistent right column of the app. Its widt
 - **The status** (connection, daemons, plan usage) is under the coordinator list, not under the page: `caption` lines, the
   state in words. The plan lines scroll alone beyond `DESK_PLAN_MAX_HEIGHT` or `DESK_PLAN_MAX_SHARE` of the window. The collapsed
   rail has one icon for it above the expand control, whose tooltip holds the words and stays when pressed.
-- **The phone's menu button** has a small mark, without a number, while something waits outside the coordinator in view.
+- **The phone's menu button** has a small mark, without a number, while the menu shows a count on another coordinator's row
+  or on "All sessions". The selected coordinator's own count does not set it.
 - **What has no column or tab** in a layout is a view from the overflow menu, named in the address, with a text
   button back to the chat.
 

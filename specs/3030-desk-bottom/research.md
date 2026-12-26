@@ -50,6 +50,20 @@
 - **Stated limit**: the notes' least height is also at most what the box leaves of the view, so the box is whole down to a view of
   its own height (117 px, more with a longer text or a wrapped row). Lower than that it scrolls in its own area. The transcript's least height cannot be part of the sum:
   on a full desk or a worker's transcript it is 96, not the tight 40, and any least height there would cut `composer-box`.
+- **Lower still** (review round 1: at 844x390, 667x375 and 1024x420 the notes had 0 to 17 px and the box was cut): two more rules.
+  1. An agent session on the desk has no `session-header` while `session-content` is lower than `SESSION_LOW_HEIGHT` (244 = header and
+     gap 53, box 117, gaps 10, a notice 64). The desk's header above says the coordinator; Rename, Restart and End stay in All sessions,
+     whose header has the way back and is always drawn, as is that of a session that is out of reach.
+  2. While there are notes, `composer-notes` keeps one whole notice (`COMPOSER_NOTICE_MIN`, 64) or command (`COMPOSER_COMMAND_MIN`, 48)
+     even where the box leaves less; `composer-scroll` gives it up and shows its end, the row with Send, which stays whole.
+
+  | Window | `transcript-view` before, after | A failed send | "/" |
+  |---|---|---|---|
+  | 844x390 | 113, 166 | notice 41, box 115 of 116 | row whole, box 108 |
+  | 667x375 | 80, 133 | notice 62, box 61: its row of controls | row whole, box 75 |
+  | 1024x420 | 143, 196 | notice 41, box whole | row whole, box whole |
+
+  Not covered: with a waiting item and workers as well, windows this low have 20 to 39 px left for the chat, as before this feature.
 - **Rejected**: pictures and the command list inside the box (then the box needs its own inner scrolling to keep the row); a fixed
   cap on the notes (flex order does it without a number); no least height (the notes shrink to a sliver on a phone with an item
   waiting, and a failed send goes unseen); taking the room from the waiting item (at 375x667 it is already at its least, 128 px); a higher

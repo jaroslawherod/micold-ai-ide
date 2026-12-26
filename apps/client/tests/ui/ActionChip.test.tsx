@@ -37,6 +37,19 @@ describe("ActionChip", () => {
     expect(StyleSheet.flatten(screen.getByTestId("chip").props.style).minHeight).toBe(40);
   });
 
+  it("drops its tip and its focus ring when it goes off, which a browser tells no blur of", async () => {
+    const chip = (disabled: boolean) => <ActionChip label="Slash commands" onPress={() => undefined} testID="chip" disabled={disabled} />;
+    const rendered = renderWithApi(chip(false));
+    await rendered.view;
+    const outline = () => StyleSheet.flatten(screen.getByTestId("chip").props.style).outlineStyle;
+    await act(async () => fireEvent(screen.getByTestId("chip"), "focus"));
+    expect(screen.getByTestId("tooltip")).toBeTruthy();
+    expect(outline()).toBe("solid");
+    await rendered.rerender(chip(true));
+    expect(screen.queryByTestId("tooltip")).toBeNull();
+    expect(outline()).toBeUndefined();
+  });
+
   it("is off when disabled, and says whether it is expanded", async () => {
     const onPress = await show({ disabled: true, expanded: true });
     const chip = screen.getByTestId("chip");

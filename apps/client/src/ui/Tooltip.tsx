@@ -2,7 +2,8 @@
 // hover, on keyboard focus and on a long press, in the Paper portal above everything else. Paper's own
 // Tooltip shows on hover and long press only, not on focus. The child must take Pressable's
 // `onHoverIn`/`onHoverOut`, `onFocus`/`onBlur` and `onLongPress`; its own handlers still run. With `press`
-// (#3030) a press keeps the tip until a second press, a press elsewhere or Escape: it is how a touch user reads it.
+// (#3030) a press keeps the tip until a second press, a press elsewhere, Escape or the focus leaving: it is how a
+// touch user reads it. A child that goes off takes its tip with it: a browser tells no blur of it.
 import React, { cloneElement, useEffect, useRef, useState, type ReactElement } from "react";
 import { useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { Portal, Text, useTheme } from "react-native-paper";
@@ -17,6 +18,7 @@ interface AnchorProps {
   onBlur?: Handler;
   onLongPress?: Handler;
   onPress?: Handler;
+  disabled?: boolean | null;
 }
 
 export interface TooltipProps {
@@ -40,11 +42,12 @@ interface Box {
   height: number;
 }
 
-/** Below the anchor, centred on it, kept inside the window; above it when there is no room below. */
+/** Below the anchor, centred on it, kept inside the window; above it when there is no room below. One
+ * too high for both starts at the window's top, so that its first lines are always there. */
 export function tipPlace(anchor: Box, tip: { width: number; height: number }, win: { width: number; height: number }): { top: number; start: number } {
   const below = anchor.y + anchor.height + GAP;
   return {
-    top: below + tip.height > win.height ? anchor.y - GAP - tip.height : below,
+    top: below + tip.height > win.height ? Math.max(EDGE, anchor.y - GAP - tip.height) : below,
     start: Math.max(EDGE, Math.min(anchor.x + anchor.width / 2 - tip.width / 2, win.width - tip.width - EDGE)),
   };
 }
@@ -59,7 +62,8 @@ export function Tooltip({ title, children, press = false, fit = false }: Tooltip
   const [shown, setShown] = useState(false);
   const [box, setBox] = useState<Box | null>(null);
   const [tip, setTip] = useState({ width: 0, height: 0 });
-  // Kept by a press: neither the pointer nor the focus leaving takes it. The ref beside it is for the leaving,
+  // Kept by a press: the pointer leaving does not take it. The focus leaving does: while it is kept it is an open
+  // overlay, which holds back the global shortcuts. The ref beside it is for the leaving,
   // whose handler react-native-web keeps from when the pointer came.
   const [kept, setKept] = useState(false);
   const keeps = useRef(false);
@@ -103,11 +107,15 @@ export function Tooltip({ title, children, press = false, fit = false }: Tooltip
     own?.(e);
   };
   const p = children.props;
+  const off = p.disabled === true;
+  useEffect(() => {
+    if (off) entry.current.onDismiss();
+  }, [off]);
   const child = cloneElement(children, {
     onHoverIn: chain(p.onHoverIn, show),
     onHoverOut: chain(p.onHoverOut, leave),
     onFocus: chain(p.onFocus, show),
-    onBlur: chain(p.onBlur, leave),
+    onBlur: chain(p.onBlur, release),
     onLongPress: chain(p.onLongPress, () => {
       show();
       if (!keeps.current) timer.current = setTimeout(hide, TOUCH_SHOW_MS);
