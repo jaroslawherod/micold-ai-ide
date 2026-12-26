@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Review A of M8, round 2 (sonnet, on the fix diff 630d9df6). Then M9 (T065-T073): dispatch an autopilot-unit on opus. See handover."
+next_step: "Merge #3009 with M1-M8 (jaro 2026-12-26: start to merge), then M9 and M10 in a follow-up PR."
 prs:
   - pr: 2997
     purpose: Design
@@ -1076,6 +1076,12 @@ reviews:
     snapshot: "107d7a5812fb7f0b808662337a3702452c0f7068:2c799564e3e56a7199436143f926055ba20943d6"
     head: 2c799564e3e56a7199436143f926055ba20943d6
     verdict: "MINOR-ONLY: 3 MINOR (B1 to B3: two missing tests, and a wait for room that another failure did not end); all fixed in 630d9df6, no new round needed"
+  - review: Review A M8
+    round: 2
+    scope: M8
+    snapshot: "1b0ab854c914862e543ce2326d9b2f9eda8b91e5:bf729810e48bd692527b0b84ab8e500bc8ee1fc8"
+    head: bf729810e48bd692527b0b84ab8e500bc8ee1fc8
+    verdict: "CLEAN: 2 MINOR kept as followups"
 declined: []
 tokens:
   - phase: M1
@@ -1501,6 +1507,8 @@ tokens:
 handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M7 with their reviews; M8 implemented and pushed, its reviews A and B done once and their findings fixed in 630d9df6; round 2 of A is due. Next: M9 and M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
 followups:
+  - "M8 (review A round 2): a terminal session's first prompt can be refused by a hold taken while its CLI gets ready, and is not typed again (workspaces/ops.rs type_first_prompt)."
+  - "M8 (review A round 2): shell input of a session applied during a hold moves the serial past the held AI input, which is then dropped (state.rs session_input_to)."
   - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn (micold-daemon) fails while the machine's load is above 4. Not touched by #2996."
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
