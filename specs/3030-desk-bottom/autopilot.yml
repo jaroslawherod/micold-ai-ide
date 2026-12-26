@@ -103,6 +103,9 @@ tasks:
       - gate: "client: tsc, Jest; eslint on the changed test"
         status: run
         result: "clean; 280 suites, 2973 tests, on the merge of main"
+      - gate: "the second merge of main (#3043, #3040): tsc, eslint, Jest, Playwright"
+        status: run
+        result: "tsc and eslint clean; Jest 281 suites, 2984 tests; Chromium, the whole suite, 491 passed on the merge; after the E14 fix desk-bottom and composer* only: Chromium 61, Firefox 61, WebKit (with md3, default-models) 85 passed and 1 failed: composer-enter 'Enter on an empty or blank draft', a flaky test that #3030 does not touch and that fails as often on the head before the merge (3 of 12, now 4 of 12)"
 decisions:
   - id: D1
     phase: spec
@@ -188,6 +191,12 @@ decisions:
     answer: "On M1's pull request, before its merge; no second PR"
     by: agent-resolved
     evidence: "orchestrator's unit prompt; ledger D2"
+  - id: D15
+    phase: close
+    question: How do the + menu and the chips' menus look after #2381 M5.9
+    answer: "Drawn by the kit's AppMenu; the + menu's choices also have a check, as a dropdown field's; R-MENU-1 says so"
+    by: agent-resolved
+    evidence: "merge of #3043; docs/development/ui-design-rules.md R-MENU-1"
 reviews:
   - review: Review spec
     round: 1
@@ -325,6 +334,7 @@ declined: []
 handover: None.
 escalation: None.
 followups:
+  - "e2e/composer-enter.spec.ts, 'Enter on an empty or blank draft sends nothing', is flaky in WebKit: it reads the transcript while that still says Opening the transcript. Not from #3030; CI's retry covers it."
   - "A menu takes the keyboard only when it has faded in (250 ms, Paper's Menu): keys pressed before that move the focus elsewhere, and it then jumps to the first item. It did before #3030 too, in every menu; the e2e tests now wait for it (menuHasFocus)."
   - "Round 3 minors left open: the row of workers also goes where the coordinator has no message box (stated in research.md R3)"
   - "In a window lower than about 420 px and at least 600 wide, a waiting item leaves 5 to 68 px for the chat (667x375, 844x390, 1024x420), so the message box is cut or out of view until the item is answered. It did before #3030 too, with less room."

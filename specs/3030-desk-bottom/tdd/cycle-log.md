@@ -41,3 +41,9 @@ Red: CI on `31b949157`. WebKit runs locally in the official Playwright image.
 |---|---|---|---|
 | WebKit: E1, E12, E14 and the long question of `desk.spec.ts`, the box 0.9968 in view | The field's two lines were 19.2 px each, so the box was 116.4 px high; WebKit cuts a scroll area at 116 and took the rest of the lower border | E1 at both sizes, WebKit | `Composer`: a line of whole px; WebKit, 114 passed |
 | Chromium: E3; WebKit, flaky: a default picked by keyboard | The tests moved the focus while the menu faded in; the menu then took it to its first item | E3 `--repeat-each 12` with every core busy: 6 of 24 failed | `menuHasFocus`; the same load, with the two menu tests of `default-models` and `coordinator-workers`: 48 passed |
+
+## After the merge of main (#3043, #3040)
+
+| Failure | Cause | Red | Green |
+|---|---|---|---|
+| WebKit: E14 at 667x375, the field 0.59 in view with "/" typed. Not from the merge: the head before it (`1c09bbf0d`) fails too, though CI passed it | WebKit does not always bring the field into view on focus, so the command list could open with the box still scrolled to its row of controls | E14 `--repeat-each 6`: 6 of 6 at that size; the head before the merge, 3 of 3 | `Composer` scrolls the box to its field when a command is typed; E14 `--repeat-each 12`, WebKit: 48 passed |

@@ -305,6 +305,12 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const shown = notice || query !== null;
   useEffect(() => onNotes?.(shown), [shown, onNotes]);
   useEffect(() => () => onNotes?.(false), [onNotes]);
+  // The command list takes the box's room: the field stays in view while one types there. A browser brings it into
+  // view on focus alone, before the list is there, and WebKit not always.
+  const typesCommand = focused && query !== null;
+  useEffect(() => {
+    if (typesCommand) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [typesCommand]);
   // The status line keeps its height where Enter sends, so a blur (a click on Send) moves nothing.
   const status = sendsOnEnter || !connected;
   // The notes keep their least height as long as the box has its own (a reported height is rounded: 1 px less),
