@@ -348,6 +348,24 @@ reviews:
     snapshot: "7cad5008fdaa6dd3e0446d1b900a6448ef57c91a:7906a2fe7d85a9f6e018ac625aa656d11d7176db"
     head: 7906a2fe7d85a9f6e018ac625aa656d11d7176db
     verdict: CLEAN
+  - review: Review A
+    round: 8
+    scope: M1
+    snapshot: "c84209292196ca0ef3d8dc8985b9c6c4b6d88db6:1c43087b8fb5be286ff1555e1567bcee36268771"
+    head: 1c43087b8fb5be286ff1555e1567bcee36268771
+    verdict: "CLEAN (merge of main and a 4-line probe fix)"
+  - review: Review B
+    round: 8
+    scope: M1
+    snapshot: "c84209292196ca0ef3d8dc8985b9c6c4b6d88db6:1c43087b8fb5be286ff1555e1567bcee36268771"
+    head: 1c43087b8fb5be286ff1555e1567bcee36268771
+    verdict: "CLEAN (merge of main and a 4-line probe fix)"
+  - review: ui-review
+    round: 8
+    scope: M1
+    snapshot: "c84209292196ca0ef3d8dc8985b9c6c4b6d88db6:1c43087b8fb5be286ff1555e1567bcee36268771"
+    head: 1c43087b8fb5be286ff1555e1567bcee36268771
+    verdict: "CLEAN (merge of main and a 4-line probe fix)"
 declined: []
 handover: None.
 escalation: None.
