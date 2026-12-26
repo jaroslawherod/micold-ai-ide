@@ -124,12 +124,13 @@ test("a default is picked by keyboard alone and the focus comes back", async ({ 
   const chip = page.getByRole("button", { name: "Coordinators: Default" });
   await chip.focus();
   await page.keyboard.press("Enter");
-  const opus = page.getByRole("menuitem", { name: "Opus" });
-  await expect(opus).toBeVisible();
-  await opus.focus();
+  await expect(page.getByRole("menuitem", { name: "Default" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("menuitem", { name: "Opus" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Coordinators: Opus" })).toBeVisible();
   await expect(page.getByRole("menuitem")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Coordinators: Opus" })).toBeFocused();
 });
 
 for (const { name, locale, dir, text } of [

@@ -63,3 +63,12 @@
 - T021, the browser spec's red, late: against a mock export of the client and protocol sources of
   `origin/main` (244d8815c, the merge base) all 8 tests of `default-models.spec.ts` failed, on the missing Settings section and
   the missing model lines. Green on this branch: 32 passed in Chromium with `settings-layout` and `pseudo`.
+
+## Cycle 9: the findings of the audit at the close (U20, A4)
+
+- U20: `queue::default_models_reach_a_replacement_through_the_look_at_the_sessions` covers the one line that
+  hands the service's model to the look at the sessions. It passes on the code as merged; with that line
+  answering "Default" it failed with `left: [None], right: [Some("haiku")]`. That edit was reverted.
+- A4, the keyboard path: the browser test moves by Tab instead of setting the focus, and checks that the
+  focus is back on the chip, as its name says. It passes on the code as merged; with the refocus of
+  `useMenuOverlay` cut out it failed (`Expected: focused, Received: inactive`). That edit was reverted.
