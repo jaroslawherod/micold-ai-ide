@@ -1,7 +1,6 @@
 //! Feature 034 (contracts/mcp-tools.md `read_session_output`, `send_session_input`; US4 scenarios
 //! 1–5; FR-010, FR-012, FR-012a, FR-014, FR-015, FR-016; A19–A23, U198–U201): an agent reads a sibling
-//! session's terminal and types into it, under the user's "Let agents read and type into other
-//! sessions" option.
+//! session's terminal and types into it, and the user is never asked first (#2999, FR-006).
 //!
 //! S1, the caller, is a session in worktree `b`. S2 is created through `create_session` and runs a
 //! stand-in `claude` that prints `<bin>/claude.lines` numbered lines (3 by default) and a coloured
@@ -10,8 +9,7 @@
 //! a real CLI does, so the file holds the exact bytes the service wrote. A second project holds
 //! session X and worktree `elsewhere`.
 //!
-//! At "Confirm each send" a fake window is shown the prompt and answers it, or leaves it until the
-//! 60 s bound passes on a paused clock.
+//! A fake window records the prompts it is shown, so a test can tell that there were none.
 
 // unix-only: the stand-in CLI is a `#!/bin/sh` script (Windows port is a recorded follow-up).
 #![cfg(unix)]

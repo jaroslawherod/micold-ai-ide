@@ -106,45 +106,6 @@ impl DiscoveryReport {
     }
 }
 
-/// Why an attach was refused. Attaching changes nothing on a refused target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RefuseReason {
-    /// Absent from this repository's `git worktree list`, including another project's checkout.
-    NotAWorktreeOfProject,
-    /// Listed but not usable (missing or invalid).
-    Unavailable,
-    /// The catalog could not be written.
-    IoFailed,
-    /// The session is starting, running or restarting here: resumed in at most one place (FR-016).
-    AlreadyRunning,
-    /// The location already has a different session (feature 776, FR-001).
-    LocationHasSession,
-}
-
-impl RefuseReason {
-    /// The sentence shown to the user for this refusal.
-    pub fn text(self) -> &'static str {
-        match self {
-            Self::NotAWorktreeOfProject => "not a worktree of this project",
-            Self::Unavailable => "its worktree or session is not available",
-            Self::IoFailed => "the catalog could not be written",
-            Self::AlreadyRunning => "that session is already running",
-            Self::LocationHasSession => "that worktree already has a session",
-        }
-    }
-}
-
-/// The result of attaching one target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AttachOutcome {
-    /// Newly attached.
-    Attached,
-    /// Already attached: nothing was duplicated.
-    AlreadyAttached,
-    /// Nothing changed, for this reason.
-    Refused(RefuseReason),
-}
-
 /// Keep one candidate per location (feature 776, FR-012): the one with the greatest activity time
 /// (the first of equals), and none for a location in `occupied`. Survivors keep their order.
 ///

@@ -1235,14 +1235,13 @@ where
     // formed frames — control messages (broadcasts, attach replies, pongs) and pushed grid frames —
     // in one ordered stream, so a grid delta never races ahead of the control it followed.
     // A failed push is the earliest proof the peer is gone, so it is also where the client's
-    // attachments are released (FR-025a, BUG-009 T121). The ordinary release is `deregister` when
-    // `route` exits below; this one does not wait for whatever `route` is doing on this client's
-    // behalf to finish, which is what let a departed client keep refusing its own reconnect.
+    // in-view report is forgotten (FR-025a, BUG-009). `deregister` does it too, when `route` exits
+    // below; this one does not wait for whatever `route` is doing on this client's behalf.
     let writer_state = Arc::clone(&state);
     let writer = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
             if sink.send(frame).await.is_err() {
-                writer_state.release_attachments(id);
+                writer_state.forget_view(id);
                 break;
             }
         }
@@ -2216,8 +2215,6 @@ where
                     state.send(id, reply);
                 });
             }
-            // --- feature 016: read-only branch queries for the create form ---
-            //
             // Feature 027 (research R2 part 2): the open-project gate, answered here because on
             // Windows — and for any remote daemon — the client's filesystem is not this one. It is
             // deliberately the *same* question `GitCli::is_repo_root` answers, on the same binary,

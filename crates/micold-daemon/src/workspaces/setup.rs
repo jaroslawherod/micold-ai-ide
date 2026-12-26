@@ -575,17 +575,6 @@ impl SetupRuns {
         self.watchers.entry(key).or_default().insert(conn, next);
     }
 
-    /// `conn` no longer watches `location`. Idempotent.
-    pub fn unwatch(&mut self, conn: ClientId, project: &Path, location: &SessionLocation) {
-        let key = (project.to_path_buf(), location.clone());
-        if let Some(watchers) = self.watchers.get_mut(&key) {
-            watchers.remove(&conn);
-            if watchers.is_empty() {
-                self.watchers.remove(&key);
-            }
-        }
-    }
-
     /// `conn`'s connection ended: drop every watch it held.
     pub fn unwatch_all(&mut self, conn: ClientId) {
         self.watchers.retain(|_, watchers| {

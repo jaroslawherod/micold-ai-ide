@@ -9,10 +9,9 @@
 //! sidebar's protocol messages do ([`crate::workspaces::ops`]), so an agent's change is the user's (FR-009).
 //!
 //! The destructive tools (`stop_session`, `interrupt_session`, `delete_session`,
-//! `delete_worktree`), and `send_session_input` while the FR-016 option is "Confirm each send",
-//! check in the contract's order: scope, policy, state conflicts and no-ops, then the user's
-//! confirmation in every window (FR-014), and only then the effect. So a refused, conflicting or
-//! no-op request never shows a prompt.
+//! `delete_worktree`) check in the contract's order: scope, policy, state conflicts and no-ops, then
+//! the user's confirmation in every window (FR-014), and only then the effect. So a refused,
+//! conflicting or no-op request never shows a prompt.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

@@ -362,7 +362,7 @@ service knows the CLI is ready depends on the CLI:
 | AI CLI | Ready when |
 |---|---|
 | Claude Code | Its screen has shown something and then stopped changing for 1.5 seconds |
-| Pi Coding Agent | Pi reports that its session has started, through the activity reporter the application loads into it. If you turned off **Show activity for Pi sessions**, it is ready once its screen has stopped changing for 1.5 seconds |
+| Pi Coding Agent | Pi reports that its session has started, through the activity reporter the application loads into it. |
 | GitHub Copilot | Its screen has shown something and then stopped changing for 1.5 seconds |
 | Codex, OpenCode | Their screen has shown something and then stopped changing for 1.5 seconds |
 

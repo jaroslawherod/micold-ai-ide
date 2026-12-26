@@ -16,7 +16,7 @@ use micold_core::sessions::agent_run::AgentSignal;
 use micold_core::sessions::occupancy::{
     occupancy, refusal_text, Additional, ExistingSession, Occupancy,
 };
-use micold_core::workspaces::attach::{cap_per_location, AttachOutcome, RefuseReason};
+use micold_core::workspaces::attach::cap_per_location;
 use micold_core::workspaces::depth::{Depth, MaxDepth, Standing};
 use std::collections::{BTreeSet, HashSet};
 use std::io;
@@ -1244,88 +1244,6 @@ impl Catalog {
         self.persist()
     }
 
-    /// Resume `new` in the place of `old`, the session its location has (feature 776, FR-007,
-    /// research R7). `new` takes `old`'s main role. The caller has stopped `old`'s processes.
-    ///
-    /// In order: `new` is pushed and persisted (a failed write takes the push back and leaves
-    /// `old` listed); only then `old` is archived, with its durable provider marker last. If that
-    /// second write fails both stay listed and the failure is logged. `new`'s id must not be in
-    /// the catalog already.
-    pub fn replace_session(
-        &mut self,
-        project: &Path,
-        old: SessionId,
-        new: Session,
-    ) -> io::Result<AttachOutcome> {
-        if self.workspace.unreadable_projects.contains(project) {
-            return Ok(AttachOutcome::Refused(RefuseReason::IoFailed));
-        }
-        let Some(location) = self
-            .workspace
-            .sessions
-            .get(project)
-            .and_then(|list| list.iter().find(|s| s.id == old && !s.archived))
-            .map(|s| s.location.clone())
-        else {
-            return Ok(AttachOutcome::Refused(RefuseReason::Unavailable));
-        };
-        let was_main = self.workspace.sessions.get(project).is_some_and(|list| {
-            micold_core::sessions::occupancy::main_session(list, &location) == Some(old)
-        });
-        let mut new = new;
-        new.location = location;
-        let list = self
-            .workspace
-            .sessions
-            .entry(project.to_path_buf())
-            .or_default();
-        new.main = was_main;
-        list.push(new);
-        if let Err(e) = self.persist() {
-            if let Some(list) = self.workspace.sessions.get_mut(project) {
-                list.pop();
-            }
-            return Err(e);
-        }
-        // The new record is durable: now the old one goes.
-        let archived = self
-            .workspace
-            .sessions
-            .get_mut(project)
-            .and_then(|list| list.iter_mut().find(|s| s.id == old))
-            .map(|s| {
-                let before = s.archived;
-                s.archive();
-                s.main = false;
-                before
-            });
-        if let Err(err) = self.persist() {
-            tracing::warn!(session = %old.0, %err, "could not archive the replaced session; both stay listed");
-            if let Some(archived) = archived {
-                if let Some(s) = self
-                    .workspace
-                    .sessions
-                    .get_mut(project)
-                    .and_then(|list| list.iter_mut().find(|s| s.id == old))
-                {
-                    // Its process is stopped either way, so it reads idle, not running.
-                    s.archived = archived;
-                    // The old one stays listed as a helper: the new one is the main session.
-                }
-            }
-            return Ok(AttachOutcome::Attached);
-        }
-        if let Some(s) = self
-            .workspace
-            .sessions
-            .get(project)
-            .and_then(|list| list.iter().find(|s| s.id == old))
-        {
-            mark_archived_durable(project, s);
-        }
-        Ok(AttachOutcome::Attached)
-    }
-
     /// The worktrees `project` shows from outside the directory the app creates its own in
     /// (016 BUG-002, FR-030). Empty for a project that has included none, which is most of them.
     pub fn included_worktrees(&self, project: &Path) -> Vec<PathBuf> {
@@ -1389,16 +1307,6 @@ impl Catalog {
         self.workspace
             .find_session(id)
             .map(|(_project, session)| session.attention_seq)
-    }
-
-    /// Every session's attention sequence now (feature 039, W4.2).
-    pub fn attention_seqs(&self) -> Vec<(SessionId, u64)> {
-        self.workspace
-            .sessions
-            .values()
-            .flatten()
-            .map(|session| (session.id, session.attention_seq))
-            .collect()
     }
 
     /// Count one attention event for session `id` (feature 039, FR-001), in memory only. Returns

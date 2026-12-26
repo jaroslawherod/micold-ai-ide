@@ -281,10 +281,8 @@ pub fn is_self_targeted(caller: &Caller, operation: &Operation) -> bool {
     }
 }
 
-/// Decide `operation` for `caller`. The refusals come first: the caller's own session (FR-015),
-/// then the cross-session
-/// option at Off (FR-016); only then does an operation wait for the user (FR-014). `access` is the
-/// FR-016 option as it is for this request.
+/// Decide `operation` for `caller`. The refusals come first: a blocked role row, then the caller's
+/// own session (FR-015); only then does an operation wait for the user (FR-014).
 pub fn decide(caller: &Caller, operation: &Operation, _facts: &TargetFacts) -> PolicyDecision {
     let refused = |message: &str| {
         PolicyDecision::Refuse(OpError::new(ErrorCategory::RefusedByPolicy, message))

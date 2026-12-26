@@ -5019,20 +5019,14 @@ impl DaemonState {
         }
     }
 
-    /// Release every attachment `id` holds, without deregistering it (FR-025a, BUG-009, T121).
+    /// Forget what client `id` reported in view, without deregistering it (FR-025a, BUG-009).
     ///
-    /// `deregister` above is the ordinary release, and it runs when the connection's message loop
-    /// exits. That is the right *place* only while nothing can park that loop: a handler blocked on
-    /// a multi-minute git operation kept a departed client's project held for the rest of it, so the
-    /// client's own reconnect was refused as busy by a connection that no longer existed — the
-    /// takeover banner naming the reconnecting window's own build. T120 removes the parking; this
-    /// makes the release independent of it, driven by the transport itself: the writer task calls it
-    /// the moment a push to this client fails, which is the earliest observable proof the peer is
-    /// gone. Idempotent, and safe to interleave with `deregister`.
-    pub fn release_attachments(&self, id: ClientId) {
-        let mut inner = self.lock();
-        // Its view goes with it: a stale report would keep a session "in view" until `deregister`.
-        inner.views.remove(id);
+    /// The writer task calls it when a push to the client fails, the earliest proof that the peer
+    /// is gone. `deregister` does the same, but only once the connection's message loop exits, and
+    /// a handler can hold that up; until then a stale report would keep a session "in view".
+    /// Idempotent, and safe to interleave with `deregister`.
+    pub fn forget_view(&self, id: ClientId) {
+        self.lock().views.remove(id);
     }
 
     /// Whether an attention event waits to be written (feature 039); the supervisor tick asks

@@ -301,7 +301,7 @@ fn after_the_viewing_connection_is_released_the_next_change_adds_one() {
         "precondition: the session was in view, so its first wait did not count"
     );
 
-    service.state.release_attachments(viewer);
+    service.state.forget_view(viewer);
     service.finishes_a_turn(a);
 
     assert_eq!(

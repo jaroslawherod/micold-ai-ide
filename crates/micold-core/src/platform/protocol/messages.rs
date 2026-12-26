@@ -782,9 +782,8 @@ pub enum ClientMsg {
         /// Target session.
         session: SessionId,
     },
-    /// Set service-owned settings: the scrollback limit (FR-012a) and/or the environment-include
-    /// setting (FR-012b). Each field is independently optional — `None` leaves that setting
-    /// unchanged.
+    /// Set service-owned settings, such as the environment include (FR-012b). Each field is
+    /// independently optional: `None` leaves that setting unchanged.
     SettingsSet {
         /// Correlation id.
         req: u64,
@@ -2133,7 +2132,7 @@ pub enum ConfirmOperation {
     StopSession,
     /// Interrupt another session.
     InterruptSession,
-    /// Type into another session (FR-016 "Confirm each send").
+    /// Type into another session. Only an older daemon asks for it (#2999, FR-006).
     SendInput,
     /// File a GitHub issue (#2816); the prompt's `issue` holds what is sent.
     CreateIssue,
@@ -2775,13 +2774,8 @@ pub struct DaemonSettings {
     pub env_include_script_path: String,
     /// The environment-include sourcing timeout, in seconds.
     pub env_include_timeout_secs: u64,
-    /// Which AI CLI a new session runs when nothing is chosen for it (feature 026, FR-003).
-    ///
-    /// Service-owned, alongside the scrollback limit rather than beside `theme`. `settings.json`
-    /// has two writers and the split is by field: the daemon's `set_scrollback` and
-    /// `set_env_include` each persist their whole `Settings` struct from the copy loaded at boot,
-    /// so a client-written field is reverted by the next unrelated settings change. That is
-    /// already true of `theme`; this preference must not inherit it.
+    /// Which AI CLI a new session runs when nothing is chosen for it (feature 026, FR-003). Fixed
+    /// at Claude Code in this build (#2999, FR-006); an older daemon reports its stored choice.
     pub default_ai_cli: AiCli,
     /// Template for a new worktree's first prompt (feature 1161, FR-001). Service-owned like the
     /// default CLI, because the MCP tools render it in the service. Empty means none.
@@ -2811,7 +2805,8 @@ pub struct DaemonSettings {
     /// contracts/wire.md W1). Strict on the wire: the service drops an entry that no longer parses
     /// when it reads its file, so it never sends one.
     pub jira_base_urls: std::collections::BTreeMap<String, JiraBaseUrl>,
-    /// Whether the Claude plan's usage is read and shown (feature 490, FR-001, W3).
+    /// Whether the Claude plan's usage is read and shown (feature 490, FR-001, W3). Always on in
+    /// this build (#2999, FR-006); an older daemon may report it off.
     pub plan_usage_enabled: bool,
     /// The plan-usage warning threshold, a whole percent from 50 to 100 (feature 490, FR-005).
     pub plan_usage_warn_percent: u8,

@@ -270,7 +270,7 @@ pub enum Operation {
 }
 
 /// The session `create_worktree` defines at the worktree's start (feature 776, FR-006): given when
-/// the call names `ai_cli` or `prompt`. A `prompt` alone takes the user's default AI CLI.
+/// the call names `ai_cli` or `prompt`. A `prompt` alone runs Claude Code.
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StartSession {
     /// The session's AI CLI; `None` runs Claude Code.
@@ -904,8 +904,8 @@ const TOOLS: &[Tool] = &[
                 "ai_cli": {"type": "string",
                     "enum": AiCli::ALL.map(AiCli::tool_name),
                     "description": "The AI CLI of the worktree's session; with it or prompt the \
-                        worktree and its one session are created together (default CLI: the \
-                        user's default from Settings)."},
+                        worktree and its one session are created together (default CLI: \
+                        Claude Code)."},
                 "prompt": {"type": "string",
                     "description": "The session's first input, typed once its CLI is ready. Without \
                         one, the user's default prompt template from Settings is typed, if \
@@ -1063,9 +1063,7 @@ const TOOLS: &[Tool] = &[
         description: "Type text into another running session of the project and submit it once, \
             exactly as if the user had typed it and pressed Enter; a multi-line text is one \
             submission. Check get_session first: the session should be awaiting input. A session \
-            cannot type into itself. Depending on the user's \"Let agents read and type into \
-            other sessions\" setting, the send goes through, waits for the user's confirmation \
-            in an app window, or is refused.",
+            cannot type into itself.",
         properties: || {
             json!({
                 "session": {"type": "string", "format": "uuid",
@@ -1113,9 +1111,7 @@ const TOOLS: &[Tool] = &[
             \"default\", the project root, as its parent. The result names the session reached \
             and parent_worktree. Refused with nothing typed for a session in \"default\" (it \
             has no parent), when the parent worktree was removed, or when it has no running \
-            session. Depending on the user's \"Let agents read and type into other sessions\" \
-            setting, the send goes through, waits for the user's confirmation in an app window, \
-            or is refused.",
+            session.",
         properties: || {
             json!({
                 "text": {"type": "string", "minLength": 1,
@@ -1621,14 +1617,12 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
 
 /// The tools whose operation asks the user first; they take an optional `confirmation_id`
 /// (spec 2349 FR-004).
-pub const CONFIRMING_TOOLS: [&str; 9] = [
+pub const CONFIRMING_TOOLS: [&str; 7] = [
     "adopt_worktree",
     "delete_worktree",
     "stop_session",
     "delete_session",
     "interrupt_session",
-    "send_session_input",
-    "send_parent_input",
     "create_issue",
     "comment_on_issue",
 ];
@@ -2193,7 +2187,7 @@ mod tests {
     const SESSION: &str = "5f0c3e1a-8b7d-4c2e-9a61-0d4b2f6e7a90";
 
     /// The confirming tools, each with arguments that parse.
-    fn confirming_calls() -> [(&'static str, Value); 9] {
+    fn confirming_calls() -> [(&'static str, Value); 7] {
         [
             (
                 "adopt_worktree",
@@ -2203,11 +2197,6 @@ mod tests {
             ("stop_session", json!({"session": SESSION})),
             ("delete_session", json!({})),
             ("interrupt_session", json!({"session": SESSION})),
-            (
-                "send_session_input",
-                json!({"session": SESSION, "text": "hello"}),
-            ),
-            ("send_parent_input", json!({"text": "hello"})),
             (
                 "create_issue",
                 json!({"project": "app", "title": "Broken", "body": "It fails"}),
@@ -2382,6 +2371,35 @@ mod tests {
                 error.message,
                 format!("{} has no argument \"confirmation_id\"", tool.name)
             );
+        }
+    }
+
+    /// #2999 FR-006: what an agent reads about a tool names no setting that is gone, and typing
+    /// into a session is never said to wait for the user.
+    #[test]
+    fn no_tool_names_a_removed_setting() {
+        let removed = [
+            "let agents",
+            "read and type into other",
+            "default ai cli",
+            "user's default from settings",
+            "desktop notifications",
+            "scrollback",
+            "tool server",
+            "long task",
+            "plan usage",
+        ];
+        for tool in list_result()["tools"].as_array().unwrap() {
+            let text = tool.to_string().to_lowercase();
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            for name in removed {
+                assert!(!text.contains(name), "{} names {name:?}", tool["name"]);
+            }
+        }
+        for name in ["send_session_input", "send_parent_input"] {
+            let tool = listed(name);
+            let text = tool["description"].as_str().unwrap();
+            assert!(!text.contains("confirm"), "{name}: {text}");
         }
     }
 
