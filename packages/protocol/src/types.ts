@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { ChildRow, ClientPermissionMode, PrRow, TaskRow, CoordinatorView, ProjectBoard, ProjectRepositories, ProvisionedSummary, QuestionRow, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { DefaultModelsWire, ChildRow, ClientPermissionMode, PrRow, TaskRow, CoordinatorView, ProjectBoard, ProjectRepositories, ProvisionedSummary, QuestionRow, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -147,7 +147,12 @@ export interface Snapshot {
   tasks?: TaskRow[];
   /** The coordinators' PR monitors, keyed by `key` (`<project>/<repository>#<number>`; #2778 M6, FR-071). Read only. */
   prs?: PrRow[];
+  /** The models of a coordinator and of a worker nothing closer chose one for (#2992); absent until they were read. */
+  defaultModels?: DefaultModels;
 }
+
+/** Settings' default models (#2992): `null` is "Default", the AI CLI's own. */
+export type DefaultModels = DefaultModelsWire;
 
 export type Entity =
   | { type: "daemon"; value: Daemon }
@@ -181,7 +186,8 @@ export type Change =
   | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }
   | { seq: number; kind: "daemon-status"; daemonId: DaemonId; status: DaemonStatus }
   | { seq: number; kind: "upsert"; entity: Entity; afterKey?: string }
-  | { seq: number; kind: "remove"; entity: EntityRef };
+  | { seq: number; kind: "remove"; entity: EntityRef }
+  | { seq: number; kind: "default-models"; defaultModels: DefaultModels };
 
 /** Exhaustiveness guard for a `switch` over a literal union. */
 export function assertNever(value: never): never {

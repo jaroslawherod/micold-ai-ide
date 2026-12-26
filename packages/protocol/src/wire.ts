@@ -128,6 +128,7 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     ...(s.children?.length ? { children: s.children } : {}),
     ...(s.tasks?.length ? { tasks: s.tasks } : {}),
     ...(s.prs?.length ? { prs: s.prs } : {}),
+    ...(s.default_models ? { defaultModels: s.default_models } : {}),
   };
 }
 
@@ -144,5 +145,7 @@ export function changeFromWire(c: Wire.Change): Change {
         : { seq: c.seq, kind: "upsert", entity: entity(c.entity), afterKey: c.after_key };
     case "remove":
       return { seq: c.seq, kind: "remove", entity: entityRef(c.entity) };
+    case "default_models":
+      return { seq: c.seq, kind: "default-models", defaultModels: c.default_models };
   }
 }

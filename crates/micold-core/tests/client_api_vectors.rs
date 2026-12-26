@@ -438,3 +438,43 @@ mod board_scenarios {
         assert_eq!(waits, (0..=12).collect(), "causes of a wait");
     }
 }
+
+/// #2992 (T004): the frames of the default models print back as written. `ws_default_models.rs`
+/// plays them against the orchestrator, `defaultModels.test.ts` through the real client and
+/// `mockContract.test.ts` against the mock.
+#[test]
+fn default_models_frames_print_back_as_written() {
+    use micold_core::platform::client_api::messages::{ClientRequest, ServerMessage};
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packages/protocol/tests/vectors/default-models-frames.json"
+    );
+    let text = std::fs::read_to_string(path).expect("the frames");
+    let frames: Value = serde_json::from_str(&text).expect("the frames are JSON");
+    let prints_back = |frame: Value, printed: Value| assert_eq!(printed, frame);
+    for step in frames["steps"].as_array().expect("steps") {
+        let mut send = step["send"].clone();
+        send["id"] = json!(1);
+        let parsed: ClientRequest = serde_json::from_value(send.clone()).expect("a request");
+        prints_back(send, serde_json::to_value(parsed).unwrap());
+        let mut answer = step["answer"].clone();
+        answer["id"] = json!(1);
+        let parsed: ServerMessage = serde_json::from_value(answer.clone()).expect("an answer");
+        prints_back(answer, serde_json::to_value(parsed).unwrap());
+        let mut changes = step["changes"].clone();
+        for change in changes.as_array_mut().expect("changes") {
+            change["seq"] = json!(1);
+        }
+        let pushed = json!({"type": "changes", "epoch": 1, "changes": changes});
+        let parsed: ServerMessage = serde_json::from_value(pushed.clone()).expect("the changes");
+        prints_back(pushed, serde_json::to_value(parsed).unwrap());
+    }
+    let mut snapshot = serde_json::to_value(Snapshot::default()).unwrap();
+    assert!(
+        snapshot.get("default_models").is_none(),
+        "absent until read"
+    );
+    snapshot["default_models"] = frames["last"].clone();
+    let parsed: Snapshot = serde_json::from_value(snapshot.clone()).expect("a snapshot");
+    prints_back(snapshot, serde_json::to_value(parsed).unwrap());
+}
