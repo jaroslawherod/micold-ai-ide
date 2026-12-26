@@ -24,17 +24,13 @@ docker build -t micold-daemon:dev packaging/sandbox/
 `.github/workflows/release.yml` build this image for amd64 and arm64 on every release and push:
 
 ```
-ghcr.io/jaroslawherod/micold-daemon:<version>          # multi-architecture, what the app pulls
+ghcr.io/jaroslawherod/micold-daemon:<version>          # multi-architecture
 ghcr.io/jaroslawherod/micold-daemon:<version>-amd64    # the halves, kept for reproductions
 ghcr.io/jaroslawherod/micold-daemon:<version>-arm64
 ```
 
-`<version>` is the application's own version, because that is what the client compiles into
-`DEFAULT_IMAGE` (`crates/micold-core/src/fleet/sandbox/image.rs`). The release job checks that agreement
-before it builds — the tag must match `[workspace.package] version`, and this repository's GHCR
-namespace must be the one that source file names — because when they drift the result is a release
-that looks entirely successful and points every first-time user at a tag with nothing behind it.
-That was the state of things up to and including 0.11.0, when nothing published an image at all.
+`<version>` is the application's own version. Before it builds, the release job checks that the tag
+matches `[workspace.package] version`.
 
 Only immutable version tags are pushed. A moving tag (`:latest`) can change under a running
 sandbox, which is why the app detects one and treats it differently — see FR-024b.

@@ -1,6 +1,4 @@
-//! Cancelling one long operation (feature 806, FR-019). Moved out of `provision::attempt`
-//! (feature 2492, K2) so `repo_clone` keeps it when `provision` is removed; the old path
-//! re-exports it.
+//! Cancelling one long operation (feature 806, FR-019).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

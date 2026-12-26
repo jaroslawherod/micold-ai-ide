@@ -220,12 +220,6 @@ fn serve_configured_projects(state: &Arc<DaemonState>) {
     });
 }
 
-/// Whether `data_dir` is the state directory of an app-owned container (`sandbox::STATE_CONTAINER_DIR`),
-/// the only place a daemon has a setup turn and a container home. A pod's data directory is never it.
-pub fn in_app_owned_container(data_dir: &std::path::Path) -> bool {
-    data_dir == std::path::Path::new(micold_core::fleet::sandbox::STATE_CONTAINER_DIR)
-}
-
 /// Run the daemon: resolve the endpoint, acquire it as the single instance, then accept.
 ///
 /// One bind path, deliberately. Feature 028 removed the socket-activation branch that used to come
@@ -370,23 +364,11 @@ pub async fn run() -> io::Result<()> {
     // Feature 487: images pasted into sessions are removed with their session. Whatever a crash
     // left behind goes now, before any session starts (FR-014).
     if let Some(dir) = micold_core::platform::paths::data_dir() {
-        // Feature 806: what provisioning installed under the data directory is what is offered.
-        state.set_ai_clis_dir(dir.join("ai-clis"));
-        // #1439: the data directory is the container's state directory only in an app-owned
-        // container; the host's is mounted there, so a host daemon reads the same `offered.json`.
-        state.set_in_sandbox(in_app_owned_container(&dir));
         state.init_env_notice(&dir);
         state.set_pasted_data_dir(dir);
         // #2460 FR-019: each coordinator state area commits its changes again after a restart.
         let watching = Arc::clone(&state);
         let _ = tokio::task::spawn_blocking(move || watching.watch_existing_areas()).await;
-        // #1439 FR-019: on an app-owned sandbox, tell the AI agent what persists and how to install
-        // tools, refreshed at every start. A failure is logged inside, never fatal.
-        let guiding = Arc::clone(&state);
-        let _ = tokio::task::spawn_blocking(move || {
-            guiding.write_agent_guide(|name| std::env::var_os(name))
-        })
-        .await;
     }
     let sweeping = Arc::clone(&state);
     let _ = tokio::task::spawn_blocking(move || sweeping.sweep_pasted_images()).await;
