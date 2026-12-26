@@ -14,8 +14,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
-use micold_core::platform::theme::ThemePreference;
+use micold_core::platform::settings::{
+    JsonFileSettingsStore, SettingsStore, REMOVED_SETTINGS_KEYS,
+};
 use micold_core::workspaces::store::LoadStatus;
 use serde_json::Value;
 
@@ -63,6 +64,8 @@ fn differences(path: &str, example: &Value, stored: &Value, out: &mut Vec<String
             for (key, value) in example {
                 let at = format!("{path}.{key}");
                 match stored.get(key) {
+                    // An older file's key: ignored on load, dropped on the next save (#2999).
+                    None if REMOVED_SETTINGS_KEYS.contains(&key.as_str()) => {}
                     Some(kept) => differences(&at, value, kept, out),
                     None => out.push(format!("{at} is not a field the app keeps")),
                 }
@@ -125,15 +128,8 @@ fn every_settings_contract_example_loads_as_written() {
             let outcome = JsonFileSettingsStore::at(file.clone()).load();
 
             if outcome.status != LoadStatus::Loaded {
-                // The store reports only that it recovered, so name the theme's own parse error
-                // when there is one: it is the field this bug was about.
-                let theme_error = written
-                    .get("theme")
-                    .and_then(|t| serde_json::from_value::<ThemePreference>(t.clone()).err())
-                    .map(|e| format!(" (theme: {e})"))
-                    .unwrap_or_default();
                 failures.push(format!(
-                    "{contract}: the example loads as {:?}{theme_error}, moved to .bak: {}, so a \
+                    "{contract}: the example loads as {:?}, moved to .bak: {}, so a \
                      file written from it loses every setting:\n{example}",
                     outcome.status,
                     file.with_extension("json.bak").exists(),
@@ -167,29 +163,4 @@ fn every_settings_contract_example_loads_as_written() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-}
-
-/// Feature 490 (contracts/plan-usage-wire.md W3, W4): a stored document with both plan-usage
-/// fields loads them as written, and one written before the feature loads the defaults.
-#[test]
-fn the_plan_usage_settings_load_as_written_and_default_when_absent() {
-    for (example, enabled, percent) in [
-        (
-            r#"{"settings_version":4,"theme":"dark","plan_usage_enabled":false,"plan_usage_warn_percent":65}"#,
-            false,
-            65,
-        ),
-        (r#"{"settings_version":4,"theme":"dark"}"#, true, 80),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("settings.json");
-        fs::write(&file, example).unwrap();
-        let outcome = JsonFileSettingsStore::at(file).load();
-        assert_eq!(outcome.status, LoadStatus::Loaded, "{example}");
-        assert_eq!(outcome.settings.plan_usage_enabled, enabled, "{example}");
-        assert_eq!(
-            outcome.settings.plan_usage_warn_percent, percent,
-            "{example}"
-        );
-    }
 }

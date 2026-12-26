@@ -22,7 +22,7 @@ installs the last four at the versions the project uses). It creates a kind clus
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
-orchestrator**, then open **Settings > Daemons** and choose **Add daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
+orchestrator**, then open **Settings > Daemons** and choose **Add provisioned daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
 to the orchestrator. The stack runs no fixed daemons (#2838).
 
 Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
@@ -992,9 +992,9 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
 - **Claude plan usage.** After the counts, each online daemon shows its Claude plan usage: the
   fullest limit window (for example the 5-hour or the weekly one), its percentage and when it
   resets, checked again every minute. With several daemons online each is named first. A window at
-  or over the daemon's warning threshold turns the label bold and red and adds "near the limit".
-  Nothing shows while the daemon's plan usage setting is off or it has read no usage yet; a session
-  has to report it first. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
+  or over 80 percent turns the label bold and red and adds "near the limit". The usage is always
+  read, and nothing shows until a session has reported it. An older daemon may have another warning
+  percentage, or the reading off. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
   its reset is left out.
 
 ## Coordinators
@@ -1055,8 +1055,8 @@ Who you are signed in as, and **Sign out**.
 ### Daemons
 
 The daemons the orchestrator knows, then, for each online daemon, its switches for the worktree
-guard, notifications and saving terminal history, the agent a new session runs by default (shown,
-not changed here), its default first prompt, its environment include and its start script. Each
+guard and saving terminal history, the agent a new session runs by default (shown, not changed
+here: always Claude Code; an older daemon may name another), its default first prompt, its environment include and its start script. Each
 switch is saved on that daemon as soon as you flip it, and shows what the daemon answered: when the
 daemon cannot write its settings file, the switch stays where it was and the page says it did not
 save.
@@ -1085,18 +1085,9 @@ save.
   this start's run went: ran, skipped, or failed with the reason (exit status, signal, timeout, could
   not start, file unreadable) and the time. For a run that failed, the end of its output is shown;
   for one that went well, none is. **Refresh start script** reads it again. A note says when the
-  daemon's configuration changed since it started, so it needs a restart. **Edit start script**
-  opens a form: the script written here (the daemon keeps it as `web-startup.sh` beside its
-  configuration file, readable only by its user) or the absolute path of a script on the daemon's
-  machine; the shell (empty for the daemon's default); a timeout from 1 to 3600 seconds (empty for
-  the default, 300); whether a failure refuses the start or only warns; whether it runs on every start or once
-  until what it reads changes; and whether the variables it exports reach the daemon and its
-  sessions. **Save** has the daemon write the `[startup]` table of its configuration file, keeping
-  everything else in it, including the secrets file (`env_file`), which only the machine's owner
-  sets. **Remove start script** removes the table; while a secrets file is set it is refused,
-  since the owner set that file on the machine. The script runs at the daemon's next start, not
-  on save; the restart note then shows. A container or pod daemon, and a daemon started without a
-  configuration file, cannot be changed here: its script is set where it is provisioned.
+  daemon's configuration changed since it started, so it needs a restart. The script
+  cannot be changed here: it is set where the pod is provisioned
+  ([A start script for a pod](kubernetes-daemons.md#a-start-script-for-a-pod)).
 - **Daemons.** The **Connections** card at the top of the section lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered, as a relative time ("Last seen 3 hours
   ago"); point at it or reach it with Tab for the full date and time. An entry whose kind was removed
@@ -1213,7 +1204,7 @@ warning under that daemon's name: `Memory is nearly full on <daemon>: <percent>%
 use.` Free memory by stopping sessions or builds you do not need; the warning goes away once use
 falls to 85% or below. The figure is read from the orchestrator every 30 seconds.
 
-A daemon that has no cgroup memory figures (macOS, or a host without cgroup files) shows no
+A daemon that has no cgroup memory figures shows no
 warning and no error.
 
 ### Sessions after a daemon restart

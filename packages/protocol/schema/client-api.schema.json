@@ -3039,13 +3039,6 @@
                 "null"
               ]
             },
-            "notifications": {
-              "description": "See [`Settings::notifications`].",
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
             "pull_requests": {
               "description": "See [`Settings::pull_requests`].",
               "type": [
@@ -12842,10 +12835,6 @@
           "description": "The Jira integration is on.",
           "type": "boolean"
         },
-        "notifications": {
-          "description": "A session that needs attention raises a notification (`desktop_notifications`).",
-          "type": "boolean"
-        },
         "pull_requests": {
           "description": "Pull request status is read and shown (`pr_status_enabled`).",
           "type": "boolean"
@@ -12864,7 +12853,6 @@
         "github_issues",
         "jira",
         "worktree_guard",
-        "notifications",
         "save_terminal_history",
         "default_provider",
         "default_prompt_template",

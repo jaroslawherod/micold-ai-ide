@@ -453,7 +453,7 @@ gets its placed projects back and keeps its placements.
   `MICOLD_*` and the other names the daemon owns) is refused with *This variable is set by the daemon
   or carries a credential; use the token store or an upstream credential instead*, and nothing is
   saved. The order carries the names only; the value is the daemon's own. A daemon's own default
-  list (`session.env_allowlist` in its configuration file) is edited under that daemon in *Settings*,
+  list (`session.env_allowlist` in its configuration file) is shown, read only, under that daemon in *Settings*,
   *Variables for every project of this daemon*; the two are added together.
 
 After an upgrade, a daemon that dropped variables it used to pass on lists their names once under
@@ -535,7 +535,7 @@ value. No line means the session is fully bound.
 
 | Notice | What it means | What you can do |
 |---|---|---|
-| MCP tools turned off | **Let AI sessions manage worktrees and sessions** is off under Settings → Environment. | Turn it on, then restart and refresh. |
+| MCP tools turned off | The daemon is an older one, and its settings file has the tools off. | Update the daemon, then restart and refresh. |
 | Not supported | The daemon or the agent cannot take the MCP configuration; the line gives the reason. | Update the daemon or agent as the reason says, then restart and refresh. |
 | Name taken | Your own configuration in the named file (for example `~/.claude.json` or `.mcp.json`) already defines an MCP server named `micold`. | Rename or remove that `micold` entry, not the file, then restart and refresh. |
 | Tool server not running | The daemon's own tool server was not up when the session started. | Check the daemon, then restart and refresh. |
@@ -650,7 +650,7 @@ times in a minute. A token, once used, expired or revoked, is refused and issues
 
 ## Accept daemon links over TLS (`[link_listener]`)
 
-A daemon on another network, with no SSH path, dials the orchestrator itself over a TLS WebSocket
+A daemon on another network dials the orchestrator itself over a TLS WebSocket
 with its own certificate (mutual TLS). Off by default; turn it on in the configuration file
 `--config` names:
 

@@ -52,9 +52,6 @@ const NOT_CLAUDE: &str = "Reasoning effort is for Claude Code sessions";
 const TERMINAL_REFUSAL: &str =
     "Effort is changed from the structured view; the choice is used at the next launch";
 
-/// What a terminal stand-in prints.
-const TERMINAL: &str = "ready>\n";
-
 /// The stand-in on `PATH` and `CLAUDE_CONFIG_DIR` at a directory of this process's, set once.
 fn setup() -> &'static Path {
     static HOME: OnceLock<tempfile::TempDir> = OnceLock::new();
@@ -116,10 +113,6 @@ fn runs(state: &DaemonState, dir: &Path, session: SessionId) -> bool {
         .running_sessions_in(dir, "")
         .iter()
         .any(|(id, _)| *id == session)
-}
-
-fn is_structured(argv: &[String]) -> bool {
-    argv.iter().any(|a| a == "stream-json")
 }
 
 /// The `apply_flag_settings` requests the stand-in in `dir` read, as the level each set (`None`:
@@ -770,45 +763,6 @@ async fn a_stored_level_is_launched_with_at_every_start_restart_and_restore() {
     assert!(resumes(&restored, id), "{restored:#?}");
     assert_eq!(launched_effort(&restored).as_deref(), Some("xhigh"));
     restarted.stop_session(id);
-}
-
-/// US3 s1, s2, FR-010: a structured → terminal → structured switch launches each kind with the
-/// stored level.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_switch_of_kind_launches_both_kinds_with_the_stored_level() {
-    let rig = Rig::structured(1);
-    let (id, dir) = (rig.ids[0], rig.dir(0));
-    let mut window = Window::connect(&rig.state).await;
-    assert_ok(&window.request(pick(1, id, &level("xhigh")), 1).await);
-    rig.start(0, "").await;
-    record_conversation(dir, id);
-    for (req, to, script) in [
-        (2, SessionKind::Terminal, TERMINAL),
-        (3, SessionKind::Structured, ""),
-    ] {
-        clear_records(dir);
-        stream_script(dir, script);
-        let switch = ClientMsg::SessionSwitchKind {
-            req,
-            session: id,
-            to,
-            command: None,
-            confirmed: true,
-        };
-        assert_ok(&window.request(switch, req).await);
-        let launched = argv(dir);
-        assert_eq!(
-            is_structured(&launched),
-            to == SessionKind::Structured,
-            "{launched:#?}"
-        );
-        assert!(resumes(&launched, id), "{launched:#?}");
-        assert_eq!(
-            launched_effort(&launched).as_deref(),
-            Some("xhigh"),
-            "{launched:#?}"
-        );
-    }
 }
 
 /// FR-010a: a stored level the session model is known not to take launches with none, and the

@@ -3,7 +3,7 @@
 #
 #   ci-plan-select.sh cargo-args        `--workspace`, or `-p <crate>` for each selected crate
 #   ci-plan-select.sh has-crate <name>  exit 0 when that crate is selected (always, for the workspace)
-#   ci-plan-select.sh rust-needed       exit 0 when the plan needs the Rust jobs (lint, test, linux-daemons)
+#   ci-plan-select.sh rust-needed       exit 0 when the plan needs the Rust jobs (lint, test)
 #   ci-plan-select.sh client-needed     exit 0 when the plan needs the client jobs
 #   ci-plan-select.sh shell-needed      exit 0 when the plan needs the `shell suites` job (#2463)
 #   ci-plan-select.sh shell-suites      the suites to run, one scripts/tests/<name> per line; every
@@ -11,7 +11,7 @@
 #   ci-plan-select.sh jest-args         `--findRelatedTests <files>`, or nothing (the whole suite)
 #   ci-plan-select.sh e2e-specs         spec files, one per line; `*` for every spec; nothing for none
 #   ci-plan-select.sh e2e-job <name>    exit 0 when the plan selects that e2e job: images, kube-e2e, kube-prod-e2e, kube-policy,
-#                                       compose-example, sandbox (#2826); a doubt is a yes
+#                                       compose-example (#2826); a doubt is a yes
 #   ci-plan-select.sh e2e-shard <job> <shard>   the same for one matrix leg: `kube-e2e core`, `kube-prod-e2e local-a`, ...
 #   ci-plan-select.sh e2e-matrix <job>  the matrix of that kind job, as a JSON array: the legs of scripts/ci/ci-kube-shards.json the plan
 #                                       selects (#2845), so no leg starts only to stop; every leg on a doubt. Exit 1 and no output
@@ -111,7 +111,6 @@ case "${1:-}" in
         else yes '.e2e.prod or .e2e.local'; fi ;;
       kube-policy) yes '.e2e.policy' ;;
       compose-example) yes '.e2e.compose' ;;
-      sandbox) yes '.e2e.sandbox' ;;
       *) exit 0 ;;
     esac ;;
   e2e-matrix)
@@ -127,7 +126,7 @@ case "${1:-}" in
     else echo '["chromium","firefox","webkit"]'; fi ;;
   summary)
     if [ "${FAST_LANE:-}" = true ]; then
-      printf '%s\n\n' "**Draft fast lane:** no kind, image, browser or sandbox job runs, whatever the plan below selects. Mark the pull request ready for the full run."
+      printf '%s\n\n' "**Draft fast lane:** no kind, image or browser job runs, whatever the plan below selects. Mark the pull request ready for the full run."
     fi
     if ! valid; then echo "Plan unusable or missing: every job is selected."; exit 0; fi
     q '
@@ -136,7 +135,7 @@ case "${1:-}" in
       "",
       (if .docs_only then "- Skipped: Rust, client, shell and kube jobs (documentation only)."
        else
-         (if (.rust.crates | length) == 0 then "- Skipped: clippy, tests and the musl daemons (no Rust crate affected)."
+         (if (.rust.crates | length) == 0 then "- Skipped: clippy and tests (no Rust crate affected)."
           else "- Clippy and tests: " + (if .rust.crates | index("*") then "whole workspace" else (.rust.crates | list) end) end),
          (if (.client.jest | length) == 0 then "- Skipped: Jest (no client source changed)."
           else "- Jest: " + (if .client.jest | index("*") then "whole suite" else (.client.jest | length | tostring) + " changed file(s), related tests only" end) end),
@@ -148,8 +147,7 @@ case "${1:-}" in
          (if .e2e.full then "- e2e: every job, every browser (main, the nightly, a dispatch or a label)."
           else
             "- e2e browsers: " + (.e2e.browsers | list),
-            (if .e2e.images then "- e2e images are built; kube-e2e shards: " + (.e2e.kube | list) + (if .e2e.breakage == false then "" else " (with the seeded chart breakages)" end) + "; prod `\(.e2e.prod)`, policy `\(.e2e.policy)`, compose `\(.e2e.compose)`, local stack `\(.e2e.local)`." else "- Skipped: the e2e images and every kind job (no path selects one)." end),
-            (if .e2e.sandbox then "- The sandbox runtime job runs." else "- Skipped: the sandbox runtime job (no sandbox path changed)." end)
+            (if .e2e.images then "- e2e images are built; kube-e2e shards: " + (.e2e.kube | list) + (if .e2e.breakage == false then "" else " (with the seeded chart breakages)" end) + "; prod `\(.e2e.prod)`, policy `\(.e2e.policy)`, compose `\(.e2e.compose)`, local stack `\(.e2e.local)`." else "- Skipped: the e2e images and every kind job (no path selects one)." end)
           end)
        end)' ;;
   *)

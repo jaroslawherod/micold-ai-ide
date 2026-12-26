@@ -197,3 +197,39 @@ async fn a_routed_frame_on_a_plain_connection_closes_it_and_delivers_nothing() {
     );
     assert!(next.is_none() || matches!(next, Some(Err(_))), "{next:?}");
 }
+
+/// #2999, contract P4.1: a message this version removed is an unknown one. It ends the connection
+/// that sent it, and no other.
+#[tokio::test]
+async fn a_removed_message_ends_its_own_connection_only() {
+    use micold_core::platform::protocol::envelope::{Encoding, Kind};
+    use tokio::io::AsyncWriteExt;
+
+    let state = std::sync::Arc::new(micold_daemon::platform::state::DaemonState::new(
+        micold_daemon::platform::catalog::Catalog::ephemeral(),
+    ));
+    let mut other = crate::conn::connect(&state).await;
+    let mut old = crate::conn::connect(&state).await;
+
+    let body = br#"{"Attach":{"project":"/repo","force":false}}"#;
+    let mut frame = (body.len() as u32 + 4).to_le_bytes().to_vec();
+    frame.extend([Encoding::Json as u8, Kind::Control as u8, 0, 0]);
+    frame.extend(body);
+    old.get_mut().write_all(&frame).await.unwrap();
+
+    let within = std::time::Duration::from_secs(10);
+    let next = tokio::time::timeout(within, old.next())
+        .await
+        .expect("the daemon closes the connection");
+    assert!(next.is_none() || matches!(next, Some(Err(_))), "{next:?}");
+
+    other
+        .send(Frame::Control(ClientMsg::Ping { nonce: 7 }))
+        .await
+        .unwrap();
+    let answer = tokio::time::timeout(within, other.next()).await.unwrap();
+    assert_eq!(
+        answer.unwrap().unwrap(),
+        Frame::Control(DaemonMsg::Pong { nonce: 7 })
+    );
+}

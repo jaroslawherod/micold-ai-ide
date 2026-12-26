@@ -708,12 +708,24 @@ pub fn link_start(
     task: &str,
     started: Result<String, CoordinatorCallError>,
 ) -> Result<String, CoordinatorCallError> {
+    // Refused for want of host room after the claim: its coordinator hears when there is some
+    // (#2937).
+    let no_room = started
+        .as_ref()
+        .is_err_and(|r| matches!(&*r.code, "no_capacity" | "kept_for_first"));
     let linked = started.and_then(|unit| match env.queue.link_unit(task, &unit) {
         Ok(true) => Ok(unit),
         Ok(false) => Err(internal("the started unit could not be linked to its task")),
         Err(error) => Err(internal(error)),
     });
     if linked.is_err() {
+        if no_room {
+            if let Some(refused) = env.queue.get(task).map_err(internal)? {
+                env.queue
+                    .mark_capacity_refused(&refused.task.coordinator, env.now)
+                    .map_err(internal)?;
+            }
+        }
         if let Err(error) = unclaim(env, task) {
             tracing::warn!(error = %error.message, task, "queue: a failed start not undone");
         }
@@ -768,25 +780,38 @@ pub fn emit_capacity_free(
         .filter(|c| refused.contains(c))
         .cloned()
         .collect();
+    let units = env.units.units().map_err(internal)?;
     let mut pointers = Vec::new();
     for (coordinator, list) in capacity_free_for(&waiting, &loaded.board, &tasks) {
-        let undelivered = env
+        // Room on a host that cannot take the project is none: the start would be refused again, and
+        // two such coordinators would wake each other without end (#2937).
+        let room = |t: &micold_core::coordination::queue::TaskSummary| {
+            env.queue.host_room_for(&t.project, &units).unwrap_or(true)
+        };
+        if !list.iter().any(room) {
+            continue;
+        }
+        let version = capacity.of(&coordinator);
+        let key = format!("{CAPACITY_FREE_EVENT}:{coordinator}:v{version}");
+        // Not told: one is still unread, or this version was used, and it stays marked.
+        let untold = env
             .messages
             .list(&coordinator)
             .map_err(internal)?
             .iter()
             .any(|(m, s)| {
-                m.message.event_type.as_deref() == Some(CAPACITY_FREE_EVENT) && s.acked_at.is_none()
+                m.message.request_id == key
+                    || m.message.event_type.as_deref() == Some(CAPACITY_FREE_EVENT)
+                        && s.acked_at.is_none()
             });
-        if undelivered {
+        if untold {
             continue;
         }
         let body = json!({ "tasks": list }).to_string();
-        let version = capacity.of(&coordinator);
         pointers.extend(store_event(
             &env.message_env(),
             &coordinator,
-            &format!("{CAPACITY_FREE_EVENT}:{coordinator}:v{version}"),
+            &key,
             CAPACITY_FREE_EVENT,
             "capacity free: you can start a queued task",
             &body,

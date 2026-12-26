@@ -176,7 +176,7 @@ impl Fixture {
     /// the tool then reports it.
     async fn start_live(&self, target: u128) -> Value {
         let id = sid(target);
-        if self.state.live_session(id).is_none() {
+        if self.state.primary_pty(id).is_none() {
             start_beside(&self.state, id).await;
         }
         self.start(target).await
@@ -245,7 +245,7 @@ impl Drop for Fixture {
             IN_C,
             DEFAULT_SHELL,
         ] {
-            if let Some(pty) = self.state.live_session(sid(n)) {
+            if let Some(pty) = self.state.primary_pty(sid(n)) {
                 let _ = pty.kill();
             }
         }
@@ -272,7 +272,7 @@ async fn start_session_moves_an_idle_failed_or_resumable_session_through_startin
         let out = f.start_live(target).await;
         assert_eq!(out["lifecycle"], "running", "session {target}: {out}");
         assert!(
-            f.state.live_session(sid(target)).is_some(),
+            f.state.primary_pty(sid(target)).is_some(),
             "session {target} has a process"
         );
         assert!(
@@ -298,10 +298,10 @@ async fn start_session_moves_an_idle_failed_or_resumable_session_through_startin
 async fn start_session_on_a_running_session_reports_running_and_spawns_nothing() {
     let f = Fixture::new().await;
     f.start_live(IDLE).await;
-    let before = f.state.live_session(sid(IDLE)).expect("started");
+    let before = f.state.primary_pty(sid(IDLE)).expect("started");
     let out = f.start_live(IDLE).await;
     assert_eq!(out["lifecycle"], "running");
-    let after = f.state.live_session(sid(IDLE)).expect("still live");
+    let after = f.state.primary_pty(sid(IDLE)).expect("still live");
     assert!(Arc::ptr_eq(&before, &after), "no second process");
 }
 
@@ -314,7 +314,7 @@ async fn start_session_on_a_starting_or_restarting_session_succeeds_unchanged() 
         assert_eq!(out["lifecycle"], expected, "session {target}: {out}");
         assert_eq!(f.lifecycle_of(target).await, expected, "unchanged");
         assert!(
-            f.state.live_session(sid(target)).is_none(),
+            f.state.primary_pty(sid(target)).is_none(),
             "session {target}: nothing was spawned"
         );
     }
@@ -556,7 +556,7 @@ async fn an_allowed_stop_session_ends_it_shows_idle_everywhere_and_it_stays_resu
 
     assert_eq!(out["lifecycle"], "idle", "{out}");
     assert_eq!(asked.load(Ordering::SeqCst), 1, "the user was asked once");
-    assert!(f.state.live_session(sid(IDLE)).is_none(), "no process left");
+    assert!(f.state.primary_pty(sid(IDLE)).is_none(), "no process left");
     assert!(
         window_sees(&mut window, WINDOW_BOUND, |c| {
             lifecycle_in(c, sid(IDLE)) == Some(WireLifecycle::Idle)
@@ -684,10 +684,7 @@ async fn delete_worktree_with_live_sessions_and_no_stop_sessions_is_a_conflict_n
     assert_eq!(asked.load(Ordering::SeqCst), 0, "no prompt for a conflict");
     assert!(f.worktree_dir("c").is_dir(), "the worktree is still there");
     assert!(f.has_branch("c"), "its branch is still there");
-    assert!(
-        f.state.live_session(sid(IN_C)).is_some(),
-        "its session runs"
-    );
+    assert!(f.state.primary_pty(sid(IN_C)).is_some(), "its session runs");
     assert!(f.worktree_refs().await.contains(&"c".to_string()));
 }
 
@@ -714,7 +711,7 @@ async fn an_allowed_delete_worktree_stops_its_sessions_and_removes_it_and_its_br
     assert_eq!(out["leftovers"], json!([]), "{out}");
     assert_eq!(asked.load(Ordering::SeqCst), 1, "the user was asked once");
     assert!(
-        f.state.live_session(sid(IN_C)).is_none(),
+        f.state.primary_pty(sid(IN_C)).is_none(),
         "its session stopped"
     );
     assert!(!f.worktree_dir("c").exists(), "the worktree is gone");
@@ -792,7 +789,7 @@ async fn an_allowed_delete_session_on_a_running_session_ends_its_process() {
 
     assert_eq!(out, json!({}));
     assert_eq!(asked.load(Ordering::SeqCst), 1, "the user was asked once");
-    assert!(f.state.live_session(sid(IDLE)).is_none(), "no process left");
+    assert!(f.state.primary_pty(sid(IDLE)).is_none(), "no process left");
     let mut ended = false;
     for _ in 0..100 {
         if !pty.is_alive() {
@@ -894,7 +891,7 @@ async fn each_destructive_tool_waits_for_the_user_and_a_decline_changes_nothing(
         assert_eq!(*target_label, label, "{tool}: names the target");
         // Waiting: nothing has changed yet.
         assert!(!call.is_finished(), "{tool} waits for the answer");
-        assert!(f.state.live_session(sid(IDLE)).is_some(), "{tool}");
+        assert!(f.state.primary_pty(sid(IDLE)).is_some(), "{tool}");
         f.state.answer_confirmation(id, false);
         let result = call.await.unwrap();
         assert_eq!(result["isError"], json!(true), "{tool}: {result}");
@@ -920,7 +917,7 @@ async fn with_no_window_a_destructive_request_needs_confirmation() {
     f.start_live(IDLE).await;
     let error = f.err(CALLER, "stop_session", target(IDLE)).await;
     assert_eq!(error["category"], "needs_confirmation", "{error}");
-    assert!(f.state.live_session(sid(IDLE)).is_some(), "still running");
+    assert!(f.state.primary_pty(sid(IDLE)).is_some(), "still running");
 }
 
 /// A17 (US3 s5; FR-015, #1602 FR-011): a session may not interrupt, read or type into itself;
@@ -957,7 +954,7 @@ async fn gone_from_catalog(f: &Fixture, n: u128) -> bool {
 /// Wait until session `n` has no live process, within 5 s.
 async fn stopped(f: &Fixture, n: u128) -> bool {
     wait_until(Duration::from_secs(5), || {
-        f.state.live_session(sid(n)).is_none()
+        f.state.primary_pty(sid(n)).is_none()
     })
     .await
 }
@@ -1004,7 +1001,7 @@ async fn an_accepted_self_delete_session_replies_scheduled_then_removes_the_sess
 
         assert_eq!(out, json!({"scheduled": true}));
         assert!(gone_from_catalog(&f, IDLE).await, "the session is deleted");
-        assert!(f.state.live_session(sid(IDLE)).is_none());
+        assert!(f.state.primary_pty(sid(IDLE)).is_none());
         assert!(f.worktree_dir("b").is_dir(), "its worktree is untouched");
     }
 }
@@ -1028,12 +1025,12 @@ async fn a_declined_or_unasked_self_stop_or_delete_keeps_the_session_running() {
     assert!(
         !wait_until(Duration::from_secs(1), || f
             .state
-            .live_session(sid(IDLE))
+            .primary_pty(sid(IDLE))
             .is_none())
         .await,
         "a declined stop or delete must not stop the session later"
     );
-    assert!(f.state.live_session(sid(IDLE)).is_some(), "still running");
+    assert!(f.state.primary_pty(sid(IDLE)).is_some(), "still running");
     assert_eq!(f.lifecycle_of(IDLE).await, "running");
 }
 
@@ -1155,10 +1152,7 @@ async fn a_default_session_is_held_by_the_live_session_guard() {
     );
     assert_eq!(asked.load(Ordering::SeqCst), 0, "no prompt for a conflict");
     assert!(f.worktree_dir("c").is_dir(), "the worktree is still there");
-    assert!(
-        f.state.live_session(sid(IN_C)).is_some(),
-        "its session runs"
-    );
+    assert!(f.state.primary_pty(sid(IN_C)).is_some(), "its session runs");
 
     let out = f
         .ok(
@@ -1171,7 +1165,7 @@ async fn a_default_session_is_held_by_the_live_session_guard() {
     assert_eq!(out["removed"], "c", "{out}");
     assert_eq!(asked.load(Ordering::SeqCst), 1, "the user was asked once");
     assert!(
-        f.state.live_session(sid(IN_C)).is_none(),
+        f.state.primary_pty(sid(IN_C)).is_none(),
         "its session stopped"
     );
     assert!(!f.worktree_dir("c").exists(), "the worktree is gone");
@@ -1292,7 +1286,7 @@ async fn the_protocol_session_stop_ends_the_processes_and_broadcasts_idle() {
         .await,
         "every window sees it idle"
     );
-    assert!(f.state.live_session(sid(IDLE)).is_none(), "no process left");
+    assert!(f.state.primary_pty(sid(IDLE)).is_none(), "no process left");
     drop(client);
 }
 
@@ -1428,7 +1422,7 @@ async fn a_self_delete_without_stop_sessions_is_the_live_sessions_conflict() {
     assert_eq!(error["category"], "conflict", "{error}");
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     assert!(f.worktree_dir("b").is_dir());
-    if let Some(pty) = f.state.live_session(sid(IDLE)) {
+    if let Some(pty) = f.state.primary_pty(sid(IDLE)) {
         let _ = pty.kill();
     }
 }
@@ -1499,7 +1493,7 @@ async fn a_self_delete_stops_the_sessions_only_after_the_reply_and_the_peer_clos
     assert!(reply.contains("scheduled"), "{reply}");
     assert!(
         !wait_until(Duration::from_secs(1), || {
-            f.state.live_session(sid(IDLE)).is_none() || !f.worktree_dir("b").is_dir()
+            f.state.primary_pty(sid(IDLE)).is_none() || !f.worktree_dir("b").is_dir()
         })
         .await,
         "nothing is stopped while the agent has not closed its side"
@@ -1509,7 +1503,7 @@ async fn a_self_delete_stops_the_sessions_only_after_the_reply_and_the_peer_clos
     assert!(
         wait_until(Duration::from_secs(15), || f
             .state
-            .live_session(sid(IDLE))
+            .primary_pty(sid(IDLE))
             .is_none())
         .await
     );
@@ -1572,7 +1566,7 @@ async fn a_hangup_while_the_prompt_is_pending_removes_nothing() {
         .await
         .expect("the pending prompt is withdrawn after the hangup");
     assert!(f.worktree_dir("b").is_dir() && f.has_branch("b"));
-    assert!(f.state.live_session(sid(IDLE)).is_some());
+    assert!(f.state.primary_pty(sid(IDLE)).is_some());
 }
 
 /// Accept a self-delete of worktree `b` (stopping its sessions) and return the `DeferredActionFailed`

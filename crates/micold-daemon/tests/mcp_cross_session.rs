@@ -1,7 +1,6 @@
 //! Feature 034 (contracts/mcp-tools.md `read_session_output`, `send_session_input`; US4 scenarios
 //! 1–5; FR-010, FR-012, FR-012a, FR-014, FR-015, FR-016; A19–A23, U198–U201): an agent reads a sibling
-//! session's terminal and types into it, under the user's "Let agents read and type into other
-//! sessions" option.
+//! session's terminal and types into it, and the user is never asked first (#2999, FR-006).
 //!
 //! S1, the caller, is a session in worktree `b`. S2 is created through `create_session` and runs a
 //! stand-in `claude` that prints `<bin>/claude.lines` numbered lines (3 by default) and a coloured
@@ -10,8 +9,7 @@
 //! a real CLI does, so the file holds the exact bytes the service wrote. A second project holds
 //! session X and worktree `elsewhere`.
 //!
-//! At "Confirm each send" a fake window is shown the prompt and answers it, or leaves it until the
-//! 60 s bound passes on a paused clock.
+//! A fake window records the prompts it is shown, so a test can tell that there were none.
 
 // unix-only: the stand-in CLI is a `#!/bin/sh` script (Windows port is a recorded follow-up).
 #![cfg(unix)]
@@ -26,9 +24,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::platform::protocol::codec::Frame;
-use micold_core::platform::protocol::messages::{ConfirmOperation, DaemonMsg, SessionProcess};
+use micold_core::platform::protocol::messages::DaemonMsg;
 use micold_core::sessions::session::{AiCli, SessionId, ShellInstanceId, TerminalMode};
 use micold_core::workspaces::worktree_parent::ParentChoice;
 use micold_daemon::platform::state::DaemonState;
@@ -324,18 +321,6 @@ impl Sandbox {
         assert_eq!(self.typed(), "", "S2 must be untouched");
     }
 
-    /// The label the sidebar shows for `session`.
-    fn label(&self, session: SessionId) -> String {
-        self.state
-            .catalog_snapshot()
-            .projects
-            .iter()
-            .flat_map(|p| &p.sessions)
-            .find(|s| s.id == session)
-            .map(|s| s.title.display().to_string())
-            .expect("the session is in the catalog")
-    }
-
     /// Remove Claude Code's trust record, so it would ask about every folder.
     fn distrust(&self) {
         std::fs::remove_file(self.home.path().join(".claude.json")).unwrap();
@@ -348,10 +333,6 @@ impl Sandbox {
             assert!(Instant::now() < deadline, "the stand-in never set raw mode");
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-    }
-
-    fn set_access(&self, access: CrossSessionAccess) {
-        self.state.set_cross_session_access(access).unwrap();
     }
 }
 
@@ -414,28 +395,6 @@ fn answering_window(state: &Arc<DaemonState>, allow: bool) -> Arc<Mutex<Vec<Daem
     shown
 }
 
-/// The one prompt a window was shown must ask to type into the session labelled `target` from S1,
-/// and carry no part of the text (FR-018: the prompt names the operation and its target only).
-fn assert_one_send_prompt(shown: &Mutex<Vec<DaemonMsg>>, target: &str) {
-    let shown = shown.lock().unwrap();
-    let [DaemonMsg::ConfirmationRequested {
-        caller,
-        operation,
-        target_label,
-        ..
-    }] = shown.as_slice()
-    else {
-        panic!("exactly one prompt, got {shown:#?}");
-    };
-    assert_eq!(*caller, sid(S1));
-    assert_eq!(*operation, ConfirmOperation::SendInput);
-    assert_eq!(target_label, target, "the prompt names the target");
-    assert!(
-        !format!("{shown:?}").contains(TEXT),
-        "the text must not reach the prompt: {shown:#?}"
-    );
-}
-
 fn reference(session: SessionId) -> String {
     session.0.to_string()
 }
@@ -456,65 +415,49 @@ fn lines_of(out: &Value) -> Vec<String> {
 // read_session_output
 // ---------------------------------------------------------------------------------------
 
-/// A19 (US4 s1): at Auto and at Confirm each send, S1 reads S2's last lines as plain text. No
+/// A19 (US4 s1): S1 reads S2's last lines as plain text. No
 /// window is attached, so a read that asked for a confirmation would fail here.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn at_auto_and_at_confirm_each_send_s1_reads_s2s_last_lines_as_plain_text() {
+async fn s1_reads_s2s_last_lines_as_plain_text() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let s2 = s.start_s2().await;
 
-    for access in [
-        CrossSessionAccess::Auto,
-        CrossSessionAccess::ConfirmEachSend,
-    ] {
-        s.set_access(access);
-        let out = s
-            .ok("read_session_output", json!({"session": reference(s2)}))
-            .await;
-        let lines = lines_of(&out);
-        assert!(
-            lines.ends_with(&["out1", "out2", "out3", "ready>"].map(String::from)),
-            "{access:?}: {lines:?}"
-        );
-        assert!(lines.len() <= 200, "{access:?}: the default is 200 lines");
-        assert!(
-            lines.iter().all(|l| !l.chars().any(char::is_control)),
-            "{access:?}: plain text, no escape sequences: {lines:?}"
-        );
-        assert_eq!(out["truncated"], json!(false), "{access:?}: {out}");
+    let out = s
+        .ok("read_session_output", json!({"session": reference(s2)}))
+        .await;
+    let lines = lines_of(&out);
+    assert!(
+        lines.ends_with(&["out1", "out2", "out3", "ready>"].map(String::from)),
+        "{lines:?}"
+    );
+    assert!(lines.len() <= 200, "the default is 200 lines");
+    assert!(
+        lines.iter().all(|l| !l.chars().any(char::is_control)),
+        "plain text, no escape sequences: {lines:?}"
+    );
+    assert_eq!(out["truncated"], json!(false), "{out}");
 
-        let out = s
-            .ok(
-                "read_session_output",
-                json!({"session": reference(s2), "lines": 2}),
-            )
-            .await;
-        assert_eq!(lines_of(&out), ["out3", "ready>"], "{access:?}");
-        assert_eq!(
-            out["truncated"],
-            json!(true),
-            "{access:?}: older lines exist"
-        );
-    }
+    let out = s
+        .ok(
+            "read_session_output",
+            json!({"session": reference(s2), "lines": 2}),
+        )
+        .await;
+    assert_eq!(lines_of(&out), ["out3", "ready>"]);
+    assert_eq!(out["truncated"], json!(true), "older lines exist");
 
     s.nothing_typed().await;
 }
 
-/// U198: the primary terminal is read even while the user has a shell instance attached.
+/// U198: the primary terminal is read even while the session has a shell instance.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_primary_terminal_is_read_even_with_a_shell_instance_attached() {
+async fn the_primary_terminal_is_read_even_with_a_shell_instance_open() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let s2 = s.start_s2().await;
     let shell = ShellInstanceId(1);
     s.state.open_shell(s2, shell).expect("a shell opens");
-    assert!(
-        s.state
-            .attach_process(s2, SessionProcess::Shell(shell))
-            .is_some(),
-        "the shell instance is the attached process"
-    );
 
     let out = s
         .ok(
@@ -620,7 +563,7 @@ async fn a_line_count_below_one_is_invalid_input() {
 
 /// A20 (US4 s2): at Auto the text reaches S2's primary process as typed, submitted once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn at_auto_the_text_is_typed_into_s2_and_submitted() {
+async fn the_text_is_typed_into_s2_and_submitted() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let s2 = s.start_s2().await;
@@ -718,7 +661,6 @@ async fn a_cli_that_would_ask_to_trust_the_folder_gets_nothing_typed() {
     let s = Sandbox::new().await;
     let s2 = s.start_s2().await;
     s.distrust();
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
     let shown = answering_window(&s.state, true);
 
     let error = s
@@ -770,668 +712,29 @@ async fn a_session_that_is_not_running_is_a_conflict_naming_start_session() {
 // The option (FR-016), the caller's own session (FR-015), the project boundary (FR-010)
 // ---------------------------------------------------------------------------------------
 
-/// A22 (US4 s4): at Off both tools are refused by policy and S2 is untouched.
+/// FR-015: the caller's own session is invalid input for both tools —
+/// an agent reads its own terminal by other means and must not type into itself.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn at_off_both_tools_are_refused_by_policy_and_s2_is_untouched() {
+async fn the_callers_own_session_is_invalid_input() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    let s2 = s.start_s2().await;
-    s.set_access(CrossSessionAccess::Off);
-
     for (tool, args) in [
-        ("read_session_output", json!({"session": reference(s2)})),
+        (
+            "read_session_output",
+            json!({"session": reference(sid(S1))}),
+        ),
         (
             "send_session_input",
-            json!({"session": reference(s2), "text": TEXT}),
+            json!({"session": reference(sid(S1)), "text": TEXT}),
         ),
     ] {
         let error = s.err(tool, args).await;
-        assert_eq!(error["category"], "refused_by_policy", "{tool}: {error}");
-        assert!(
-            error["message"].as_str().unwrap().contains("Settings"),
-            "{tool}: the refusal says where the option is: {error}"
-        );
-    }
-    s.nothing_typed().await;
-}
-
-/// A19 (US4 s1), with a window attached: a read at Confirm each send asks nobody.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn at_confirm_each_send_a_read_raises_no_confirmation() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    let s2 = s.start_s2().await;
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    let shown = answering_window(&s.state, false);
-
-    let out = s
-        .ok("read_session_output", json!({"session": reference(s2)}))
-        .await;
-    assert!(
-        lines_of(&out).ends_with(&["ready>".to_string()]),
-        "the read went ahead: {out}"
-    );
-    assert!(
-        shown.lock().unwrap().is_empty(),
-        "a read never asks the user: {:#?}",
-        shown.lock().unwrap()
-    );
-}
-
-/// A23 (US4 s5), allowed: the send waits for the window's answer, and Allow delivers the text as
-/// at Auto. The prompt names the caller, the operation and the target, never the text.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn at_confirm_each_send_an_allowed_send_is_delivered() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    let s2 = s.start_s2().await;
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    let shown = answering_window(&s.state, true);
-
-    let out = s
-        .ok(
-            "send_session_input",
-            json!({"session": reference(s2), "text": TEXT}),
-        )
-        .await;
-    assert_eq!(out, json!({}), "an acknowledgement and nothing else");
-    s.typed_becomes(&format!("{TEXT}\n")).await;
-    assert_one_send_prompt(&shown, &s.label(s2));
-}
-
-/// A23 (US4 s5), declined: the send is refused by policy and S2 is untouched.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn at_confirm_each_send_a_declined_send_is_refused_by_policy_and_s2_is_untouched() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    let s2 = s.start_s2().await;
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    let shown = answering_window(&s.state, false);
-
-    let error = s
-        .err(
-            "send_session_input",
-            json!({"session": reference(s2), "text": TEXT}),
-        )
-        .await;
-    assert_eq!(error["category"], "refused_by_policy", "{error}");
-    assert_one_send_prompt(&shown, &s.label(s2));
-    let id = error["confirmation"]["id"]
-        .as_u64()
-        .expect("the request id");
-    assert_eq!(
-        error["confirmation"],
-        json!({"outcome": "declined", "id": id}),
-        "{error}"
-    );
-    assert_eq!(
-        error["message"],
-        format!("declined by the user (request {id})"),
-        "{error}"
-    );
-    s.nothing_typed().await;
-}
-
-/// A23 (US4 s5), timed out: a window is shown the prompt and nobody answers; after the 60 s bound
-/// the send fails as needing confirmation, still pending under the prompt's id, the prompt stays
-/// answerable (feature 2349, SC-004) and S2 is untouched. The clock is paused only to step over the
-/// bound, once the prompt is in the window.
-#[tokio::test(flavor = "current_thread")]
-async fn at_confirm_each_send_an_unanswered_send_needs_confirmation_and_s2_is_untouched() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    let s2 = s.start_s2().await;
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    let mut window = fake_window(&s.state);
-
-    let bearer = full_view_credential(&s.state, sid(S1));
-    left_pending(&s, &mut window, bearer, "send_session_input", to_s2(s2)).await;
-    s.nothing_typed().await;
-}
-
-/// The window's next frame matching `pick`, within [`BOUND`].
-async fn next_frame<T>(
-    window: &mut Window,
-    what: &str,
-    mut pick: impl FnMut(DaemonMsg) -> Option<T>,
-) -> T {
-    tokio::time::timeout(BOUND, async {
-        loop {
-            if let Frame::Control(msg) = window.recv().await.expect("the window stays connected") {
-                if let Some(found) = pick(msg) {
-                    return found;
-                }
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("the window never got {what}"))
-}
-
-/// The id of the next prompt the window is shown, with its operation and time left.
-async fn next_prompt(window: &mut Window) -> (u64, ConfirmOperation, u32) {
-    next_frame(window, "a prompt", |msg| match msg {
-        DaemonMsg::ConfirmationRequested {
-            id,
-            operation,
-            expires_in_ms,
-            ..
-        } => Some((id, operation, expires_in_ms)),
-        _ => None,
-    })
-    .await
-}
-
-/// The id of the next prompt withdrawn from the window.
-async fn next_withdrawn(window: &mut Window) -> u64 {
-    next_frame(window, "a withdrawal", |msg| match msg {
-        DaemonMsg::ConfirmationWithdrawn { id } => Some(id),
-        _ => None,
-    })
-    .await
-}
-
-type Window = tokio::sync::mpsc::UnboundedReceiver<Frame<DaemonMsg>>;
-
-/// Call `tool` with `args` under `bearer`, leave its prompt unanswered past the 60 s bound, and
-/// check the call fails `pending` under the prompt's id while the prompt is announced again,
-/// answerable for the retained period (feature 2349, contracts/mcp-follow-up.md). Returns the id.
-async fn left_pending(
-    s: &Sandbox,
-    window: &mut Window,
-    bearer: String,
-    tool: &'static str,
-    args: Value,
-) -> u64 {
-    let addr = s.addr;
-    let call = tokio::spawn(async move { call_err_terminal(addr, &bearer, tool, args).await });
-    let (prompt, operation, _) = next_prompt(window).await;
-    assert_eq!(operation, ConfirmOperation::SendInput);
-
-    tokio::time::pause();
-    tokio::time::advance(micold_daemon::platform::mcp::confirm::CONFIRM_TIMEOUT).await;
-    tokio::time::resume();
-
-    let error = tokio::time::timeout(BOUND, call)
-        .await
-        .expect("the call returns once the bound passed")
-        .unwrap();
-    assert_eq!(error["category"], "needs_confirmation", "{error}");
-    assert_eq!(
-        error["confirmation"],
-        json!({"outcome": "pending", "id": prompt}),
-        "{error}"
-    );
-    assert_eq!(
-        error["message"],
-        format!(
-            "no answer in an application window within 60 seconds; the user can still answer \
-             request {prompt} for 10 minutes: repeat this call with \"confirmation_id\": {prompt} \
-             to get the answer"
-        ),
-        "{error}"
-    );
-    let (again, operation, expires_in_ms) = next_prompt(window).await;
-    assert_eq!((again, operation), (prompt, ConfirmOperation::SendInput));
-    // The time left is counted when the prompt is announced again, a moment after the bound.
-    assert!(
-        (590_000..=600_000).contains(&expires_in_ms),
-        "the prompt stays answerable for the retained period: {expires_in_ms} ms"
-    );
-    prompt
-}
-
-fn to_s2(s2: SessionId) -> Value {
-    json!({"session": reference(s2), "text": TEXT})
-}
-
-/// `args` repeated for request `id`.
-fn following_up(mut args: Value, id: u64) -> Value {
-    args["confirmation_id"] = json!(id);
-    args
-}
-
-/// The `expired` failure of a follow-up whose request `id` was already used.
-fn assert_expired(error: &Value, id: u64) {
-    assert_eq!(error["category"], "needs_confirmation", "{error}");
-    assert_eq!(
-        error["confirmation"],
-        json!({"outcome": "expired", "id": id}),
-        "{error}"
-    );
-    assert_eq!(
-        error["message"],
-        format!(
-            "request {id} expired: it was not answered in time, or its answer was already used; \
-             make the call again without confirmation_id to ask again"
-        ),
-        "{error}"
-    );
-}
-
-/// Step the paused-then-resumed clock over `by`.
-async fn advance_clock(by: Duration) {
-    tokio::time::pause();
-    tokio::time::advance(by).await;
-    tokio::time::resume();
-}
-
-/// Feature 2349 US2 s2 (FR-012): the user declines after the 60 s bound; the follow-up fails
-/// `declined` under the id and nothing is typed.
-#[tokio::test(flavor = "current_thread")]
-async fn follow_up_after_a_late_decline() {
-    let _guard = ENV.lock().await;
-    let (s, _window, s2, id) = s2_send_left_pending().await;
-    s.state.answer_confirmation(id, false);
-
-    let error = s
-        .err("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_eq!(error["category"], "refused_by_policy", "{error}");
-    assert_eq!(
-        error["confirmation"],
-        json!({"outcome": "declined", "id": id}),
-        "{error}"
-    );
-    assert_eq!(
-        error["message"],
-        format!("declined by the user (request {id})"),
-        "{error}"
-    );
-    s.nothing_typed().await;
-}
-
-/// Feature 2349 US2 s3 (FR-003, FR-012): nobody answers within the retained period; the prompt is
-/// withdrawn and the follow-up fails `expired` with its own message.
-#[tokio::test(flavor = "current_thread")]
-async fn follow_up_after_the_retained_period() {
-    let _guard = ENV.lock().await;
-    let (s, mut window, s2, id) = s2_send_left_pending().await;
-    advance_clock(micold_daemon::platform::mcp::confirm::RETAIN_PERIOD).await;
-    assert_eq!(next_withdrawn(&mut window).await, id);
-
-    let error = s
-        .err("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_expired(&error, id);
-    s.nothing_typed().await;
-}
-
-/// The `target_gone` failure under request `id`.
-fn assert_target_gone(error: &Value, id: u64) {
-    assert_eq!(error["category"], "not_found", "{error}");
-    assert_eq!(
-        error["confirmation"],
-        json!({"outcome": "target_gone", "id": id}),
-        "{error}"
-    );
-    assert_eq!(
-        error["message"],
-        format!(
-            "the target or the calling session went away while waiting for confirmation \
-             (request {id})"
-        ),
-        "{error}"
-    );
-}
-
-/// Feature 2349 US2 s5 (FR-014): the target goes away while the first call waits.
-#[tokio::test(flavor = "current_thread")]
-async fn the_target_goes_away_while_the_first_call_waits() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    let s2 = s.start_s2().await;
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    let mut window = fake_window(&s.state);
-    let (addr, bearer) = (s.addr, full_view_credential(&s.state, sid(S1)));
-    let call = tokio::spawn(async move {
-        call_err_terminal(addr, &bearer, "send_session_input", to_s2(s2)).await
-    });
-    let (id, _, _) = next_prompt(&mut window).await;
-
-    s.state.confirmations_session_gone(s2);
-
-    let error = tokio::time::timeout(BOUND, call).await.unwrap().unwrap();
-    assert_target_gone(&error, id);
-    assert_eq!(next_withdrawn(&mut window).await, id);
-    s.nothing_typed().await;
-}
-
-/// Feature 2349 US2 s5 (FR-005, FR-014): a retained prompt whose target goes away is withdrawn and
-/// a follow-up fails `target_gone` from the id check, whether or not the target still resolves.
-#[tokio::test(flavor = "current_thread")]
-async fn a_retained_prompts_target_goes_away() {
-    let _guard = ENV.lock().await;
-    let (s, mut window, s2, id) = s2_send_left_pending().await;
-
-    s.state.confirmations_session_gone(s2);
-
-    assert_eq!(next_withdrawn(&mut window).await, id);
-    let error = s
-        .err("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_target_gone(&error, id);
-    s.nothing_typed().await;
-}
-
-/// Feature 2349 (FR-014): a retained prompt whose calling session is stopped is withdrawn.
-#[tokio::test(flavor = "current_thread")]
-async fn a_retained_prompts_caller_is_stopped() {
-    let _guard = ENV.lock().await;
-    let (s, mut window, s2, id) = s2_send_left_pending().await;
-
-    s.state.confirmations_caller_stopped(sid(S1));
-
-    assert_eq!(next_withdrawn(&mut window).await, id);
-    let error = s
-        .err("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_target_gone(&error, id);
-}
-
-/// Feature 2349 (FR-014): a follow-up waiting for the answer is woken `target_gone` when the
-/// target goes away.
-#[tokio::test(flavor = "current_thread")]
-async fn a_waiting_follow_up_is_woken_when_the_target_goes_away() {
-    let _guard = ENV.lock().await;
-    let (s, mut window, s2, id) = s2_send_left_pending().await;
-    let (addr, bearer) = (s.addr, full_view_credential(&s.state, sid(S1)));
-    let call = tokio::spawn(async move {
-        call_err_terminal(
-            addr,
-            &bearer,
-            "send_session_input",
-            following_up(to_s2(s2), id),
-        )
-        .await
-    });
-    tokio::time::sleep(Duration::from_millis(300)).await;
-
-    s.state.confirmations_session_gone(s2);
-
-    let error = tokio::time::timeout(BOUND, call).await.unwrap().unwrap();
-    assert_target_gone(&error, id);
-    assert_eq!(next_withdrawn(&mut window).await, id);
-}
-
-/// The `conflict` of a follow-up whose target changed since the prompt (FR-018).
-fn assert_target_changed(error: &Value) {
-    assert_eq!(error["category"], "conflict", "{error}");
-    assert_eq!(
-        error["message"],
-        micold_daemon::platform::mcp::confirm::TARGET_CHANGED,
-        "{error}"
-    );
-    assert!(error.get("confirmation").is_none(), "{error}");
-}
-
-/// A sandbox at Confirm each send with S2 running and a window that saw a send to S2 left pending.
-async fn s2_send_left_pending() -> (Sandbox, Window, SessionId, u64) {
-    let s = Sandbox::new().await;
-    let s2 = s.start_s2().await;
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    let mut window = fake_window(&s.state);
-    let bearer = full_view_credential(&s.state, sid(S1));
-    let id = left_pending(&s, &mut window, bearer, "send_session_input", to_s2(s2)).await;
-    (s, window, s2, id)
-}
-
-/// Feature 2349 US1 s1: the user allows after the 60 s bound; the follow-up types the text once,
-/// and a second follow-up finds the request used.
-#[tokio::test(flavor = "current_thread")]
-async fn confirm_each_send_follow_up() {
-    let _guard = ENV.lock().await;
-    let (s, _window, s2, id) = s2_send_left_pending().await;
-    s.nothing_typed().await;
-    s.state.answer_confirmation(id, true);
-
-    let out = s
-        .ok("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_eq!(out, json!({}), "an acknowledgement and nothing else");
-    s.typed_becomes(&format!("{TEXT}\n")).await;
-
-    let error = s
-        .err("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_expired(&error, id);
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(s.typed(), format!("{TEXT}\n"), "typed once");
-}
-
-/// Feature 2349 US1 s8 (FR-018): S2's process restarted while the request was retained; the
-/// allow does not carry over to the new process: `conflict`, nothing typed, the allow spent.
-#[tokio::test(flavor = "current_thread")]
-async fn follow_up_target_restarted() {
-    let _guard = ENV.lock().await;
-    let (s, _window, s2, id) = s2_send_left_pending().await;
-    s.state.answer_confirmation(id, true);
-
-    let state = Arc::clone(&s.state);
-    tokio::task::spawn_blocking(move || {
-        assert!(state.stop_session(s2));
-        state
-            .start_session(s2, micold_core::sessions::terminal::LaunchMode::Resume)
-            .expect("S2 starts again");
-    })
-    .await
-    .unwrap();
-    s.ready(s2).await;
-
-    let error = s
-        .err("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_target_changed(&error);
-    s.nothing_typed().await;
-    let error = s
-        .err("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_expired(&error, id);
-    s.nothing_typed().await;
-}
-
-/// Feature 2349 FR-018: `send_parent_input` resolves its parent anew at the follow-up; a parent
-/// that moved to another worktree's session is `conflict`, nothing typed, the allow spent.
-#[tokio::test(flavor = "current_thread")]
-async fn follow_up_parent_moved() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    // A running session in `default`, the caller's parent until it is linked to `b`.
-    s.child_ok("start_session", json!({"session": reference(sid(IDLE))}))
-        .await;
-    s.ready(sid(IDLE)).await;
-    s.link_caller_to("b");
-    s.start_in("b", false).await;
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    let mut window = fake_window(&s.state);
-    let bearer = credential(&s.state, sid(S1));
-    let id = left_pending(&s, &mut window, bearer, "send_parent_input", to_parent()).await;
-    s.state.answer_confirmation(id, true);
-
-    let project = s._project.path();
-    let placed = s
-        .state
-        .place_worktree(project, Some(ParentChoice::Default))
-        .unwrap();
-    s.state
-        .record_worktree_parent(project, "caller", placed.as_ref());
-    let error = s
-        .child_err("send_parent_input", following_up(to_parent(), id))
-        .await;
-    assert_target_changed(&error);
-    s.nothing_typed().await;
-
-    s.link_caller_to("b");
-    let error = s
-        .child_err("send_parent_input", following_up(to_parent(), id))
-        .await;
-    assert_expired(&error, id);
-    s.nothing_typed().await;
-}
-
-/// Feature 2349 FR-011 (research R4): an allow is bound to the text, not only to its length: a
-/// follow-up with another text of the same length is `invalid_input`, and nothing is typed.
-#[tokio::test(flavor = "current_thread")]
-async fn follow_up_other_text() {
-    let _guard = ENV.lock().await;
-    let (s, _window, s2, id) = s2_send_left_pending().await;
-    s.state.answer_confirmation(id, true);
-
-    let other = "run the TESTS";
-    assert_eq!(other.len(), TEXT.len());
-    let error = s
-        .err(
-            "send_session_input",
-            following_up(json!({"session": reference(s2), "text": other}), id),
-        )
-        .await;
-    assert_eq!(error["category"], "invalid_input", "{error}");
-    assert_eq!(
-        error["message"],
-        format!("no confirmation request {id} for this call"),
-        "{error}"
-    );
-    s.nothing_typed().await;
-}
-
-/// Feature 2349 s5 (FR-005): at Off a follow-up is refused by the policy check, before the
-/// confirmation step, so the allow is left unused: back at Confirm each send it is performed.
-#[tokio::test(flavor = "current_thread")]
-async fn follow_up_policy_off() {
-    let _guard = ENV.lock().await;
-    let (s, _window, s2, id) = s2_send_left_pending().await;
-    s.state.answer_confirmation(id, true);
-
-    s.set_access(CrossSessionAccess::Off);
-    let error = s
-        .err("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_eq!(error["category"], "refused_by_policy", "{error}");
-    assert!(
-        error["message"].as_str().unwrap().contains("Settings"),
-        "the policy's refusal, not a confirmation outcome: {error}"
-    );
-    assert!(error.get("confirmation").is_none(), "{error}");
-    s.nothing_typed().await;
-
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    let out = s
-        .ok("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_eq!(out, json!({}));
-    s.typed_becomes(&format!("{TEXT}\n")).await;
-}
-
-/// Feature 2349 (FR-005, check order step 4): at Auto a follow-up needs no confirmation: it is
-/// performed, the still-unanswered prompt is withdrawn, and the request is used up.
-#[tokio::test(flavor = "current_thread")]
-async fn follow_up_policy_auto() {
-    let _guard = ENV.lock().await;
-    let (s, mut window, s2, id) = s2_send_left_pending().await;
-
-    s.set_access(CrossSessionAccess::Auto);
-    let out = s
-        .ok("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_eq!(out, json!({}));
-    s.typed_becomes(&format!("{TEXT}\n")).await;
-    assert_eq!(
-        next_withdrawn(&mut window).await,
-        id,
-        "the prompt is withdrawn"
-    );
-
-    let error = s
-        .err("send_session_input", following_up(to_s2(s2), id))
-        .await;
-    assert_expired(&error, id);
-}
-
-/// A23, the part that needs no window: at Confirm each send with no window attached, a send fails
-/// as needing confirmation and S2 is untouched (FR-014's no-window refusal).
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn at_confirm_each_send_with_no_window_a_send_needs_confirmation_and_s2_is_untouched() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    let s2 = s.start_s2().await;
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-
-    let error = s
-        .err(
-            "send_session_input",
-            json!({"session": reference(s2), "text": TEXT}),
-        )
-        .await;
-    assert_eq!(error["category"], "needs_confirmation", "{error}");
-    assert_eq!(
-        error["confirmation"],
-        json!({"outcome": "no_window"}),
-        "{error}"
-    );
-    assert_eq!(
-        error["message"], "no application window is open to confirm it",
-        "{error}"
-    );
-    s.nothing_typed().await;
-}
-
-/// U201: a change of the option applies to the very next request of a session that is already
-/// running, in both directions. (That `SettingsSet` reaches the service's copy is
-/// `daemon_lifecycle.rs`; this is the service's copy reaching the next request.)
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_change_of_the_option_applies_to_the_very_next_request() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    let s2 = s.start_s2().await;
-    let read = json!({"session": reference(s2), "lines": 1});
-    let send = json!({"session": reference(s2), "text": TEXT});
-
-    s.ok("read_session_output", read.clone()).await;
-
-    s.set_access(CrossSessionAccess::Off);
-    let error = s.err("read_session_output", read.clone()).await;
-    assert_eq!(error["category"], "refused_by_policy", "{error}");
-    let error = s.err("send_session_input", send.clone()).await;
-    assert_eq!(error["category"], "refused_by_policy", "{error}");
-
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    s.ok("read_session_output", read.clone()).await;
-    s.nothing_typed().await;
-
-    s.set_access(CrossSessionAccess::Auto);
-    s.ok("send_session_input", send).await;
-    s.typed_becomes(&format!("{TEXT}\n")).await;
-}
-
-/// FR-015: the caller's own session is invalid input for both tools, under every option value —
-/// an agent reads its own terminal by other means and must not type into itself.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_callers_own_session_is_invalid_input_under_every_option_value() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    for access in CrossSessionAccess::ALL {
-        s.set_access(access);
-        for (tool, args) in [
-            (
-                "read_session_output",
-                json!({"session": reference(sid(S1))}),
-            ),
-            (
-                "send_session_input",
-                json!({"session": reference(sid(S1)), "text": TEXT}),
-            ),
-        ] {
-            let error = s.err(tool, args).await;
-            assert_eq!(
-                error["category"], "invalid_input",
-                "{access:?} {tool}: {error}"
-            );
-        }
+        assert_eq!(error["category"], "invalid_input", "{tool}: {error}");
     }
 }
 
 /// A21 (US4 s3, EC-2): a session or worktree of another project fails exactly as one that does
-/// not exist — same category, same words — under every option value, so nothing tells an agent
+/// not exist — same category, same words — so nothing tells an agent
 /// that the other project is there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn another_projects_session_or_worktree_is_not_found_like_an_unknown_ref() {
@@ -1463,32 +766,27 @@ async fn another_projects_session_or_worktree_is_not_found_like_an_unknown_ref()
         ),
     ];
 
-    for access in CrossSessionAccess::ALL {
-        s.set_access(access);
-        let cases =
-            session_tools
+    let cases = session_tools
+        .iter()
+        .map(|(tool, args)| (*tool, *args, reference(sid(X)), reference(sid(UNKNOWN))))
+        .chain(
+            worktree_tools
                 .iter()
-                .map(|(tool, args)| (*tool, *args, reference(sid(X)), reference(sid(UNKNOWN))))
-                .chain(worktree_tools.iter().map(|(tool, args)| {
-                    (*tool, *args, "elsewhere".to_string(), "nope".to_string())
-                }));
-        for (tool, args, theirs, unknown) in cases {
-            let other = s.err(tool, args(&theirs)).await;
-            let missing = s.err(tool, args(&unknown)).await;
-            assert_eq!(other["category"], "not_found", "{access:?} {tool}: {other}");
-            assert_eq!(
-                missing["category"], "not_found",
-                "{access:?} {tool}: {missing}"
-            );
-            assert_eq!(
-                other["message"].as_str().unwrap().replace(&theirs, "<ref>"),
-                missing["message"]
-                    .as_str()
-                    .unwrap()
-                    .replace(&unknown, "<ref>"),
-                "{access:?} {tool}: the two failures must read the same"
-            );
-        }
+                .map(|(tool, args)| (*tool, *args, "elsewhere".to_string(), "nope".to_string())),
+        );
+    for (tool, args, theirs, unknown) in cases {
+        let other = s.err(tool, args(&theirs)).await;
+        let missing = s.err(tool, args(&unknown)).await;
+        assert_eq!(other["category"], "not_found", "{tool}: {other}");
+        assert_eq!(missing["category"], "not_found", "{tool}: {missing}");
+        assert_eq!(
+            other["message"].as_str().unwrap().replace(&theirs, "<ref>"),
+            missing["message"]
+                .as_str()
+                .unwrap()
+                .replace(&unknown, "<ref>"),
+            "{tool}: the two failures must read the same"
+        );
     }
     assert!(
         s.state.primary_pty(sid(X)).is_none(),
@@ -1567,37 +865,6 @@ async fn an_unparented_caller_reaches_its_implicit_parent_default() {
     let out = s.child_ok("send_parent_input", to_parent()).await;
     assert_eq!(out, reached(sid(IDLE), "default"));
     s.typed_becomes(&format!("{TEXT}\n")).await;
-}
-
-/// FR-008: at Off the send is refused by policy, as `send_session_input` is, and nothing is typed.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn at_off_send_parent_input_is_refused_by_policy_and_nothing_is_typed() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    s.link_caller_to("b");
-    s.start_in("b", false).await;
-    s.set_access(CrossSessionAccess::Off);
-
-    let error = s.child_err("send_parent_input", to_parent()).await;
-    assert_eq!(error["category"], "refused_by_policy", "{error}");
-    s.nothing_typed().await;
-}
-
-/// FR-008: at Confirm each send the user is asked about the parent session, by its label, and an
-/// allowed send is delivered.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn at_confirm_each_send_the_parent_send_waits_for_the_user_and_names_the_target() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    s.link_caller_to("b");
-    let s2 = s.start_in("b", false).await;
-    s.set_access(CrossSessionAccess::ConfirmEachSend);
-    let shown = answering_window(&s.state, true);
-
-    let out = s.child_ok("send_parent_input", to_parent()).await;
-    assert_eq!(out, reached(s2, "b"));
-    s.typed_becomes(&format!("{TEXT}\n")).await;
-    assert_one_send_prompt(&shown, &s.label(s2));
 }
 
 /// FR-008, SC-005: a running session outside the caller's scope is never the target, even when it

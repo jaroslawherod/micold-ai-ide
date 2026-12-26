@@ -38,7 +38,7 @@ One milestone, one implementation pull request.
 **Performance Goals**: "stopping" shown within 1 s of the press (SC-001; it is local, so at the next frame); a queue change in
 every window within 1 s (SC-004; it is pushed, never polled)
 
-**Constraints**: protocol versions 97 to 133 stay linked; a request that needs the new edit check is refused for an older daemon
+**Constraints**: protocol versions 97 to 134 stay linked; a request that needs the new edit check is refused for an older daemon
 
 **Scale/Scope**: up to 20 pictures and 9 MiB per message (existing limits); a permission input as large as one frame (16 MiB)
 
@@ -76,7 +76,7 @@ specs/3001-web-stop-turn-queue/
 ```text
 crates/micold-core/src/
 ├── sessions/structured/input.rs              # first ids, QueueRefusal::{PicturesChanged, name}, edit(expected)
-├── platform/protocol/{messages,version}.rs   # QueueEdit.pictures; protocol 133
+├── platform/protocol/{messages,version}.rs   # QueueEdit.pictures; protocol 134
 └── platform/client_api/
     ├── session_input.rs                      # new: SessionInputView, TurnView, StopView, QueuedView
     ├── content.rs                            # Transcriber: the interrupted mark across batches
@@ -154,7 +154,7 @@ and are refused `on_hold` / `waits_for_room`; `stop_turn`, `stop_session`, `remo
 - **Pictures changed**: `QueueEdit` gains `pictures: Option<u32>`, how many the entry had when the edit began. Pictures of an entry
   only ever leave it, so an equal count is an equal set (R4). Another count is `PicturesChanged`, and nothing changes. `None`, from
   an older orchestrator, is not checked. The orchestrator refuses an edit of an entry with pictures `queue_edit_outdated` when the
-  daemon `predates` protocol 133, which would ignore the field; an edit of a message without pictures needs no check.
+  daemon `predates` protocol 134, which would ignore the field; an edit of a message without pictures needs no check.
 - **Ids**: `SessionInput::starting_at(first)` and `restored(messages, first)` take the first id; the daemon passes one derived from
   its start time (R5). An edit or a stop meant for the run before it is refused or ignored, never applied to another message or turn.
 

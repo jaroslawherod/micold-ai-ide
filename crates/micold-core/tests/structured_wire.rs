@@ -244,8 +244,7 @@ fn a_session_request_refused_round_trips_for_every_refused_request() {
     for request in [
         RefusedRequest::Input,
         RefusedRequest::Resize,
-        RefusedRequest::Scrollback,
-        RefusedRequest::Interrupt,
+        RefusedRequest::TerminalLog,
     ] {
         let msg = DaemonMsg::SessionRequestRefused {
             session: sid(),
@@ -261,7 +260,7 @@ fn a_session_request_refused_round_trips_for_every_refused_request() {
 mod prompt_input {
     use super::*;
     use bytes::BytesMut;
-    use micold_core::platform::protocol::codec::{ClientCodec, Frame, WireFormat};
+    use micold_core::platform::protocol::codec::{ClientCodec, Frame};
     use micold_core::platform::protocol::envelope::MAX_FRAME_LENGTH;
     use micold_core::platform::protocol::messages::{OperationResult, TurnPhase};
     use micold_core::sessions::structured::attachment::{
@@ -426,7 +425,7 @@ mod prompt_input {
             images,
         };
         let mut frame = BytesMut::new();
-        ClientCodec::with_format(WireFormat::Postcard)
+        ClientCodec::new()
             .encode(Frame::Control(msg), &mut frame)
             .expect("encodes within the frame limit");
         assert!(frame.len() < MAX_FRAME_LENGTH, "{} bytes", frame.len());

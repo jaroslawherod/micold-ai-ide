@@ -1090,7 +1090,7 @@ fn prompt_refusal(kind: ErrorKind, detail: Option<String>) -> String {
 }
 
 /// A refused queue change's reason (#3001): the daemon's own name for why (`detail`), which a
-/// daemon before protocol 133 does not send.
+/// daemon before protocol 134 does not send.
 fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
     match detail.as_deref() {
         Some("gone") => "queue_gone".into(),
@@ -3557,28 +3557,17 @@ impl InProcess {
         }
         let set = ClientMsg::SettingsSet {
             req: REQ,
-            scrollback_lines: None,
             env_include_enabled: None,
             env_include_script_path: None,
             env_include_timeout_secs: None,
-            default_ai_cli: None,
             default_prompt_template: None,
-            pi_activity_component: None,
             save_terminal_history: None,
-            tool_server_enabled: None,
-            cross_session_access: None,
             pr_status_enabled: None,
             worktree_guard_enabled: None,
             jira_enabled: None,
             jira_connection: connection_change,
             github_issues_enabled: None,
             jira_base_url: base_url_change,
-            desktop_notifications: None,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: None,
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
         };
         Self::operation(conversation, &set, LIST_DEADLINE).await?;
         Ok(())
@@ -4422,28 +4411,17 @@ impl InProcess {
         let (mut conversation, _) = self.welcome(daemon).await?;
         let set = ClientMsg::SettingsSet {
             req: REQ,
-            scrollback_lines: None,
             env_include_enabled: change.env_include_enabled,
             env_include_script_path: change.env_include_script_path.clone(),
             env_include_timeout_secs: change.env_include_timeout_secs,
-            default_ai_cli: None,
             default_prompt_template: change.default_prompt_template.clone(),
-            pi_activity_component: None,
             save_terminal_history: change.save_terminal_history,
-            tool_server_enabled: None,
-            cross_session_access: None,
             pr_status_enabled: change.pull_requests,
             worktree_guard_enabled: change.worktree_guard,
             jira_enabled: change.jira,
             jira_connection: None,
             github_issues_enabled: change.github_issues,
             jira_base_url: None,
-            desktop_notifications: change.notifications,
-            notification_kinds: None,
-            long_task_threshold_secs: None,
-            diff_layout: None,
-            plan_usage_enabled: None,
-            plan_usage_warn_percent: None,
         };
         Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
         drop(conversation);
@@ -6367,7 +6345,6 @@ fn web_settings(settings: &DaemonSettings) -> Settings {
         github_issues: settings.github_issues_enabled,
         jira: settings.jira_enabled,
         worktree_guard: settings.worktree_guard_enabled,
-        notifications: settings.desktop_notifications,
         save_terminal_history: settings.save_terminal_history,
         default_provider: provider_id(settings.default_ai_cli),
         default_prompt_template: settings.default_prompt_template.clone(),
@@ -6921,7 +6898,6 @@ mod tests {
             github_repo: None,
             clone: None,
             area: None,
-            pane_layout: None,
         }
     }
 

@@ -15,18 +15,16 @@ use futures_util::SinkExt;
 use micold_core::platform::protocol::codec::{DaemonCodec, Frame};
 use micold_core::platform::protocol::handshake;
 use micold_core::platform::protocol::messages::{
-    BranchContainment, ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, HeldToken, LogSink,
-    MergedBranchQuery, OperationResult, RefusedRequest, SessionProcess, StructuredReadRefusal,
-    TerminalLogCursor, TerminalRef, WindowView,
+    ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, HeldToken, OperationResult, RefusedRequest,
+    SessionProcess, StructuredReadRefusal, TerminalLogCursor, TerminalRef, WindowView,
 };
 use micold_core::sessions::terminal::LaunchMode;
-use micold_core::workspaces::git::{containment, same_path, Git, GitCli};
+use micold_core::workspaces::git::{Git, GitCli};
 use micold_core::workspaces::naming::DerivedNames;
-use micold_core::workspaces::project::validate_rename;
 use micold_core::workspaces::setup::SetupStart;
 use micold_core::workspaces::worktree::{
-    branch_candidates, explain_directory_taken, explain_reserved_name, parse_worktrees, preflight,
-    CreateError, CreateProgressEvent,
+    branch_candidates, explain_directory_taken, explain_reserved_name, CreateError,
+    CreateProgressEvent,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::codec::Framed;
@@ -342,9 +340,6 @@ pub async fn run() -> io::Result<()> {
         crate::workspaces::repo_clone::configured_root().as_deref(),
     );
     start_config_reload(&state);
-    // Hand the diagnostics handle to the shared state so the `LogLocation`/`RecentErrors`/
-    // `SetLogLevel` RPCs can serve it (FR-043–046).
-    state.set_diagnostics(logging);
 
     // Feature 041: where terminal histories are saved. In a container the directory is the
     // launcher's to make, so a sandbox created before this feature saves nothing rather than
@@ -626,22 +621,6 @@ fn spawn_memory_sampler(state: Arc<DaemonState>) {
 pub fn spawn_plan_usage_feed(state: Arc<DaemonState>) {
     if let Some(feed) = state.plan_usage_feed().take_receiver() {
         tokio::spawn(crate::sessions::plan_usage::drain(state, feed));
-    }
-}
-
-/// The answer to a `SessionSwitchKind` (#943 contracts/wire.md): each refusal with its own kind.
-fn switch_answer(
-    req: u64,
-    outcome: Result<(), crate::platform::state::SwitchRefusal>,
-) -> DaemonMsg {
-    match outcome {
-        Ok(()) => ack_or_refused(req, Ok(())),
-        Err(refusal) => DaemonMsg::OperationError {
-            req,
-            kind: refusal.error_kind(),
-            message: refusal.to_string(),
-            detail: None,
-        },
     }
 }
 
@@ -1217,7 +1196,7 @@ where
         client_window = client_identity.instance.pid,
         "client attached to daemon"
     );
-    let (id, mut rx) = state.register(client_identity);
+    let (id, mut rx) = state.register();
     // The one-time notice of the explicit session environment, until a client acknowledges it
     // (#2175, FR-046).
     if let Some(notice) = state.env_notice_pending() {
@@ -1238,14 +1217,13 @@ where
     // formed frames — control messages (broadcasts, attach replies, pongs) and pushed grid frames —
     // in one ordered stream, so a grid delta never races ahead of the control it followed.
     // A failed push is the earliest proof the peer is gone, so it is also where the client's
-    // attachments are released (FR-025a, BUG-009 T121). The ordinary release is `deregister` when
-    // `route` exits below; this one does not wait for whatever `route` is doing on this client's
-    // behalf to finish, which is what let a departed client keep refusing its own reconnect.
+    // in-view report is forgotten (FR-025a, BUG-009). `deregister` does it too, when `route` exits
+    // below; this one does not wait for whatever `route` is doing on this client's behalf.
     let writer_state = Arc::clone(&state);
     let writer = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
             if sink.send(frame).await.is_err() {
-                writer_state.release_attachments(id);
+                writer_state.forget_view(id);
                 break;
             }
         }
@@ -1279,22 +1257,6 @@ where
             Item = Result<Frame<ClientMsg>, micold_core::platform::protocol::codec::CodecError>,
         > + Unpin,
 {
-    // The grid stream for the session this client is currently viewing (FR-016). At most one runs
-    // at a time; changing the viewed session aborts the old stream and starts the new one, and the
-    // loop exit below stops it. The task pushes `Frame::Grid` into this client's ordered channel.
-    let mut view_stream: Option<tokio::task::JoinHandle<()>> = None;
-    // Which session this client asked to view, whether or not it is live yet (BUG-009, T125).
-    // `view_stream` alone cannot answer that: a client may ask to view a session whose start is
-    // still running, and the stream can only be built once the session exists.
-    let mut viewing: Option<micold_core::sessions::session::SessionId> = None;
-    // Every finished session start, whoever asked for it (this window, another, or an agent's
-    // `create_session`). The loop owns `view_stream` and is the only thing that may touch it, so a
-    // start that finishes elsewhere reports here rather than reaching in (BUG-009, T125).
-    let mut started_rx = state.subscribe_session_started();
-    // Feature 484: the terminals this client asked for with `SetViewedTerminals`, and the running
-    // stream of each live one. Independent of `view_stream`, which serves `SetViewedSession`.
-    let mut viewed_terminals: Vec<TerminalRef> = Vec::new();
-    let mut terminal_streams: TerminalStreams = HashMap::new();
     // #2061: the output log and structured follow streams this connection opened, one per session.
     let mut log_streams: HashMap<
         micold_core::sessions::session::SessionId,
@@ -1304,43 +1266,15 @@ where
     let mut restore_joining = crate::fleet::orchestrator_link::area_parts::Joining::default();
 
     loop {
-        let msg = tokio::select! {
-            // Both arms are cancel-safe: `Framed`'s decoder keeps its read buffer across polls, and
-            // an unbounded receiver drops nothing on a cancelled `recv`.
-            frame = incoming.next() => match frame {
-                Some(Ok(Frame::Control(msg))) => msg,
-                Some(Ok(Frame::Grid(_))) => continue, // clients never send grid frames
-                // A routed envelope belongs to the orchestrator link, not to a plain connection:
-                // close it rather than deliver or misread it (#1723 FR-006).
-                Some(Ok(Frame::Routed(_))) => {
-                    return Err(io::Error::other("routed frame on a plain connection"))
-                }
-                Some(Err(e)) => return Err(io::Error::other(e)),
-                None => break, // EOF
-            },
-            started = started_rx.recv() => {
-                // A session start has concluded. If the client is waiting to view that session,
-                // this is the moment its stream can exist. Missed announcements (the receiver
-                // lagged) may include it, so a viewed session is rechecked then.
-                let concerns_view = match started {
-                    Ok(session) => viewing == Some(session),
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => viewing.is_some(),
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => false,
-                };
-                if concerns_view {
-                    show_single_view(
-                        state,
-                        id,
-                        &mut view_stream,
-                        &mut terminal_streams,
-                        &mut viewed_terminals,
-                        viewing,
-                    );
-                } else if viewed_terminals.iter().any(|t| matches!(started, Ok(s) if s == t.session) || started.is_err()) {
-                    sync_terminal_streams(state, id, &mut terminal_streams, &viewed_terminals);
-                }
-                continue;
+        let msg = match incoming.next().await {
+            Some(Ok(Frame::Control(msg))) => msg,
+            // A routed envelope belongs to the orchestrator link, not to a plain connection:
+            // close it rather than deliver or misread it (#1723 FR-006).
+            Some(Ok(Frame::Routed(_))) => {
+                return Err(io::Error::other("routed frame on a plain connection"))
             }
+            Some(Err(e)) => return Err(io::Error::other(e)),
+            None => break, // EOF
         };
         // #2126 M5a/M5b (FR-008, FR-019): a work order is checked, then run as the worktree create
         // it describes, or as the add-by-URL it asks for; its token is held only for that work.
@@ -1496,26 +1430,6 @@ where
                     });
                 }
             },
-            // #943 R8: begun here, in the order of this window's requests, so a message it sends
-            // next is queued on hold; ending and starting the processes runs off this loop.
-            ClientMsg::SessionSwitchKind {
-                req,
-                session,
-                to,
-                command,
-                confirmed,
-            } => match state.begin_switch(session, to, command, confirmed) {
-                crate::platform::state::KindSwitch::Answered(answered) => {
-                    state.send(id, switch_answer(req, answered))
-                }
-                crate::platform::state::KindSwitch::Begun(begun) => {
-                    let state = Arc::clone(state);
-                    tokio::spawn(async move {
-                        ops::switch_kind(&state, begun).await;
-                        state.send(id, switch_answer(req, Ok(())));
-                    });
-                }
-            },
             ClientMsg::PermissionInput {
                 req,
                 session,
@@ -1553,21 +1467,11 @@ where
                 });
             }
             ClientMsg::Goodbye => break,
-            // Every session reads it when a program asks for its colours (`006` FR-003a, BUG-007).
-            ClientMsg::TerminalColorScheme { scheme } => state.terminal_colors().set(scheme),
             // Not an operation: no `req`, no reply, and no attachment is needed (feature 039,
             // W1.5, W1.6).
             ClientMsg::WindowView { focused, in_view } => {
                 state.set_window_view(id, WindowView { focused, in_view })
             }
-            // Not an operation either; it needs no attachment (W1.4–W1.6).
-            ClientMsg::AttentionClaim { session, seq } => state.claim_attention(id, session, seq),
-            // Forwarded to one window, unchecked; no reply and no attachment needed (W3).
-            ClientMsg::SessionReveal {
-                project,
-                session,
-                activation,
-            } => state.reveal_session(id, project, session, activation),
             // #1732 R9: a one-shot read of a structured session's history. It needs no
             // attachment and takes none, so a window holding the project is never displaced; the
             // saved history is read off the connection loop.
@@ -1636,68 +1540,6 @@ where
                     }
                 });
             }
-            ClientMsg::Attach { project, force } => {
-                match state.attach(id, project.clone(), force) {
-                    Ok(_sessions) => {
-                        tracing::info!(client = id, project = %project.display(), force, "project attached");
-                        // Prune this project's empty sessions now that it has an attached observer
-                        // (FR-007a, T056) — before building the `Attached` list so a just-pruned
-                        // phantom never flashes in the sidebar.
-                        prune_empty_off_runtime(state, &project).await;
-                        state.send(
-                            id,
-                            DaemonMsg::Attached {
-                                project: project.clone(),
-                                sessions: state.sessions_for(&project),
-                            },
-                        );
-                        // Feature 1289 (FR-018): each location's last setup run, right after
-                        // `Attached`, so a window that was away sees where setup got to.
-                        for msg in state.setup_on_attach(&project) {
-                            state.send(id, msg);
-                        }
-                        // Feature 483: the project's run groups, once, right after `Attached`.
-                        // The first read of the file may clean up after an interrupted create (git, disk),
-                        // so it runs off the connection loop.
-                        let groups = {
-                            let (state, project) = (Arc::clone(state), project.clone());
-                            tokio::task::spawn_blocking(move || {
-                                state.run_groups_on_attach(&project)
-                            })
-                            .await
-                        };
-                        match groups {
-                            Ok(groups) => state.send(id, groups),
-                            Err(err) => {
-                                tracing::warn!(%err, "the run groups were not read on attach");
-                            }
-                        }
-                        // Feature 482: the project's stored comments, one push per entry.
-                        for msg in state.review_pushes_on_attach(&project) {
-                            state.send(id, msg);
-                        }
-                        // Discover this project's worktrees from git now that a client is looking at
-                        // it, then the sessions its CLIs recorded there that we have no record of
-                        // (feature 026, FR-014 — research R15), and send the refreshed catalog to
-                        // *this* client only (FR-018, T053). Attach is per-client and exclusive, so
-                        // a broadcast would be both wrong (others aren't in this project) and
-                        // disruptive to their message stream.
-                        //
-                        // The order is load-bearing: discovery reads the worktree cache the refresh
-                        // just filled, and both must land before the snapshot is built or a
-                        // discovered session appears only on the *next* open.
-                        refresh_worktrees_and_send(state, id, project).await;
-                    }
-                    Err(reason) => {
-                        tracing::info!(client = id, project = %project.display(), "attach refused: project busy");
-                        state.send(id, DaemonMsg::Refused { reason })
-                    }
-                }
-            }
-            ClientMsg::Detach { project } => {
-                tracing::info!(client = id, project = %project.display(), "project detached");
-                state.detach(id, &project);
-            }
             // --- AI CLIs (feature 027, FR-023c; feature 029 BUG-001, FR-003b) ---
             //
             // Answered *here*, in the service, because here is where sessions run. Under sandboxed
@@ -1750,14 +1592,6 @@ where
                 });
             }
 
-            // --- Diagnostics (US6/Phase 10, FR-043–046) ---
-            ClientMsg::LogLocationRequest { req } => {
-                let (path, sink) = state
-                    .diagnostics()
-                    .map(|d| (d.path.clone(), d.sink))
-                    .unwrap_or((None, LogSink::Stderr));
-                state.send(id, DaemonMsg::LogLocation { req, path, sink });
-            }
             ClientMsg::ConfigRequest { req } => {
                 state.send(
                     id,
@@ -1767,40 +1601,6 @@ where
                     },
                 );
             }
-            ClientMsg::RecentErrorsRequest { req, limit } => {
-                let entries = state
-                    .diagnostics()
-                    .map(|d| d.recent_errors(limit as usize))
-                    .unwrap_or_default();
-                state.send(id, DaemonMsg::RecentErrors { req, entries });
-            }
-            ClientMsg::SetLogLevel { req, directives } => match state.diagnostics() {
-                Some(d) => match d.set_directives(&directives) {
-                    Ok(()) => {
-                        // The directives are operator-supplied config, never terminal content (FR-047).
-                        tracing::info!(%directives, "log level changed");
-                        send_ack(state, id, req);
-                    }
-                    Err(e) => state.send(
-                        id,
-                        DaemonMsg::OperationError {
-                            req,
-                            kind: ErrorKind::InvalidInput,
-                            message: "invalid log directives".into(),
-                            detail: Some(e),
-                        },
-                    ),
-                },
-                None => state.send(
-                    id,
-                    DaemonMsg::OperationError {
-                        req,
-                        kind: ErrorKind::Internal,
-                        message: "diagnostics are not available".into(),
-                        detail: None,
-                    },
-                ),
-            },
             ClientMsg::SessionInput {
                 session,
                 serial,
@@ -1828,11 +1628,6 @@ where
                     state.begin_start(session);
                     spawn_session_start(state, session, LaunchMode::Resume, additional, None, None);
                 }
-            }
-            ClientMsg::SessionSetMain { id } => {
-                // Fire-and-forget (FR-021): the catalog update is the answer. A no-op for an
-                // unknown, archived or already-main id.
-                state.set_main(id);
             }
             ClientMsg::SessionDismissLostToOom { session } => {
                 // Fire-and-forget: the catalog update is the answer (#2383, FR-011).
@@ -1945,50 +1740,6 @@ where
                     ));
                 }
             }
-            ClientMsg::ScrollbackRequest {
-                session,
-                req,
-                ranges,
-            } => {
-                // Advisory, never an error (protocol.md §6): serve whatever the session's shared
-                // framer can from its retained history, resolved against a per-response palette.
-                // A structured session's AI process has no terminal: refused (feature 938).
-                if !refuse_terminal_request(state, id, session, None, RefusedRequest::Scrollback) {
-                    if let (Some(pty), Some(framer)) =
-                        (state.live_session(session), state.session_framer(session))
-                    {
-                        let responses: Vec<DaemonMsg> = {
-                            let fr = framer.lock().expect("framer poisoned");
-                            let oldest_available = fr.oldest_available();
-                            let newest = fr.newest(pty.term());
-                            ranges
-                                .into_iter()
-                                .map(|range| {
-                                    // saturating_sub: never let an adversarial reversed/extreme range
-                                    // (e.g. start = i64::MIN) overflow the subtraction and panic.
-                                    let count =
-                                        range.end.0.saturating_sub(range.start.0).max(0) as usize;
-                                    let (lines, styles, hyperlinks, more) =
-                                        fr.scrollback_range(pty.term(), range.start, count);
-                                    DaemonMsg::ScrollbackResponse {
-                                        session,
-                                        req,
-                                        oldest_available,
-                                        newest,
-                                        lines,
-                                        styles,
-                                        hyperlinks,
-                                        more,
-                                    }
-                                })
-                                .collect()
-                        };
-                        for resp in responses {
-                            state.send(id, resp);
-                        }
-                    }
-                }
-            }
             ClientMsg::SessionCreate {
                 req,
                 project,
@@ -2087,59 +1838,6 @@ where
                 // no more; a location left with no session ends its task.
                 state.location_create_settled(id, &location);
             }
-            ClientMsg::SetViewedSession { project, session } => {
-                state.set_viewed(id, project, session);
-                viewing = session;
-                // The single view replaces a pane set (feature 484). Not live *yet* is the ordinary
-                // case: the client sends `SessionStart` and `SetViewedSession` back to back, and the
-                // start no longer completes before this arrives (BUG-009, T125). `viewing` records
-                // the intent, and the session-started arm builds the stream when the session exists.
-                show_single_view(
-                    state,
-                    id,
-                    &mut view_stream,
-                    &mut terminal_streams,
-                    &mut viewed_terminals,
-                    session,
-                );
-            }
-            // --- Feature 011: shell instances + which process is attached ---
-            ClientMsg::SessionAttachProcess { session, process } => {
-                let terminal = state.attach_process(session, process);
-                // `None` is also a structured primary's answer, which has no terminal to give.
-                let events = state.attached_process(session) == Some(process)
-                    && state.refuses_terminal_request(session, Some(process));
-                if terminal.is_none() && !events {
-                    // The client asked to display a process the daemon does not have, so the two
-                    // now disagree about what is attached — the client will show its new mode while
-                    // the pane keeps streaming whatever it streamed before (FR-007). Silently
-                    // ignoring this is what let a Regular Terminal toggle do nothing at all with no
-                    // trace anywhere (BUG-001, feature 010-regular-terminal-mode).
-                    //
-                    // A session not hosted yet is no disagreement: a window that shows a session
-                    // names its process right after the start, before the start has spawned
-                    // anything (#1934), and the process the start brings up is the attached one.
-                    if state.session_has_process(session) {
-                        tracing::warn!(
-                            session = %session.0,
-                            ?process,
-                            "attach requested for a process the session does not have"
-                        );
-                    }
-                } else if viewing == Some(session) {
-                    // A structured primary has no terminal: its events stream instead (BUG-1256).
-                    show_single_view(
-                        state,
-                        id,
-                        &mut view_stream,
-                        &mut terminal_streams,
-                        &mut viewed_terminals,
-                        Some(session),
-                    );
-                } else if let Some((pty, framer)) = terminal {
-                    restart_view(state, id, &mut view_stream, process, pty, framer);
-                }
-            }
             ClientMsg::SessionOpenShell { session, instance } => {
                 match state.open_shell(session, instance) {
                     // The request is fire-and-forget, and the client has already switched to the
@@ -2167,106 +1865,6 @@ where
                     }
                 }
             }
-            ClientMsg::SessionCloseShell { session, instance } => {
-                let was_attached =
-                    state.attached_process(session) == Some(SessionProcess::Shell(instance));
-                let reattached = state.close_shell(session, instance);
-                if was_attached && viewing == Some(session) {
-                    // Back on the primary, which for a structured session is its events (BUG-1256).
-                    show_single_view(
-                        state,
-                        id,
-                        &mut view_stream,
-                        &mut terminal_streams,
-                        &mut viewed_terminals,
-                        Some(session),
-                    );
-                } else if let Some((pty, framer)) = reattached {
-                    restart_view(
-                        state,
-                        id,
-                        &mut view_stream,
-                        SessionProcess::Primary,
-                        pty,
-                        framer,
-                    );
-                }
-                // Closed or not (the id may name nothing), the live set may have changed.
-                state.broadcast_catalog();
-            }
-            ClientMsg::SessionRestartShell { session, instance } => {
-                // A manual restart re-sources the session's directory (011 FR-007(b), BUG-442);
-                // `SessionOpenShell` stays cached.
-                state.forget_session_env(session);
-                // Asked before `close_shell`, whose answer is `None` for a structured session's
-                // primary even when it reattached to it (BUG-1256).
-                let was_attached =
-                    state.attached_process(session) == Some(SessionProcess::Shell(instance));
-                let reattached_primary = state.close_shell(session, instance);
-                match state.open_shell(session, instance) {
-                    Ok(()) if was_attached => {
-                        // It was attached: re-attach the fresh instance so view + input follow it.
-                        let terminal =
-                            state.attach_process(session, SessionProcess::Shell(instance));
-                        if viewing == Some(session) {
-                            show_single_view(
-                                state,
-                                id,
-                                &mut view_stream,
-                                &mut terminal_streams,
-                                &mut viewed_terminals,
-                                Some(session),
-                            );
-                        } else if let Some((pty, framer)) = terminal {
-                            restart_view(
-                                state,
-                                id,
-                                &mut view_stream,
-                                SessionProcess::Shell(instance),
-                                pty,
-                                framer,
-                            );
-                        }
-                    }
-                    Ok(()) => {}
-                    Err(err) => {
-                        tracing::warn!(session = %session.0, instance = instance.0, %err, "restart shell failed");
-                        // Tell the client, which still holds the instance (BUG-592).
-                        state.send(
-                            id,
-                            DaemonMsg::ShellOpenFailed {
-                                session,
-                                instance,
-                                reason: crate::sessions::supervisor::shell_open_failure(&err),
-                            },
-                        );
-                        // Respawn failed: fall back to the primary `close_shell` reattached to, so
-                        // the view stream and input routing agree (both on Primary) instead of the
-                        // view showing the dead shell while input goes to Primary.
-                        if was_attached && viewing == Some(session) {
-                            show_single_view(
-                                state,
-                                id,
-                                &mut view_stream,
-                                &mut terminal_streams,
-                                &mut viewed_terminals,
-                                Some(session),
-                            );
-                        } else if let Some((pty, framer)) = reattached_primary {
-                            restart_view(
-                                state,
-                                id,
-                                &mut view_stream,
-                                SessionProcess::Primary,
-                                pty,
-                                framer,
-                            );
-                        }
-                    }
-                }
-                // A restart is a death and a birth; both change the live set (`012` BUG-003).
-                state.broadcast_catalog();
-            }
             ClientMsg::SessionResize {
                 session,
                 cols,
@@ -2280,27 +1878,6 @@ where
                 {
                     state.resize_terminal(session, process, cols, rows);
                 }
-            }
-            // Feature 484: exactly the named terminals stream to this client, replacing the last
-            // set. The first is the project's foreground session; it is also the attached process
-            // of its session, so an input without a `process` keeps landing where it always did.
-            ClientMsg::SetViewedTerminals { project, terminals } => {
-                let wanted: Vec<TerminalRef> = terminals.into_iter().take(MAX_VIEWED).collect();
-                state.set_viewed(id, project, wanted.first().map(|t| t.session));
-                if let Some(first) = wanted.first() {
-                    let _ = state.attach_process(first.session, first.process);
-                }
-                // A set replaces the single view of `SetViewedSession`.
-                if let Some(prev) = view_stream.take() {
-                    prev.abort();
-                }
-                viewing = None;
-                viewed_terminals = wanted;
-                sync_terminal_streams(state, id, &mut terminal_streams, &viewed_terminals);
-            }
-            // Feature 484 (FR-013): the daemon is the store's single writer.
-            ClientMsg::SetPaneLayout { project, layout } => {
-                state.set_pane_layout(&project, layout.as_deref());
             }
             // Feature 034 (FR-009): the stop an agent's `stop_session` performs, so the two agree:
             // processes end, the record is `Idle`, and every window is told.
@@ -2321,46 +1898,21 @@ where
                     let _ = pty.kill();
                 }
             }
-            ClientMsg::SessionInterrupt { session } => {
-                // Ctrl-C to the attached process — 0x03 to the PTY, never a real signal (§7).
-                if !refuse_terminal_request(state, id, session, None, RefusedRequest::Interrupt) {
-                    if let Some(pty) = state.live_session(session) {
-                        if let Err(err) = pty.write_input(&[0x03]) {
-                            tracing::warn!(session = %session.0, %err, "interrupt write failed");
-                        }
-                    }
-                }
-            }
             ClientMsg::SettingsSet {
                 req,
-                scrollback_lines,
                 env_include_enabled,
                 env_include_script_path,
                 env_include_timeout_secs,
-                default_ai_cli,
                 default_prompt_template,
-                pi_activity_component,
                 save_terminal_history,
-                tool_server_enabled,
-                cross_session_access,
                 pr_status_enabled,
                 worktree_guard_enabled,
                 jira_enabled,
                 jira_connection,
                 github_issues_enabled,
                 jira_base_url,
-                desktop_notifications,
-                notification_kinds,
-                long_task_threshold_secs,
-                diff_layout,
-                plan_usage_enabled,
-                plan_usage_warn_percent,
             } => {
-                let result = match scrollback_lines {
-                    Some(lines) => state.set_scrollback(lines),
-                    None => Ok(()),
-                }
-                .and_then(|()| {
+                let result = {
                     if env_include_enabled.is_none()
                         && env_include_script_path.is_none()
                         && env_include_timeout_secs.is_none()
@@ -2373,29 +1925,13 @@ where
                             env_include_timeout_secs,
                         )
                     }
-                })
-                .and_then(|()| match default_ai_cli {
-                    Some(which) => state.set_default_ai_cli(which),
-                    None => Ok(()),
-                })
+                }
                 .and_then(|()| match default_prompt_template {
                     Some(text) => state.set_default_prompt_template(text),
                     None => Ok(()),
                 })
-                .and_then(|()| match pi_activity_component {
-                    Some(on) => state.set_pi_activity_component(on),
-                    None => Ok(()),
-                })
                 .and_then(|()| match save_terminal_history {
                     Some(on) => state.set_save_terminal_history(on),
-                    None => Ok(()),
-                })
-                .and_then(|()| match tool_server_enabled {
-                    Some(on) => state.set_tool_server_enabled(on),
-                    None => Ok(()),
-                })
-                .and_then(|()| match cross_session_access {
-                    Some(access) => state.set_cross_session_access(access),
                     None => Ok(()),
                 })
                 .and_then(|()| match pr_status_enabled {
@@ -2420,30 +1956,6 @@ where
                 })
                 .and_then(|()| match &jira_base_url {
                     Some(change) => state.set_jira_base_url(change),
-                    None => Ok(()),
-                })
-                .and_then(|()| match desktop_notifications {
-                    Some(on) => state.set_desktop_notifications(on),
-                    None => Ok(()),
-                })
-                .and_then(|()| match notification_kinds {
-                    Some(kinds) => state.set_notification_kinds(kinds),
-                    None => Ok(()),
-                })
-                .and_then(|()| match long_task_threshold_secs {
-                    Some(secs) => state.set_long_task_threshold_secs(secs),
-                    None => Ok(()),
-                })
-                .and_then(|()| match diff_layout {
-                    Some(layout) => state.set_diff_layout(layout),
-                    None => Ok(()),
-                })
-                .and_then(|()| match plan_usage_enabled {
-                    Some(on) => state.set_plan_usage_enabled(on),
-                    None => Ok(()),
-                })
-                .and_then(|()| match plan_usage_warn_percent {
-                    Some(percent) => state.set_plan_usage_warn_percent(percent),
                     None => Ok(()),
                 });
                 match result {
@@ -2533,119 +2045,10 @@ where
                     state.send(id, answer);
                 });
             }
-            // Feature 483 (W1): checked and recorded off the connection loop (the base branch's
-            // tip is read from git), answered, pushed, and only then are the runs started.
-            ClientMsg::RunGroupCreate {
-                req,
-                project,
-                naming,
-                prompt,
-                base_branch,
-                providers,
-            } => {
-                let state = Arc::clone(state);
-                tokio::spawn(async move {
-                    let request = crate::coordination::runs::CreateRequest {
-                        project: project.clone(),
-                        naming,
-                        prompt,
-                        base_branch,
-                        providers,
-                    };
-                    match crate::coordination::runs::create(&state, request).await {
-                        Ok(group) => {
-                            state.send(
-                                id,
-                                DaemonMsg::OperationOk {
-                                    req,
-                                    result: OperationResult::RunGroupCreated { group: group.id },
-                                },
-                            );
-                            state.broadcast_run_groups(&project);
-                            crate::coordination::runs::spawn_runs(&state, &project, &group);
-                        }
-                        Err(refusal) => state.send(
-                            id,
-                            DaemonMsg::OperationError {
-                                req,
-                                kind: refusal.kind,
-                                message: refusal.message,
-                                detail: None,
-                            },
-                        ),
-                    }
-                });
-            }
-            // Feature 483 (W4): the grouping goes; worktrees, branches and sessions stay.
-            ClientMsg::RunGroupDismiss {
-                req,
-                project,
-                group,
-            } => match state.dismiss_run_group(&project, group) {
-                Ok(()) => {
-                    state.send(
-                        id,
-                        DaemonMsg::OperationOk {
-                            req,
-                            result: OperationResult::Ack,
-                        },
-                    );
-                    state.broadcast_run_groups(&project);
-                }
-                Err(refusal) => state.send(
-                    id,
-                    DaemonMsg::OperationError {
-                        req,
-                        kind: refusal.kind,
-                        message: refusal.message,
-                        detail: None,
-                    },
-                ),
-            },
-            // Feature 483 (W3): integrate the run's branch into the base branch.
-            ClientMsg::RunGroupPick {
-                req,
-                project,
-                group,
-                run,
-            } => {
-                let state = Arc::clone(state);
-                tokio::spawn(async move {
-                    match crate::workspaces::ops::pick_run(&state, project.clone(), group, run)
-                        .await
-                    {
-                        Ok(integration) => {
-                            state.send(
-                                id,
-                                DaemonMsg::OperationOk {
-                                    req,
-                                    result: OperationResult::RunPicked {
-                                        group,
-                                        run,
-                                        integration,
-                                    },
-                                },
-                            );
-                            state.broadcast_run_groups(&project);
-                        }
-                        Err(refusal) => state.send(
-                            id,
-                            DaemonMsg::OperationError {
-                                req,
-                                kind: refusal.kind,
-                                message: refusal.message,
-                                detail: None,
-                            },
-                        ),
-                    }
-                });
-            }
             // #2460 FR-018: the state area's worktree is the runtime's, not the user's.
             ClientMsg::WorktreeCreate { req, project, .. }
             | ClientMsg::WorktreeDelete { req, project, .. }
             | ClientMsg::WorktreeRename { req, project, .. }
-            | ClientMsg::WorktreeInclude { req, project, .. }
-            | ClientMsg::WorktreeExclude { req, project, .. }
                 if refuse_area_project(state, id, req, &project) => {}
             // --- US3: worktree management through the daemon (T053) ---
             ClientMsg::WorktreeCreate {
@@ -2794,66 +2197,6 @@ where
                     };
                     state.send(id, reply);
                 });
-            }
-            // --- feature 016: read-only branch queries for the create form ---
-            //
-            // Both run on the blocking pool: they shell out to git (`worktree list --porcelain`,
-            // `for-each-ref`) and must not stall the async runtime. Neither mutates anything, and
-            // neither contacts a remote (FR-020).
-            ClientMsg::BranchPreflight {
-                req,
-                project,
-                branch,
-                dir_name,
-            } => {
-                let Some((repo, true)) = state.project_repo(&project) else {
-                    reject_non_repo(state, id, req, &project);
-                    continue;
-                };
-                let included = state.included_worktrees(&project);
-                let situation = tokio::task::spawn_blocking(move || {
-                    let target = repo.join(".claude/worktrees").join(&dir_name);
-                    let target_exists = target.exists()
-                        && std::fs::read_dir(&target)
-                            .map(|mut d| d.next().is_some())
-                            .unwrap_or(false);
-                    preflight(
-                        &GitCli::new(),
-                        &repo,
-                        &target,
-                        &branch,
-                        target_exists,
-                        &included,
-                    )
-                })
-                .await;
-                match situation {
-                    Ok(Ok(situation)) => state.send(
-                        id,
-                        DaemonMsg::OperationOk {
-                            req,
-                            result: OperationResult::BranchPreflight { situation },
-                        },
-                    ),
-                    Ok(Err(e)) => state.send(
-                        id,
-                        DaemonMsg::OperationError {
-                            req,
-                            kind: ErrorKind::GitFailed,
-                            message: "could not check the branch".into(),
-                            detail: Some(e.to_string()),
-                        },
-                    ),
-                    Err(e) => state.send(
-                        id,
-                        DaemonMsg::OperationError {
-                            req,
-                            kind: ErrorKind::Internal,
-                            message: "could not check the branch".into(),
-                            detail: Some(e.to_string()),
-                        },
-                    ),
-                }
             }
             // Feature 027 (research R2 part 2): the open-project gate, answered here because on
             // Windows — and for any remote daemon — the client's filesystem is not this one. It is
@@ -3250,119 +2593,6 @@ where
                     ),
                 }
             }
-            // Feature 686 (FR-007): the pod's clone of the project's remote. Spawned, like
-            // `WorktreeCreate`, so a long clone never silences this loop's `Ping` answers.
-            ClientMsg::RepoClone { url, dest } => {
-                let task_state = Arc::clone(state);
-                tokio::spawn(async move {
-                    let root = crate::workspaces::repo_clone::configured_root();
-                    let asked = dest.clone();
-                    let done = tokio::task::spawn_blocking(move || {
-                        crate::workspaces::repo_clone::ensure_clone(root.as_deref(), &url, &dest)
-                    })
-                    .await;
-                    let reply = match done {
-                        Ok(Ok(())) => DaemonMsg::RepoCloned { dest: asked },
-                        Ok(Err(failure)) => DaemonMsg::RepoCloneFailed {
-                            dest: asked,
-                            failure,
-                        },
-                        Err(e) => DaemonMsg::RepoCloneFailed {
-                            dest: asked,
-                            failure:
-                                micold_core::platform::protocol::messages::CloneFailureWire::Other(
-                                    format!("the clone task failed: {e}"),
-                                ),
-                        },
-                    };
-                    task_state.send(id, reply);
-                });
-            }
-            // #1475: the SSH aliases of github.com the user's machine resolved.
-            ClientMsg::SshHostAliases { github_hosts } => {
-                state.remember_ssh_github_aliases(github_hosts);
-            }
-            ClientMsg::RemoteList { req, project } => {
-                // Read-only and local: `git config`, never a network call (034 FR-002). The URLs
-                // are as configured: the client resolves an SSH alias itself, with its own
-                // `~/.ssh/config` (#1475).
-                let Some((repo, true)) = state.project_repo(&project) else {
-                    reject_non_repo(state, id, req, &project);
-                    continue;
-                };
-                let listed = tokio::task::spawn_blocking(move || {
-                    GitCli::new()
-                        .remote_list(&repo)
-                        .map(|raw| micold_core::workspaces::git::parse_remote_list(&raw))
-                })
-                .await;
-                let reply = match listed {
-                    Ok(Ok(remotes)) => DaemonMsg::OperationOk {
-                        req,
-                        result: OperationResult::RemoteList { remotes },
-                    },
-                    Ok(Err(e)) => DaemonMsg::OperationError {
-                        req,
-                        kind: ErrorKind::GitFailed,
-                        message: "could not list remotes".into(),
-                        detail: Some(e.to_string()),
-                    },
-                    Err(e) => DaemonMsg::OperationError {
-                        req,
-                        kind: ErrorKind::Internal,
-                        message: "could not list remotes".into(),
-                        detail: Some(e.to_string()),
-                    },
-                };
-                state.send(id, reply);
-            }
-            ClientMsg::MergedBranchCheck {
-                req,
-                project,
-                checks,
-            } => {
-                // Read-only and local: refs and the object store, never a fetch, and nothing is
-                // written (040 FR-016, FR-018a).
-                if checks.len() > MERGED_BRANCH_CHECK_LIMIT {
-                    state.send(
-                        id,
-                        DaemonMsg::OperationError {
-                            req,
-                            kind: ErrorKind::InvalidInput,
-                            message: format!(
-                                "at most {MERGED_BRANCH_CHECK_LIMIT} branches can be checked at once"
-                            ),
-                            detail: Some(format!("{} were asked for", checks.len())),
-                        },
-                    );
-                    continue;
-                }
-                let Some((repo, true)) = state.project_repo(&project) else {
-                    reject_non_repo(state, id, req, &project);
-                    continue;
-                };
-                // Spawned, not awaited (BUG-009): up to 100 git calls must not keep this loop from
-                // answering the client's `Ping`.
-                let task_state = Arc::clone(state);
-                tokio::spawn(async move {
-                    let answered = tokio::task::spawn_blocking(move || {
-                        let git = GitCli::new();
-                        checks
-                            .iter()
-                            .map(|check| merged_branch_answer(&git, &repo, check))
-                            .collect::<Vec<_>>()
-                    })
-                    .await;
-                    let reply = match answered {
-                        Ok(answers) => DaemonMsg::OperationOk {
-                            req,
-                            result: OperationResult::MergedBranchCheck { answers },
-                        },
-                        Err(e) => task_failed(req, "merged branch check", &e),
-                    };
-                    task_state.send(id, reply);
-                });
-            }
             ClientMsg::WorktreeDelete {
                 req,
                 project,
@@ -3448,216 +2678,6 @@ where
                         },
                     ),
                 }
-            }
-            // --- 582: what the project offers to attach, and attaching it ---
-            ClientMsg::AttachDiscover { req, project } => {
-                // Blocking git and filesystem reads, so off the runtime and off the lock, in the
-                // style of `refresh_worktrees_off_runtime`.
-                let st = Arc::clone(state);
-                let report =
-                    tokio::task::spawn_blocking(move || st.attach_discover(&project)).await;
-                match report {
-                    Ok(report) => state.send(id, DaemonMsg::AttachReport { req, report }),
-                    Err(e) => state.send(
-                        id,
-                        DaemonMsg::OperationError {
-                            req,
-                            kind: ErrorKind::IoFailed,
-                            message: "could not read the project's worktrees".into(),
-                            detail: Some(e.to_string()),
-                        },
-                    ),
-                }
-            }
-            ClientMsg::AttachApply {
-                req,
-                project,
-                targets,
-            } => {
-                // Validate against a live read, not whatever the cache held when the dialog
-                // opened, so a stale list cannot attach a path that is no longer a worktree. A
-                // session target reads the provider stores, so the whole apply is off the runtime.
-                let st = Arc::clone(state);
-                let applied = tokio::task::spawn_blocking(move || {
-                    st.refresh_worktrees(&project);
-                    st.attach_apply(&project, &targets)
-                })
-                .await;
-                match applied {
-                    Ok(Ok(results)) => {
-                        // One broadcast for the whole batch, and only when something changed.
-                        if results.iter().any(|r| {
-                            r.outcome == micold_core::workspaces::attach::AttachOutcome::Attached
-                        }) {
-                            state.broadcast_catalog();
-                        }
-                        state.send(
-                            id,
-                            DaemonMsg::OperationOk {
-                                req,
-                                result: OperationResult::AttachApplied { results },
-                            },
-                        );
-                    }
-                    Ok(Err(e)) => send_io_error(state, id, req, "failed to persist the attach", &e),
-                    Err(e) => state.send(
-                        id,
-                        DaemonMsg::OperationError {
-                            req,
-                            kind: ErrorKind::IoFailed,
-                            message: "failed to persist the attach".into(),
-                            detail: Some(e.to_string()),
-                        },
-                    ),
-                }
-            }
-            // --- 016 BUG-002: showing a worktree the app does not manage (FR-027/FR-030) ---
-            ClientMsg::WorktreeInclude { req, project, path } => {
-                let Some((repo, true)) = state.project_repo(&project) else {
-                    reject_non_repo(state, id, req, &project);
-                    continue;
-                };
-                // The repository has to actually know this worktree. Recording a location git does
-                // not report would persist a wish that can never resolve into a row — and the whole
-                // point of including one is that it already exists (contract `branch-rpc.md` §3a).
-                // Matched by location, and recorded as git spells it: a path through a symlink is
-                // the same worktree, and `reconcile()` compares the stored path with git's exactly
-                // (BUG-004).
-                let probe = path.clone();
-                let known = tokio::task::spawn_blocking(move || {
-                    let porcelain = GitCli::new()
-                        .worktree_list_porcelain(&repo)
-                        .unwrap_or_default();
-                    parse_worktrees(&porcelain)
-                        .into_iter()
-                        .find(|rec| same_path(&rec.path, &probe))
-                        .map(|rec| rec.path)
-                })
-                .await;
-                let path = match known {
-                    Ok(Some(recorded)) => recorded,
-                    Ok(None) => {
-                        state.send(
-                            id,
-                            DaemonMsg::OperationError {
-                                req,
-                                kind: ErrorKind::NotFound,
-                                message: "that is not one of this repository's worktrees".into(),
-                                detail: Some(path.display().to_string()),
-                            },
-                        );
-                        continue;
-                    }
-                    Err(e) => {
-                        state.send(
-                            id,
-                            DaemonMsg::OperationError {
-                                req,
-                                kind: ErrorKind::Internal,
-                                message: "could not check the repository's worktrees".into(),
-                                detail: Some(e.to_string()),
-                            },
-                        );
-                        continue;
-                    }
-                };
-                // Settings only — no git command runs, and nothing on disk moves (FR-028).
-                match state.include_worktree(&project, &path) {
-                    Ok(()) => {
-                        refresh_worktrees_and_broadcast(state, project.clone()).await;
-                        match state.worktree_snapshot_at(&project, &path) {
-                            Some(worktree) => state.send(
-                                id,
-                                DaemonMsg::OperationOk {
-                                    req,
-                                    result: OperationResult::WorktreeIncluded { worktree },
-                                },
-                            ),
-                            // Discovery ran and did not produce it — the worktree went away between
-                            // the check above and the refresh. Say so rather than acknowledging a
-                            // row the client would then wait for.
-                            None => state.send(
-                                id,
-                                DaemonMsg::OperationError {
-                                    req,
-                                    kind: ErrorKind::NotFound,
-                                    message: "the worktree is no longer there".into(),
-                                    detail: Some(path.display().to_string()),
-                                },
-                            ),
-                        }
-                    }
-                    Err(e) => state.send(
-                        id,
-                        DaemonMsg::OperationError {
-                            req,
-                            kind: ErrorKind::IoFailed,
-                            message: "failed to persist the included worktree".into(),
-                            detail: Some(e.to_string()),
-                        },
-                    ),
-                }
-            }
-            ClientMsg::WorktreeExclude { req, project, path } => {
-                // The stored entry naming the same location, whatever the spelling (BUG-004).
-                // Resolving links touches the filesystem, so it happens off the state lock.
-                let stored = state.included_worktrees(&project);
-                let probe = path.clone();
-                let matched = tokio::task::spawn_blocking(move || {
-                    stored
-                        .into_iter()
-                        .filter(|p| same_path(p, &probe))
-                        .collect::<Vec<_>>()
-                })
-                .await;
-                let matched = match matched {
-                    Ok(matched) => matched,
-                    Err(e) => {
-                        state.send(
-                            id,
-                            DaemonMsg::OperationError {
-                                req,
-                                kind: ErrorKind::Internal,
-                                message: "could not check the included worktrees".into(),
-                                detail: Some(e.to_string()),
-                            },
-                        );
-                        continue;
-                    }
-                };
-                match matched
-                    .iter()
-                    .try_for_each(|p| state.exclude_worktree(&project, p))
-                {
-                    Ok(()) => {
-                        refresh_worktrees_and_broadcast(state, project).await;
-                        state.send(
-                            id,
-                            DaemonMsg::OperationOk {
-                                req,
-                                result: OperationResult::WorktreeExcluded { path },
-                            },
-                        );
-                    }
-                    Err(e) => state.send(
-                        id,
-                        DaemonMsg::OperationError {
-                            req,
-                            kind: ErrorKind::IoFailed,
-                            message: "failed to stop showing the worktree".into(),
-                            detail: Some(e.to_string()),
-                        },
-                    ),
-                }
-            }
-            // The user asking for the re-read directly (feature 029, FR-003). Deliberately the
-            // whole arm: the same helper every other trigger reaches for, then the ack. Nothing is
-            // mutated and nothing is added — a second discovery path is exactly what FR-004 exists
-            // to prevent, and the listing rides out on the broadcast above rather than in the
-            // reply. The order matters: a client that has the ack has, by then, the listing.
-            ClientMsg::WorktreeRefresh { req, project } => {
-                refresh_worktrees_and_broadcast(state, project).await;
-                send_ack(state, id, req);
             }
             // --- #2460 M1: a coordinator's state area (contracts/link-protocol.md) ---
             // The orchestrator's requests: refused on any connection but its link.
@@ -3936,22 +2956,6 @@ where
             ClientMsg::ProjectAddUrl { req, url } => {
                 add_project_url(state, id, req, url, None).await
             }
-            // No broadcast: a client never takes its active project from the snapshot's
-            // `last_active` — each keeps its own — so nothing any client renders has changed. What
-            // changed is what the next launch restores (002 BUG-003).
-            ClientMsg::ProjectActivate { req, path } => match state.activate_project(&path) {
-                Ok(true) => send_ack(state, id, req),
-                Ok(false) => state.send(
-                    id,
-                    DaemonMsg::OperationError {
-                        req,
-                        kind: ErrorKind::NotFound,
-                        message: "that project is not known or its folder is unavailable".into(),
-                        detail: Some(path.display().to_string()),
-                    },
-                ),
-                Err(e) => send_io_error(state, id, req, "failed to record the active project", &e),
-            },
             ClientMsg::ProjectRemove { req, path } => {
                 if refuse_area_project(state, id, req, &path) {
                     continue;
@@ -3968,30 +2972,6 @@ where
                     Err(e) => send_io_error(state, id, req, "failed to remove the project", &e),
                 }
             }
-            ClientMsg::ProjectRename { req, path, .. }
-                if refuse_area_project(state, id, req, &path) => {}
-            ClientMsg::ProjectRename {
-                req,
-                path,
-                display_name,
-            } => match validate_rename(&display_name) {
-                Ok(name) => match state.rename_project(&path, &name) {
-                    Ok(()) => {
-                        state.broadcast_catalog();
-                        send_ack(state, id, req);
-                    }
-                    Err(e) => send_io_error(state, id, req, "failed to persist the rename", &e),
-                },
-                Err(e) => state.send(
-                    id,
-                    DaemonMsg::OperationError {
-                        req,
-                        kind: ErrorKind::InvalidInput,
-                        message: rename_error_message(e).into(),
-                        detail: None,
-                    },
-                ),
-            },
             ClientMsg::SessionDelete { req, session } => {
                 // As above.
                 let deleting = Arc::clone(state);
@@ -4081,9 +3061,6 @@ where
                 location,
                 from_line,
             } => state.setup(|runs, out| runs.watch(id, &project, &location, from_line, out)),
-            ClientMsg::SetupOutputUnwatch { project, location } => {
-                state.setup(|runs, _| runs.unwatch(id, &project, &location));
-            }
             // The orchestrator's heartbeat answer (#1724): a daemon that hosts sessions has no use
             // for it.
             ClientMsg::LinkPong { .. } => {}
@@ -4110,19 +3087,9 @@ where
                     log_streams.insert(session, handle);
                 }
             }
-            ClientMsg::TerminalLogClose { session } => {
-                if let Some(old) = log_streams.remove(&session) {
-                    old.abort();
-                }
-            }
             // Any remaining unhandled control message is ignored.
             _ => {}
         }
-    }
-    viewed_terminals.clear();
-    sync_terminal_streams(state, id, &mut terminal_streams, &viewed_terminals);
-    if let Some(stream) = view_stream.take() {
-        stream.abort();
     }
     log_streams.into_values().for_each(|handle| handle.abort());
     Ok(())
@@ -4415,22 +3382,6 @@ pub(crate) async fn refresh_worktrees_and_broadcast(
     state.broadcast_catalog();
 }
 
-/// Re-discover a project's worktrees and send the refreshed catalog to a single client — the
-/// per-client attach case, where a broadcast would reach clients not in this project.
-async fn refresh_worktrees_and_send(
-    state: &Arc<DaemonState>,
-    id: crate::platform::state::ClientId,
-    project: std::path::PathBuf,
-) {
-    refresh_worktrees_off_runtime(state, &project).await;
-    state.send(
-        id,
-        DaemonMsg::CatalogChanged {
-            catalog: state.catalog_snapshot(),
-        },
-    );
-}
-
 /// Run the (blocking) git worktree discovery off the async runtime, updating the cache — and, in
 /// the same hop, the FR-014 pass that finds sessions started outside this application.
 ///
@@ -4479,46 +3430,6 @@ async fn refresh_worktrees_off_runtime(state: &Arc<DaemonState>, project: &std::
             );
         }
     }
-}
-
-/// Run empty-session pruning (which stats the provider's conversation store) off the async runtime.
-async fn prune_empty_off_runtime(state: &Arc<DaemonState>, project: &std::path::Path) {
-    let st = Arc::clone(state);
-    let proj = project.to_path_buf();
-    match tokio::task::spawn_blocking(move || st.prune_empty_sessions(&proj)).await {
-        Ok(Ok(pruned)) if !pruned.is_empty() => {
-            tracing::info!(project = %project.display(), count = pruned.len(), "pruned empty sessions")
-        }
-        Ok(Err(e)) => tracing::warn!(%e, "empty-session prune failed"),
-        _ => {}
-    }
-}
-
-/// The most branches one `MergedBranchCheck` may ask about. A reading sends one query per merged
-/// pull request it shows, which stays far below this; a longer list is refused, so that one
-/// request cannot hold a blocking thread for an unbounded run of git calls.
-const MERGED_BRANCH_CHECK_LIMIT: usize = 50;
-
-/// One answer of `MergedBranchCheck`: whether `check.branch`, as the repository holds it now, has
-/// commits beyond `check.head` (feature 040, contracts/reading-and-wire.md §3). Asks git for the
-/// branch's tip and, unless the tip is the head itself, whether the tip is an ancestor of it.
-fn merged_branch_answer(
-    git: &impl Git,
-    repo: &std::path::Path,
-    check: &MergedBranchQuery,
-) -> BranchContainment {
-    // The head arrives from outside: only a full commit id is ever handed to git.
-    let is_commit_id = matches!(check.head.len(), 40 | 64)
-        && check.head.bytes().all(|byte| byte.is_ascii_hexdigit());
-    if !is_commit_id {
-        return BranchContainment::Unknown;
-    }
-    let tip = git.branch_tip(repo, &check.branch);
-    let ancestor = match tip.as_deref() {
-        Some(tip) if tip != check.head => git.is_ancestor(repo, tip, &check.head),
-        _ => None,
-    };
-    containment(tip.as_deref(), &check.head, ancestor)
 }
 
 /// Why a project-scoped request names nothing: each daemon keeps its own catalog, so a project the
@@ -5108,154 +4019,6 @@ fn task_failed(req: u64, what: &str, join: &dyn std::fmt::Display) -> DaemonMsg 
     }
 }
 
-/// How often the view stream wakes to check for new output. Between ticks, output is coalesced into
-/// a single delta (the VT dirty flag collapses many wakeups into one), so a briefly-slow reader
-/// never falls behind unbounded (spec SC — screen state is lossy and convergent, unlike input).
-const FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
-
-/// Abort the current view stream (if any) and start streaming `(pty, framer)` to client `id`. Used
-/// whenever the attached process changes — a new viewed session, a process attach, or a close/restart
-/// that reattaches to the primary.
-fn restart_view(
-    state: &Arc<DaemonState>,
-    id: crate::platform::state::ClientId,
-    current: &mut Option<tokio::task::JoinHandle<()>>,
-    process: SessionProcess,
-    pty: std::sync::Arc<crate::sessions::supervisor::PtySession>,
-    framer: std::sync::Arc<std::sync::Mutex<crate::sessions::framer::Framer>>,
-) {
-    if let Some(prev) = current.take() {
-        prev.abort();
-    }
-    if let Some(tx) = state.frame_sender(id) {
-        *current = Some(tokio::spawn(stream_view(process, pty, framer, tx)));
-    }
-}
-
-/// Point a client's single view (`SetViewedSession`) at `session`'s attached process. A structured
-/// session's primary has no screen, only events (feature 938, R6): those stream the way a pane
-/// streams them, as a one-member terminal set, so a single-pane window shows its transcript too
-/// (BUG-1256). Any other process streams its screen through `view_stream`; the other is stopped,
-/// and both are for no session.
-fn show_single_view(
-    state: &Arc<DaemonState>,
-    id: crate::platform::state::ClientId,
-    view_stream: &mut Option<tokio::task::JoinHandle<()>>,
-    terminal_streams: &mut TerminalStreams,
-    viewed_terminals: &mut Vec<TerminalRef>,
-    session: Option<micold_core::sessions::session::SessionId>,
-) {
-    // The rule that refuses a terminal request to it (FR-019): the attached process is the AI one.
-    let structured = session.filter(|s| state.refuses_terminal_request(*s, None));
-    *viewed_terminals = structured
-        .map(|session| {
-            vec![TerminalRef {
-                session,
-                process: SessionProcess::Primary,
-            }]
-        })
-        .unwrap_or_default();
-    sync_terminal_streams(state, id, terminal_streams, viewed_terminals);
-    let screen = session.filter(|_| structured.is_none()).and_then(|s| {
-        let process = state.attached_process(s)?;
-        Some((process, state.live_session(s)?, state.session_framer(s)?))
-    });
-    match screen {
-        Some((process, pty, framer)) => restart_view(state, id, view_stream, process, pty, framer),
-        None => {
-            if let Some(prev) = view_stream.take() {
-                prev.abort();
-            }
-        }
-    }
-}
-
-/// The most terminals one client may view at once (feature 484: the 6-pane cap).
-const MAX_VIEWED: usize = 6;
-
-/// A client's running terminal streams, each with the PTY it streams (to notice a restart), or
-/// `None` for a structured session's event stream, which a restart continues (feature 938).
-type TerminalStreams = HashMap<
-    TerminalRef,
-    (
-        Option<std::sync::Arc<crate::sessions::supervisor::PtySession>>,
-        tokio::task::JoinHandle<()>,
-    ),
->;
-
-/// Make `streams` exactly the live members of `wanted` (feature 484): stop the others, keep the
-/// running ones (no new snapshot, so a pane does not flicker), start the missing ones. A terminal
-/// that is not live yet is started when its session announces itself (see the `started_rx` arm).
-fn sync_terminal_streams(
-    state: &Arc<DaemonState>,
-    id: crate::platform::state::ClientId,
-    streams: &mut TerminalStreams,
-    wanted: &[TerminalRef],
-) {
-    streams.retain(|t, (pty, handle)| {
-        // A restart replaces the terminal's PTY: the stream of the old one would stay silent.
-        let current = pty.as_ref().is_none_or(|pty| {
-            state
-                .terminal(*t)
-                .is_some_and(|(live, _)| std::sync::Arc::ptr_eq(&live, pty))
-        });
-        let keep = wanted.contains(t) && !handle.is_finished() && current;
-        if !keep {
-            handle.abort();
-        }
-        keep
-    });
-    let Some(tx) = state.frame_sender(id) else {
-        return;
-    };
-    for t in wanted {
-        if streams.contains_key(t) {
-            continue;
-        }
-        // A structured session's primary is its events, not a screen (feature 938, R6).
-        if let Some(events) = state
-            .event_stream(t.session)
-            .filter(|_| t.process == SessionProcess::Primary)
-        {
-            let handle = tokio::spawn(stream_events(t.session, events, tx.clone()));
-            streams.insert(*t, (None, handle));
-            continue;
-        }
-        // One with no stream in this run yet but a saved event history is restored from it first,
-        // off the runtime's threads (research R14). One that never ran has nothing to show.
-        if t.process == SessionProcess::Primary
-            && state.session_kind(t.session)
-                == Some(micold_core::sessions::session::SessionKind::Structured)
-            && state.has_saved_events(t.session)
-        {
-            let (state, session, tx) = (Arc::clone(state), t.session, tx.clone());
-            let handle = tokio::spawn(async move {
-                let loading = Arc::clone(&state);
-                let events = tokio::task::spawn_blocking(move || {
-                    loading.event_stream_loading(session, false)
-                })
-                .await
-                .ok()
-                .flatten();
-                if let Some(events) = events {
-                    stream_events(session, events, tx).await;
-                }
-            });
-            streams.insert(*t, (None, handle));
-            continue;
-        }
-        if let Some((pty, framer)) = state.terminal(*t) {
-            let handle = tokio::spawn(stream_view(
-                t.process,
-                std::sync::Arc::clone(&pty),
-                framer,
-                tx.clone(),
-            ));
-            streams.insert(*t, (Some(pty), handle));
-        }
-    }
-}
-
 /// Stream one structured session's events to one client (feature 938, R6): the history as
 /// `live: false` messages under the size limit, the first carrying `omitted`, then each later event
 /// as its own `live: true` message. The snapshot and the subscription are taken together, so no
@@ -5303,53 +4066,6 @@ async fn stream_events(
                 vec![crate::sessions::structured::on_wire(session, event)],
                 true,
             ) {
-                return;
-            }
-        }
-    }
-}
-
-/// Stream grid frames for one viewed session to one client. Sends a full snapshot first (attach /
-/// reattach semantics, FR-014/FR-017 — the client gets the current screen, not a replay), then
-/// coalesced deltas whenever the VT reports new output. Ends when the client's channel closes
-/// (disconnect) or the task is aborted (view changed / connection ended).
-async fn stream_view(
-    process: SessionProcess,
-    pty: std::sync::Arc<crate::sessions::supervisor::PtySession>,
-    framer: std::sync::Arc<std::sync::Mutex<crate::sessions::framer::Framer>>,
-    tx: tokio::sync::mpsc::UnboundedSender<Frame<DaemonMsg>>,
-) {
-    // Full snapshot on first view — the whole current screen, however long the client was away.
-    // Read the change count first: a change during the snapshot only costs one extra delta.
-    let mut seen = pty.signals().changes();
-    let mut viewer = crate::sessions::framer::Viewer::default();
-    let mut snapshot =
-        framer
-            .lock()
-            .expect("framer poisoned")
-            .frame_for(&mut viewer, pty.term(), true, None);
-    snapshot.process = process;
-    if tx.send(Frame::Grid(snapshot)).is_err() {
-        return; // client already gone
-    }
-
-    let mut ticker = tokio::time::interval(FRAME_INTERVAL);
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        ticker.tick().await;
-        // Only frame when there is new output; a clean tick sends nothing. The count is per
-        // stream: another client viewing this terminal must still see the change.
-        let now = pty.signals().changes();
-        if now != seen {
-            seen = now;
-            let mut delta = framer.lock().expect("framer poisoned").frame_for(
-                &mut viewer,
-                pty.term(),
-                false,
-                None,
-            );
-            delta.process = process;
-            if tx.send(Frame::Grid(delta)).is_err() {
                 return;
             }
         }

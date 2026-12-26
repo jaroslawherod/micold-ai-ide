@@ -42,6 +42,9 @@ pub trait StartOps {
     }
 }
 
+/// The cause when every host that could take the work is full.
+pub const NO_HOST_ROOM: &str = "no host has room for another session";
+
 /// What a caller reads of an internal failure; the detail goes to the log (FR-013).
 pub const INTERNAL_CAUSE: &str = "the orchestrator could not complete the call";
 
@@ -99,9 +102,7 @@ impl StartRefusal {
             StartRefusal::NoCapacity {
                 repository: Some(r),
             } => format!("repository {r} cannot be reached by any host with room"),
-            StartRefusal::NoCapacity { repository: None } => {
-                "no host has room for another session".to_owned()
-            }
+            StartRefusal::NoCapacity { repository: None } => NO_HOST_ROOM.to_owned(),
             StartRefusal::InFlight => "a start of this unit is already in flight".to_owned(),
             // The detail is logged where the refusal is made; a store message may carry anything.
             StartRefusal::Store(_) => INTERNAL_CAUSE.to_owned(),

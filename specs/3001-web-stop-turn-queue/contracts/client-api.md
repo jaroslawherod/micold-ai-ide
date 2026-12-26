@@ -23,7 +23,7 @@ Otherwise `refused` with `reason`:
 |---|---|---|
 | `queue_gone` | the entry was sent or removed | That message was already sent or removed. |
 | `queue_pictures_changed` | the entry has another number of pictures than `pictures` | The pictures of that message changed meanwhile. Check them and save again. |
-| `queue_edit_outdated` | an entry with pictures, on a daemon before protocol 133 | This daemon is too old to edit a message with pictures. Update it, or take the message back. |
+| `queue_edit_outdated` | an entry with pictures, on a daemon before protocol 134 | This daemon is too old to edit a message with pictures. Update it, or take the message back. |
 | `blank_prompt`, `app_handled`, `needs_terminal` | as for `send_prompt` | the existing texts |
 | `coordinator_session` | `stop_session` of a coordinator's own session | A coordinator's session is not stopped on its own: another one would take its place. Stop the turn again. |
 | `prompt_closed` | the request was answered or withdrawn | That request is no longer waiting for an answer. |
@@ -47,5 +47,5 @@ All fields are additions; a client that does not know them ignores them.
 
 - `ClientMsg::QueueEdit.pictures: Option<u32>`: defaulted, absent is not checked.
 - `OperationError.detail` of a refused queue change: `gone`, `pictures_changed`, `blank`, `app_handled`, `needs_terminal`.
-- `QUEUE_EDIT_CHECK_PROTOCOL_VERSION = 133`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97. No detail, from an older daemon, is the plain
+- `QUEUE_EDIT_CHECK_PROTOCOL_VERSION = 134`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97. No detail, from an older daemon, is the plain
   `refused`.

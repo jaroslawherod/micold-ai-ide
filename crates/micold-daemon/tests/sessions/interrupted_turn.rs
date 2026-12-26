@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use micold_core::platform::protocol::messages::SessionSummary;
 use micold_core::sessions::agent_run::AgentSignal;
-use micold_core::sessions::session::{AiCli, SessionId, SessionKind};
+use micold_core::sessions::session::{AiCli, SessionId};
 use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
@@ -174,18 +174,6 @@ fn a_clean_exit_leaves_nothing_to_take_up() {
     wait_dead(&service.live[0]);
     service.state.supervise_exited_sessions();
     service.state.persist_attention();
-    assert_eq!(of(&restarted(&service, a), a).interrupted_at, None);
-}
-
-#[test]
-fn a_switch_of_the_kind_is_no_cut() {
-    let a = session_id(A);
-    let service = Service::with_sessions(&[a]);
-    service.works(a);
-    service.state.persist_attention();
-    let mut catalog = catalog_on(service.store.path());
-    assert!(catalog.set_kind(a, SessionKind::Structured).unwrap());
-    drop(catalog);
     assert_eq!(of(&restarted(&service, a), a).interrupted_at, None);
 }
 

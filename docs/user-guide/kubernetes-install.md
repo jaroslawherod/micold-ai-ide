@@ -85,8 +85,8 @@ enrollment reply carries no link address.
 The chart runs no fixed daemons. Each daemon is a pod the orchestrator provisions when you add it
 (see [Daemon templates](daemon-templates.md) and [Kubernetes daemons](kubernetes-daemons.md)): it
 has its own volume and dials `<release>-orchestrator-link` over mTLS. Provisioning needs
-`link.enabled`, `orchestrator.enroll.enabled` and `daemons.image` (a shell and git), or an `image`
-on every template. The values `daemons.mode`, `count`, `storage`, `enroll`, `demo`, `resources`,
+`link.enabled`, `orchestrator.enroll.enabled`, `state.mode: postgres`, `daemons.image` (a shell and
+git) or an `image` on every template, and, with the default `crd` backend, the CA Secret. The values `daemons.mode`, `count`, `storage`, `enroll`, `demo`, `resources`,
 `seedImage`, `startGateMode`, `startGateMaxLoad` and `envByIndex` are gone; an upgrade that still
 sets one fails the values check.
 
@@ -344,6 +344,9 @@ sees is in [Orchestrator mode](orchestrator-mode.md#stopping-it-sigterm).
 ```bash
 helm upgrade <release> deploy/helm/micold -n <namespace> -f values.yaml --set image.tag=<version>
 ```
+
+A pinned `daemons.image` or template `image` has to be changed to the new version in the same
+upgrade, or the daemons keep the old one.
 
 The orchestrator is one replica with the `Recreate` strategy: Kubernetes stops the old pod before it
 starts the new one, so the web UI and the daemon links are down for the length of the restart (a

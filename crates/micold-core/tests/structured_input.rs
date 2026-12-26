@@ -510,8 +510,11 @@ fn ids_count_from_the_first_one_given() {
     let mut input = SessionInput::starting_at(5000);
     assert_eq!(input.next_turn(), TurnId(5000));
     assert_eq!(input.next_turn(), TurnId(5001));
-    let queued = input.queue_held(text("a"), 1).expect("queued");
-    assert_eq!(queued, QueueEntryId(5000));
+    // Busy, so the message waits and takes an entry id.
+    assert!(matches!(
+        input.submit(text("a"), 1, true, true),
+        Ok(Submit::Queued(QueueEntryId(5000)))
+    ));
 
     let mut restored = SessionInput::restored(vec![text("a"), text("b")], 9000);
     let ids: Vec<_> = restored.queued().map(|q| q.id).collect();

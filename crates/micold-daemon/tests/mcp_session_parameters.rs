@@ -697,7 +697,7 @@ async fn a_pick_on_a_never_started_session_sends_no_control_request() {
     let (_, kept_model, kept_effort) = s.state.session_picks(id).unwrap();
     assert_eq!((kept_model, kept_effort), (model, effort));
     assert_eq!(structured::starts(&cwd), 0, "nothing was launched");
-    assert!(s.state.live_session(id).is_none());
+    assert!(s.state.primary_pty(id).is_none());
 }
 
 /// #2225 D23: the session tools reach a structured session. `send_session_input` delivers the text
@@ -707,9 +707,6 @@ async fn a_pick_on_a_never_started_session_sends_no_control_request() {
 async fn send_and_read_drive_a_structured_session() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    s.state
-        .set_cross_session_access(micold_core::platform::mcp::policy::CrossSessionAccess::Auto)
-        .unwrap();
     let cwd = s.worktree("driven");
     structured::stream_script(
         &cwd,
@@ -773,9 +770,6 @@ async fn send_and_read_drive_a_structured_session() {
 async fn interrupt_reaches_a_structured_session_in_a_turn() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    s.state
-        .set_cross_session_access(micold_core::platform::mcp::policy::CrossSessionAccess::Auto)
-        .unwrap();
     let cwd = s.worktree("busy");
     structured::stream_script(
         &cwd,
@@ -877,9 +871,6 @@ async fn stopped_structured(s: &Sandbox, dir: &str) -> (SessionId, String) {
 async fn a_stopped_structured_session_conflicts_but_reads() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    s.state
-        .set_cross_session_access(micold_core::platform::mcp::policy::CrossSessionAccess::Auto)
-        .unwrap();
     let (_, target) = stopped_structured(&s, "stopped").await;
     for (tool, args) in [
         (
@@ -905,9 +896,6 @@ async fn a_stopped_structured_session_conflicts_but_reads() {
 async fn interrupt_with_no_open_turn_conflicts_without_asking() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    s.state
-        .set_cross_session_access(micold_core::platform::mcp::policy::CrossSessionAccess::Auto)
-        .unwrap();
     let (id, target) = {
         let cwd = s.worktree("quiet");
         structured::stream_script(&cwd, "on-message\n");

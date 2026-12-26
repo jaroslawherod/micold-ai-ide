@@ -83,7 +83,7 @@ function stubApi(): Api {
     getStartup: async () => ({ configured: false, restartNeeded: false }),
     getStartupScript: async () => ({ editable: true }),
     setStartupScript: async () => ({ editable: true }),
-    getSettings: async () => ({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/u/.bashrc", envIncludeTimeoutSecs: 10, defaultPromptTemplate: "" }),
+    getSettings: async () => ({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/u/.bashrc", envIncludeTimeoutSecs: 10, defaultPromptTemplate: "" }),
     getPlanUsage: async () => null,
     refreshClaudeState: () => Promise.reject(new ApiError("unavailable")),
     renderPromptTemplate: async () => null,

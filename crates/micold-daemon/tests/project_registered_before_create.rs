@@ -2,7 +2,7 @@
 //! told the project is refused, and one after `ProjectAdd` succeeds. The refusal says why.
 
 use crate::mcp;
-use crate::runs_support::conn;
+use crate::review_support::conn;
 
 use std::sync::Arc;
 

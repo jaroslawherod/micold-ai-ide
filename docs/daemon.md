@@ -1,14 +1,14 @@
 # The Micold session daemon
 
-Micold runs your AI-CLI and terminal sessions in a small background service — the **daemon** — that
-is separate from the app window. The window (the *client*) is a thin viewer: it draws the terminal
-and sends your keystrokes, but it does not own the running process. That separation is what makes
-the guarantees below possible.
+Micold runs your AI-CLI and terminal sessions in a background service, the **daemon**, which is separate
+from the web client. The client is a thin viewer: it draws the terminal and sends your keystrokes, but it
+does not own the running process. That separation is what makes the guarantees below possible.
 
-You never start the daemon yourself. The first time the app needs it, it launches one automatically,
-and it keeps running in the background afterward — through closing and reopening windows, and for as
-long as you keep using the app. When nobody has been connected for half an hour it stops itself; the
-next thing you open starts a new one. Both halves are described below.
+A daemon runs in a Kubernetes pod, and nowhere else. You do not start it by hand: the orchestrator makes
+the pod when you add a daemon or a coordinator, and Kubernetes keeps it running
+([Running the session service in a Kubernetes cluster](user-guide/kubernetes-daemons.md)). The client talks
+to the orchestrator, and the daemon dials the orchestrator. In this page "window" means a browser tab with
+the web client open.
 
 ## What survives, and what doesn't (User Story 1)
 
@@ -17,12 +17,11 @@ interpreted screen it has produced. Both live in the daemon, so:
 
 | You do this | What happens to your sessions |
 |---|---|
-| **Close the app window** | Every session keeps running. Output keeps being produced and recorded. |
-| **The app window crashes** | Same — the sessions are in a different process, untouched. |
-| **Rebuild / reinstall the app and relaunch** | The new window reconnects to the *same* daemon and finds every session where it left off. |
-| **Reopen a session after any of the above** | You get the **current** screen immediately (a snapshot, not a replay), with scrollback covering the whole time you were away. |
-| **Log out / end your login session** | This stops a daemon running directly on your computer, and its sessions become interrupted-resumable. A daemon in a cluster keeps running. |
-| **Walk away for half an hour** | With no window connected for 30 continuous minutes the daemon stops itself, and its sessions become interrupted-resumable. Reopening the app starts a fresh one — see [below](#it-stops-itself-when-nobody-has-used-it-for-30-minutes). |
+| **Close the window** | Every session keeps running. Output keeps being produced and recorded. |
+| **The browser crashes, or your computer restarts** | Same: the sessions are in the pod, untouched. |
+| **The orchestrator restarts or is upgraded** | Same: the daemon links again by itself and the sessions never stopped. |
+| **Reopen a session after any of the above** | You get the output the daemon still holds, up to and including the **current** screen, and then what follows. |
+| **The daemon's pod is replaced** (an upgrade, a changed template, a lost node) | The processes end; the daemon starts again on the same volume and resumes the sessions that were running ([below](#interrupted-resumable-sessions-after-any-service-restart)). |
 
 Concretely, if you start a long-running build or an AI CLI session that is working through a task,
 close the window, and come back ten minutes later, the session is still `Running`, the screen shows
@@ -31,40 +30,28 @@ duplicated lines.
 
 ### Scrollback is bounded
 
-The daemon keeps a fixed amount of scrollback per session (a configurable line limit). Once a
-session produces more than that, the **oldest** lines are discarded first — this happens even while
-no window is open, so a chatty session left running for days cannot grow without bound. When you
-scroll back, the app fetches history from the daemon on demand; you are never holding the entire
-history in the window. If you scroll past the oldest retained line, the view simply stops there
-rather than inventing content.
+The daemon keeps **10 000 lines** of scrollback per terminal. Once a terminal produces more than that,
+the **oldest** lines are discarded first. This happens even while no client is open, so a chatty
+session left running for days cannot grow without bound.
 
-What the app asks for is **the rows a scroll reveals**, plus a screenful of margin in the direction
-you are travelling — not everything between there and the live tail. That distinction is the whole
-of how fast scrolling back feels: a request sized by how *far* you have scrolled grows as you go, so
-the deeper you went the longer the pane stayed blank, and a fast gesture left the daemon working
-long after you stopped. A request sized by the viewport costs the same at line 4,000 as at line 40.
-The app also remembers what it has already asked for, so a gesture sends one request per screenful
-of travel rather than one per wheel notch.
-
-### Why reattach is instant
-
-When a window reattaches, the daemon sends one **snapshot** of the current screen rather than
-replaying every update that happened while you were away. From then on it streams only what actually
-changes — typically a line or two per update, even while output is scrolling quickly. That is what
-keeps reopening a busy session fast regardless of how long it ran unattended.
+A terminal also has an output log, which is what a client reads. `TerminalLogOpen` names the
+session, one of its processes and, optionally, the position to resume from. The daemon sends the
+retained bytes from there on, then each new chunk. A reader that returns with its last position gets
+what it missed, without a gap or a repeated byte while the log still holds it; otherwise it is told
+what is missing. The log needs no lock: any number of clients follow one terminal.
 
 ## What is *not* guaranteed
 
-- **A machine reboot or power loss** stops everything, including the daemon. Sessions do not survive
-  a reboot (the processes are gone); when you next launch the app, it starts a fresh daemon.
-- The daemon persists the *catalog* (your projects, worktrees, and session identities) to disk, so
-  those reappear after a reboot — but a session's live process and its on-screen scrollback do not.
+- **A restart of the pod** ends every process in it. The sessions are resumed, but a build or a shell
+  command that was running in one is not.
+- The daemon keeps the *catalog* (your projects, worktrees, and session identities) on its volume, so those
+  are there after a restart. By default the volume goes when you remove the daemon.
 
 ## How it stops, and what it saves first
 
-The service stops in an orderly way in two cases: when it stops itself after 30 minutes with no
-window connected, and when it is asked to stop: `SIGTERM`, `SIGINT` or `SIGHUP`
-(**Restart service**, logout and a reboot). Both run the same unwind: it stops accepting connections,
+The service stops in an orderly way when it is asked to: `SIGTERM` (what Kubernetes sends when a pod
+goes), `SIGINT` or `SIGHUP`, or by its own [idle rule](#stopping-when-nobody-uses-it) when one is set. All
+run the same unwind: it stops accepting connections,
 **saves the terminal history of every running AI CLI terminal** (one file each, written in parallel,
 all of it bounded at 3 seconds so a stuck disk cannot keep the service from stopping), marks the
 sessions interrupted-resumable, ends their processes, and only then releases the endpoint. A terminal
@@ -72,21 +59,13 @@ with no output since its last save is not written again. After the restart, star
 everything it held above the "session restarted at" line. A kill without warning (`SIGKILL`, a crash,
 a power loss) runs none of this; the periodic save bounds that loss to the last minute.
 
-## It stops itself when nobody has used it for 30 minutes
+## Stopping when nobody uses it
 
-The service outlives your windows, but not indefinitely. **If no window has been connected for 30
-continuous minutes, it stops itself.** Nothing you do brings it back manually — the next time you
-open the app, it starts a fresh one, the same way it started the first.
-
-What the timer measures is deliberately narrow: **whether any window is connected, and nothing else.**
-
-- Closing your last window starts the clock. Opening a window — any window, on any project — stops
-  it, and closing that one starts it over from zero.
-- **A session that is still running does not hold the service up.** This is the part worth knowing:
-  leave an agent working and close the window, come back an hour later, and the service will have
-  stopped. It is not a bug and it is not lost work — see below.
-- Time your machine spends asleep counts. A laptop closed for the night comes back to a service that
-  has already stopped, rather than one that stops half an hour after you wake it.
+A daemon does not stop on idle by default: its pod runs until it is stopped, removed or replaced. With
+`daemon.idle_stop` in its [configuration file](user-guide/daemon-configuration.md#top-level-and-daemon), it
+stops itself once no client has been connected for that long: `"default"` is 30 minutes, a number is that many
+seconds. Only connections count: **a session that is still running does not hold the service up.** Kubernetes
+then starts the container again, so in a pod this amounts to a restart when idle.
 
 ### What happens to a session that was running
 
@@ -107,34 +86,19 @@ A session that was running but was not resumed says why: the MCP `list_sessions`
 rows carry `resume: skipped: <reason>` (auto-resume off, no conversation found, or the launch refused). A session whose resume budget is spent, or that waits for memory, is reported through its lifecycle and failure reason instead.
 The note lives in memory and clears at the next daemon start.
 
-### Why 30 minutes, and why it is not a setting
+## Reaching a session, driving it, and the activity badges (User Story 2)
 
-A background service running for nobody costs memory and battery on a machine you have walked away
-from. Thirty minutes is long enough that stepping out for coffee, or closing a window to open another,
-never costs you a restart; short enough that an overnight machine is not hosting an idle service until
-morning.
+**Clients reach a daemon through the orchestrator.** A daemon in orchestrator mode opens one
+connection, its [link](#linking-to-an-orchestrator-1725), and the orchestrator carries every
+client's requests over it. A client asks for what it wants to see: the catalog comes on its own, a
+terminal's output with `TerminalLogOpen`, a structured session's events with `ReadStructuredEvents`.
+Reading takes nothing from anybody else. Two clients can show one session at the same time, both see
+its output, and both can type into it.
 
-It is not configurable, and that is a deliberate omission rather than a missing feature: the value
-answers "how long should this machine keep a service running for nobody?", which is not a question
-you have the information to answer better than the default — and every answer anyone would pick is
-this one. Restarting is cheap and automatic, so nothing is lost by picking the shorter side.
-
-### If you click just as it is stopping
-
-You can catch the service at the exact moment it decides to go. The app handles this itself: a
-connection that fails because the service is on its way out is retried a second later, and on the
-direct placement that retry starts a fresh service. You may briefly see the reconnecting banner. You
-will not see an error for it — an error only appears if the problem outlasts that retry, which means
-it is a real one.
-
-## Attaching, driving, and the activity badges (User Story 2)
-
-Opening a project **attaches** the window to it: the window starts drawing that project's sessions
-and sending your keystrokes to them. Closing the window, or switching away, **detaches** — the
-sessions keep running in the daemon (that is User Story 1); detaching only stops the *drawing*.
-Because the terminal lives in the daemon, scrolling, selecting text, and resizing the pane are all
-handled inside the window against the grid it already has — they cost no round trip to the daemon and
-stay responsive even while a session is producing output quickly.
+**What is in view.** While a client shows a session, the orchestrator reports it to the daemon
+(`WindowView`). The daemon keeps the last report of each connection and forgets it
+when the connection ends. A session that is in view somewhere does not become unread when its turn
+ends.
 
 ### The activity dot
 
@@ -166,8 +130,8 @@ Each CLI reports differently, and the daemon takes each one's own mechanism rath
 guess:
 
 - **Claude Code posts to a loopback listener.** The daemon points each `claude` session at a small
-  **loopback-only** listener — bound to `127.0.0.1` on a random port, reachable only from your own
-  machine — and `claude` posts a one-line notice to it at each turn boundary. Each session gets its
+  **loopback-only** listener — bound to `127.0.0.1` on a random port, reachable only from inside
+  the pod — and `claude` posts a one-line notice to it at each turn boundary. Each session gets its
   own unguessable token; a request without it is refused. It is wired up through a per-session
   settings file the daemon writes, so **your own `claude` configuration is never modified**.
 - **GitHub Copilot writes an event log.** `copilot` appends a line to its own session event file as
@@ -208,14 +172,12 @@ The two listeners share nothing but the address family:
 
 A key names one session, so the daemon knows which session is asking and limits every answer to
 that session's project. Each session's file is passed to its CLI as an argument, so **your own
-Claude Code and Copilot configuration is never modified**. Turning off **Let AI sessions manage
-worktrees and sessions** in Settings stops new sessions from being given a key; the listener stays
-bound for the sessions that already have one. Every change a session asks for is written to the
+Claude Code and Copilot configuration is never modified**. Every change a session asks for is written to the
 log as one line (the caller, the tool, its target and the outcome), never with a prompt or typed
 text in it.
 
-When the daemon runs in a container, both listeners are the container's own loopback: neither port
-is published, and nothing on your machine outside the container can reach them.
+Both listeners are the pod's own loopback: neither port is published, and nothing outside the pod can
+reach them.
 
 #### Permission prompts of structured sessions (#942, in progress)
 
@@ -380,45 +342,12 @@ own id. A session that never cleared resumes its own id. The transcript of the n
 never listed as a second session. A `/clear` typed into a terminal session is not seen: a later
 launch resumes the last conversation the structured session saved.
 
-A Claude Code session can switch between a terminal session and a structured session with
-`SessionSwitchKind { req, session, to, command, confirmed }`. Only the daemon's catalog changes a
-session's kind, and only this way. The daemon ends the session's CLI as `SessionStop` does, then
-starts it in the other kind under the same session id, in the same folder, with the same terminals
-and sandbox:
-
-- **Conversation.** The new launch resumes the session's conversation (the one a `/clear` started,
-  if any). A session whose CLI never recorded a conversation starts a new one. If the resume fails,
-  the failure is reported as any failed start is, and the session keeps the new kind, so it can be
-  switched back.
-- **Model and mode.** Both launches carry the session's model choice. A structured launch carries
-  its permission mode; a terminal launch carries none.
-- **Kind.** The new kind is saved and goes out to every window in the next catalog. After a daemon
-  restart the session comes back in the kind it last had.
-- **History.** The event history is kept, and saved under **Save terminal history**, while the
-  session is a terminal session. A `KindSwitched` note marks each switch, after the last event of
-  the process that ended. What happens in the terminal is not added to it.
-- **Queue.** A queue the session has is put on hold and is not delivered while the session is a
-  terminal session, or after the switch back, until **Send queued**. A `SessionUserMessage` sent
-  while a switch runs is queued on hold too. Neither process receives it.
-- **Command.** With `command` set, a switch to terminal types that command into the terminal once
-  the CLI is ready for input, as a session's first prompt is typed. Only a terminal-only command is
-  allowed (`/mcp`, `/login` and the others listed above).
-
-The request is answered `OperationOk` once the new kind's process has started (or failed to), when
-the session already has kind `to`, or when a switch to `to` is already running, so two windows
-asking at once switch it once. It is refused with `OperationError` when:
-
-- the session runs another CLI (`Refused`);
-- a switch the other way is running (`Refused`);
-- `command` is set for a switch to structured, or is not a terminal-only command (`InvalidInput`);
-- `confirmed` is false and work is in progress: a turn is running, a permission request is pending,
-  or the terminal CLI reports it is working (`NeedsConfirmation`, with a sentence saying what would
-  end). Nothing changes. Sent again with `confirmed: true`, the switch ends that work.
+A session keeps the kind it was created with, terminal or structured.
 
 ## Project and worktree operations run through the daemon (User Story 3)
 
-Adding or renaming a project, creating, renaming, or deleting a worktree, and creating or deleting a
-session are all performed by the **daemon**, not the window. The daemon is the single writer of your
+Adding or removing a project, creating, renaming, or deleting a worktree, and creating or deleting a
+session are all performed by the **daemon**, not the client. The daemon is the single writer of your
 saved catalog (`projects.json`), which removes a whole class of problems that two processes writing
 the same file at once could cause. In practice this changes three things you can see:
 
@@ -430,8 +359,8 @@ the same file at once could cause. In practice this changes three things you can
   also kills long-lived programs first launched from its sessions, such as a build server or an
   editor.
 
-- **Changes propagate to every window.** Because the daemon owns the catalog and pushes updates, a
-  second window open on the same projects sees a new worktree, a rename, or a removed session appear
+- **Changes propagate to every client.** Because the daemon owns the catalog and pushes updates, a
+  second page open on the same projects sees a new worktree, a rename, or a removed session appear
   on its own — you don't refresh anything.
 
 - **An interrupted request never leaves you guessing.** Each operation is sent to the daemon and
@@ -444,13 +373,27 @@ Every session the daemon spawns — a fresh session, one resumed after a restart
 a regular-terminal shell instance — resolves the environment-include setting (the same "source my
 `~/.bashrc`" mechanism from Settings) in that session's own project/worktree directory, exactly as a
 session opened from a running window would. This holds even for sessions the daemon starts entirely
-on its own, with no window attached — a crash respawn sees the same environment a fresh launch would.
+on its own, with no client open — a crash respawn sees the same environment a fresh launch would.
 
 A couple of current limitations worth knowing:
 
 - Deleting a worktree keeps its git **branch** (only the worktree directory is removed), so a delete
   is always recoverable.
-- The scrollback limit in Settings is applied by the daemon; other Settings are still saved locally.
+- Some behaviour has no setting, see [what is fixed](#what-is-fixed).
+
+### What is fixed
+
+These values were settings of the desktop application, retired in #1959. Every daemon now uses the
+same ones, and a value left in an older `settings.json` is not read; the next save drops it (#2999).
+
+| Behaviour | Value |
+|---|---|
+| Scrollback of a terminal | 10 000 lines |
+| AI CLI of a session that names none | Claude Code |
+| Tool server for the AI in a session | on |
+| Pi's activity component | bound at every start of a Pi session |
+| Agents that read and type into other sessions | allowed, for the sessions they can see |
+| Claude plan usage | read, with a warning at 80 percent |
 
 ## Reading a location's git changes (#2098)
 
@@ -526,16 +469,15 @@ this section is the summary.
   refuse each other and the refusal names both. Version 84 (#1732) added the read-only content
   request below.
 - **Reading a session's content (protocol 84).** `ClientMsg::ReadStructuredEvents { project,
-  session }` asks for a structured session's history once. It takes no attachment, lock or view,
-  so it works while another client holds the project and never displaces it (`Attach` would be refused
-  `ProjectBusy`). The daemon answers with the history as `live: false` `StructuredEvents` messages
+  session }` asks for a structured session's history once. It takes no lock and no view. The daemon
+  answers with the history as `live: false` `StructuredEvents` messages
   (the first carries `omitted`; an empty history is one empty message) and pushes nothing
   afterwards, or with `StructuredEventsRefused { session, reason }`: `NotFound` (no such session in
   that project) or `TerminalSession` (not a structured session). Orchestrator and daemons upgrade
   together; the handshake reports a mismatch as `NeedsUpdate`.
 - **Following a session's content (protocol 87, #2061).** The same request with `follow: true`
   also pushes each later event to that connection as a `live: true` `StructuredEvents` message,
-  still without an attachment, until the connection ends or it follows the session again. The
+  until the connection ends or it follows the session again. The
   orchestrator uses it for the web client's live transcript.
 - **"Same project".** `ProjectSnapshot.identity` is how daemons declare they serve one project, so
   the orchestrator never reads a daemon's filesystem. The daemon derives it: the `micold.projectId`
@@ -549,8 +491,8 @@ this section is the summary.
 
 ## Sessions are supervised even with no window open (User Story 4)
 
-Because a session's process lives in the daemon, the daemon can watch over it whether or not a window
-is attached — and it does. The behaviour is **identical** attended and unattended: closing the window
+Because a session's process lives in the daemon, the daemon can watch over it whether or not a client
+is open — and it does. The behaviour is **identical** attended and unattended: closing the window
 never changes how a session's exit is handled.
 
 - **A crash restarts automatically.** If a session's process exits unexpectedly (a nonzero exit or a
@@ -566,8 +508,8 @@ never changes how a session's exit is handled.
   restarting forever. Failed carries a sentence saying how many attempts were spent and what the
   last exit was — `Gave up after 3 restart attempts — last exit: exit status 1.` The terminal pane
   shows that sentence in place of the output it has none of, beside the `restart` control that
-  resolves it, and the status bar under it reads `failed after 3 attempts`. A window that attaches
-  after the loop ended is shown both, so a loop that ran while nobody was watching is not reduced to
+  resolves it, and the status bar under it reads `failed after 3 attempts`. A client that opens the
+  session after the loop ended is shown both, so a loop that ran while nobody was watching is not reduced to
   the word `failed`. It survives until the daemon itself stops (the state is held in memory, not
   written to disk), and you can restart the session manually once you've addressed the cause. This
   is the same limit whether or not a window was open while it was crashing.
@@ -582,40 +524,11 @@ happening back-to-back; an occasional crash that recovers cleanly never creeps t
 limit over the session's lifetime. Only a genuine tight loop (crash, restart, crash again before it
 could survive a check) exhausts the budget and settles `Failed`.
 
-## One window per project, with deliberate takeover (User Story 5)
-
-Because the sessions live in the daemon, more than one app window can talk to it at once. To keep two
-windows from fighting over the same terminal, a project may be **attached** to only one window at a
-time. This is per-project, not global: you can have several windows open, each on a different project,
-all fully live and never interfering with one another.
-
-- **A second window on the same project is refused — with an offer, not a wall.** If you open a
-  window on a project another window already holds, attachment is refused with a message naming the
-  current holder and how long it has held it, and offering to **take over**. Nothing happens to the
-  other window until you confirm. The refused window says the project is already open elsewhere —
-  not that anything was taken from it, which is the other case below and a different sentence.
-
-- **Takeover is deliberate and non-destructive.** When you confirm, the new window becomes the holder
-  and the previous one is **displaced**: it shows a banner saying another window took over, stops
-  sending input, and goes read-only for that project — but it does **not** close, and its other
-  projects are untouched. A "Take over" button on that banner claims the project back the same way,
-  displacing whoever holds it now.
-
-- **A holder that goes away frees the project automatically.** If the window holding a project simply
-  closes — or crashes — the project becomes attachable again with no ceremony and no service restart.
-  The next window to ask for it just gets it.
-
-- **A window never displaces itself.** A window whose connection dies reconnects on its own, and for
-  a moment the service can be holding the project for a connection that no longer exists — the
-  window's own. Both the refusal and the displacement name the *window* that holds it, not just the
-  build, so a window recognises its own superseded connection and simply reclaims the project.
-  Nothing is shown and nothing is asked, because there is no other window to ask about. Two
-  genuinely different windows of the same build are still two windows, and still displace each
-  other.
+## When a connection breaks (User Story 5)
 
 ### Detecting a dead connection
 
-An ordinary close sends a clean disconnect, so the daemon frees the project at once. A **half-open**
+An ordinary close sends a clean disconnect. A **half-open**
 connection is trickier: if a window's machine loses power or its network drops, no disconnect ever
 arrives and the socket would otherwise sit there forever, with the window still showing the last
 screen as though it were live. To prevent that, the window sends a lightweight keepalive probe every
@@ -625,74 +538,44 @@ shows a banner. It then reconnects on its own in the background, and on reconnec
 service's authoritative state rather than replaying whatever it missed — so the window always settles
 on what is actually true, never on a guess.
 
-### Trying it with a second window
-
-To see the exclusivity behaviour, launch a second app instance pointed at the same project while the
-first is open: the second is refused with the takeover offer. Confirm the takeover and watch the first
-window drop to its read-only "taken over" banner while the second becomes live. Close the second, and
-the first can take the project back from its banner. Two instances on two *different* projects, by
-contrast, both stay fully live.
-
 ## A version mismatch fails loudly, and recovers (User Story 6)
 
-The window and the service talk over a versioned contract. When you rebuild and relaunch the app but
-an **older service is still running** from before the rebuild, the two no longer agree on the
-contract — and rather than misbehave subtly, the window refuses to connect and tells you exactly what
-happened.
+The orchestrator and the daemon talk over a versioned contract. When the two run versions that do not
+agree on it, the orchestrator refuses the link, naming both versions, rather than misbehave subtly. The
+daemon keeps its sessions running and dials again every 15 seconds.
 
-- **The diagnostic names both sides.** The banner says the running service speaks one contract
-  version while this app speaks another, and includes the service's build string — enough to see at a
-  glance that a stale service is the problem.
-
-- **One click fixes it.** The banner offers **Restart service**. Choosing it stops the old service
-  and lets the app start a fresh one that matches, then reconnects — no command to type, no manual
-  process hunting. Because a mismatched window can't even complete the handshake, the app stops the
-  old service directly rather than asking it politely.
-
-- **Your sessions survive the restart; live processes do not.** Restarting the service stops the
-  processes it was hosting, and the banner says so plainly. But the sessions themselves are durable:
-  after the restart they come back in the **interrupted-resumable** state below, ready to continue.
-
-### After installing an update
-
-Installing an updated package replaces the service binary on disk, but not the copy already running
-in memory — that only happens when something actually restarts it. Most releases don't change the
-version-mismatch contract above (only wire-breaking changes do), so they show a different, milder
-banner instead: **"A newer session service is installed."** It names both builds and offers the same
-**Restart service** action, but doesn't warn about sessions being put at risk — the two builds still
-speak the same contract, so nothing is actually incompatible, only stale. Until you restart it (or log
-out, or reboot), the service keeps running the version it was already running, even though the app you
-just relaunched is newer.
+- A daemon the orchestrator made is shown as **Version mismatch** in **Settings > Daemons**, with
+  **Replace** to rebuild it on the orchestrator's image
+  ([Version mismatch and Replace](user-guide/provisioned-daemons.md#version-mismatch-and-replace)).
+- An upgrade of the chart does not move daemons whose image your values name, and the default backend
+  (`crd`) needs one named: set `daemons.image`, or `daemonTemplates.<name>.image`, to the new version in the
+  same upgrade. The running daemons then restart on it
+  ([Template changes](user-guide/daemon-templates.md#template-changes)).
+- A daemon you run yourself needs its image tag changed to the orchestrator's version.
 
 ### Interrupted-resumable sessions after any service restart
 
-Whenever the service starts and finds sessions that were running when it last stopped — whether from
-the version-mismatch restart above, a crash, or a reboot — it does **not** relaunch them. Doing so
-would make an agent take action you never asked for. Instead each such session is shown in a distinct
-**interrupted-resumable** state:
+Whenever the service starts and finds sessions that were running when it last stopped (an upgrade, a
+crash, a replaced pod), it first shows them as **interrupted-resumable**, and then resumes them on its own,
+continuing each conversation where it left off
+([the limits](#what-happens-to-a-session-that-was-running)). A session you stopped yourself stays stopped.
 
-- It is visibly different from a *running* session and from one you *deliberately stopped* — you can
-  tell at a glance which sessions were mid-flight when the service went down.
-- Nothing restarts on its own. A single explicit action (opening the session) resumes it, continuing
-  the prior conversation exactly where it left off.
+With `auto_resume_on_restart = false` under `[daemon]` nothing restarts on its own: each stays
+interrupted-resumable, visibly different from a *running* session and from one you *deliberately stopped*,
+until you open it.
 
-This is the safety guarantee behind the whole restart story: **a service restart can never cause an
-agent to do anything without you asking.**
+## Cloning a repository (feature 686)
 
-## Cloning a repository: `RepoClone` (feature 686)
-
-`ClientMsg::RepoClone { url, dest }` (protocol 51) asks the daemon to make sure `dest` holds a clone
-of `url`: it clones into `.partial-<name>-<rand>` beside `dest` and renames on success, so a failure
-leaves nothing behind, and it fetches when `dest` already exists. The answer is
-`DaemonMsg::RepoCloned { dest }` or `DaemonMsg::RepoCloneFailed { dest, failure }` with the failure
-classified as authentication, a full disk, an unreachable remote or other. Git never prompts
-(`GIT_TERMINAL_PROMPT=0`). `dest` must lie under `storage.clone_root` of the daemon's configuration file (`/data/repos` in a
-Kubernetes pod; a daemon without it refuses every clone, and the refusal names the key; the old
-`MICOLD_REPOS_ROOT` variable is ignored). Two requests for one `dest` run one after the other.
+A daemon clones a project it is given by URL (`ProjectAddUrl`) into `.partial-<name>-<rand>` beside
+the destination and renames it on success, so a failure leaves nothing behind; it fetches when the
+clone already exists. A failure is classified as authentication, a full disk, an unreachable remote or
+other. Git never prompts (`GIT_TERMINAL_PROMPT=0`). The destination lies under `storage.clone_root` of
+the daemon's configuration file (`/data/repos` in a Kubernetes pod). Two requests for one destination
+run one after the other.
 
 ## Scoped git credentials (feature 1002, #1530)
 
-A sandboxed daemon (in a container or a pod) holds no git identity of the user. Its credential
+A daemon holds no git identity of the user. Its credential
 helper (`micold-daemon git-credential`) chooses the token for a repository from the daemon's
 configuration at git time; the pasted tokens are checked and stored by the application's Settings.
 The grant messages (`GitCredentialGrant`, `GitCredentialRevoke`, `GitCredentialTargets`) were retired
@@ -779,8 +662,8 @@ namespaces or `strace` are unavailable.
 A daemon with `[orchestrator_link] enabled = true` dials the orchestrator and is listed `online` there.
 The orchestrator never dials a daemon; this is the daemon's side of that link.
 
-For a host daemon the dial goes straight to the local orchestrator socket:
-`socket` from the table, else `orchestrator.sock` beside the daemon's own socket. The daemon runs one
+The dial goes to a local orchestrator socket, for a daemon that shares one with the orchestrator (the
+end-to-end tests do): `socket` from the table, else `orchestrator.sock` beside the daemon's own socket. The daemon runs one
 background task, started once its listener is bound and never awaited, so a client is served as fast as
 without it. The task:
 
@@ -790,7 +673,7 @@ without it. The task:
 4. answers each `LinkPing` with a `LinkPong` of the same nonce. Any frame it receives counts as proof
    of life; nine seconds of silence, an end of stream or an error is a lost link.
 
-A pod daemon dials the orchestrator's network address over TLS instead (see
+A daemon in a pod of its own dials the orchestrator's network address over TLS instead (see
 [Certificates on the link](#the-tls-websocket-carrier-1730)).
 
 A lost link is dialled again without a restart, after 1, 2, 4, 8, then 15 seconds (`fleet::backoff`). The first delay after a lost link may grow by up to 20 %. A refusal waits 15 seconds
@@ -842,19 +725,6 @@ the routes as it did at loss before: `OutcomeUnknown` for each pending request, 
 `StreamEnded(DaemonOffline)`. The contract is `specs/1730-tls-websocket-resumable-link/contracts/resume.md`;
 the `orchestrator_resume` suite cuts the link, on the Unix socket and on the mTLS WebSocket, with a proxy that stalls without closing; its ignored tests (`--include-ignored`) run a 5-minute outage and the 20 x 60 s soak.
 
-A daemon behind a forward is reachable only while the connection that holds it is open. When the
-app's `ssh` ends (closed, killed, or the network gone), the orchestrator's end of the link closes and
-the record is `offline` within 10 seconds (the 9-second heartbeat deadline plus the 1-second check);
-the daemon's end ends too, by the end of the stream or at the same deadline, and the daemon logs
-`orchestrator link lost` once and keeps running, sessions and all. While the forward is down its dials
-find a stale `orchestrator.sock` (the dead session's, nothing accepting) or none: that is a connect
-failure (`dial_address` gives `Ok(None)` or an error), not a refusal, so the state stays `not-linked`,
-no attempt is counted, nothing is logged per retry, and the delay grows 1, 2, 4, 8, 15 seconds to its
-cap. Reopening the connection runs `prepare-link` again, which removes whatever socket is there (even
-one an old `sshd` session still holds after the app's `ssh` was killed with `SIGKILL`), and the next
-dial links: `online` within 16 seconds (the capped delay plus the handshake), the same daemon process,
-the same record.
-
 ### The TLS WebSocket carrier (#1730)
 
 A daemon whose `[orchestrator]` table holds `cert_file` and `key_file` links over a TLS WebSocket
@@ -895,20 +765,15 @@ with the same message. The orchestrator relays it as the `memory` field of `daem
 web client shows a warning above 85% (see [the web client guide](user-guide/web-client.md)). Without
 cgroup files the snapshot is `None`: logged once, no error shown.
 
-## Finding the logs and recent errors
+## Finding the logs
 
-When something misbehaves, the overflow menu's **"Session service diagnostics"** asks the service two
-things and shows the answers:
-
-- **Where it logs.** Depending on how it was started, the service logs to your terminal or to a
-  size-capped rotating file under your user data directory — the diagnostic tells you which, and the
-  file path when it's a file.
-- **Its recent errors.** A short list of the most recent warnings and errors the service recorded, so
-  you can see what went wrong without hunting through a log file.
+In a pod the daemon logs to its standard error, so `kubectl -n <namespace> logs <pod>` shows it. A daemon
+started without `MICOLD_LOG_STDERR` set and without a terminal logs to a size-capped rotating file in the
+user data directory. `MICOLD_LOG` sets the level when it starts (`info` without it).
 
 Logs never contain terminal output or anything you typed — sessions are referenced by identity and
-state only, so credentials and code in a session are never written to a log. Total log size is
-hard-capped, so the log can't grow without bound even if the service runs for weeks.
+state only, so credentials and code in a session are never written to a log. The total size
+of the log files is hard-capped; the pod's own log is rotated by Kubernetes.
 
 ## The start script's files (#1533)
 
@@ -925,14 +790,16 @@ keeps these files in its data directory (user guide: *The daemon configuration f
 - `startup-env.json`: the names (never the values) of the variables the script exported. Mode `0600`.
 - `startup-env.dump`, `startup-env.before`: transient dumps of the environment, removed after the run.
 
-## The basic image
+## Every message has a sender
 
-`packaging/basic/` (its README is the contract) builds an image with `sshd` on port 2222 (key auth
-only), Node 24 and `npm`, `git`, and the tools a session needs. It carries **no** daemon, AI CLI or
-credential: the host and authorized keys are mounted read-only at run time. `basic-image.yml` publishes it on merge;
-`BASIC_IMAGE` in `crates/micold-core/src/fleet/basic_image.rs` pins it by digest and
-`scripts/basic-image-hash.sh --check` reports `DRIFT` when the tree changed without a new pin. An
-image of the user's own works when it runs an SSH server on the same terms.
+The orchestrator crate's test `protocol_senders` reads the sources of the three product crates and
+fails, by name, for a message that no product code builds. A message may stand without a sender only
+with a reason, in the test's `ALLOWED` list:
 
-Its entrypoint starts the last provisioned daemon in the background, runs sshd, and on stop first
-stops every daemon (so they save terminal history), then sshd.
+| Message | Reason |
+|---|---|
+| `TurnInterrupt`, `QueueEdit`, `QueueRemove`, `QueueTake`, `QueueRelease`, `PermissionInput` | the web client gets their screens in #3001 |
+| `OrchList` | the list request of the orchestrator's route for direct clients |
+| `Goodbye` | a direct client ends its session with it |
+
+An entry that is no longer needed fails the test too.

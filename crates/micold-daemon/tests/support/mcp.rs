@@ -275,15 +275,7 @@ pub fn fake_window(
         micold_core::platform::protocol::messages::DaemonMsg,
     >,
 > {
-    let (_id, rx) = state.register(
-        micold_core::platform::protocol::messages::ClientIdentity::new(
-            "test-window",
-            micold_core::platform::protocol::messages::ClientInstance {
-                pid: 0,
-                nonce: "window".into(),
-            },
-        ),
-    );
+    let (_id, rx) = state.register();
     rx
 }
 
