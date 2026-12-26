@@ -12,8 +12,8 @@ supervised: false
 worktree_branch: claude/project-thread-43moxk
 started: 2026-12-25
 phase: implement
-next_step: "M1: the screenshots of T024, then the diff review of the whole branch, then the pull request"
-prs: []
+next_step: "M1: re-review of the round 1 fixes, then CI on PR #3037 and the merge with the squash text of T024"
+prs: [3037]
 milestones:
   - id: M1
     tasks: T001-T024
@@ -134,17 +134,21 @@ reviews:
     snapshot: "640fa01d40efd219dd886c5a09db94f188e0fec3:c585de0599f3d9c74c7812ec61b90b33daadb315"
     head: 104abc3
     verdict: "CHANGES: 3 MAJOR, 3 MINOR (all fixed)"
+  - review: Diff review
+    round: 1
+    scope: M1
+    head: 78d69b0ea
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR (all fixed: tool descriptions and CONFIRMING_TOOLS, two older-daemon tests restored behind a relay, notice text, dead code, stale comments)"
 declined: []
 handover: |
-  Done: T001 to T023, and quickstart A of T024 with the probe message (it fails by name); origin/main merged after T022. All P1 and P2 messages, the 21 settings, the notification kinds, run groups, pane layouts, view streams,
-  attachments, the diagnostics ring and the kind switch are gone; protocol_senders runs without #[ignore] and is green.
-  Left: the before and after screenshots of the daemon card (T024; needs a browser), quickstart B (no cluster here), then the
-  diff review of the whole branch and the pull request, whose squash text T024 describes.
+  Done: T001 to T024, except quickstart B (no cluster here), and the fixes of diff review round 1. The daemon card was shot before
+  and after, wide and narrow, light and dark, with the mock export: only the Notifications row is gone, no sideways scroll.
+  Left: the re-review of the fixes, CI, and the merge of PR #3037 with the squash text T024 describes.
   Deviations: by the Rule of Design 3 the whole pick chain went, parse_merge_tree_conflicts too (tasks.md adjusted). Also gone
   because nothing used them: RefusedRequest::{Scrollback,Interrupt}, ThemePreference/SystemScheme/resolve and core tests/theme.rs.
   Kept: client_api ErrorCode::ProjectBusy (public API) with its mapping in directory.rs; core Session::close_shell (dead before
   this feature). Run-group files on disk are left alone. A session's kind can no longer change (set_kind went).
-  Worth a test: an older daemon that reports plan usage off (P4.3) is covered only by decoding.
+  An older daemon's reported settings are tested through Daemon::link_reporting (tests/support/linked_daemon.rs).
   A session of kind "terminal" has no Primary process, only a shell: tests ask session_has_process, not primary_pty.
   Build: CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, else target-shared fills the disk (59 GB).
 escalation: None.
