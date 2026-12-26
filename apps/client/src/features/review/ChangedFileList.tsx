@@ -3,12 +3,14 @@
 // selection, Enter picks the focused row; the full text of a row is in its accessible label.
 import React, { useRef } from "react";
 import { Pressable, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import type { ChangedFile } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { useFocusRing } from "../../platform/focusRing";
-import { spacing } from "../../theme/tokens.generated";
+import { shape, spacing } from "../../theme/tokens.generated";
+import { AppText } from "../../ui";
+import { LIST_ROW_MIN_HEIGHT } from "../../ui/AppListRow";
 
 export interface ChangedFileListProps {
   files: readonly ChangedFile[];
@@ -54,34 +56,35 @@ function FileRow({ file, selected, tabStop, onSelect, rowRef, reviewed }: { file
           onSelect(file);
         }
       }}
-      style={[{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: 8 }, selected ? { backgroundColor: theme.colors.secondaryContainer } : null, ring.style]}
+      style={[{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, minHeight: LIST_ROW_MIN_HEIGHT, borderRadius: shape.medium }, selected ? { backgroundColor: theme.colors.primaryContainer } : null, ring.style]}
     >
-      <Text variant="bodySmall" numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, minWidth: 0 }}>
-        {name}
-      </Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <AppText role="code" numberOfLines={1} ellipsizeMode="middle">
+          {name}
+        </AppText>
+      </View>
       {marks.map((m) => (
-        <Text key={m} testID="changed-file-mark" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
+        <AppText key={m} testID="changed-file-mark" role="caption" tone="muted">
           {m}
-        </Text>
+        </AppText>
       ))}
       {review ? (
-        <Text testID="changed-file-review" variant="labelSmall" style={{ color: reviewed ? theme.colors.primary : theme.colors.error, flexShrink: 0 }}>
+        <AppText testID="changed-file-review" role="caption" tone={reviewed ? "accent" : "danger"}>
           {review}
-        </Text>
+        </AppText>
       ) : null}
-      <Text testID="changed-file-status" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
+      <AppText testID="changed-file-status" role="caption" tone="muted">
         {status}
-      </Text>
-      <Text testID="changed-file-counts" variant="labelSmall" style={{ flexShrink: 0 }}>
+      </AppText>
+      <AppText testID="changed-file-counts" role="caption">
         {`+${file.added} -${file.removed}`}
-      </Text>
+      </AppText>
     </Pressable>
   );
 }
 
 export function ChangedFileList({ files, selected, onSelect, omitted = 0, reviewed }: ChangedFileListProps) {
   const t = useT();
-  const theme = useTheme();
   const onKeyDown = (e: { nativeEvent: { key: string }; preventDefault?: () => void }) => {
     const by = e.nativeEvent.key === "ArrowDown" ? 1 : e.nativeEvent.key === "ArrowUp" ? -1 : 0;
     if (by === 0 || files.length === 0) return;
@@ -111,9 +114,11 @@ export function ChangedFileList({ files, selected, onSelect, omitted = 0, review
         />
       ))}
       {omitted > 0 ? (
-        <Text testID="changed-file-omitted" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, paddingHorizontal: spacing.sm }}>
-          {t("changes.omitted", { omitted })}
-        </Text>
+        <View style={{ paddingHorizontal: spacing.sm }}>
+          <AppText testID="changed-file-omitted" role="caption" tone="muted">
+            {t("changes.omitted", { omitted })}
+          </AppText>
+        </View>
       ) : null}
     </View>
   );

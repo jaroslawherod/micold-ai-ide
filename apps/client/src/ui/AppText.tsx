@@ -33,10 +33,12 @@ export interface AppTextProps extends Pick<TextProps, "accessibilityRole"> {
   selectable?: boolean;
   /** A heading's level (`accessibilityRole="header"`). */
   level?: number;
+  /** What a screen reader says in place of the text, where the text alone is not enough. */
+  accessibilityLabel?: string;
   testID?: string;
 }
 
-export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, level, testID, accessibilityRole }: AppTextProps) {
+export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, level, testID, accessibilityRole, accessibilityLabel }: AppTextProps) {
   const { colors } = useTheme();
   const color = { default: colors.onSurface, muted: colors.onSurfaceVariant, danger: colors.error, accent: colors.primary, onAccent: colors.onPrimary }[tone];
   return (
@@ -46,6 +48,7 @@ export function AppText({ role = "body", tone = "default", children, italic = fa
       ellipsizeMode={ellipsizeMode}
       selectable={selectable}
       testID={testID}
+      accessibilityLabel={accessibilityLabel}
       accessibilityRole={accessibilityRole ?? (role === "title" || role === "heading" ? "header" : undefined)}
       aria-level={level}
       style={{ color, ...(role === "code" ? { fontFamily: monoFamily } : {}), ...(italic ? { fontStyle: "italic" } : {}), ...(align ? { textAlign: align } : {}) }}

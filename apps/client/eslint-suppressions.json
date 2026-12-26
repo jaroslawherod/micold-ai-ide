@@ -90,59 +90,6 @@
       "count": 1
     }
   },
-  "src/features/review/ChangedFileList.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/review/ChangesView.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/review/DiffView.tsx": {
-    "design-tokens/no-raw-type": {
-      "count": 2
-    },
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/review/LineComments.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 2
-    },
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/review/ReviewBadges.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/review/ReviewBar.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/review/ReviewDrawer.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 1
-    },
-    "design-tokens/no-raw-spacing": {
-      "count": 1
-    },
-    "design-tokens/no-raw-type": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
   "src/features/sessions/ClaudeStateLine.tsx": {
     "no-restricted-imports": {
       "count": 2
