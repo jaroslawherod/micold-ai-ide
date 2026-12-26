@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-25
 
-**Status**: Draft
+**Status**: Closed 2026-12-26 — shipped in PR #3039
 
 **Input**: User description: "Redesign the bottom of the main screen: one message box, status moved to the coordinator list" (issue #3030). The user approved the mock's "Both, as mocked" on 2026-12-25; it is described in [design/approved.md](design/approved.md).
 

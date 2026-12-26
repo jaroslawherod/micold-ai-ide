@@ -56,10 +56,11 @@
      whose header has the way back and is always drawn, as is that of a session that is out of reach.
   2. While there are notes, `composer-notes` keeps one whole notice (`COMPOSER_NOTICE_MIN`, 64) or command (`COMPOSER_COMMAND_MIN`, 48)
      even where the box leaves less; `composer-scroll` gives it up and shows its end, the row with Send, which stays whole. While the field has the focus it is not moved: the field stays
-     in view and Send is reached by scrolling, or by Enter (review round 2, A-F1).
+     in view and Send is reached by scrolling, or with a keyboard whose Enter sends (not on a touch-only device; review round 2, A-F1).
   3. The desk's row of workers is not drawn while the desk's centre is lower than `DESK_WORKERS_MIN_HEIGHT` (272 = that row 64, the
      chat's padding 16, box 117, gaps 10, a notice 64): with one worker a refused send had 20 of its 62 px at 667x375 (review
-     round 2, UI-F1). The **Workers** tab, or the phone's **⋮** menu, opens the same list.
+     round 2, UI-F1). The sum leaves out the caption of a recovered session, which is rare and would only take from the notice, and the
+     row goes by height alone, so also where the coordinator has no message box. The **Workers** tab, or the phone's **⋮** menu, opens the same list.
 
   | Window | `transcript-view` before, after | A failed send | "/" |
   |---|---|---|---|

@@ -9,15 +9,19 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
-phase: milestones
-next_step: "Open the one PR (round 3 CLEAN; its minors left open), add labels visual-update and run-e2e, merge on green"
-prs: []
+phase: done
+next_step: handoff
+prs:
+  - pr: 3039
+    purpose: "M1 and close: Redesign the bottom of the main screen"
+    state: ci
 milestones:
   - id: M1
     deliverable: "One message box, status under the list"
     tasks: T001-T015
     tier: full
-    state: running
+    pr: 3039
+    state: ci
 tasks:
   - id: spec
     unit: Spec unit
@@ -54,7 +58,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: "client: tsc, eslint, Jest"
         status: run
@@ -80,6 +84,25 @@ tasks:
       - gate: "Rust gates and mise run duplication"
         status: excluded
         reason: "no Rust change; mise and similarity-rs are not in the container"
+  - id: close
+    unit: Close 3030
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: speckit-tdd-verify
+        status: run
+        result: "PASS_WITH_GAPS (tdd/verification.md): 12 of 13 hand mutants caught, the survivor closed with a test; row L26 never seen failing"
+      - gate: speckit-converge
+        status: excluded
+        reason: "Review B of M1 is CLEAN"
+      - gate: "plan-drift M1"
+        status: run
+        result: "no plan drift"
+      - gate: "client: tsc, Jest; eslint on the changed test"
+        status: run
+        result: "clean; 280 suites, 2973 tests, on the merge of main"
 decisions:
   - id: D1
     phase: spec
@@ -159,6 +182,12 @@ decisions:
     answer: "The desk's row of workers, below 272 px of the desk's centre; the Workers tab and the phone's menu open the same list. While the field has the focus the box stays at the field, not at Send"
     by: agent-resolved
     evidence: "ui-review round 2; Review A round 2; research.md R3, Lower still"
+  - id: D14
+    phase: close
+    question: Where does the close go
+    answer: "On M1's pull request, before its merge; no second PR"
+    by: agent-resolved
+    evidence: "orchestrator's unit prompt; ledger D2"
 reviews:
   - review: Review spec
     round: 1
@@ -242,7 +271,7 @@ declined: []
 handover: None.
 escalation: None.
 followups:
-  - "Round 3 minors left open: workers row also dropped when the coordinator chat has no box; 272 px sum omits the recovered caption; E14 title still says Send; research.md R3 Enter needs a keyboard"
+  - "Round 3 minors left open: the row of workers also goes where the coordinator has no message box (stated in research.md R3); E14's title still says Send"
   - "In a window lower than about 420 px and at least 600 wide, a waiting item leaves 5 to 68 px for the chat (667x375, 844x390, 1024x420), so the message box is cut or out of view until the item is answered. It did before #3030 too, with less room."
   - "The top bar at 320 px in Polish: the logo and the quick switcher's button overlap. It did before #3030 too."
   - "ChoiceChip's menu does not say which option is current to a screen reader on the web: React Native Web drops accessibilityState. It did before #3030 too; the + menu's choices use aria props."

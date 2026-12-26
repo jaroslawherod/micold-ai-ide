@@ -72,6 +72,11 @@ describe("the status under the list", () => {
     expect(screen.getByTestId("desk-status-plan-d1")).toHaveTextContent(/^Plan:/);
   });
 
+  it.each([[799, false], [800, true]])("at %i tenths of a percent, with the level at 80 %, the warning is %s", async (usedTenths, warns) => {
+    await open([D1, plan(usedTenths)]);
+    expect(screen.queryByText(/near the limit/) !== null).toBe(warns);
+  });
+
   it("says a plan's reset, and leaves out a window past it", async () => {
     const at = Math.floor(Date.now() / 1000);
     await open([D1, plan(420, { windows: [{ key: "five_hour", name: "5-hour", usedTenths: 900, resetsAt: at - 60 }, { key: "seven_day", name: "Weekly", usedTenths: 100, resetsAt: at + 3600 }], headline: 1 })], [D2, null]);
