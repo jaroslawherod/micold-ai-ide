@@ -170,8 +170,10 @@ mod service {
         BlockedCause, TaskState, CAPACITY_FREE_EVENT, TASK_BLOCKED_EVENT,
     };
     use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitState};
+    use micold_core::fleet::facts::DaemonFacts;
     use micold_core::fleet::record::TenantId;
     use micold_core::fleet::store::{MemoryUnitStore, UnitStore};
+    use micold_core::sessions::start_gate::MemoryFigures;
     use micold_orchestrator::coordination::board::{advance, Projects};
     use micold_orchestrator::coordination::messages_store::SqlMessageStore;
     use micold_orchestrator::coordination::queue::{
@@ -431,6 +433,91 @@ mod service {
             "an edge set to a cancelled task"
         );
         assert_eq!(events(&w, TASK_BLOCKED_EVENT).len(), 2);
+    }
+
+    #[test]
+    fn capacity_free_goes_only_to_a_coordinator_whose_project_has_a_host_with_room() {
+        use micold_orchestrator::coordination::host_room::{Look, Machine};
+        let w = world();
+        enqueue(&w, "one", None);
+        let theirs = serde_json::json!({"project": "b", "title": "two", "brief": "go"});
+        serve(
+            &env(&w),
+            "c2",
+            &["b".to_owned()],
+            &|p| Some(p.to_owned()),
+            &|_| vec!["repo".to_owned()],
+            "enqueue_task",
+            &theirs.to_string(),
+        )
+        .unwrap();
+        // Project a is held only by a host with no memory left; b by one with room.
+        let host = |available_mib| Machine {
+            facts: Some(DaemonFacts {
+                memory: Some(MemoryFigures {
+                    limit_mib: 8000,
+                    available_mib,
+                }),
+                live_workers: 0,
+                live_coordinators: 0,
+                worker_cap: Some(3),
+                memory_floor_mib: Some(1000),
+                load_limit: 4.0,
+                load1: None,
+                cores: 4,
+                git_author: false,
+            }),
+            held: 0,
+        };
+        let look = |a_mib| Look {
+            machines: [
+                ("h1".to_owned(), host(a_mib)),
+                ("h2".to_owned(), host(4000)),
+            ]
+            .into(),
+            takes: [("a", "h1"), ("b", "h2")]
+                .map(|(p, h)| (p.to_owned(), [h.to_owned()].into()))
+                .into(),
+            own_pods: false,
+            cluster: None,
+        };
+        w.queue.saw(look(10));
+        for c in ["c1", "c2"] {
+            w.queue.mark_capacity_refused(c, 1).unwrap();
+        }
+        let running = vec!["c1".to_owned(), "c2".to_owned()];
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert!(events(&w, CAPACITY_FREE_EVENT).is_empty(), "a has no room");
+        assert_eq!(w.messages.list("c2").unwrap().len(), 1, "b has room");
+        assert_eq!(w.queue.capacity_refused().unwrap(), ["c1"]);
+        w.queue.saw(look(4000));
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 1);
+    }
+
+    #[test]
+    fn a_replayed_capacity_free_keeps_the_coordinator_marked() {
+        let w = world();
+        enqueue(&w, "one", None);
+        let running = vec!["c1".to_owned()];
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        for (m, _) in w.messages.list("c1").unwrap() {
+            let patch = StatePatch {
+                acked_at: Some(101),
+                ..Default::default()
+            };
+            w.messages.patch(&m.id, &patch).unwrap();
+        }
+        // Refused again with no transition since, and the queue has changed meanwhile.
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
+        enqueue(&w, "two", None);
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 1);
+        assert_eq!(w.queue.capacity_refused().unwrap(), ["c1"], "not told yet");
+        w.queue.bump_capacity().unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 2);
     }
 
     #[test]
