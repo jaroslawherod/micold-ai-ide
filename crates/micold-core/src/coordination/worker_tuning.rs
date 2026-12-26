@@ -3,6 +3,9 @@
 //! which failure its coordinator is told. Pure: [`look`] judges what the listener and the worker's
 //! own daemon said, against what was known before.
 
+pub mod proposal;
+
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::coordinator_pod::text_enum;
@@ -25,7 +28,7 @@ pub const MEASURED_SECS: i64 = 30;
 pub const STUCK_SECS: i64 = 30;
 
 /// What a record is evidence of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceKind {
     /// A process of the worker, or all of it, was killed for want of memory.

@@ -4,6 +4,7 @@
 
 use serde::Serialize;
 
+use super::coordinator_pod::text_enum;
 use super::worker_tuning::{cpu_of, cpu_value, memory_of, memory_value};
 use crate::fleet::daemon_instance::worker_settings::{EffectiveSize, LimitMark};
 use crate::fleet::daemon_instance::{SizeRange, WorkerSettingsSpec};
@@ -29,20 +30,17 @@ pub enum Setting {
     Effort,
 }
 
-impl Setting {
-    /// Its name, as proposals, changes and the cluster have it.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Memory => "memory",
-            Self::Cpu => "cpu",
-            Self::Model => "model",
-            Self::Effort => "effort",
-        }
-    }
+// Its name, as proposals, changes and the cluster have it.
+text_enum!(Setting {
+    Memory => "memory",
+    Cpu => "cpu",
+    Model => "model",
+    Effort => "effort",
+});
 
+impl Setting {
     /// What `spec` holds for it, with the limit it was confirmed above.
-    fn written(self, spec: &WorkerSettingsSpec) -> Option<(&str, Option<&str>)> {
+    pub(super) fn written(self, spec: &WorkerSettingsSpec) -> Option<(&str, Option<&str>)> {
         let size = match self {
             Self::Memory => &spec.memory,
             Self::Cpu => &spec.cpu,
@@ -54,7 +52,7 @@ impl Setting {
     }
 
     /// `size` in bytes or millicpus as evidence names it.
-    fn named(self, size: u64) -> String {
+    pub(super) fn named(self, size: u64) -> String {
         match self {
             Self::Memory => memory_value(size >> 20),
             _ => cpu_value(size),
@@ -62,7 +60,7 @@ impl Setting {
     }
 
     /// A size as it was `written`, named the same way.
-    fn renamed(self, written: &str) -> Option<String> {
+    pub(super) fn renamed(self, written: &str) -> Option<String> {
         match self {
             Self::Memory => memory_of(written),
             _ => cpu_of(written),
