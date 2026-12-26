@@ -87,13 +87,67 @@ pub fn room(facts: Option<&DaemonFacts>, recorded: u64, held: u32) -> Room {
     }
 }
 
+/// What the hosts that could take one more worker hold, to say why none does (#2937). Names no
+/// host (FR-013).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HostSessions {
+    /// Workers that run or start on the hosts whose limit is known.
+    pub taken: u64,
+    /// Their limit together; 0 when no host says one.
+    pub limit: u64,
+    /// A host's available memory is below its floor.
+    pub memory_low: bool,
+    /// A host's load is above its limit.
+    pub load_high: bool,
+}
+
+impl HostSessions {
+    /// Count one host, with what [`room`] reads.
+    pub fn add(&mut self, facts: Option<&DaemonFacts>, recorded: u64, held: u32) {
+        let Some(f) = facts else { return };
+        if let Some(cap) = f.worker_cap {
+            self.limit += cap;
+            self.taken += f.live_workers.max(recorded) + u64::from(held);
+        }
+        if let (Some(m), Some(floor)) = (f.memory, f.memory_floor_mib) {
+            self.memory_low |= m.available_mib < floor;
+        }
+        self.load_high |= f.load1.is_some_and(|l| l > f.load_limit);
+    }
+
+    /// The limits hit and where each is changed; none when nothing is known of one.
+    #[must_use]
+    pub fn why(&self) -> Option<String> {
+        let mut hit = Vec::new();
+        if self.limit > 0 && self.taken >= self.limit {
+            hit.push(format!(
+                "{} of {} worker sessions run (a host holds (memory - reserve_mib) / per_unit_mib)",
+                self.taken, self.limit
+            ));
+        }
+        if self.memory_low {
+            hit.push("available memory is below min_available_mib".to_owned());
+        }
+        if self.load_high {
+            hit.push("the load is above max_load".to_owned());
+        }
+        (!hit.is_empty()).then(|| {
+            format!(
+                "{}; change it under [session.start_gate] in the host's daemon configuration",
+                hit.join("; ")
+            )
+        })
+    }
+}
+
 fn reaches(candidate: &Candidate, repository: &PlacedRepository) -> bool {
     candidate.placements.contains(&repository.id)
         || (repository.url.is_some() && candidate.clonable.contains(&repository.id))
 }
 
 /// Whether `candidate` passes every check but room for work over `repositories`.
-fn could_take(candidate: &Candidate, repositories: &[PlacedRepository]) -> bool {
+#[must_use]
+pub fn could_take(candidate: &Candidate, repositories: &[PlacedRepository]) -> bool {
     candidate.healthy
         && candidate.current_version
         && repositories.iter().all(|r| reaches(candidate, r))
@@ -229,6 +283,35 @@ mod tests {
         );
         assert_eq!(room(Some(&facts(1, 1, 4)), 0, 1).places, 2);
         assert_eq!(room(Some(&facts(5, 1, 3)), 0, 0).places, 0);
+    }
+
+    #[test]
+    fn host_sessions_name_each_limit_that_is_hit_and_nothing_otherwise() {
+        let mut hosts = HostSessions::default();
+        hosts.add(None, 3, 1);
+        hosts.add(Some(&facts(1, 1, 3)), 0, 0);
+        assert_eq!((hosts.taken, hosts.limit, hosts.why()), (1, 3, None));
+        hosts.add(Some(&facts(1, 0, 1)), 2, 1);
+        assert_eq!((hosts.taken, hosts.limit), (4, 4));
+        let why = hosts.why().unwrap();
+        assert!(why.starts_with("4 of 4 worker sessions run"), "{why}");
+        assert!(
+            !why.contains("memory is below") && !why.contains("max_load"),
+            "{why}"
+        );
+
+        let mut short = facts(0, 0, 3);
+        short.memory = Some(crate::sessions::start_gate::MemoryFigures {
+            limit_mib: 6144,
+            available_mib: 100,
+        });
+        short.load1 = Some(9.0);
+        let mut hosts = HostSessions::default();
+        hosts.add(Some(&short), 0, 0);
+        let why = hosts.why().unwrap();
+        assert!(why.contains("min_available_mib"), "{why}");
+        assert!(why.contains("max_load"), "{why}");
+        assert!(!why.contains("worker sessions run"), "{why}");
     }
 
     #[test]

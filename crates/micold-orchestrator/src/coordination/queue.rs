@@ -708,12 +708,24 @@ pub fn link_start(
     task: &str,
     started: Result<String, CoordinatorCallError>,
 ) -> Result<String, CoordinatorCallError> {
+    // Refused for want of host room after the claim: its coordinator hears when there is some
+    // (#2937).
+    let no_room = started
+        .as_ref()
+        .is_err_and(|r| matches!(&*r.code, "no_capacity" | "kept_for_first"));
     let linked = started.and_then(|unit| match env.queue.link_unit(task, &unit) {
         Ok(true) => Ok(unit),
         Ok(false) => Err(internal("the started unit could not be linked to its task")),
         Err(error) => Err(internal(error)),
     });
     if linked.is_err() {
+        if no_room {
+            if let Some(refused) = env.queue.get(task).map_err(internal)? {
+                env.queue
+                    .mark_capacity_refused(&refused.task.coordinator, env.now)
+                    .map_err(internal)?;
+            }
+        }
         if let Err(error) = unclaim(env, task) {
             tracing::warn!(error = %error.message, task, "queue: a failed start not undone");
         }
