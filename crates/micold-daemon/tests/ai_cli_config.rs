@@ -153,7 +153,7 @@ fn configured_args_and_env_add_to_the_clis_own_launch_and_the_api_key_never_reac
     state
         .start_session(id, LaunchMode::Fresh)
         .expect("start the ai-cli session");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
     assert!(
         wait_until(Duration::from_secs(5), || bin
             .path()
@@ -232,7 +232,7 @@ fn configured_token_file_reaches_claude_code_as_oauth_token_without_the_expiry_l
     state
         .start_session(id, LaunchMode::Fresh)
         .expect("start the ai-cli session");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
     assert!(
         wait_until(Duration::from_secs(5), || bin
             .path()
@@ -358,7 +358,7 @@ fn a_configured_model_is_claude_codes_default_launch_model() {
     state
         .start_session(id, LaunchMode::Fresh)
         .expect("start the ai-cli session");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
     assert!(
         wait_until(Duration::from_secs(5), || bin
             .path()

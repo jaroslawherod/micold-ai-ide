@@ -3,16 +3,14 @@
 //! One `tokio_util::codec` [`Encoder`]/[`Decoder`] that both binaries reuse, so the framing can
 //! never drift between them. It wraps [`LengthDelimitedCodec`] (configured explicitly — `u32`
 //! little-endian length, `max_frame_length = ` [`MAX_FRAME_LENGTH`], **not** the 8 MiB default) and
-//! layers the 4-byte [`EnvelopeHeader`] plus the hybrid body encoding on top:
+//! layers the 4-byte [`EnvelopeHeader`] on top.
 //!
-//! - **Control** messages ([`ClientMsg`]/[`DaemonMsg`]) are always JSON — low volume, high debugging
-//!   value, `#[serde(default)]`-evolvable.
-//! - **Grid** frames ([`GridFrame`]) are `postcard`, unless `MICOLD_WIRE=json` forces JSON for a
-//!   fully human-readable stream (the entire justification for the hybrid — protocol.md §3).
+//! Control messages ([`ClientMsg`]/[`DaemonMsg`]) are JSON: low volume, high debugging value,
+//! `#[serde(default)]`-evolvable. A frame of header kind 1, once a terminal grid, is refused.
 //!
 //! The codec is role-parameterised: `In` is the control type it decodes, `Out` the control type it
 //! encodes. See [`DaemonCodec`] (reads [`ClientMsg`], writes [`DaemonMsg`]) and [`ClientCodec`]
-//! (the mirror). Grid frames flow in both directions.
+//! (the mirror).
 
 use std::marker::PhantomData;
 
@@ -24,7 +22,6 @@ use tokio_util::codec::{Decoder, Encoder, LengthDelimitedCodec};
 use crate::platform::protocol::envelope::{
     Encoding, EnvelopeError, EnvelopeHeader, Kind, HEADER_LEN, MAX_FRAME_LENGTH,
 };
-use crate::platform::protocol::grid::GridFrame;
 use crate::platform::protocol::messages::{ClientMsg, DaemonMsg};
 use crate::platform::protocol::routing::{RoutedEnvelope, RoutingError};
 
@@ -38,35 +35,13 @@ pub enum Routing {
     Routed,
 }
 
-/// Whether grid frames are `postcard` (default) or JSON (`MICOLD_WIRE=json`, the debug switch).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WireFormat {
-    /// Grid frames as `postcard` (control is always JSON regardless).
-    Postcard,
-    /// Grid frames as JSON too — a fully human-readable stream for debugging.
-    Json,
-}
-
-impl WireFormat {
-    /// Read the `MICOLD_WIRE` environment variable: `json` selects [`WireFormat::Json`], anything
-    /// else (or unset) selects [`WireFormat::Postcard`].
-    pub fn from_env() -> Self {
-        match std::env::var("MICOLD_WIRE") {
-            Ok(v) if v.eq_ignore_ascii_case("json") => WireFormat::Json,
-            _ => WireFormat::Postcard,
-        }
-    }
-}
-
-/// A decoded inbound wire item: either a control message of type `C` or a [`GridFrame`].
+/// A decoded inbound wire item: a control message of type `C`, plain or routed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Frame<C> {
     /// A control-plane message.
     Control(C),
     /// A control message in a routed envelope.
     Routed(RoutedEnvelope<C>),
-    /// A grid frame.
-    Grid(GridFrame),
 }
 
 /// The length framing of every wire frame without the envelope decoded: `u32` little-endian
@@ -84,7 +59,6 @@ pub fn raw_frame_codec() -> LengthDelimitedCodec {
 /// control type encoded to the peer.
 pub struct WireCodec<In, Out> {
     inner: LengthDelimitedCodec,
-    format: WireFormat,
     routing: Routing,
     _in: PhantomData<fn() -> In>,
     _out: PhantomData<fn(Out)>,
@@ -97,13 +71,8 @@ pub type DaemonCodec = WireCodec<ClientMsg, DaemonMsg>;
 pub type ClientCodec = WireCodec<DaemonMsg, ClientMsg>;
 
 impl<In, Out> WireCodec<In, Out> {
-    /// Build a codec, reading the grid-frame format from `MICOLD_WIRE`.
+    /// Build a codec that accepts plain control frames.
     pub fn new() -> Self {
-        Self::with_format(WireFormat::from_env())
-    }
-
-    /// Build a codec with an explicit grid-frame format (deterministic, for tests).
-    pub fn with_format(format: WireFormat) -> Self {
         let inner = LengthDelimitedCodec::builder()
             .length_field_type::<u32>()
             .little_endian()
@@ -111,7 +80,6 @@ impl<In, Out> WireCodec<In, Out> {
             .new_codec();
         Self {
             inner,
-            format,
             routing: Routing::Plain,
             _in: PhantomData,
             _out: PhantomData,
@@ -157,8 +125,6 @@ pub enum CodecError {
     ControlNotJson(Encoding),
     /// JSON (de)serialisation failed.
     Json(serde_json::Error),
-    /// `postcard` (de)serialisation failed.
-    Postcard(postcard::Error),
 }
 
 impl std::fmt::Display for CodecError {
@@ -174,7 +140,6 @@ impl std::fmt::Display for CodecError {
                 write!(f, "control frame must be JSON, got encoding {enc:?}")
             }
             CodecError::Json(e) => write!(f, "json codec error: {e}"),
-            CodecError::Postcard(e) => write!(f, "postcard codec error: {e}"),
         }
     }
 }
@@ -220,22 +185,6 @@ impl From<serde_json::Error> for CodecError {
         CodecError::Json(e)
     }
 }
-impl From<postcard::Error> for CodecError {
-    fn from(e: postcard::Error) -> Self {
-        CodecError::Postcard(e)
-    }
-}
-
-impl<In, Out> WireCodec<In, Out> {
-    /// Serialise a grid body honouring [`WireFormat`], returning `(encoding, bytes)`.
-    fn encode_grid(&self, frame: &GridFrame) -> Result<(Encoding, Vec<u8>), CodecError> {
-        match self.format {
-            WireFormat::Postcard => Ok((Encoding::Postcard, postcard::to_stdvec(frame)?)),
-            WireFormat::Json => Ok((Encoding::Json, serde_json::to_vec(frame)?)),
-        }
-    }
-}
-
 impl<In, Out> Encoder<Frame<Out>> for WireCodec<In, Out>
 where
     Out: Serialize,
@@ -252,10 +201,6 @@ where
                 EnvelopeHeader::new(Encoding::Json, Kind::Routed),
                 serde_json::to_vec(&envelope)?,
             ),
-            Frame::Grid(frame) => {
-                let (encoding, body) = self.encode_grid(&frame)?;
-                (EnvelopeHeader::new(encoding, Kind::Grid), body)
-            }
         };
 
         let mut payload = BytesMut::with_capacity(HEADER_LEN + body.len());
@@ -291,18 +236,11 @@ where
         };
         let (header, body) = EnvelopeHeader::parse(&payload)?;
         let item = match header.kind {
-            Kind::Control | Kind::Routed if self.routing != wanted_routing(header.kind) => {
+            kind if kind == Kind::Grid || self.routing != wanted_routing(kind) => {
                 return Err(CodecError::WrongRouting {
                     expected: self.routing,
                     got: header.kind,
                 });
-            }
-            Kind::Control => {
-                // Control is JSON-only; a non-JSON control frame is a protocol violation.
-                if header.encoding != Encoding::Json {
-                    return Err(CodecError::ControlNotJson(header.encoding));
-                }
-                Frame::Control(serde_json::from_slice::<In>(body)?)
             }
             Kind::Routed => {
                 if header.encoding != Encoding::Json {
@@ -310,12 +248,12 @@ where
                 }
                 Frame::Routed(RoutedEnvelope::<In>::from_json_slice(body)?)
             }
-            Kind::Grid => {
-                let frame: GridFrame = match header.encoding {
-                    Encoding::Json => serde_json::from_slice(body)?,
-                    Encoding::Postcard | Encoding::PostcardLz4 => postcard::from_bytes(body)?,
-                };
-                Frame::Grid(frame)
+            _ => {
+                // Control is JSON-only; a non-JSON control frame is a protocol violation.
+                if header.encoding != Encoding::Json {
+                    return Err(CodecError::ControlNotJson(header.encoding));
+                }
+                Frame::Control(serde_json::from_slice::<In>(body)?)
             }
         };
         Ok(Some(item))

@@ -161,7 +161,7 @@ fn a_respawn_that_outlives_a_tick_but_not_the_window_still_counts_toward_failed(
             break;
         }
         let respawn = state
-            .live_session(id)
+            .primary_pty(id)
             .expect("a crash under budget is respawned");
         assert!(
             respawn.is_alive(),
@@ -199,7 +199,7 @@ fn a_respawn_that_outlives_a_tick_but_not_the_window_still_counts_toward_failed(
         "the give-up spent the budget one slow failure at a time"
     );
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "a session that gave up has its process dropped"
     );
 }

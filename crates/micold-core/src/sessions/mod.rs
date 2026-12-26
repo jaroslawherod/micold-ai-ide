@@ -13,7 +13,6 @@ pub mod link;
 pub mod markup;
 pub mod occupancy;
 pub mod origin;
-pub mod pane_layout;
 pub mod path_insert;
 pub mod plan_usage;
 pub mod prompt_template;

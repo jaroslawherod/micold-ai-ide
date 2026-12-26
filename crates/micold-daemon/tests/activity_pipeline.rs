@@ -40,7 +40,9 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
-use micold_core::platform::protocol::messages::{ActivitySignal, SessionProcess, SessionSummary};
+use micold_core::platform::protocol::messages::{
+    ActivitySignal, SessionProcess, SessionSummary, TerminalRef,
+};
 use micold_core::platform::settings::JsonFileSettingsStore;
 use micold_core::sessions::provider::ActivitySource;
 use micold_core::sessions::session::{
@@ -500,8 +502,11 @@ fn a_shell_tabs_title_never_becomes_the_sessions_name() {
     let instance = ShellInstanceId(1);
     state.open_shell(id, instance).expect("open a shell tab");
     let (shell, _) = state
-        .attach_process(id, SessionProcess::Shell(instance))
-        .expect("attach the shell tab");
+        .terminal(TerminalRef {
+            session: id,
+            process: SessionProcess::Shell(instance),
+        })
+        .expect("the shell tab is live");
     // The echoed input line holds `t026_$((1+1))`; only the *output* holds `t026_2`, so seeing it
     // proves the title escape before it was written by the shell rather than merely typed. A
     // Windows shell tab is `cmd.exe`, which sets its title with `title` and expands `%OS%`.
@@ -510,7 +515,7 @@ fn a_shell_tabs_title_never_becomes_the_sessions_name() {
         b"printf '\\033]0;user@host: ~/proj\\007'; echo t026_$((1+1))\n",
         "t026_2",
     );
-    state.session_input(id, 0, input);
+    state.session_input_to(id, 0, input, Some(SessionProcess::Shell(instance)));
     let ran = wait_until(Duration::from_secs(5), || {
         observed.extend(state.drain_signals().names);
         visible_text(&shell).contains(output)
@@ -750,15 +755,7 @@ fn an_event_log_append_pushes_the_new_badge_to_connected_clients() {
         AiCli::Copilot,
     )));
     let session = register_cat(&state, id);
-    let (_client, mut rx) = state.register(
-        micold_core::platform::protocol::messages::ClientIdentity::new(
-            "test",
-            micold_core::platform::protocol::messages::ClientInstance {
-                pid: 0,
-                nonce: "test".into(),
-            },
-        ),
-    );
+    let (_client, mut rx) = state.register();
     state.open_event_log_tail(id);
 
     let append = |line: &str| {
@@ -911,52 +908,6 @@ fn a_pi_activity_log_moves_the_badge_through_the_unchanged_machine() {
         wait_until(Duration::from_secs(10), || summary_of(&state, id).activity
             == ActivitySignal::AwaitingInput),
         "agent_settled must put the session on its user"
-    );
-
-    session.kill().expect("kill");
-}
-
-#[test]
-fn with_the_component_declined_a_pi_session_is_not_watched_and_reads_unknown() {
-    // Feature 029, T045 (FR-012e, FR-012f). The provider still reports `Extension` — it is pure and
-    // knows nothing of the switch — so the daemon is the one place that declines, and it declines
-    // by not opening a tail. A line in the log is then not evidence the session produced, and the
-    // badge stays `Unknown` rather than moving on something nobody asked to be reported.
-    let home = PiHome::new();
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    let id = SessionId::from_uuid(Uuid::from_u128(SESSION_U128));
-
-    let ActivitySource::Extension { log } =
-        AiCli::Pi
-            .provider()
-            .activity_source(home.path(), project.path(), id.0)
-    else {
-        panic!("the provider reports the same source whatever the switch says");
-    };
-
-    let state = Arc::new(DaemonState::new(catalog_with_session(
-        project.path(),
-        store.path(),
-        AiCli::Pi,
-    )));
-    state
-        .set_pi_activity_component(false)
-        .expect("the switch persists");
-    let session = register_cat(&state, id);
-    state.open_event_log_tail(id);
-
-    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
-    std::fs::write(
-        &log,
-        "{\"type\":\"turn_start\",\"at\":\"2026-09-13T10:00:00.000Z\"}\n",
-    )
-    .unwrap();
-    std::thread::sleep(Duration::from_millis(750));
-    assert_eq!(
-        summary_of(&state, id).activity,
-        ActivitySignal::Unknown,
-        "no tail was opened, so nothing moved the badge"
     );
 
     session.kill().expect("kill");

@@ -408,7 +408,11 @@
 /// `WorkspaceProvision` `{model, effort}` (other than Default only to a daemon announcing
 /// `session-picks/1`) and `SessionSummary.reported_model` (defaulted fields;
 /// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 132;
+/// And 132 → 133 for #2999, which removes what only a desktop window used: the messages nothing sends
+/// and their answers, eleven fields of `ClientMsg::SettingsSet` and eight of `DaemonSettings`. An
+/// older daemon reads an absent field as "leave it", and a notice it still sends is skipped
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 133;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

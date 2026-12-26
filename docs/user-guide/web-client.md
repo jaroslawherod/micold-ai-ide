@@ -958,9 +958,9 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
 - **Claude plan usage.** After the counts, and on the desk under the list of coordinators, each online daemon shows its Claude plan usage: the
   fullest limit window (for example the 5-hour or the weekly one), its percentage and when it
   resets, checked again every minute. With several daemons online each is named first. A window at
-  or over the daemon's warning threshold turns the label bold and red and adds "near the limit".
-  Nothing shows while the daemon's plan usage setting is off or it has read no usage yet; a session
-  has to report it first. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
+  or over 80 percent turns the label bold and red and adds "near the limit". The usage is always
+  read, and nothing shows until a session has reported it. An older daemon may have another warning
+  percentage, or the reading off. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
   its reset is left out.
 
 ## Coordinators
@@ -1021,8 +1021,8 @@ Who you are signed in as, and **Sign out**.
 ### Daemons
 
 The daemons the orchestrator knows, then, for each online daemon, its switches for the worktree
-guard, notifications and saving terminal history, the agent a new session runs by default (shown,
-not changed here), its default first prompt, its environment include and its start script. Each
+guard and saving terminal history, the agent a new session runs by default (shown, not changed
+here: always Claude Code; an older daemon may name another), its default first prompt, its environment include and its start script. Each
 switch is saved on that daemon as soon as you flip it, and shows what the daemon answered: when the
 daemon cannot write its settings file, the switch stays where it was and the page says it did not
 save.
