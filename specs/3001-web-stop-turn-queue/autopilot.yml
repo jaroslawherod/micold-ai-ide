@@ -130,7 +130,7 @@ decisions:
     by: agent-resolved
     evidence: "owner 2026-12-20: fewer, larger PRs to cut CI round trips"
   - id: D8
-    phase: M1
+    phase: milestones
     question: "Offer Stop the session in a coordinator's own session (FR-005)?"
     answer: "No, only Stop again, and the orchestrator refuses it (coordinator_session): the supervisor would start a new session, and the conversation and the queue would be lost"
     by: agent-resolved
