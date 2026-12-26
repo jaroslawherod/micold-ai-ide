@@ -584,6 +584,8 @@
   "changes.loading": "Wczytywanie zmian…",
   "changes.failed": "Nie udało się odczytać zmian: {reason}",
   "changes.empty": "Brak zmian.",
+  "changes.emptyHint": "Odśwież, aby ponownie odczytać pliki.",
+  "changes.fileCount": "{count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
   "changes.branch": "Gałąź {branch}",
   "changes.noBranch": "Brak gałęzi (odłączony HEAD)",
   "changes.baseMergeBase": "porównano z {branch}",
