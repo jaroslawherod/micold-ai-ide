@@ -664,6 +664,18 @@ reviews:
     snapshot: "7164057365080d1ec6229d2d271d32110ede553b:576135462b3c94a50b3e853ff077ccb14b8f572c"
     head: 576135462b3c94a50b3e853ff077ccb14b8f572c
     verdict: "CLEAN: 2 MINOR (row of #2811 in the spec's table of changed rules, T054 names the text of start_task), both fixed, prose only"
+  - review: Review A M4
+    round: 1
+    scope: M4
+    snapshot: "1ec4a12b9b10d52dcca8a0c4fabc483289b177a8:e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5"
+    head: e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5
+    verdict: pending
+  - review: Review B M4
+    round: 1
+    scope: M4
+    snapshot: "1ec4a12b9b10d52dcca8a0c4fabc483289b177a8:e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5"
+    head: e986d9fdb5a53cdb0aaaa4d8d6842208107b0ff5
+    verdict: pending
 declined: []
 tokens:
   - phase: M1
