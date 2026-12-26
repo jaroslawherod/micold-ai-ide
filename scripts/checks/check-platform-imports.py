@@ -3,7 +3,7 @@
 
 `crates/<crate>/src/platform` is the kernel every domain uses, so it imports none of them; only the
 start-up code (`runtime.rs`) wires domains together. What imports one today is listed in
-`platform-imports.baseline`, one `<file> <crate>::<domain>::<item>` a line; anything else fails.
+`platform-imports.baseline`, one `<file> <crate>::<domain>::...::<item>` (the full path) a line; anything else fails.
 
 Run with `--update` to rewrite the baseline, which is for taking entries out as they are worked
 off. CHECK_ROOT overrides the repository root.
@@ -17,19 +17,24 @@ from pathlib import Path
 DOMAINS = "access coordination fleet review sessions trackers workspaces".split()
 WIRING = {"runtime.rs"}
 BASELINE = "scripts/checks/platform-imports.baseline"
-PATH_START = re.compile(r"\b(crate|micold_core|micold_daemon|micold_orchestrator)\s*::\s*")
-IDENT = re.compile(r"\s*(r#)?(\w+|\*)(\s+as\s+\w+)?\s*")
-COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+ROOTS = "crate micold_core micold_daemon micold_e2e micold_orchestrator".split()
+IDENT = re.compile(r"\s*(r#)?(\w+|\*)(?:\s+as\s+(\w+))?\s*")
+# One pass, so that a `//` in a string starts no comment and a `"` in a comment starts no string.
+SKIP = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|\bb?r(\#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\[^']+|[^\\'])'""", re.S
+)
+INLINE_MOD = re.compile(r"\bmod\s+(\w+)\s*\{")
 
 
-def tree(text, at, prefix, out):
-    """Read the path or `{...}` group at `at` under `prefix`; add each full path to `out`."""
+def tree(text, at, prefix, out, aliases):
+    """Read the path or `{...}` group at `at` under `prefix`; add each full path to `out` and each
+    `as` name of a whole crate to `aliases`."""
     while at < len(text) and text[at].isspace():
         at += 1
     if at < len(text) and text[at] == "{":
         at += 1
         while at < len(text) and text[at] != "}":
-            at = tree(text, at, prefix, out)
+            at = tree(text, at, prefix, out, aliases)
             while at < len(text) and text[at] in ", \t\r\n":
                 at += 1
         return at + 1
@@ -40,19 +45,69 @@ def tree(text, at, prefix, out):
     path = prefix if found[2] == "self" else prefix + [found[2]]
     at = found.end()
     if text.startswith("::", at):
-        return tree(text, at + 2, path, out)
+        return tree(text, at + 2, path, out, aliases)
     out.append(path)
+    if found[3] and len(path) == 1:
+        aliases[found[3]] = path[0]
     return at
 
 
-def imports(source):
-    """Every `<crate>::<domain>[::<item>]` that `source` names."""
-    text = COMMENT.sub("", source)
-    found = set()
-    for start in PATH_START.finditer(text):
-        paths = []
-        tree(text, start.end(), [start[1]], paths)
-        found.update("::".join(p[:3]) for p in paths if len(p) > 1 and p[1] in DOMAINS)
+def module_of(path):
+    """The module that the file at `path`, relative to its crate's `src`, is."""
+    parts = list(path.with_suffix("").parts)
+    if parts[-1] in ("mod", "lib", "main"):
+        parts.pop()
+    return ["crate", *parts]
+
+
+def inline_mods(text):
+    """`(start, end, name)` of each `mod name { ... }` in `text`."""
+    spans = []
+    for found in INLINE_MOD.finditer(text):
+        depth, at = 1, found.end()
+        while at < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[at], 0)
+            at += 1
+        spans.append((found.end(), at, found[1]))
+    return spans
+
+
+def resolve(path):
+    """`path` with each `super` taken out together with the module before it."""
+    out = []
+    for part in path:
+        if part == "super" and out:
+            out.pop()
+        else:
+            out.append(part)
+    return out
+
+
+def imports(source, module):
+    """Every path into a domain that `source`, the file of module `module`, names."""
+    text = SKIP.sub(lambda m: " " if m[0].startswith("/") else '""', source)
+    mods = inline_mods(text)
+    aliases = {}
+    # `use crate as c;` names a root too: a first pass finds those names, a second reads them.
+    for _ in range(2):
+        found = set()
+        roots = "|".join([*ROOTS, *aliases, "super"])
+        for start in re.finditer(rf"(?<![\w:])(?:::)?({roots})(?=\s*::|\s+as\s)", text):
+            root = start[1]
+            prefix = [aliases.get(root, root)]
+            if root == "super":
+                inside = [name for at, end, name in mods if at <= start.start() < end]
+                prefix = [*module, *inside, "super"]
+            paths = []
+            at = start.end()
+            colons = re.compile(r"\s*::").match(text, at)
+            if colons:
+                tree(text, colons.end(), prefix, paths, aliases)
+            else:
+                tree(text, start.start(1), [], paths, aliases)
+            for path in map(resolve, paths):
+                if len(path) > 1 and path[0] in ROOTS and path[1] in DOMAINS:
+                    found.add("::".join(path))
     return found
 
 
@@ -62,7 +117,9 @@ def current(root):
         if file.name in WIRING:
             continue
         name = file.relative_to(root).as_posix()
-        entries.update(f"{name} {path}" for path in imports(file.read_text(encoding="utf-8")))
+        module = module_of(Path(*file.relative_to(root).parts[3:]))
+        source = file.read_text(encoding="utf-8")
+        entries.update(f"{name} {path}" for path in imports(source, module))
     return entries
 
 

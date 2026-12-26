@@ -38,9 +38,20 @@ daemon and nothing of the other operations.
 
 ## Refusals
 
-A use case refuses with an `ApiError`: a reason and a sentence. The web client gets the reason as
-is. A coordinator's tool gets the same reason as its call's code; a failure of a disk, of git or of
-the orchestrator itself stays `internal`, with its detail in the log.
+A use case refuses with an `ApiError`: a reason and a sentence. The web client gets both as they
+are. A coordinator's tool gets the same reason as its call's code, but not every sentence: a
+coordinator is never told a daemon's name, a host path or a token's id. So
+`session_refusal` (`coordination/coordinator_calls.rs`) passes the sentence only for a reason in
+`FIXED_REFUSALS`, and otherwise says to look in the orchestrator's log, which gets the original. Add
+a reason there only when every place that raises it writes fixed text.
+
+Where the two differ:
+
+- `not_found` is always "no such session" for a coordinator.
+- A daemon that is unreachable or does not answer in time is `unit_unreachable`.
+- A failure of a disk, of git or of the orchestrator itself stays `internal`.
+- So does an error with no reason and no code of the two above (the daemon needs an update, the
+  project is busy), where the web client gets a typed code.
 
 The daemon's own agent tools run in the daemon, which does not build on the orchestrator. A refusal
 they share with the web client is a constant in `micold-core`
@@ -49,6 +60,6 @@ they share with the web client is a constant in `micold-core`
 ## The import check
 
 `scripts/checks/check-platform-imports.py` refuses a new import of a product domain from any
-`crates/*/src/platform` file but `runtime.rs`. Today's imports are listed in
+`crates/*/src/platform` file but `runtime.rs`, by the item's full path. Today's imports are listed in
 `scripts/checks/platform-imports.baseline`. When you take one out, run the script with `--update`.
 Never add an entry by hand to pass the check.
