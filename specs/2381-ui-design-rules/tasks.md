@@ -126,10 +126,10 @@ Each area PR: tests first (geometry or e2e and spec 019 assertions for the L1 st
 
 ### M5.9 dialogs and menus (US5)
 
-- [ ] T067 [US5] Write failing tests (lint-level and e2e) that no Paper `Dialog` or `Menu` remains outside the kit and that dialog and menu behavior is unchanged (`e2e/dialogs.spec.ts`).
+- [x] T067 [US5] Write failing tests (lint-level and e2e) that no Paper `Dialog` or `Menu` remains outside the kit and that dialog and menu behavior is unchanged (`e2e/dialogs.spec.ts`).
 - [ ] T068 [US5] Convert the remaining Paper `Dialog` and `Menu` uses (`components/ConfirmDialog.tsx`, `OverflowMenu.tsx`, `useMenuOverlay.ts`, `ShortcutSheet.tsx`, feature dialogs) to `AppDialog` and menus built on kit surfaces (`AppCard` raised, `AppListRow` items, per `contracts/primitives.md`); remove the layout-only `style` prop from `AppDialog` (contracts/primitives.md).
 - [ ] T069 [US5] Prune the remaining suppressions for the touched files; confirm SC-004 counts (Paper `Button`, `TextInput`, `Dialog` outside the kit are 0) with `grep`; update e2e assertions.
-- [ ] T070 [US5] Document in `docs/development/client.md` and `ui-design-rules.md` (dialogs and menus); user guide or `docs-not-needed`.
+- [x] T070 [US5] Document in `docs/development/client.md` and `ui-design-rules.md` (dialogs and menus); user guide or `docs-not-needed`.
 
 ## Phase 5: Cleanup (M6)
 

@@ -4,12 +4,14 @@
 // freed of it. One in REVIEW/SHIP is decided about in a dialog (US4); only an owner approves. No item is
 // moved between columns by hand.
 import React, { useState } from "react";
-import { Linking, ScrollView, View } from "react-native";
-import { Button, Dialog, Text, useTheme } from "react-native-paper";
+import { Linking, View } from "react-native";
+import { Button, Text, useTheme } from "react-native-paper";
 import type { ChildRow, TaskPlan, TaskRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useCallerRole, useMayChange } from "../../platform/api/useMayChange";
-import { AppDialog } from "../../ui/AppDialog";
+import { AppButton } from "../../ui/AppButton";
+import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
 import { RelativeTime } from "../../ui/RelativeTime";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
@@ -199,15 +201,13 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         onDismiss={() => setPlan(null)}
         title={t("board.planOf", { title: task.title })}
         testID="task-plan-dialog"
-        actions={<Button onPress={() => setPlan(null)}>{t("board.close")}</Button>}
+        actions={<AppButton label={t("board.close")} onPress={() => setPlan(null)} />}
       >
-        <Dialog.ScrollArea style={{ maxHeight: 420 }}>
-          <ScrollView tabIndex={0}>
-            <Text variant="bodyMedium" selectable testID="task-plan-body">
-              {plan?.body}
-            </Text>
-          </ScrollView>
-        </Dialog.ScrollArea>
+        <AppDialogScroll tabStop maxHeight={420}>
+          <AppText selectable testID="task-plan-body">
+            {plan?.body}
+          </AppText>
+        </AppDialogScroll>
       </AppDialog>
     </View>
   );

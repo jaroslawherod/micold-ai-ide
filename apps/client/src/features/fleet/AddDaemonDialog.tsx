@@ -3,15 +3,15 @@
 // shows the orchestrator's refusals (a bad field, a taken name) beside the field. The dialog's
 // content renders outside the caller's providers, so it holds only elements built here.
 import React, { useState } from "react";
-import { View } from "react-native";
-import { Button, Dialog, Text, TextInput } from "react-native-paper";
 import type { KindSettings, ProvisionerKind } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
-import { AppDialog } from "../../ui/AppDialog";
+import { AppButton } from "../../ui/AppButton";
+import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
+import { AppTextField } from "../../ui/AppTextField";
 import { ChoiceGroup } from "../../ui/ChoiceGroup";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
-import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 
 type AllowedSecret = NonNullable<KindSettings["allowed_secrets"]>[number];
@@ -81,57 +81,53 @@ export function AddDaemonDialog({ kinds, onClose, edit }: { kinds: readonly Prov
     );
   };
   const input = (key: string, field: Field, label: MessageId, opts: { multiline?: boolean; numeric?: boolean } = {}) => (
-    <View key={key} style={{ gap: spacing.xs }}>
-      <TextInput
-        label={t(label)}
-        accessibilityLabel={t(label)}
-        value={text[key]}
-        onChangeText={set(key)}
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy || (key === "name" && edit !== undefined)}
-        error={Boolean(errors[field])}
-        multiline={opts.multiline}
-        keyboardType={opts.numeric ? "numeric" : "default"}
-      />
-      {errors[field] ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID={`add-daemon-error-${field === "cpu_milli" ? "cpu" : field === "memory_bytes" ? "memory" : field}`}>
-          {errors[field]}
-        </Text>
-      ) : null}
-    </View>
+    <AppTextField
+      key={key}
+      label={t(label)}
+      value={text[key]!}
+      onChangeText={set(key)}
+      autoCapitalize="none"
+      autoCorrect={false}
+      disabled={busy || (key === "name" && edit !== undefined)}
+      error={errors[field]}
+      noteTestID={`add-daemon-error-${field === "cpu_milli" ? "cpu" : field === "memory_bytes" ? "memory" : field}`}
+      multiline={opts.multiline}
+      keyboardType={opts.numeric ? "numeric" : "default"}
+    />
   );
   return (
-    <AppDialog visible onDismiss={onClose} busy={busy} testID="add-daemon-dialog">
-      <Dialog.Title>{edit ? t("provisioned.edit.title", { name: edit.name }) : t("provisioned.add.title")}</Dialog.Title>
-      <Dialog.ScrollArea>
-        <View style={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
-          {edit ? <Text variant="bodySmall" testID="edit-daemon-note">{t("provisioned.edit.note")}</Text> : null}
-          {kinds.length > 1 && !edit ? <ChoiceGroup label={t("provisioned.add.kind")} value={kind} options={kinds.map((k) => ({ value: k.kind, label: t(`provisioned.add.kind.${k.kind}` as MessageId) }))} onChange={setKind} /> : null}
-          {input("name", "name", "provisioned.add.name")}
-          {input("image", "image", "provisioned.add.image")}
-          {input("cpu", "cpu_milli", "provisioned.add.cpu", { numeric: true })}
-          {input("memory", "memory_bytes", "provisioned.add.memory", { numeric: true })}
-          {input("storageSize", "storage_size", "provisioned.add.storageSize")}
-          {input("storageClass", "storage_class", "provisioned.add.storageClass")}
-          {input("repo", "project_repo", "provisioned.add.repo")}
-          {input("secrets", "allowed_secrets", "provisioned.add.secrets", { multiline: true })}
-          <Text variant="bodySmall">{t("provisioned.add.secretsHelp")}</Text>
-          {failure ? (
-            <Text accessibilityRole="alert" variant="bodySmall">
-              {t(failure)}
-            </Text>
-          ) : null}
-        </View>
-      </Dialog.ScrollArea>
-      <Dialog.Actions>
-        <Button onPress={onClose} disabled={busy} accessibilityLabel={t("common.cancel")}>
-          {t("common.cancel")}
-        </Button>
-        <Button onPress={submit} disabled={busy} accessibilityLabel={edit ? t("provisioned.edit.submit") : t("provisioned.add.submit")}>
-          {edit ? t("provisioned.edit.submit") : t("provisioned.add.submit")}
-        </Button>
-      </Dialog.Actions>
+    <AppDialog
+      size="large"
+      visible
+      onDismiss={onClose}
+      busy={busy}
+      title={edit ? t("provisioned.edit.title", { name: edit.name }) : t("provisioned.add.title")}
+      testID="add-daemon-dialog"
+      actions={
+        <>
+          <AppButton label={t("common.cancel")} onPress={onClose} disabled={busy} />
+          <AppButton label={edit ? t("provisioned.edit.submit") : t("provisioned.add.submit")} emphasis="primary" onPress={submit} disabled={busy} />
+        </>
+      }
+    >
+      <AppDialogScroll maxHeight={420}>
+        {edit ? <AppText role="caption" testID="edit-daemon-note">{t("provisioned.edit.note")}</AppText> : null}
+        {kinds.length > 1 && !edit ? <ChoiceGroup label={t("provisioned.add.kind")} value={kind} options={kinds.map((k) => ({ value: k.kind, label: t(`provisioned.add.kind.${k.kind}` as MessageId) }))} onChange={setKind} /> : null}
+        {input("name", "name", "provisioned.add.name")}
+        {input("image", "image", "provisioned.add.image")}
+        {input("cpu", "cpu_milli", "provisioned.add.cpu", { numeric: true })}
+        {input("memory", "memory_bytes", "provisioned.add.memory", { numeric: true })}
+        {input("storageSize", "storage_size", "provisioned.add.storageSize")}
+        {input("storageClass", "storage_class", "provisioned.add.storageClass")}
+        {input("repo", "project_repo", "provisioned.add.repo")}
+        {input("secrets", "allowed_secrets", "provisioned.add.secrets", { multiline: true })}
+        <AppText role="caption">{t("provisioned.add.secretsHelp")}</AppText>
+        {failure ? (
+          <AppText role="caption" tone="danger" accessibilityRole="alert">
+            {t(failure)}
+          </AppText>
+        ) : null}
+      </AppDialogScroll>
     </AppDialog>
   );
 }
