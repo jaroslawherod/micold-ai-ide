@@ -19,12 +19,22 @@
 #   W9  a worker's pod deleted in the middle of its turn (#2995, specs/2814-kanban-phase-capacity/bugs/BUG-2995.md): `list_queue`
 #       shows it idle and interrupted, its coordinator is told once, and the next prompt takes the mark away.
 #
+#   R1  from the pods of a coordinator, a worker and a daemon a user added: what the network policy names opens, and nothing else (#3015).
+#   R2  the policy off, on and with an exception more, by `helm upgrade`: running pods follow and none restarts.
+#   R3  the check (`helm test`): enforced, the policy deleted, the network not enforcing it, the target closed to everybody.
+#
+# R1 to R3 use the stand-ins of scripts/e2e/e2e-kind-outside.sh as addresses outside the cluster.
+#
 # A worker's CLI is signed out here and records no conversation, and without one nothing is resumed: W5 to W9 write the one it would
 # have recorded (record_conversation of crates/micold-e2e/src/platform/mcp_tools.rs).
 #
 # The sessions namespace is this release's own: the ones before it may have left instances whose listener is gone.
 
 wo_ns="$ns-workers"
+# The chart that R2 upgrades the release from.
+export MICOLD_E2E_CHART="$ROOT/deploy/helm/micold"
+# shellcheck source=e2e-kind-outside.sh
+. "$ROOT/scripts/e2e/e2e-kind-outside.sh"
 
 wo_release() {
   install_chart e2e-workers --state-values-set "sessionsNamespace=$wo_ns" || return 1
@@ -33,7 +43,9 @@ wo_release() {
 
 say "installing with deploy/environments/e2e/workers.yaml: workers in pods of their own, three places"
 workers_rc=0
-if wo_release; then
+if ! outside_up "$cluster" "$FAKE_IMAGE"; then
+  workers_rc=1
+elif wo_release; then
   sessions_ns="$wo_ns" run_suite workers || workers_rc=$?
 else
   say "the workers release did not become ready; pods:" >&2
@@ -41,6 +53,7 @@ else
   kubectl --context "kind-$cluster" -n "$ns" describe pods >&2 || true
   workers_rc=1
 fi
+outside_down "$cluster"
 if [ "$workers_rc" -ne 0 ]; then
   mkdir -p "$log_dir"
   kubectl --context "kind-$cluster" -n "$wo_ns" get daemontemplates,daemoninstances,deployments,pods -o yaml >"$log_dir/workers-objects.yaml" 2>&1 || true
