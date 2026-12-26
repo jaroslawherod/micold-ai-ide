@@ -2114,6 +2114,22 @@ fn api(error: crate::fleet::directory::ApiError) -> CoordinatorCallError {
     internal(error.message)
 }
 
+/// A session operation's refusal as the coordinator reads it: the reason the web client is given
+/// for the same request (#3000). A failure of a disk, of git or of the orchestrator itself is not
+/// a refusal and keeps its detail to the log, as every other failure does.
+fn session_refusal(error: crate::fleet::directory::ApiError) -> CoordinatorCallError {
+    use micold_core::platform::client_api::messages::ErrorCode;
+    match (&error.reason, error.code) {
+        (Some(reason), _)
+            if !["io_failed", "git_failed", "internal"].contains(&reason.as_str()) =>
+        {
+            refusal(reason, error.message)
+        }
+        (None, ErrorCode::NotFound) => refusal("not_found", error.message),
+        _ => api(error),
+    }
+}
+
 /// The session of `unit` and where it is: `(project id, location id)` from the snapshot, so a
 /// result never names a daemon. A session that is not there is [`no_session`], `ended` when the
 /// unit is or its session is in `lost`.
@@ -2292,7 +2308,7 @@ pub fn serve_tool(
                 .block_on(env.directory.start_session(&unit.daemon, &session))
                 .map_err(|error| match error.code {
                     ErrorCode::DaemonUnreachable | ErrorCode::Timeout => no_session(false),
-                    _ => api(error),
+                    _ => session_refusal(error),
                 })?;
             serde_json::json!({ "lifecycle": lifecycle })
         }
@@ -2344,7 +2360,7 @@ pub fn serve_tool(
                     env.directory
                         .send_prompt(&unit.daemon, &session, text, Vec::new()),
                 )
-                .map_err(api)?;
+                .map_err(session_refusal)?;
             serde_json::json!({
                 "ref": unit_ref(env.projects, &unit),
                 "session": session,
@@ -2356,7 +2372,7 @@ pub fn serve_tool(
             let (session, project, location) = session_place(&snapshot, &unit, &env.lost)?;
             handle
                 .block_on(env.directory.end_session(&unit.daemon, &session))
-                .map_err(api)?;
+                .map_err(session_refusal)?;
             let mut locations = vec![(project, location)];
             if let Some(workspace) = &unit.workspace {
                 locations = workspace

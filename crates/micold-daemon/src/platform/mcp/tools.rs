@@ -2568,7 +2568,7 @@ async fn rename_worktree(
 ) -> Result<Value, OpError> {
     let WorktreeRef::Named(dir_name) = worktree.clone() else {
         return Err(OpError::invalid_input(
-            "\"default\" is the project root, not a worktree; it cannot be renamed",
+            micold_core::sessions::naming::ROOT_NOT_RENAMABLE,
         ));
     };
     let st = Arc::clone(state);

@@ -44,7 +44,6 @@ use micold_core::platform::protocol::messages::{
 };
 use micold_core::platform::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::sessions::prompt_template::{render_text, WorktreeFacts};
-use micold_core::sessions::session::ModeRefusal;
 use micold_core::sessions::session::{AiCli, SessionId, ShellInstanceId};
 use micold_core::sessions::structured::attachment::ImageAttachment;
 use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
@@ -77,17 +76,20 @@ fn watched_daemons(units: &[micold_core::coordination::unit::StoredUnit]) -> BTr
 }
 
 use crate::platform::runtime::Shared;
+use crate::sessions::create_session::CreateHost;
+use crate::sessions::end_session::{EndHost, TaskRelease};
+use crate::sessions::host::{find_session, no_session, SessionHost};
+use crate::sessions::prompt_session::{structured_session, PromptHost};
+use crate::sessions::rename_session::RenameHost;
+use crate::sessions::restart_session::{summary_is_hosted, RestartHost};
 use crate::sessions::terminal::{InputSerial, Relay, TerminalHandle};
 use crate::sessions::transcript::{self, TranscriptHandle};
 use crate::workspaces::setup::{self, SetupHandle};
 use micold_core::platform::mcp::peer::{CREATE_DEADLINE, WORKTREE_DEADLINE};
 use micold_daemon::platform::mcp::tools::lifecycle_name;
 
-/// The first protocol version whose `SessionCreate` carries `first_prompt` (#2061 M6c3).
-const FIRST_PROMPT_PROTOCOL_VERSION: u32 = 102;
 use micold_core::coordination::coordinator::SessionPicks;
 use micold_core::coordination::work_order::CAP_SESSION_PICKS;
-use micold_core::platform::protocol::version::MODEL_AT_CREATE_PROTOCOL_VERSION;
 
 /// A request the directory could not answer, as the client sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -977,8 +979,8 @@ const START_POLL: std::time::Duration = std::time::Duration::from_millis(200);
 const PR_MARKS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How [`InProcess::hold_location`] treats the task book and an order with nothing to hand over.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Hold {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hold {
     /// A session starts: the task is booked, unless the project has nothing to hand over.
     Begin,
     /// A restarted daemon is handed a task its row already lists: the book is left alone.
@@ -1017,7 +1019,7 @@ impl<'a> Placed<'a> {
 const RESTART_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The correlation id of the one operation a conversation sends.
-const REQ: u64 = 1;
+pub(crate) const REQ: u64 = 1;
 
 /// A provider's id on the wire: its variant name, snake_case (`claude_code`).
 pub fn provider_id(cli: AiCli) -> String {
@@ -1027,6 +1029,258 @@ pub fn provider_id(cli: AiCli) -> String {
 /// A daemon refusal kind, snake_case (`not_found`), as `error.reason` carries it.
 fn refusal_reason(kind: ErrorKind) -> String {
     snake(&format!("{kind:?}"))
+}
+
+// The ports of the session use cases (`sessions/*_session.rs`): each names only what it needs.
+
+impl SessionHost for InProcess {
+    type Link = Conversation;
+
+    async fn open(&self, daemon: &str) -> Result<(Conversation, CatalogSnapshot), ApiError> {
+        self.welcome(daemon).await
+    }
+}
+
+impl TaskRelease for InProcess {
+    fn takes_task_tokens(&self, daemon: &str) -> bool {
+        InProcess::takes_task_tokens(self, daemon)
+    }
+
+    fn release(&self, link: &mut Conversation, daemon: &str, task: TaskId, vacant: bool) {
+        self.end_task(link, daemon, task.clone());
+        if vacant {
+            self.forget_vacant(daemon, &task);
+        }
+    }
+}
+
+impl EndHost for InProcess {
+    async fn delete(&self, link: &mut Conversation, session: SessionId) -> Result<(), ApiError> {
+        for msg in [
+            ClientMsg::SessionKill { session },
+            ClientMsg::SessionDelete { req: REQ, session },
+        ] {
+            link.send(&msg).map_err(missing)?;
+        }
+        within(
+            LIST_DEADLINE,
+            answer(link, |msg| match msg {
+                DaemonMsg::OperationOk { req: REQ, .. }
+                | DaemonMsg::OperationError {
+                    req: REQ,
+                    kind: ErrorKind::NotFound,
+                    ..
+                } => Some(Ok(())),
+                DaemonMsg::OperationError {
+                    req: REQ,
+                    kind,
+                    message,
+                    ..
+                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
+                _ => None,
+            }),
+        )
+        .await?
+    }
+}
+
+impl RenameHost for InProcess {
+    async fn name_location(
+        &self,
+        link: &mut Conversation,
+        project: std::path::PathBuf,
+        dir: String,
+        name: String,
+    ) -> Result<(), ApiError> {
+        let request = ClientMsg::WorktreeRename {
+            req: REQ,
+            project,
+            dir_name: dir,
+            display_name: name,
+        };
+        Self::operation(link, &request, LIST_DEADLINE).await?;
+        Ok(())
+    }
+}
+
+impl PromptHost for InProcess {
+    async fn hold_before_resume(
+        &self,
+        link: &mut Conversation,
+        daemon: &str,
+        project: &ProjectSnapshot,
+        summary: &SessionSummary,
+    ) -> Result<(), ApiError> {
+        InProcess::hold_before_resume(self, link, daemon, project, summary).await
+    }
+
+    async fn deliver(
+        &self,
+        link: &mut Conversation,
+        session: SessionId,
+        text: String,
+        images: Vec<ImageAttachment>,
+    ) -> Result<(), ApiError> {
+        let request = ClientMsg::SessionUserMessage {
+            req: REQ,
+            session,
+            text,
+            images,
+        };
+        Self::operation_with(link, &request, CREATE_DEADLINE, prompt_refusal).await?;
+        Ok(())
+    }
+}
+
+impl RestartHost for InProcess {
+    async fn hold_workspace_access(
+        &self,
+        daemon: &str,
+        project: &ProjectSnapshot,
+        summary: &SessionSummary,
+    ) -> Result<bool, ApiError> {
+        self.hold_if_workspace(daemon, project, summary).await
+    }
+
+    fn has_work_order(&self, daemon: &str, project: &ProjectSnapshot, dir: &str) -> bool {
+        let tasks = self.shared.tasks();
+        tasks
+            .work_order_at(daemon, project.identity.as_str(), dir)
+            .is_some()
+    }
+
+    fn is_booked(&self, daemon: &str, project: &ProjectSnapshot, task: &TaskId) -> bool {
+        self.shared
+            .tasks()
+            .held_of(project.identity.as_str())
+            .iter()
+            .any(|r| r.daemon == daemon && &r.task == task)
+    }
+
+    async fn hold(
+        &self,
+        link: &mut Conversation,
+        daemon: &str,
+        project: &ProjectSnapshot,
+        dir: &str,
+        hold: Hold,
+    ) -> Result<(), ApiError> {
+        let id = project_id(project);
+        self.hold_location(link, daemon, &id, &Placed::of(project), dir, hold)
+            .await?;
+        Ok(())
+    }
+
+    async fn relaunch(
+        &self,
+        link: &mut Conversation,
+        session: SessionId,
+        stop: bool,
+    ) -> Result<(), ApiError> {
+        if stop {
+            link.send(&ClientMsg::SessionStop { session })
+                .map_err(missing)?;
+        }
+        link.send(&ClientMsg::SessionRestart {
+            session,
+            allow_additional_session: true,
+        })
+        .map_err(missing)?;
+        // `ok` promises the daemon read it.
+        read_so_far(link).await
+    }
+}
+
+impl CreateHost for InProcess {
+    async fn version_refusal(&self, daemon: &str) -> Option<String> {
+        match self.provisioning() {
+            Some(service) => service.refuse_session(daemon).await,
+            None => None,
+        }
+    }
+
+    fn check_auto_capability(
+        &self,
+        daemon: &str,
+        mode: Option<ClientPermissionMode>,
+    ) -> Result<(), ApiError> {
+        InProcess::check_auto_capability(self, daemon, mode)
+    }
+
+    fn predates(&self, daemon: &str, version: u32) -> bool {
+        InProcess::predates(self, daemon, version)
+    }
+
+    fn announced(&self, daemon: &str, capability: &str) -> bool {
+        InProcess::announced(self, daemon, capability)
+    }
+
+    fn sendable(&self, daemon: &str, picks: SessionPicks) -> SessionPicks {
+        InProcess::sendable(self, daemon, picks)
+    }
+
+    async fn hold_new(
+        &self,
+        link: &mut Conversation,
+        daemon: &str,
+        project: &str,
+        found: &ProjectSnapshot,
+        dir: &str,
+    ) -> Result<Option<TaskId>, ApiError> {
+        let placed = Placed::of(found);
+        self.hold_location(link, daemon, project, &placed, dir, Hold::Begin)
+            .await
+    }
+
+    async fn start(
+        &self,
+        link: &mut Conversation,
+        request: &ClientMsg,
+    ) -> Result<SessionId, ApiError> {
+        match Self::operation(link, request, CREATE_DEADLINE).await? {
+            OperationResult::SessionCreated { session } => Ok(session),
+            _ => Err(ApiError::new(ErrorCode::Internal, "no session created")),
+        }
+    }
+
+    async fn open_login_shell(
+        &self,
+        link: &mut Conversation,
+        created: SessionId,
+    ) -> Result<(), ApiError> {
+        let instance = ShellInstanceId(1);
+        for msg in [
+            ClientMsg::SessionKill { session: created },
+            ClientMsg::SessionOpenShell {
+                session: created,
+                instance,
+            },
+        ] {
+            link.send(&msg).map_err(missing)?;
+        }
+        within(
+            LIST_DEADLINE,
+            answer(link, |msg| match msg {
+                DaemonMsg::CatalogChanged { catalog } => {
+                    find_session(&catalog, &created.to_string())
+                        .filter(|(_, s)| s.live_shells.contains(&instance))
+                        .map(|_| Ok(()))
+                }
+                DaemonMsg::ShellOpenFailed {
+                    session, reason, ..
+                } if session == created => Some(Err(ApiError::refused(
+                    "shell_open_failed",
+                    format!("{reason:?}"),
+                ))),
+                _ => None,
+            }),
+        )
+        .await?
+    }
+
+    async fn record_unit(&self, daemon: &str, identity: &str, dir: &str, session: &str) {
+        InProcess::record_unit(self, daemon, identity, dir, session).await;
+    }
 }
 
 /// A refused prompt's reason (BUG-2216): the daemon's own name for why (`detail`), so the client
@@ -1072,47 +1326,6 @@ async fn kept_setup<T: Send + 'static>(
                 format!("the setup command store failed: {e}"),
             )
         })
-}
-
-/// The summary of session `session` in `catalog`, with its project.
-fn find_session<'c>(
-    catalog: &'c CatalogSnapshot,
-    session: &str,
-) -> Option<(&'c ProjectSnapshot, &'c SessionSummary)> {
-    catalog.projects.iter().find_map(|p| {
-        p.sessions
-            .iter()
-            .find(|s| s.id.to_string() == session)
-            .map(|s| (p, s))
-    })
-}
-
-fn no_session(session: &str) -> ApiError {
-    ApiError::new(ErrorCode::NotFound, format!("no session {session}"))
-}
-
-/// [`find_session`], refusing a terminal session `not_structured`.
-fn structured_session<'c>(
-    catalog: &'c CatalogSnapshot,
-    session: &str,
-) -> Result<(&'c ProjectSnapshot, &'c SessionSummary), ApiError> {
-    let found = find_session(catalog, session).ok_or_else(|| no_session(session))?;
-    if found.1.kind.is_terminal() {
-        return Err(ApiError::refused(
-            "not_structured",
-            "a terminal session takes no prompt or permission answer; open_terminal streams its input",
-        ));
-    }
-    Ok(found)
-}
-
-/// Whether a process hosts the session, or is being started for it: its CLI already has its
-/// environment, the location's token included.
-fn summary_is_hosted(lifecycle: &WireLifecycle) -> bool {
-    matches!(
-        lifecycle,
-        WireLifecycle::Running | WireLifecycle::Starting | WireLifecycle::Restarting { .. }
-    )
 }
 
 /// One project's setup lock (#2061 M6a2b).
@@ -1339,13 +1552,6 @@ impl InProcess {
             .into_iter()
             .find(|r| r.id.to_string() == daemon)
             .is_some_and(|r| r.capabilities.iter().any(|c| c == capability))
-    }
-
-    /// Whether `daemon` is older than the first prompt on `SessionCreate` (protocol 102): it would
-    /// read the frame without that trailing field and type nothing, so a prompt is refused for it
-    /// rather than dropped (#2061 M6c3).
-    fn predates_first_prompt(&self, daemon: &str) -> bool {
-        self.predates(daemon, FIRST_PROMPT_PROTOCOL_VERSION)
     }
 
     /// `picks` as `daemon` takes them: one that did not announce `session-picks/1` gets none, and its
@@ -1609,264 +1815,6 @@ impl InProcess {
         Ok(available.into_iter().map(provider_id).collect())
     }
 
-    async fn create(
-        &self,
-        daemon: &str,
-        project: &str,
-        location: &str,
-        kind: &NewSessionKind,
-        options: CreateOptions<'_>,
-    ) -> Result<String, ApiError> {
-        let CreateOptions {
-            structured,
-            prompt,
-            permission_mode,
-            model,
-            picks,
-        } = options;
-        if structured == Some(true) && *kind == NewSessionKind::Terminal {
-            return Err(ApiError::refused(
-                "not_structured",
-                micold_core::sessions::session::KindRefusal::PlainShell.to_string(),
-            ));
-        }
-        // #1957 FR-007a: a provisioned daemon the orchestrator refused for its version gets no session.
-        if let Some(service) = self.provisioning() {
-            if let Some(why) = service.refuse_session(daemon).await {
-                return Err(ApiError::refused("version_mismatch", why));
-            }
-        }
-        let provider = match kind {
-            NewSessionKind::Terminal => AiCli::default(),
-            NewSessionKind::Provider(name) => AiCli::ALL
-                .into_iter()
-                .find(|cli| provider_id(*cli) == *name)
-                .ok_or_else(|| {
-                    ApiError::refused("unknown_provider", format!("no provider {name}"))
-                })?,
-        };
-        // #2225 FR-001, FR-003, FR-005: the core resolves the kind; omitted is structured for
-        // Claude Code.
-        let resolved = match kind {
-            NewSessionKind::Terminal => Ok(micold_core::sessions::session::SessionKind::Terminal),
-            NewSessionKind::Provider(_) => {
-                micold_core::sessions::session::resolve_new_kind(Some(provider), structured)
-            }
-        };
-        // A refused explicit `true` still counts as asking for structured below, so a mode on it
-        // is refused with the mode sentence first (#2206 FR-007).
-        let structured = resolved.as_ref().map_or(true, |k| {
-            *k == micold_core::sessions::session::SessionKind::Structured
-        });
-        // #2206 FR-007: only a structured session has a permission mode; the sentence is 942
-        // FR-018's.
-        if permission_mode.is_some()
-            && (!structured || *kind == NewSessionKind::Terminal || provider != AiCli::ClaudeCode)
-        {
-            return Err(ApiError::refused(
-                "not_structured",
-                ModeRefusal::NotStructured.to_string(),
-            ));
-        }
-        // #1737 M2: a model is a structured Claude Code session's; a bad name is refused as
-        // `set_model` refuses it.
-        let model = match model.map(ModelName::parse).transpose() {
-            Ok(name) => name.map_or(ModelChoice::Default, ModelChoice::Named),
-            Err(e) => return Err(ApiError::refused("invalid_model", e.to_string())),
-        };
-        if !model.is_default()
-            && (!structured || *kind == NewSessionKind::Terminal || provider != AiCli::ClaudeCode)
-        {
-            return Err(ApiError::refused(
-                "not_structured",
-                "a model can be chosen only for a structured Claude Code session",
-            ));
-        }
-        resolved.map_err(|refusal| ApiError::refused("not_structured", refusal.to_string()))?;
-        self.check_auto_capability(daemon, permission_mode)?;
-        if !model.is_default() && self.predates(daemon, MODEL_AT_CREATE_PROTOCOL_VERSION) {
-            return Err(ApiError::refused(
-                "daemon_outdated",
-                "this daemon is too old to start a session on a chosen model; update it, or pick the model after the session starts",
-            ));
-        }
-        let picks = picks
-            .filter(|_| {
-                structured && *kind != NewSessionKind::Terminal && provider == AiCli::ClaudeCode
-            })
-            .map(|picks| self.sendable(daemon, picks.clone()));
-        let (model, effort) = match picks {
-            Some(picks) => (picks.model, picks.effort),
-            None => (model, EffortChoice::Default),
-        };
-        let first_prompt = prompt
-            .filter(|p| *kind != NewSessionKind::Terminal && !p.trim().is_empty())
-            .map(str::to_owned);
-        if first_prompt.is_some() && self.predates_first_prompt(daemon) {
-            return Err(ApiError::refused(
-                "daemon_outdated",
-                "this daemon is too old to type a first prompt; update it, or create the session without one",
-            ));
-        }
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let (found, dir, _) = find_location(&catalog, project, location)?;
-        // #2126 M6 (FR-008, FR-011): the session's git asks its location's task for the project's
-        // token. Everything that can refuse the create is checked above, before the order (review
-        // A F1); the daemon ends the task when its location has no session left, a failed create
-        // included, and `EndTask` below only says so again (review A F2).
-        let task = self
-            .hold_location(
-                &mut conversation,
-                daemon,
-                project,
-                &Placed::of(found),
-                dir,
-                Hold::Begin,
-            )
-            .await?;
-        let request = ClientMsg::SessionCreate {
-            req: REQ,
-            project: found.path.clone(),
-            worktree_dir: dir.to_owned(),
-            provider,
-            // The web client's "New session" is an explicit request (FR-015): it adds a session
-            // beside one already at the location instead of being refused as `occupied`.
-            allow_additional_session: true,
-            kind: if structured {
-                micold_core::sessions::session::SessionKind::Structured
-            } else {
-                micold_core::sessions::session::SessionKind::Terminal
-            },
-            // #2206 FR-005: an explicit mode is kept; a structured Claude session that named none
-            // starts in Auto when its daemon announces `permission-auto/1`, else in Default.
-            permission_mode: permission_mode.map(Into::into).unwrap_or_else(|| {
-                if structured
-                    && provider == AiCli::ClaudeCode
-                    && self.announced(daemon, CAP_PERMISSION_AUTO)
-                {
-                    micold_core::sessions::session::PermissionMode::Auto
-                } else {
-                    micold_core::sessions::session::PermissionMode::default()
-                }
-            }),
-            // A plain terminal runs a shell, not the CLI the prompt is for (#2061 M6c3).
-            first_prompt,
-            model,
-            effort,
-        };
-        let created = Self::operation(&mut conversation, &request, CREATE_DEADLINE).await;
-        let Ok(OperationResult::SessionCreated { session: created }) = created else {
-            if let Some(task) = task {
-                self.end_task(&mut conversation, daemon, task.clone());
-                if !found
-                    .sessions
-                    .iter()
-                    .any(|s| s.worktree_dir.as_deref().unwrap_or("") == dir)
-                {
-                    self.forget_vacant(daemon, &task);
-                }
-            }
-            return Err(created
-                .err()
-                .unwrap_or_else(|| ApiError::new(ErrorCode::Internal, "no session created")));
-        };
-        if *kind == NewSessionKind::Terminal {
-            // Research R3: no message creates a shell-primary session, so the provider's CLI the
-            // create started is killed and a login shell opened in its place.
-            let instance = ShellInstanceId(1);
-            for msg in [
-                ClientMsg::SessionKill { session: created },
-                ClientMsg::SessionOpenShell {
-                    session: created,
-                    instance,
-                },
-            ] {
-                conversation.send(&msg).map_err(missing)?;
-            }
-            within(
-                LIST_DEADLINE,
-                answer(&mut conversation, |msg| match msg {
-                    DaemonMsg::CatalogChanged { catalog } => {
-                        find_session(&catalog, &created.to_string())
-                            .filter(|(_, s)| s.live_shells.contains(&instance))
-                            .map(|_| Ok(()))
-                    }
-                    DaemonMsg::ShellOpenFailed {
-                        session, reason, ..
-                    } if session == created => Some(Err(ApiError::refused(
-                        "shell_open_failed",
-                        format!("{reason:?}"),
-                    ))),
-                    _ => None,
-                }),
-            )
-            .await??;
-        }
-        if structured && *kind != NewSessionKind::Terminal {
-            self.record_unit(daemon, found.identity.as_str(), dir, &created.to_string())
-                .await;
-        }
-        Ok(created.to_string())
-    }
-
-    async fn end(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
-        let Ok(uuid) = uuid::Uuid::parse_str(session) else {
-            return Ok(());
-        };
-        let session = SessionId(uuid);
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        for msg in [
-            ClientMsg::SessionKill { session },
-            ClientMsg::SessionDelete { req: REQ, session },
-        ] {
-            conversation.send(&msg).map_err(missing)?;
-        }
-        // #2126 M6 (FR-009): the daemon ends the location's task once the location has no session
-        // left, by whatever route the last one goes (review A F2); `EndTask` after the delete says
-        // so again and never ends a task a session still uses, so no catalogue snapshot is read.
-        let location = find_session(&catalog, &session.to_string()).map(|(p, s)| {
-            let dir = s.worktree_dir.as_deref().unwrap_or("");
-            // The location has no other session: the daemon ends its task, so the book and the
-            // hand-over note let it go (FR-009, FR-023).
-            let vacant = !p
-                .sessions
-                .iter()
-                .any(|o| o.id != s.id && o.worktree_dir.as_deref().unwrap_or("") == dir);
-            (
-                TaskId::for_location(&location_id(&project_id(p), Some(dir))),
-                vacant,
-            )
-        });
-        let ended = within(
-            LIST_DEADLINE,
-            answer(&mut conversation, |msg| match msg {
-                DaemonMsg::OperationOk { req: REQ, .. }
-                | DaemonMsg::OperationError {
-                    req: REQ,
-                    kind: ErrorKind::NotFound,
-                    ..
-                } => Some(Ok(())),
-                DaemonMsg::OperationError {
-                    req: REQ,
-                    kind,
-                    message,
-                    ..
-                } => Some(Err(ApiError::refused(refusal_reason(kind), message))),
-                _ => None,
-            }),
-        )
-        .await?;
-        if let Some((task, vacant)) =
-            location.filter(|_| ended.is_ok() && self.takes_task_tokens(daemon))
-        {
-            self.end_task(&mut conversation, daemon, task.clone());
-            if vacant {
-                self.forget_vacant(daemon, &task);
-            }
-        }
-        ended
-    }
-
     /// Hand project `found`'s token to the sessions of its location `dir` (#2126 M6, FR-008): a
     /// daemon that takes task tokens holds it for the location's task, the same for every session
     /// there; the hand-over is noted so a change of the token reaches it (FR-010). `None` for an
@@ -1988,87 +1936,6 @@ impl InProcess {
     fn forget_vacant(&self, daemon: &str, task: &TaskId) {
         self.shared.tasks().end(daemon, task);
         self.shared.handovers().forget_task(daemon, task);
-    }
-
-    /// Research R7: a session's name is its location's display name, set with `WorktreeRename`;
-    /// clearing it names the location by its directory again, which is no override. A session at
-    /// the project root has no location of its own and is refused `not_renamable`.
-    async fn rename(
-        &self,
-        daemon: &str,
-        session: &str,
-        name: Option<&str>,
-    ) -> Result<(), ApiError> {
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let (project, summary) = find_session(&catalog, session)
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no session {session}")))?;
-        let Some(dir) = summary.worktree_dir.clone() else {
-            return Err(ApiError::refused(
-                "not_renamable",
-                "a session at the project root has no location of its own to name",
-            ));
-        };
-        let display_name = name
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-            .map_or_else(|| dir.clone(), str::to_owned);
-        let request = ClientMsg::WorktreeRename {
-            req: REQ,
-            project: project.path.clone(),
-            dir_name: dir,
-            display_name,
-        };
-        Self::operation(&mut conversation, &request, LIST_DEADLINE).await?;
-        Ok(())
-    }
-
-    /// Restart a session with a configuration refresh (#2630, FR-007, research R3): its location's
-    /// task gets its order again with what the project maps now (`Hold::Change` when the book lists
-    /// the task, else `Hold::Begin`), unless a work order holds the worktree (FR-005: that order
-    /// carries its upstreams); a refused or failed hold fails the request before anything is
-    /// stopped. Then a live session is stopped and started again with `SessionRestart`, which binds
-    /// afresh and resumes the conversation (FR-008).
-    async fn restart(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let (project, summary) =
-            find_session(&catalog, session).ok_or_else(|| no_session(session))?;
-        let dir = summary.worktree_dir.as_deref().unwrap_or("");
-        let identity = project.identity.as_str();
-        let tasks = self.shared.tasks();
-        if !self.hold_if_workspace(daemon, project, summary).await?
-            && tasks.work_order_at(daemon, identity, dir).is_none()
-        {
-            let id = project_id(project);
-            let task = TaskId::for_location(&location_id(&id, Some(dir)));
-            let booked = tasks
-                .held_of(identity)
-                .iter()
-                .any(|r| r.daemon == daemon && r.task == task);
-            let hold = if booked { Hold::Change } else { Hold::Begin };
-            self.hold_location(
-                &mut conversation,
-                daemon,
-                &id,
-                &Placed::of(project),
-                dir,
-                hold,
-            )
-            .await?;
-        }
-        let id = summary.id;
-        if summary_is_hosted(&summary.lifecycle) {
-            conversation
-                .send(&ClientMsg::SessionStop { session: id })
-                .map_err(missing)?;
-        }
-        conversation
-            .send(&ClientMsg::SessionRestart {
-                session: id,
-                allow_additional_session: true,
-            })
-            .map_err(missing)?;
-        // `ok` promises the daemon read it.
-        read_so_far(&mut conversation).await
     }
 
     /// [`LinkDirectory::start_session`]. The start is fire-and-forget on the wire, so the outcome
@@ -2353,28 +2220,6 @@ impl InProcess {
         Ok((opened, handle))
     }
 
-    async fn prompt(
-        &self,
-        daemon: &str,
-        session: &str,
-        text: &str,
-        images: Vec<ImageAttachment>,
-    ) -> Result<(), ApiError> {
-        // A session nothing hosts is resumed first (BUG-2216): allow for its start.
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let (found, summary) = structured_session(&catalog, session)?;
-        self.hold_before_resume(&mut conversation, daemon, found, summary)
-            .await?;
-        let request = ClientMsg::SessionUserMessage {
-            req: REQ,
-            session: summary.id,
-            text: text.to_owned(),
-            images,
-        };
-        Self::operation_with(&mut conversation, &request, CREATE_DEADLINE, prompt_refusal).await?;
-        Ok(())
-    }
-
     async fn permission(
         &self,
         daemon: &str,
@@ -2413,7 +2258,7 @@ impl InProcess {
 
     /// Switch session `session`'s permission mode (#2206, FR-003): a running session's CLI is
     /// asked, so the answer is allowed as long as a create's. A terminal session is refused by the
-    /// daemon with the sentence of [`ModeRefusal::NotStructured`].
+    /// daemon with the sentence of [`micold_core::sessions::session::ModeRefusal::NotStructured`].
     async fn permission_mode(
         &self,
         daemon: &str,
@@ -3473,7 +3318,8 @@ impl InProcess {
             self.send_setup(&mut conversation, daemon, &row.project, &row.path)
                 .await?;
             drop(conversation);
-            self.create(
+            crate::sessions::create_session::run(
+                self,
                 daemon,
                 &row.project,
                 &format!("{}#{}", row.project, row.dir),
@@ -5525,8 +5371,7 @@ impl LinkDirectory for InProcess {
         kind: &'a NewSessionKind,
         options: CreateOptions<'a>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        self.create(daemon, project, location, kind, options)
-            .boxed()
+        crate::sessions::create_session::run(self, daemon, project, location, kind, options).boxed()
     }
 
     fn end_session<'a>(
@@ -5534,7 +5379,7 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.end(daemon, session).boxed()
+        crate::sessions::end_session::run(self, daemon, session).boxed()
     }
 
     fn start_session<'a>(
@@ -5558,7 +5403,7 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.restart(daemon, session).boxed()
+        crate::sessions::restart_session::run(self, daemon, session).boxed()
     }
 
     fn confirmations(&self) -> Vec<PendingConfirmation> {
@@ -5597,7 +5442,7 @@ impl LinkDirectory for InProcess {
         session: &'a str,
         name: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.rename(daemon, session, name).boxed()
+        crate::sessions::rename_session::run(self, daemon, session, name).boxed()
     }
 
     fn dismiss_lost_to_oom<'a>(
@@ -5636,7 +5481,7 @@ impl LinkDirectory for InProcess {
         text: &'a str,
         images: Vec<ImageAttachment>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.prompt(daemon, session, text, images).boxed()
+        crate::sessions::prompt_session::run(self, daemon, session, text, images).boxed()
     }
 
     fn answer_permission<'a>(
@@ -6079,7 +5924,7 @@ fn find_project<'c>(
 
 /// The project `project` names in `catalog` and the location `location` names in it: its worktree
 /// directory (`""` for the project root) and that worktree's row. `not_found` for either unknown.
-fn find_location<'c>(
+pub(crate) fn find_location<'c>(
     catalog: &'c CatalogSnapshot,
     project: &str,
     location: &str,
@@ -6310,7 +6155,7 @@ pub fn project_id(project: &ProjectSnapshot) -> String {
 }
 
 /// A location's id: the project's, then `#` and the worktree's directory (none for the root).
-fn location_id(project: &str, worktree: Option<&str>) -> String {
+pub(crate) fn location_id(project: &str, worktree: Option<&str>) -> String {
     format!("{project}#{}", worktree.unwrap_or(""))
 }
 
