@@ -17,6 +17,7 @@ use micold_core::platform::client_api::messages::{
     SessionKind, SessionState, Snapshot,
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::sessions::structured::model::ModelChoice;
 
 use super::board::{advance, change, tell_resumed, Projects};
 use super::holds::HoldNote;
@@ -80,6 +81,8 @@ pub struct SessionsEnv<'a> {
     pub looks: &'a Looks,
     /// Whether a daemon has room for one more session.
     pub room: &'a dyn Fn(&str) -> bool,
+    /// The model a new worker of a coordinator takes when nothing names one (#2992).
+    pub worker_model: &'a dyn Fn(&str) -> ModelChoice,
     /// Told of a unit whose session was found live again: its restarts count anew.
     pub came_up: &'a dyn Fn(&str),
 }
@@ -818,10 +821,15 @@ fn replace(
             let provider = crate::fleet::directory::provider_id(
                 micold_core::sessions::session::AiCli::ClaudeCode,
             );
-            // The new session starts on what the replaced one was on (#2811, FR-004).
-            let picks = session
-                .map(|s| SessionPicks::stored(s.model.clone(), s.effort.clone()))
-                .unwrap_or_default();
+            // The new session starts on what the replaced one was on (#2811, FR-004); where that is
+            // not known any more, on the model a new worker takes (#2992 FR-005).
+            let picks = match session {
+                Some(s) => SessionPicks::stored(s.model.clone(), s.effort.clone()),
+                None => SessionPicks {
+                    model: (env.worker_model)(&h.task.task.coordinator),
+                    ..SessionPicks::default()
+                },
+            };
             let made = env.handle.block_on(env.directory.create_session(
                 &h.unit.daemon,
                 &location.project_id,

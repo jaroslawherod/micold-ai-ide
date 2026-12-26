@@ -236,6 +236,12 @@ reviews:
     snapshot: "dd4636e1b075060dcb46200ed54818f93b36e51c:d778b1a36e9f815b6384792a5b10321facf790c7"
     head: d778b1a36e9f815b6384792a5b10321facf790c7
     verdict: CLEAN
+  - review: review-ci-fix
+    round: 1
+    scope: M1
+    snapshot: "1914af7c9ca53d1ac4bc68983063a9c2b22713a7:bbe2638689b2a6d99c29dc3d85fefbda50b6682e"
+    head: bbe2638689b2a6d99c29dc3d85fefbda50b6682e
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.

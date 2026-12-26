@@ -60,9 +60,9 @@ describe("Settings page", () => {
   it("indexes the sections in order (Users for an owner), shows each as a titled card and marks the address's", async () => {
     await open("appearance");
     expect(screen.getByTestId("settings-page")).toBeOnTheScreen();
-    expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "projects", "daemons", "integrations", "tokens", "users"]);
+    expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "projects", "coordinators", "daemons", "integrations", "tokens", "users"]);
     const names = SETTINGS_SECTIONS.map((id) => screen.getByTestId(`settings-section-${id}`).props.accessibilityLabel);
-    expect(names).toEqual(["Account", "Appearance", "Projects", "Daemons", "Integrations", "Tokens", "Users"]);
+    expect(names).toEqual(["Account", "Appearance", "Projects", "Coordinators", "Daemons", "Integrations", "Tokens", "Users"]);
     for (const [i, id] of SETTINGS_SECTIONS.entries()) expect(body(id).getByRole("header", { name: names[i] })).toBeOnTheScreen();
     expect(screen.getByTestId("settings-section-appearance").props["aria-current"]).toBe("location");
     expect(screen.getByTestId("settings-section-account").props["aria-current"]).toBeUndefined();
