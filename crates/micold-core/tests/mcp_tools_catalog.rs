@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 /// The read-only tools, shipped in milestone M1.
-const READ_TOOLS: [&str; 14] = [
+const READ_TOOLS: [&str; 16] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -29,6 +29,8 @@ const READ_TOOLS: [&str; 14] = [
     "neighbourhood",
     "start_capacity",
     "list_queue",
+    "get_worker_diagnostics",
+    "list_worker_settings",
     "list_prs",
     "get_pr",
     "list_issues",
@@ -36,7 +38,7 @@ const READ_TOOLS: [&str; 14] = [
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 47] = [
+const SHIPPED: [&str; 49] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -66,6 +68,8 @@ const SHIPPED: [&str; 47] = [
     "close_unit",
     "enqueue_task",
     "list_queue",
+    "get_worker_diagnostics",
+    "list_worker_settings",
     "start_task",
     "reorder_task",
     "set_task_after",
@@ -1718,5 +1722,19 @@ fn the_coordinators_tools_say_how_a_worker_in_a_pod_answers() {
                 "{tool} must say {phrase:?}: {description}"
             );
         }
+    }
+}
+
+/// #2996: the two tools a coordinator reads its workers with take one name each, and nothing else.
+#[test]
+fn the_worker_tuning_reads_take_one_name() {
+    for (tool, argument) in [
+        ("get_worker_diagnostics", "unit"),
+        ("list_worker_settings", "project"),
+    ] {
+        assert!(
+            matches!(parse_call(tool, &json!({argument: "x"})), Ok(Operation::Message { tool: name, .. }) if name == tool)
+        );
+        invalid(tool, json!({argument: "x", "other": 1}));
     }
 }

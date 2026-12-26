@@ -300,6 +300,8 @@ const MESSAGE_TOOLS: &[&str] = &[
     "close_unit",
     "enqueue_task",
     "list_queue",
+    "get_worker_diagnostics",
+    "list_worker_settings",
     "start_task",
     "reorder_task",
     "set_task_after",

@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "M3: review A, round 3 (the last counted one), on the fix diff of round 2 (B is CLEAN), then M4 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
+next_step: "M4: reviews A and B, round 1, then M5 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
 prs:
   - pr: 2997
     purpose: Design
@@ -38,12 +38,12 @@ milestones:
     tasks: T020-T028
     tier: full
     deliverable: "an out-of-memory kill reaches the coordinator as one `worker_failed` message and as a stored evidence record."
-    state: in-review
+    state: done
   - id: M4
     tasks: T029-T034
     tier: full
     deliverable: "a coordinator reads a worker's diagnostics and the project's worker settings."
-    state: queued
+    state: in-review
   - id: M5
     tasks: T035-T043
     tier: full
@@ -185,7 +185,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: fmt-clippy
         status: run
@@ -205,6 +205,34 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "no kind here, and M3 has no kind test: T028 is a real orchestrator and a real daemon over sockets. The PR needs the label run-e2e for M1 and M2"
+      - gate: client
+        status: excluded
+        reason: no client file and nothing visible changed
+  - id: M4
+    unit: Milestone M4 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-daemon, micold-orchestrator, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: --lib mcp, coordination, daemon_instance, permission (511); --test main mcp, role_prompt, coordinator (172)"
+      - gate: daemon-tests
+        status: run
+        result: "green: mcp_audit_log (13), mcp_binding_spawn (27), mcp_read_latency (1). The other suites of the crate are left to CI"
+      - gate: orchestrator-tests
+        status: run
+        result: "green on SQLite: --lib coordination (124); --test orchestrator, every worker_ test (166 over two runs: three new ones had wrong test data in the first) and worker_tuning (20). PostgreSQL is left to CI: one new SELECT"
+      - gate: script-tests
+        status: run
+        result: "green: autopilot-schema-drift, supervisor, autopilot-bot-status (they read the coordinator skill)"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here, and M4 has no kind test: T034 is a real orchestrator and a real daemon over sockets. The PR needs the label run-e2e for M1 and M2"
       - gate: client
         status: excluded
         reason: no client file and nothing visible changed
@@ -455,6 +483,30 @@ decisions:
     answer: "The confirmed project value. Nothing is refused, since the start named nothing; the default counts only without a project value. Sessions that take no such choice (#2811 FR-004a) skip both. T053 and T054 implement it."
     by: user
     evidence: "jaro's card of 2026-12-25: Confirmed project value; spec.md FR-020, research.md R10"
+  - id: D42
+    phase: milestones
+    question: "Where is the seam worker_status of research R13?"
+    answer: "In worker_state.rs of #2995, which is on main now: its function of one worker serves list_queue and the diagnostics, so both always say the same. There is no worker_status.rs, and the status half of T074 is done with it."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/worker_state.rs of_unit"
+  - id: D43
+    phase: milestones
+    question: "Which source has a model or effort that came from the coordinator's worker default (#2811)?"
+    answer: "chosen_at_start: it was resolved when the start was accepted, and the row does not keep whether the call or the default named it. In list_worker_settings, which is about the project and not about one coordinator, such a default does not show."
+    by: agent-resolved
+    evidence: "worker_settings_view.rs Source; coordination/coordinator.rs WorkerSession::resolve"
+  - id: D44
+    phase: milestones
+    question: "What does mark say while a newer value waits?"
+    answer: "It is about the project's value now, so about waiting_value. A value that is ignored has not_in_effect with because, and the source of what is used instead."
+    by: agent-resolved
+    evidence: "contracts/agent-tools.md; worker_settings_view.rs size"
+  - id: D45
+    phase: milestones
+    question: "What is unknown and what is unavailable?"
+    answer: "unknown: a worker with a pod of its own of which it was never measured or cannot be read now. unavailable: a worker on a daemon that others share, or an installation without worker pods; the values of that daemon are not the worker's. A worker without a pod is read until its unit is over."
+    by: agent-resolved
+    evidence: "spec.md Edge Cases; worker_diagnostics.rs"
 reviews:
   - review: Spec review
     round: 1
@@ -606,6 +658,12 @@ reviews:
     snapshot: "7164057365080d1ec6229d2d271d32110ede553b:576135462b3c94a50b3e853ff077ccb14b8f572c"
     head: 576135462b3c94a50b3e853ff077ccb14b8f572c
     verdict: pending
+  - review: Review A M3
+    round: 3
+    scope: M3
+    snapshot: "7164057365080d1ec6229d2d271d32110ede553b:576135462b3c94a50b3e853ff077ccb14b8f572c"
+    head: 576135462b3c94a50b3e853ff077ccb14b8f572c
+    verdict: "CLEAN: 2 MINOR (row of #2811 in the spec's table of changed rules, T054 names the text of start_task), both fixed, prose only"
 declined: []
 tokens:
   - phase: M1
@@ -863,10 +921,42 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "fixes of round 2, part 3 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 147071
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "review A round 3 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 104505
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
 handover: None.
 escalation: None.
 followups:
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
-  - "M4 has to say which source the diagnostics name for a model or effort that came from the coordinator's worker default (#2811): the contract's list of sources has none for it."
-  - "#2995 is on main since 2026-12-25 (#3012) and merged here: M10 (D21) can connect its status, notices and interrupted mark now; until then worker_failed and the notices of #2995 are not matched with each other."
+  - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42); M10 (D21) connects the notices; until then worker_failed and the notices of #2995 are not matched with each other."
+  - "M6 writes worker_changes: the newest change of a setting is the last by `at`, then by id. Two changes of one setting within a second need a rising `at`, else the diagnostics can say `cluster` for a value of the runtime."
+  - "M7 (T053, T054): once a start takes the project's model or effort, the diagnostics have to say `project` for it; until then they say `chosen_at_start` or `default` (D43)."
+  - "M9: the user guide's agent-tools.md needs the two tools, `worker_failed` and, in its table of refusals, that `worker_queue` is also the refusal of a worker that calls them."

@@ -15,7 +15,8 @@ pub mod workload;
 pub use spec::{
     settings_for, AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
     DaemonTemplateStatus, ParentRef, Phase, Reason, ResourceQuantities, Resources, Retention, Role,
-    Roles, Storage, TemplateEnv, TemplateRef, TemplateSecret, WorkerLimits, WorkerSettingsRef,
+    Roles, SizeRange, Storage, TemplateEnv, TemplateRef, TemplateSecret, WorkerLimits,
+    WorkerSettingsRef,
 };
 pub use termination::{EndReason, Termination};
 pub use worker_settings::WorkerSettingsSpec;

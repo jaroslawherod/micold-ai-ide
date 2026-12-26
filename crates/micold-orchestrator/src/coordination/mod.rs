@@ -34,6 +34,7 @@ pub mod task_book_store;
 pub mod unit_supervision;
 pub mod units_store;
 pub(crate) mod worker_calls;
+mod worker_diagnostics;
 mod worker_evidence;
 pub mod worker_evidence_store;
 pub mod worker_loss;

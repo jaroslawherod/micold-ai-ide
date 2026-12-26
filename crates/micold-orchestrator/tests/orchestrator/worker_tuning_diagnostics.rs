@@ -1,0 +1,366 @@
+//! What a coordinator reads of its workers (#2996 T030, T032): `get_worker_diagnostics` and
+//! `list_worker_settings` over a real orchestrator, a played listener and real daemons.
+
+use micold_core::fleet::daemon_instance::worker_settings::{
+    settings_name, SettingChange, SizeSetting,
+};
+use micold_core::fleet::daemon_instance::{
+    AppliedSettings, EndReason, Termination, WorkerSettingsSpec,
+};
+use micold_core::platform::local_time::rfc3339_utc;
+use micold_core::workspaces::repository::identity_label;
+
+use super::*;
+
+/// The status of a pod that runs with `memory` and `cpu`, whose container ended for want of memory
+/// at `ended`.
+fn runs_with(memory: &str, cpu: &str, ended: Option<i64>) -> DaemonInstanceStatus {
+    DaemonInstanceStatus {
+        applied: Some(AppliedSettings {
+            settings_hash: "abc".into(),
+            memory: memory.into(),
+            cpu: cpu.into(),
+        }),
+        restarts: Some(2),
+        pod_name: Some("micold-prov-1-abc".into()),
+        last_termination: ended.map(|at| Termination {
+            reason: EndReason::OutOfMemory,
+            exit_code: Some(137),
+            finished_at: rfc3339_utc(at),
+            memory_limit: "128Mi".into(),
+            pod_name: "micold-prov-1-abc".into(),
+            restart_count: 2,
+        }),
+        ..DaemonInstanceStatus::new(Phase::Ready)
+    }
+}
+
+impl Stand {
+    fn says(&self, row: &WorkerRecord, status: DaemonInstanceStatus) {
+        let daemon = row.instance.as_ref().unwrap();
+        self.listener.play_for(daemon, Play::Refuse(status.into()));
+        self.listener.look();
+    }
+
+    async fn diagnostics(&self, office: &Office, unit: &str) -> Value {
+        let args = json!({ "unit": unit });
+        let read = self.call(office, "get_worker_diagnostics", args).await;
+        read.unwrap()
+    }
+
+    async fn settings_of(&self, office: &Office, project: &str) -> Value {
+        let args = json!({ "project": project });
+        let read = self.call(office, "list_worker_settings", args).await;
+        read.unwrap()
+    }
+
+    /// The project's object has `memory`, as the change `change` of the runtime wrote it.
+    fn project_has(&self, memory: &str, change: Option<&str>) {
+        let spec = WorkerSettingsSpec {
+            project: A.into(),
+            memory: Some(SizeSetting {
+                value: memory.into(),
+                above_limit: None,
+            }),
+            changes: change
+                .map(|id| SettingChange {
+                    setting: "memory".into(),
+                    id: id.into(),
+                })
+                .into_iter()
+                .collect(),
+            ..WorkerSettingsSpec::default()
+        };
+        let name = settings_name(TenantId::default().as_str(), A);
+        self.listener.settings.put(&name, spec);
+    }
+}
+
+/// The setting `name` of an answer.
+fn setting(answer: &Value, name: &str) -> Value {
+    let mut all = answer["settings"].as_array().unwrap().iter();
+    all.find(|s| s["setting"] == name).unwrap().clone()
+}
+
+/// US1.2, US1.3, FR-002: every field of a worker that ran out of memory and goes on; what was never
+/// measured is unknown, and no pod and no daemon is named.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinator_reads_the_diagnostics_of_its_worker() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    let healthy = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(healthy["unit"], *row.unit);
+    assert_eq!(healthy["status"]["state"], "idle", "{healthy}");
+    assert_eq!(healthy["status"]["interrupted"], false);
+    assert_eq!(healthy.get("last_failure"), None, "{healthy}");
+    assert_eq!(healthy["restarts"], "unknown", "the listener said none");
+    for (group, field) in [("memory", "now"), ("memory", "limit"), ("cpu", "use")] {
+        assert_eq!(healthy[group][field], "unknown", "{healthy}");
+    }
+    assert_eq!(healthy["disk_free"], "unknown", "{healthy}");
+    assert_eq!(setting(&healthy, "memory")["value"], "unknown");
+    assert_eq!(
+        setting(&healthy, "model"),
+        json!({"setting": "model", "value": "default", "source": "default"})
+    );
+
+    let at = stand.now();
+    stand.says(&row, runs_with("128Mi", "100m", Some(at)));
+    until("it is seen", async || {
+        let now = stand.diagnostics(&office, &row.unit).await;
+        now.get("last_failure").is_some()
+    })
+    .await;
+    // As its daemon measured them; the report of this one, on a host, has none.
+    let measured = r#"UPDATE worker_pods SET memory_peak = 120, memory_peak_at = 7, measurements =
+        '{"at":99999999999,"memory_mib":90,"memory_limit_mib":128,"cpu_use_milli":50,"cpu_limit_milli":100,"disk_free_mib":2048}'"#;
+    stand.sql(measured).await;
+    let worktree = format!("{} / {}", identity_label(A), row.worktree);
+    for named in [&row.unit, &worktree] {
+        let sick = stand.diagnostics(&office, named).await;
+        assert_eq!(
+            sick["last_failure"],
+            json!({"reason": "out_of_memory", "exit_code": 137, "at": at,
+                "cause": "ran out of memory (its limit is 128Mi)"})
+        );
+        assert_eq!(sick["restarts"], 2);
+        assert_eq!(
+            sick["memory"],
+            json!({"now": "90Mi", "peak": "120Mi", "peak_at": 7, "limit": "128Mi", "at": 99_999_999_999_i64})
+        );
+        assert_eq!(
+            sick["cpu"],
+            json!({"use": "50m", "limit": "100m", "at": 99_999_999_999_i64})
+        );
+        assert_eq!(sick["disk_free"], "2Gi");
+        assert_eq!(
+            setting(&sick, "memory"),
+            json!({"setting": "memory", "value": "128Mi", "source": "template",
+                "allowed": {"min": "1Gi", "max": "12Gi"}})
+        );
+        assert_eq!(setting(&sick, "cpu")["allowed"]["max"], "8");
+        let text = sick.to_string();
+        assert!(!text.contains("micold-prov"), "{text}");
+        assert!(!text.contains(row.instance.as_ref().unwrap()), "{text}");
+    }
+}
+
+/// FR-002: a value that waits for the next pod, whose it is, and how it stands to the limits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_value_of_the_project_waits_beside_the_one_in_force() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    stand.says(&row, runs_with("128Mi", "100m", None));
+    stand
+        .sql(
+            "INSERT INTO worker_changes (tenant_id, id, project, setting, new_value, by_user, reason, at)
+             SELECT tenant_id, 'c1', project, 'memory', '8Gi', 'ada', 'more', 1 FROM worker_pods",
+        )
+        .await;
+    stand.project_has("8Gi", Some("c1"));
+    let memory = async || setting(&stand.diagnostics(&office, &row.unit).await, "memory");
+    let waits = memory().await;
+    assert_eq!(waits["value"], "128Mi", "{waits}");
+    assert_eq!(waits["waiting_value"], "8Gi", "{waits}");
+    assert_eq!(waits["source"], "template", "{waits}");
+    let listed = async || stand.settings_of(&office, A).await;
+    let of_project = setting(&listed().await, "memory");
+    assert_eq!(of_project["value"], "8Gi");
+    assert_eq!(of_project["source"], "project");
+
+    stand.says(&row, runs_with("8Gi", "100m", None));
+    let has = memory().await;
+    assert_eq!(
+        (&has["value"], &has["source"]),
+        (&json!("8Gi"), &json!("project"))
+    );
+    assert_eq!(has.get("waiting_value"), None);
+
+    stand.project_has("64Gi", Some("c1"));
+    let cut = setting(&listed().await, "memory");
+    assert_eq!(
+        (&cut["value"], &cut["source"]),
+        (&json!("12Gi"), &json!("cluster"))
+    );
+    assert_eq!(cut["mark"], "cut_to_limit");
+    stand.project_has("much", Some("c1"));
+    let bad = setting(&listed().await, "memory");
+    assert_eq!(
+        (&bad["value"], &bad["mark"]),
+        (&json!("128Mi"), &json!("not_in_effect"))
+    );
+    assert!(
+        bad["because"].as_str().unwrap().contains("quantity"),
+        "{bad}"
+    );
+
+    stand.listener.settings.set_down(true);
+    let unread = memory().await;
+    assert_eq!(unread["value"], "8Gi", "of its pod: {unread}");
+    assert_eq!(unread.get("source"), None, "{unread}");
+    assert_eq!(setting(&listed().await, "memory")["value"], "unknown");
+}
+
+/// FR-001: a worker of another coordinator is no unit of this one, and a worker reads nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_of_another_coordinator_is_unknown() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    let read = async |session: &str, daemon: &str, tool: &str, args: Value| {
+        let asked = stand.call_from(daemon, session, tool, args).await;
+        asked.map_err(|refused| refused.code)
+    };
+    let unit = json!({ "unit": row.unit });
+    let session = stand.session(&row).await;
+    let daemon = row.instance.as_ref().unwrap();
+    let refused = Err("worker_queue".to_owned());
+    let of_worker = read(&session, daemon, "get_worker_diagnostics", unit.clone()).await;
+    assert_eq!(of_worker, refused);
+    let of_worker = read(
+        &session,
+        daemon,
+        "list_worker_settings",
+        json!({"project": A}),
+    )
+    .await;
+    assert_eq!(of_worker, refused);
+
+    let of_office = async |tool: &str, args: Value| {
+        read(&office.session, &office.daemon, tool, args)
+            .await
+            .unwrap_err()
+    };
+    let bad = of_office("get_worker_diagnostics", json!({"unit": " "})).await;
+    assert_eq!(bad, "invalid_argument");
+    let foreign = of_office("list_worker_settings", json!({"project": "acme/b"})).await;
+    assert_eq!(foreign, "project_not_assigned");
+    stand
+        .sql("UPDATE worker_pods SET coordinator = 'other'")
+        .await;
+    stand
+        .sql(
+            "INSERT INTO coordinators (tenant_id, id, name, created_at)
+             SELECT tenant_id, 'other', 'other', 0 FROM worker_pods",
+        )
+        .await;
+    stand.sql("UPDATE units SET coordinator_id = 'other'").await;
+    assert_eq!(of_office("get_worker_diagnostics", unit).await, "not_found");
+}
+
+/// FR-001: a worker that is over is read until its pod is released, and then no more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_is_over_is_read_until_its_pod_is_released() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let draft = stand.worktree(&row).join("draft");
+    std::fs::write(&draft, "x").unwrap();
+    stand.close(&office, &row).await;
+    stand
+        .worker_when("it is kept", |w| w.state == WorkerState::Kept)
+        .await;
+    let kept = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(kept["unit"], *row.unit);
+    assert_eq!(kept["over"], "closed", "{kept}");
+    std::fs::remove_file(draft).unwrap();
+    stand.push(&stand.worktree(&row));
+    until("it is released", async || {
+        stand.later(61);
+        stand.settle().await;
+        stand.workers().await.is_empty()
+    })
+    .await;
+    let args = json!({ "unit": row.unit });
+    let gone = stand.call(&office, "get_worker_diagnostics", args).await;
+    assert_eq!(gone.unwrap_err().code, "not_found");
+}
+
+/// FR-003: a worker that is away shows its last values with their time, and that nobody knows why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_is_away_shows_its_last_values() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    stand.stays_away(&row).await;
+    stand
+        .sql(r#"UPDATE worker_pods SET measurements = '{"at":99999999999,"memory_mib":90}'"#)
+        .await;
+    stand.listener.instances.set_down(true);
+    let away = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(away["status"]["state"], "unreachable", "{away}");
+    assert_eq!(away["last_failure"]["reason"], "unknown", "{away}");
+    assert!(away["last_failure"]["at"].is_i64(), "{away}");
+    assert_eq!(
+        (&away["memory"]["now"], &away["memory"]["at"]),
+        (&json!("90Mi"), &json!(99_999_999_999_i64))
+    );
+    assert_eq!(away["restarts"], "unknown");
+}
+
+/// FR-004: a token that is in what failed is masked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_token_is_masked_in_what_failed() {
+    const TOKEN: &str = "github_pat_diagnostics_0123456789";
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    let mut ws = stand.api.client().await;
+    let added = ws
+        .ask(json!({"id": 1, "type": "add_github_token", "name": "other", "value": TOKEN}))
+        .await;
+    assert!(added["tokens"].is_array(), "{added}");
+    stand
+        .sql(
+            r#"UPDATE worker_pods SET failure = '{"kind":"out_of_memory","at":1,"source":"x",
+            "limit":"github_pat_diagnostics_0123456789","attempt":0,"told":true}'"#,
+        )
+        .await;
+    let read = stand.diagnostics(&office, &row.unit).await;
+    let cause = read["last_failure"]["cause"].as_str().unwrap();
+    assert!(cause.starts_with("ran out of memory"), "{cause}");
+    assert!(!read.to_string().contains(TOKEN), "{read}");
+}
+
+/// FR-040: the project's evidence, of every coordinator; the unit only of the reader's own workers.
+/// The two lists of what is not proposed and not changed yet are empty.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_of_a_project_come_with_its_limits_and_evidence() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.briefed(&office).await;
+    let at = stand.now();
+    stand.says(&row, runs_with("128Mi", "100m", Some(at)));
+    until("it is evidence", async || {
+        !stand.settings_of(&office, A).await["evidence"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    })
+    .await;
+    let listed = stand.settings_of(&office, &identity_label(A)).await;
+    assert_eq!(
+        listed["limits"],
+        json!({"memory": {"min": "1Gi", "max": "12Gi"}, "cpu": {"min": "500m", "max": "8"}})
+    );
+    assert_eq!(
+        (&listed["proposals"], &listed["changes"]),
+        (&json!([]), &json!([]))
+    );
+    let names: Vec<&Value> = listed["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["setting"])
+        .collect();
+    assert_eq!(names, ["memory", "cpu", "model", "effort"]);
+    let mut own = listed["evidence"][0].clone();
+    assert!(own["id"].is_string(), "{own}");
+    own.as_object_mut().unwrap().remove("id");
+    assert_eq!(
+        own,
+        json!({"kind": "out_of_memory", "measured": "all of it killed", "value_in_force": "128Mi",
+            "exit_code": 137, "task": task, "unit": row.unit, "count": 1, "first_at": at, "last_at": at})
+    );
+    stand
+        .sql("UPDATE worker_evidence SET coordinator = 'other'")
+        .await;
+    let foreign = stand.settings_of(&office, A).await["evidence"][0].clone();
+    assert_eq!(foreign.get("unit"), None, "{foreign}");
+    assert_eq!(foreign["task"], *task);
+}

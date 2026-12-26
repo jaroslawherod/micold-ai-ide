@@ -30,6 +30,7 @@ Call `read_inbox(ack?)` when a line "N messages, call read_inbox" is typed into 
   - `worker_interrupted`: a restart cut the worker off in its turn. It is back and does nothing. Send it on with `send_session_input`.
   - `worker_idle`: the worker ended its turn, its task is unfinished and it asked nothing. Read its last output, then answer it or send it on.
   - `worker_waiting`: the worker stands at a permission prompt or a question for the user. Read what it asks and tell the user.
+  - `worker_failed`: the worker's pod ran out of memory, ended with an error, was evicted or did not start; it comes back by itself. Call `get_worker_diagnostics(unit)` for the reason, its memory and its limits; `list_worker_settings(project)` says what the next workers get. Start nothing in its place.
   - `worker_unreachable`: wait for `worker_back`. Start nothing in its place.
 
 After a restart of your own, call `list_queue` first: `worker` says what each worker does now. Send on every one with `interrupted` true.

@@ -136,3 +136,18 @@ rows of the workers' tables); delivery 2 has `0040`.
   attempt 0 was not told when attempt 1 ran), `every_reason_that_keeps_a_worker_off_is_a_failure` (a crash loop whose container ends with 0)
 - red, with the first of the two old rules: `--test orchestrator a_kill_that_ended_an_attempt_is_told_once_the_next_one_runs`: `nothing within 20s`
 - green: 20 and, of `--test orchestrator`, every `worker_` test: 157
+
+### Cycle 15: the two tools a coordinator reads its workers with (T029)
+
+- red: `micold-core --test main mcp_tools_catalog`: `71 passed; 2 failed` (`tools_list_names_exactly_the_shipped_tools`,
+  `the_worker_tuning_reads_take_one_name`)
+- green: 73, and the daemon's `mcp_audit_log`, `mcp_binding_spawn` and `mcp_read_latency`
+
+### Cycle 16: what the answers say (T030 to T032, T034)
+
+- red: `--test orchestrator worker_tuning_diagnostics`: `0 passed; 8 failed`: seven because both tools are `not_found`; the test of the
+  masked token on its own set-up (a token's name was taken), so its red says nothing about the mask
+- green: 20 tests of `worker_tuning`, among them the end-to-end one of T034, which was written with the code and has no red of its own
+- `worker_settings_view.rs` (source, waiting value, mark), the two new tests of `worker_tuning.rs` and the mask were written with their code.
+  With the code broken on purpose (no mask, no `cluster`, no waiting value, no `not_in_effect`, no cause, no newer report) their six unit
+  tests, `a_known_token_is_masked_in_what_failed` and `a_newer_value_of_the_project_waits_beside_the_one_in_force` fail; restored, green

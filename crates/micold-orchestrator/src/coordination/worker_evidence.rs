@@ -152,7 +152,7 @@ fn last_failure(tokens: &TokenService, row: &WorkerRecord) -> Option<WorkerFailu
 }
 
 /// When the first failure can have been that belongs to the absence that began at `since`.
-fn absence_from(since: i64) -> i64 {
+pub(super) fn absence_from(since: i64) -> i64 {
     since - CLOCKS_SECS
 }
 

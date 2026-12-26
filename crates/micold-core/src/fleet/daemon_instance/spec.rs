@@ -59,7 +59,7 @@ pub struct Resources {
 }
 
 /// A processor quantity (`500m`, `2`, `0.5`) in millicpus.
-pub(super) fn parse_cpu_milli(text: &str) -> Option<u32> {
+pub(crate) fn parse_cpu_milli(text: &str) -> Option<u32> {
     let text = text.trim();
     if let Some(m) = text.strip_suffix('m') {
         return m.parse::<u32>().ok();

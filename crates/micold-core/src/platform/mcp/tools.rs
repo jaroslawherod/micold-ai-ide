@@ -1281,6 +1281,32 @@ const TOOLS: &[Tool] = &[
         shipped: true,
     },
     Tool {
+        name: "get_worker_diagnostics",
+        description: "Read how a worker you started is doing (coordinators only), also one that ended \
+            or does not answer, until its pod is released: its status, why it failed last, its \
+            restarts, its memory, processor use and free disk with their limits and the time of the \
+            measurement, and each setting it runs with (its value, where that comes from, the value \
+            that waits for its next pod, the range the administrator allows). unit is the unit or \
+            project / worktree. unknown means never measured, unavailable that this installation \
+            cannot tell. Call it after a worker_failed event.",
+        properties: || json!({"unit": {"type": "string", "minLength": 1}}),
+        required: &["unit"],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "list_worker_settings",
+        description: "Read what the next workers of a project run with (coordinators only): each \
+            setting with where its value comes from, the administrator's limits, and the evidence of \
+            the last 30 days that workers there failed or used nearly all of a limit.",
+        properties: || json!({"project": {"type": "string", "minLength": 1}}),
+        required: &["project"],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
         name: "start_task",
         description: "Start a task of your queue (coordinators only): a worker on its project, its \
             brief as the first prompt. It enters PLAN, or IMPLEMENT when its issue has the \
@@ -1833,6 +1859,8 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         | "close_unit"
         | "enqueue_task"
         | "list_queue"
+        | "get_worker_diagnostics"
+        | "list_worker_settings"
         | "start_task"
         | "reorder_task"
         | "set_task_after"

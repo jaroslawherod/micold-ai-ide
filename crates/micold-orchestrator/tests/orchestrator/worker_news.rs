@@ -347,3 +347,34 @@ async fn workers_that_cannot_be_reached_are_told_beside_a_state_area_that_was_le
     })
     .await;
 }
+
+/// #2996 FR-002: where the orchestrator makes no worker pods, the diagnostics show what is known and
+/// the rest as unavailable.
+#[tokio::test(flavor = "multi_thread")]
+async fn worker_tuning_diagnostics_without_worker_pods_say_what_is_known() {
+    let _quiet = children_quiet().await;
+    let crew = Crew::start().await;
+    let (task, session, _) = crew.at_work("one").await;
+    let read = crew.call("get_worker_diagnostics", json!({ "unit": session }));
+    let read = read.await.unwrap();
+    assert_eq!(read["status"], crew.worker(&task).await, "{read}");
+    for (group, field) in [("memory", "now"), ("memory", "limit"), ("cpu", "use")] {
+        assert_eq!(read[group][field], "unavailable", "{read}");
+    }
+    assert_eq!(read["restarts"], "unavailable");
+    assert_eq!(read["disk_free"], "unavailable");
+    let value = |setting: usize| read["settings"][setting]["value"].clone();
+    assert_eq!(
+        (value(0), value(1)),
+        (json!("unavailable"), json!("unavailable"))
+    );
+    assert_eq!(read["settings"][2]["setting"], "model");
+    assert_ne!(value(2), "unavailable");
+
+    let tasks = crew.call("list_queue", json!({})).await.unwrap();
+    let project = tasks["tasks"][0]["project"].clone();
+    let listed = crew.call("list_worker_settings", json!({ "project": project }));
+    let listed = listed.await.unwrap();
+    assert_eq!(listed["limits"], "unavailable", "{listed}");
+    assert_eq!(listed["settings"][0]["value"], "unavailable");
+}

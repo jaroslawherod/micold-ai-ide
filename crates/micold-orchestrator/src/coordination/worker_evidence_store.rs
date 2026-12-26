@@ -2,10 +2,12 @@
 //! migration 0039), over the SQL store. One transaction stores what one look at a worker found:
 //! the records, the row's columns and the message to its coordinator.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use micold_core::coordination::message::{NewMessage, StoredMessage};
 use micold_core::coordination::worker_pod::WorkerRecord;
+use micold_core::coordination::worker_settings_view::LastChange;
 use micold_core::coordination::worker_tuning::{
     EvidenceKind, EvidenceRecord, Found, Health, Sighting, KEPT_SECS,
 };
@@ -27,6 +29,9 @@ pub struct Tell {
     /// What the `request_id` of every message begins with that says the same of this worker.
     pub same: String,
 }
+
+/// The newest confirmed change of each setting of a project that ever had one, by the setting.
+pub type LastChanges = BTreeMap<String, LastChange>;
 
 /// The evidence of one tenant's workers.
 pub struct SqlWorkerEvidenceStore {
@@ -58,6 +63,31 @@ impl SqlWorkerEvidenceStore {
             .await?
             .iter()
             .map(decode)
+            .collect()
+        })
+    }
+
+    /// The newest confirmed change of each setting of `project`.
+    pub fn last_changes(&self, project: &str) -> Result<LastChanges, StoreError> {
+        self.db.run(async {
+            // A later row replaces an earlier one in the map.
+            sqlx::query(
+                "SELECT setting, id, new_value, new_above_limit FROM worker_changes \
+                 WHERE tenant_id = $1 AND project = $2 ORDER BY at, id",
+            )
+            .bind(self.tenant())
+            .bind(project.to_owned())
+            .fetch_all(self.db.pool())
+            .await?
+            .iter()
+            .map(|row| {
+                let change = LastChange {
+                    id: row.try_get("id")?,
+                    value: row.try_get("new_value")?,
+                    above_limit: row.try_get("new_above_limit")?,
+                };
+                Ok((row.try_get("setting")?, change))
+            })
             .collect()
         })
     }

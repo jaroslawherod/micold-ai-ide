@@ -362,6 +362,8 @@ const MESSAGE_TOOLS: &[&str] = &[
     // The queue tools (#2778 M5): the orchestrator refuses a worker `worker_queue`.
     "enqueue_task",
     "list_queue",
+    "get_worker_diagnostics",
+    "list_worker_settings",
     "start_task",
     "reorder_task",
     "set_task_after",

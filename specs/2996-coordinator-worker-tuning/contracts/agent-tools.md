@@ -9,7 +9,10 @@ A worker or a plain session that calls one is refused as with the other coordina
 | `withdraw_worker_proposal` | `proposal` | `{state}`; only its own |
 | `list_worker_settings` | `project` | values in force with source and mark, limits, open proposals, evidence records, changes (newest first, 50 per page) |
 
-`source`: `template`, `default`, `chosen_at_start`, `project`, `cluster`. `mark`: `cut_to_limit`, `above_limit`, `not_in_effect` (with `because`).
+`source`: `template`, `default`, `chosen_at_start`, `project`, `cluster`. `mark`: `cut_to_limit`, `above_limit`, `not_in_effect` (with `because`). `mark` is about the project's value now, which is `waiting_value` when there is one. `chosen_at_start` is what the start named or the worker default of its coordinator (#2811).
+
+`get_worker_diagnostics`: `unit` is the unit's id, `project / worktree` or its session. `status` is `worker` of `list_queue`. `over` says how a unit ended whose pod is still there. `last_failure.cause` is in plain words; a worker that is away for no known reason has the reason `unknown`. Times are Unix seconds. A value that nobody can tell here (no worker pods, or a worker on a shared daemon) is `"unavailable"`; there `source` and `allowed` are absent, as when the cluster does not answer.
+`list_worker_settings`: `evidence[]` `{id, kind, measured, value_in_force, exit_code?, task, count, first_at, last_at, unit?}`, the newest 50, with `older_evidence` as the count of the rest; `unit` only for the reader's own workers (FR-040). A worker that calls either tool is refused `worker_queue`.
 
 Refusal codes: `out_of_range` (with the allowed range), `needs_evidence`, `declined_before`, `unknown_value`, `not_changeable`, `not_supported_yet`, `secret_refused` (the value is not repeated), `too_large` (with the size in use), `no_change`,
 `already_open` (with the proposal), `no_worker_pods`, `busy`.

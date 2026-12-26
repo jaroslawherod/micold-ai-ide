@@ -278,6 +278,8 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
         "close_unit",
         "enqueue_task",
         "list_queue",
+        "get_worker_diagnostics",
+        "list_worker_settings",
         "start_task",
         "reorder_task",
         "set_task_after",

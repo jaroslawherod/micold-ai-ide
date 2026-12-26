@@ -1,8 +1,9 @@
-//! What a worker does now, as `list_queue` shows it (#2995 FR-037).
+//! What a worker does now, as `list_queue` (#2995 FR-037) and its diagnostics (#2996) show it: the
+//! one place that says so.
 
 use micold_core::coordination::board::BlockCause;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
+use micold_core::coordination::worker_pod::{WorkerCause, WorkerRecord, WorkerState};
 use micold_core::platform::client_api::messages::{Session, Snapshot};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -67,11 +68,24 @@ fn worker_of(
     if unit.is_none() && pod.is_none() {
         return None;
     }
+    let lost = t.blocks().contains(&BlockCause::WorkspaceLost);
+    Some(does(lost, unit, pod, snapshot, asks))
+}
+
+/// The status of the worker of `unit` in `pod`, whose workspace is `lost`; one of both is there.
+fn does(
+    lost: bool,
+    unit: Option<&StoredUnit>,
+    pod: Option<&WorkerRecord>,
+    snapshot: &Snapshot,
+    asks: &dyn Fn(&str) -> bool,
+) -> Value {
+    let id = unit.map(|unit| unit.record.id.as_str());
     let session: Option<&Session> = unit
         .and_then(|u| u.session_id.as_deref())
         .and_then(|id| snapshot.sessions.iter().find(|s| s.id == id));
     let facts = Facts {
-        lost: t.blocks().contains(&BlockCause::WorkspaceLost),
+        lost,
         unit: unit.map(|u| u.record.state),
         parked: unit.is_some_and(StoredUnit::is_parked),
         pod: pod.map(|p| p.state),
@@ -80,12 +94,34 @@ fn worker_of(
         paused: session.is_some_and(|s| s.paused_on_user),
     };
     let interrupted_at = session.and_then(|s| s.interrupted_at);
-    Some(json!({
+    json!({
         "state": state(&facts),
         "parked": facts.parked,
         "interrupted": interrupted_at.is_some(),
         "interrupted_at": interrupted_at,
-    }))
+    })
+}
+
+/// The status of one worker of `coordinator`, as [`add_workers`] shows it. **Blocking.**
+pub(super) fn of_unit(
+    env: &QueueEnv<'_>,
+    coordinator: &str,
+    snapshot: &Snapshot,
+    unit: Option<&StoredUnit>,
+    pod: Option<&WorkerRecord>,
+) -> Result<Value, CoordinatorCallError> {
+    let messages = env.messages.list(coordinator).map_err(internal)?;
+    let board = env.queue.board(&env.units.units().map_err(internal)?);
+    let board = board.map_err(internal)?;
+    let task = unit.and_then(|unit| {
+        let id = unit.record.id.as_str();
+        board.tasks.iter().find(|t| t.unit.as_deref() == Some(id))
+    });
+    let blocked = task.is_some_and(|t| t.blocks().contains(&BlockCause::WorkspaceLost));
+    let cause = pod.and_then(|pod| pod.cause.as_deref());
+    let lost = blocked || cause == Some(WorkerCause::Lost.key());
+    let asks = |unit: &str| super::messages::asks(&messages, unit);
+    Ok(does(lost, unit, pod, snapshot, &asks))
 }
 
 /// Adds `worker` to each task of `listed`, the answer of `list_queue` to `coordinator`: `null` for one

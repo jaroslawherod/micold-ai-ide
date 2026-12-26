@@ -674,6 +674,7 @@ mod evidence {
                     source: seen.source,
                     attempt: 0,
                     told: true,
+                    why: None,
                 }),
                 memory_peak_mib: Some(3900),
                 memory_peak_at: Some(90),

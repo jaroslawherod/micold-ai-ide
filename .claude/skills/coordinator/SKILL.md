@@ -244,6 +244,14 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   `send_session_input`. `worker_idle`: it ended its turn with the task unfinished and no question: read its last output, then
   answer or send it on. `worker_waiting`: it stands at a permission prompt or a question for the user: tell the user. On the first
   `list_queue` after your own restart, send on every worker with `interrupted` true. A `parked` worker needs nothing.
+- **Why a worker failed (#2996).** The event `worker_failed` (not the cause of the same name in `item_blocked`) names the `reason`:
+  `out_of_memory`, `error`, `evicted` or `could_not_start`; the worker comes back by itself, so do not restart or replace it.
+  `get_worker_diagnostics {unit}` then says how it is: its `status`, `last_failure`, `restarts`, its memory, processor use and
+  free disk with their limits, and each setting it runs with. `unknown` was never measured, `unavailable` cannot be told here;
+  neither means zero. A `waiting_value` is what its next pod gets: do not restart a worker for it. `list_worker_settings
+  {project}` says what the next workers of a project get, the administrator's limits, and the evidence of 30 days. Tell the user
+  the reason with the numbers (peak and limit) when a worker fails again for the same one. Refused `not_found`: the worker is
+  another coordinator's, or its pod is released.
 - **Phases (#2814).** A started task goes PLAN, IMPLEMENT, CI, REVIEW/SHIP by what its worker and
   GitHub report; you move none, and no tool changes a limit (the user does, in Settings). In PLAN the
   worker calls `record_plan`; before that `report_pr` is refused `wrong_phase`. A task without a free

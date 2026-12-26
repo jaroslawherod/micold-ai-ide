@@ -160,4 +160,5 @@ No branch, commit or spec of #2995 is on the remote on 2026-12-25; only the issu
 is, and who sends the notice for a failure. On main today the seam reads the unit's state and pod phase, and the failure notice is sent by this feature. M10 connects both to #2995.
 The delivery merges after #2995, as the spec says. If only #2995 is missing, the orchestrator of the run asks the user whether delivery 1 goes first
 without the *interrupted* mark.
+**Since M4** #2995 is on main: the seam is `worker_state.rs`, whose one function says the status in `list_queue` and in the diagnostics; the notices follow in M10.
 **Rejected**: building a status here (the spec forbids a second one); waiting with the whole delivery.

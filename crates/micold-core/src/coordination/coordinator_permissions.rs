@@ -16,16 +16,18 @@ pub struct Rules {
 }
 
 /// Micold tools that only read.
-const READ_TOOLS: [&str; 14] = [
+const READ_TOOLS: [&str; 16] = [
     "get_issue",
     "get_pr",
     "get_session",
+    "get_worker_diagnostics",
     "list_branches",
     "list_issues",
     "list_prs",
     "list_queue",
     "list_resumable_sessions",
     "list_sessions",
+    "list_worker_settings",
     "list_worktrees",
     "neighbourhood",
     "read_inbox",

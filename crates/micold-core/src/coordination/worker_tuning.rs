@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::coordinator_pod::text_enum;
 use super::worker_pod::{WorkerRecord, WorkerState};
+use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::{DaemonInstanceStatus, EndReason, Phase, Reason};
 use crate::fleet::facts::DaemonFacts;
 use crate::fleet::kube_settings::Quantity;
@@ -181,6 +182,9 @@ pub struct WorkerFailure {
     pub attempt: u32,
     /// Whether its coordinator was told, or another message tells it.
     pub told: bool,
+    /// What kept its pod off, for one that did not start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<Reason>,
 }
 
 impl WorkerFailure {
@@ -193,6 +197,35 @@ impl WorkerFailure {
             (EvidenceKind::Error, _, Some(code)) => format!("{kind} (exit code {code})"),
             _ => kind.to_owned(),
         }
+    }
+
+    /// [`Self::words`] with what kept its pod off.
+    #[must_use]
+    pub fn detail(&self) -> String {
+        match self.why {
+            Some(why) => format!("{}: {}", self.words(), kept_off_words(why)),
+            None => self.words(),
+        }
+    }
+}
+
+/// What kept a pod off, in plain words without a name.
+fn kept_off_words(why: Reason) -> &'static str {
+    match why {
+        Reason::TemplateMissing => "the template of the workers is missing",
+        Reason::TemplateInvalid => "the template of the workers is not valid",
+        Reason::TemplateFull => "every place of the template is taken",
+        Reason::Unschedulable => "no node has room for its size",
+        Reason::QuotaExceeded => "the quota of the namespace is used up",
+        Reason::ImagePull => "its image could not be pulled",
+        Reason::StorageFailed | Reason::StorageDrift => "its pod got no volume",
+        Reason::CrashLoop => "it ends again and again",
+        Reason::Unsupported
+        | Reason::EnrollmentTokenUnavailable
+        | Reason::NameClash
+        | Reason::Internal
+        | Reason::RolloutPending
+        | Reason::IdentityMissing => "its pod could not be made",
     }
 }
 
@@ -249,6 +282,39 @@ pub struct Health {
     pub measurements: Measurements,
 }
 
+impl Health {
+    /// It with what the worker's daemon reports, received at `at`, when that is newer: for a
+    /// reader between two looks, which store it only now and then.
+    #[must_use]
+    pub fn with_report(mut self, facts: &DaemonFacts, at: i64) -> Self {
+        if self.measurements.at.is_none_or(|known| at >= known) {
+            self.peaks(facts);
+            self.measurements.take(facts, at);
+        }
+        self
+    }
+
+    fn peaks(&mut self, facts: &DaemonFacts) {
+        let new = &facts.measured;
+        if let (Some(peak), Some(at)) = (new.memory_peak_mib, new.memory_peak_at) {
+            if self.memory_peak_mib.is_none_or(|known| peak > known) {
+                self.memory_peak_mib = Some(peak);
+                self.memory_peak_at = Some(secs(at));
+            }
+        }
+    }
+}
+
+impl Measurements {
+    fn take(&mut self, facts: &DaemonFacts, at: i64) {
+        self.at = Some(at);
+        let memory = facts.memory;
+        self.memory_mib = memory.map(|m| m.limit_mib.saturating_sub(m.available_mib));
+        self.memory_limit_mib = memory.map(|m| m.limit_mib);
+        self.measured = facts.measured;
+    }
+}
+
 /// What is there to look at.
 #[derive(Debug, Clone, Copy)]
 pub struct Sources<'a> {
@@ -297,8 +363,15 @@ pub fn cpu_value(milli: u64) -> String {
     }
 }
 
+/// `quantity` of a processor, as the cluster writes it, as [`cpu_value`] does.
+#[must_use]
+pub fn cpu_of(quantity: &str) -> Option<String> {
+    parse_cpu_milli(quantity.trim()).map(|milli| cpu_value(milli.into()))
+}
+
 /// `quantity` of memory, as the cluster writes it, as [`memory_value`] does.
-fn memory_of(quantity: &str) -> Option<String> {
+#[must_use]
+pub fn memory_of(quantity: &str) -> Option<String> {
     Quantity::parse_k8s(quantity.trim()).map(|q| memory_value(q.0 >> 20))
 }
 
@@ -322,7 +395,9 @@ pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
     sightings.sort_by_key(|seen| seen.at);
 
     let failures = sightings.iter().filter(|seen| seen.kind.is_failure());
-    let failures: Vec<WorkerFailure> = failures.map(|seen| failure(seen, row)).collect();
+    let failures: Vec<WorkerFailure> = failures
+        .map(|seen| failure(seen, row, health.measurements.stuck))
+        .collect();
     if let Some(last) = failures.last() {
         health.failure = Some(last.clone());
     }
@@ -372,7 +447,11 @@ fn attempt_of(row: &WorkerRecord) -> u32 {
     row.attempts.saturating_sub(u32::from(over))
 }
 
-fn failure(seen: &Sighting, row: &WorkerRecord) -> WorkerFailure {
+fn failure(seen: &Sighting, row: &WorkerRecord, stuck: Option<Stuck>) -> WorkerFailure {
+    let kept_off = matches!(
+        seen.kind,
+        EvidenceKind::NoRoom | EvidenceKind::CouldNotStart
+    );
     WorkerFailure {
         kind: seen.kind,
         at: seen.at,
@@ -381,6 +460,7 @@ fn failure(seen: &Sighting, row: &WorkerRecord) -> WorkerFailure {
         source: seen.source.clone(),
         attempt: attempt_of(row),
         told: false,
+        why: stuck.filter(|_| kept_off).map(|stuck| stuck.reason),
     }
 }
 
@@ -412,6 +492,7 @@ fn measured(health: &mut Health, facts: &DaemonFacts, at: i64) -> Vec<Sighting> 
             source,
         });
     };
+    health.peaks(facts);
     let kills = new.oom_kills.unwrap_or(0);
     let counted = had.oom_kills.filter(|_| same).unwrap_or(0);
     if kills > counted {
@@ -420,10 +501,6 @@ fn measured(health: &mut Health, facts: &DaemonFacts, at: i64) -> Vec<Sighting> 
         see(EvidenceKind::OutOfMemory, text, value.clone(), at, source);
     }
     if let (Some(peak), Some(peak_at)) = (new.memory_peak_mib, new.memory_peak_at) {
-        if health.memory_peak_mib.is_none_or(|known| peak > known) {
-            health.memory_peak_mib = Some(peak);
-            health.memory_peak_at = Some(secs(peak_at));
-        }
         let other = !same || had.memory_peak_at != new.memory_peak_at;
         if other && limit.is_some_and(|limit| is_high(peak, limit)) {
             let source = format!("peak:{of_process}");
@@ -455,15 +532,7 @@ fn measured(health: &mut Health, facts: &DaemonFacts, at: i64) -> Vec<Sighting> 
         );
     }
     if late || !seen.is_empty() {
-        health.measurements = Measurements {
-            at: Some(at),
-            memory_mib: facts
-                .memory
-                .map(|m| m.limit_mib.saturating_sub(m.available_mib)),
-            memory_limit_mib: limit,
-            measured: *new,
-            ..health.measurements.clone()
-        };
+        health.measurements.take(facts, at);
     }
     seen
 }
@@ -1039,6 +1108,48 @@ mod tests {
         own.pod_name = Some("micold-prov-1-a".into());
         own.last_termination = end_of(EndReason::Other, 0).last_termination;
         assert_eq!(last(&mut Watched::new(), &own).1, [CouldNotStart]);
+    }
+
+    /// What kept the pod off stays known when it came up, and says no name.
+    #[test]
+    fn a_pod_that_was_kept_off_says_what_did_it() {
+        let mut w = Watched::new();
+        w.row.state = WorkerState::Starting;
+        w.look(None, Some(&waiting(Reason::ImagePull)), None);
+        w.look(None, Some(&DaemonInstanceStatus::new(Phase::Ready)), None);
+        let failure = w.health.failure.clone().unwrap();
+        assert_eq!(failure.why, Some(Reason::ImagePull));
+        let detail = "could not start: its image could not be pulled";
+        assert_eq!(failure.detail(), detail);
+        w.look(None, Some(&end_of(EndReason::Error, 3)), Some(w.now));
+        let failure = w.health.failure.clone().unwrap();
+        assert_eq!(failure.detail(), "ended with an error (exit code 3)");
+    }
+
+    /// A reader has the newest report, also when it is not stored yet, and never an older one.
+    #[test]
+    fn a_newer_report_goes_before_the_stored_values() {
+        let stored = Health {
+            memory_peak_mib: Some(3000),
+            memory_peak_at: Some(50),
+            measurements: Measurements {
+                at: Some(100),
+                memory_mib: Some(1),
+                last_end: Some(7),
+                ..Measurements::default()
+            },
+            ..Health::default()
+        };
+        let report = facts(|m| (m.memory_peak_mib, m.memory_peak_at) = (Some(3500), Some(110)));
+        assert_eq!(stored.clone().with_report(&report, 99), stored);
+        let now = stored.with_report(&report, 110);
+        assert_eq!(
+            (now.memory_peak_mib, now.memory_peak_at),
+            (Some(3500), Some(110))
+        );
+        assert_eq!(now.measurements.at, Some(110));
+        assert_eq!(now.measurements.last_end, Some(7), "what is counted stays");
+        assert_ne!(now.measurements.memory_mib, Some(1));
     }
 
     /// A container before the daemon's runs again and again: in between nothing is wrong to see.

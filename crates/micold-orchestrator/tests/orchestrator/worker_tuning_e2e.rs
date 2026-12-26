@@ -1,4 +1,4 @@
-//! Milestone M3 of #2996 end to end (T028): a real orchestrator, and the worker's real daemon whose
+//! Milestones M3 and M4 of #2996 end to end (T028, T034): a real orchestrator, and the worker's real daemon whose
 //! sampler reads a cgroup, over their real link.
 
 use micold_core::coordination::worker_tuning::EvidenceKind;
@@ -71,4 +71,53 @@ async fn a_kill_that_the_workers_daemon_counts_reaches_its_coordinator_as_one_me
         (now.state, now.unlinked_since),
         (WorkerState::Running, None)
     );
+}
+
+/// US1.3: the coordinator reads, over its own daemon's link, what the worker's daemon measured, and
+/// what the project's next workers get.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinator_reads_what_the_workers_daemon_measured() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.briefed(&office).await;
+    let cgroup = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(cgroup.path().join(name), text).unwrap();
+    write("memory.max", "4294967296\n");
+    write("memory.current", "1073741824\n");
+    write("memory.stat", "inactive_file 0\n");
+    write("memory.events", "oom 0\noom_kill 0\n");
+    let state = stand.state_of(row.instance.as_ref().unwrap());
+    let mut sampler = Sampler::new(Box::new(CgroupSource::new(cgroup.path())), state, None);
+    sampler.tick();
+    write("memory.current", "536870912\n");
+    write("memory.events", "oom 1\noom_kill 1\n");
+    sampler.tick();
+    let read = async || {
+        let args = json!({ "unit": row.unit });
+        stand
+            .call(&office, "get_worker_diagnostics", args)
+            .await
+            .unwrap()
+    };
+    until("it is measured", async || {
+        read().await["memory"]["now"] == "512Mi"
+    })
+    .await;
+    let worker = read().await;
+    assert_eq!(worker["memory"]["peak"], "1Gi", "{worker}");
+    assert_eq!(worker["memory"]["limit"], "4Gi", "{worker}");
+    assert!(worker["memory"]["at"].is_i64(), "{worker}");
+    assert_eq!(worker["status"], stand.task(&office, &task).await["worker"]);
+    assert_eq!(worker["settings"][0]["value"], "4Gi", "{worker}");
+    until("its failure is seen", async || {
+        read().await["last_failure"]["reason"] == "out_of_memory"
+    })
+    .await;
+
+    let args = json!({ "project": A });
+    let project = stand.call(&office, "list_worker_settings", args).await;
+    let project = project.unwrap();
+    assert_eq!(project["settings"][0]["value"], "128Mi", "{project}");
+    assert_eq!(project["settings"][0]["source"], "template");
+    assert_eq!(project["evidence"][0]["kind"], "out_of_memory");
+    assert_eq!(project["evidence"][0]["unit"], *row.unit);
 }

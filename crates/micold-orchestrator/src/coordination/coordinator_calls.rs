@@ -58,7 +58,7 @@ fn store_error(error: impl std::fmt::Display) -> CallRefusal {
 
 /// The refusal for an internal failure: the detail goes to the log, the coordinator reads a fixed
 /// message that can name no daemon (FR-013).
-fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
+pub(super) fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
     tracing::warn!(%error, "coordinator call failed");
     refusal("internal", INTERNAL_CAUSE)
 }
@@ -653,6 +653,12 @@ pub async fn answer(
         .await
         .map_err(internal)?;
     }
+    if super::worker_diagnostics::TOOLS.contains(&tool.as_str()) {
+        let served = super::worker_diagnostics::answer(
+            shared, tokens, directory, caller, rows, &tool, &args,
+        );
+        return served.await;
+    }
     if tool == "delete_worktree" {
         if let (CallerRole::Coordinator(id), Some(pods)) = (&caller, tokens.worker_service()) {
             let id = id.as_str();
@@ -843,7 +849,7 @@ pub(super) fn placed_of(row: &ProjectRow) -> Vec<PlacedRepository> {
 }
 
 /// The row of the project a call `named`.
-fn row_of<'a>(rows: &'a [ProjectRow], named: &str) -> Option<&'a ProjectRow> {
+pub(super) fn row_of<'a>(rows: &'a [ProjectRow], named: &str) -> Option<&'a ProjectRow> {
     rows.iter()
         .find(|r| names_project(&r.identity, &r.name, named))
 }
@@ -2022,11 +2028,14 @@ fn running(unit: StoredUnit) -> Result<StoredUnit, CoordinatorCallError> {
     }
 }
 
-fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
+pub(super) fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
     serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))
 }
 
-fn text_arg<'a>(args: &'a serde_json::Value, name: &str) -> Result<&'a str, CoordinatorCallError> {
+pub(super) fn text_arg<'a>(
+    args: &'a serde_json::Value,
+    name: &str,
+) -> Result<&'a str, CoordinatorCallError> {
     args.get(name)
         .and_then(serde_json::Value::as_str)
         .filter(|v| !v.trim().is_empty())
