@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Reviews A (opus) and B (sonnet) of M6 on 281d2c15..HEAD; then M7 (T049-T057)."
+next_step: "Review A round 2 (sonnet) of M6 on the fix diff 1c225096..032b92a0; then M7 (T049-T057)."
 prs:
   - pr: 2997
     purpose: Design
@@ -276,7 +276,7 @@ tasks:
         result: "green: the whole crate but the 4 that fail here only as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers x2)"
       - gate: orchestrator-tests
         status: run
-        result: "green: --lib (361), --test main (55), --test orchestrator on SQLite (983 without store_, then store_ with PostgreSQL 16: 279 pass, store_slow needs a password in the URL that the local one has not). The other test targets are left to CI"
+        result: "green: --lib (361), --test main (55), --test orchestrator on SQLite (983 without store_, then store_ with PostgreSQL 16: 279 pass, store_slow needs a password in the URL that the local one has not). The other test targets are left to CI. After the fixes of round 1: --lib projects_store, coordination, provisioning (151), main (54), crd_provisioner (21), --test orchestrator worker_tuning (49) on SQLite; clippy and fmt of the crate"
       - gate: clippy
         status: run
         result: "green: the workspace, all targets; fmt"
@@ -638,9 +638,9 @@ decisions:
   - id: D59
     phase: milestones
     question: "Which failed writes are known not to have landed?"
-    answer: "A 409, a 404 and every other 4xx but 408 and 429. All others, a timeout of 3 seconds too, are unclear and are settled by spec.changes and the fence. A changed object is judged again, up to 5 times."
+    answer: "Every 4xx but 408, 409 and 429; a 404 of a create is one too (the kind is missing). All others, a timeout of 3 seconds too, are settled by spec.changes and the fence. So is a 409 (corrected after review A of M6, A1): kube-client sends any request again that was answered 429, 503 or 504, so a write that landed can conflict with itself. Once it is settled that it did not land, the object is judged again, up to 5 times. Left open: a write that landed behind a 503 or 504 and whose second try is refused for another reason, such as a right that was taken away in between, counts as not written."
     by: agent-resolved
-    evidence: "fleet/provisioning/worker_settings.rs settings_error, write_change, settle_change"
+    evidence: "fleet/provisioning/worker_settings.rs settings_error, write_change, settle_change; coordination/worker_settings.rs settled; kube-client 5.3.0 config default_retry"
   - id: D60
     phase: milestones
     question: "Where does a proposal keep why it is outdated, and does a confirmation take a note?"
@@ -650,9 +650,9 @@ decisions:
   - id: D61
     phase: milestones
     question: "What of a write that lands after its project was deleted?"
-    answer: "Its end finds no row, and the project is put into GoneProjects again, so its object is deleted, unless a user confirmed a change for a project added since. A project with a change or a write under way does not go by itself."
+    answer: "Its end finds no row, and the project is put into GoneProjects again, so its object is deleted, unless a user confirmed a change for a project added since. A project with a change or a write under way does not go by itself. One that is put there while its object is being deleted stays, and is deleted again (review A of M6, A2)."
     by: agent-resolved
-    evidence: "coordination/worker_settings.rs drop_orphan; projects_store.rs EMPTY"
+    evidence: "coordination/worker_settings.rs drop_orphan; projects_store.rs EMPTY, GoneProjects::done"
 reviews:
   - review: Spec review
     round: 1
@@ -882,6 +882,18 @@ reviews:
     snapshot: "6ca2441870e5bbb1e38d3fef9587c66767c74b2b:34e4baf5f28fe50faadeebf83baee6ae471a5608"
     head: 34e4baf5f28fe50faadeebf83baee6ae471a5608
     verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR (lock order of end against a project deletion), fixed, 35 worker_tuning tests green"
+  - review: Review A M6
+    round: 1
+    scope: M6
+    snapshot: "52b4730a9742e53760aa989374853610b2c50530:1c225096588083adbb53b1741063b5019673d263"
+    head: 1c225096588083adbb53b1741063b5019673d263
+    verdict: "CHANGES: 1 MAJOR (A1: a conflict is no proof that the write did not land), 3 MINOR; all four hold and are fixed in 032b92a0, round 2 is due"
+  - review: Review B M6
+    round: 1
+    scope: M6
+    snapshot: "52b4730a9742e53760aa989374853610b2c50530:1c225096588083adbb53b1741063b5019673d263"
+    head: 1c225096588083adbb53b1741063b5019673d263
+    verdict: "CLEAN: 1 MINOR, about the way of work: keep test-first for the revert path of M7 (see followups)"
 declined: []
 tokens:
   - phase: M1
@@ -1259,9 +1271,25 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M5 with their reviews; M6 implemented and pushed, its reviews A and B are due. Next: M7-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
+  - phase: M6
+    kind: unit
+    unit: "Milestone M6 2996 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 285611
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M5 with their reviews; M6 implemented and pushed, review B round 1 clean, the findings of review A round 1 fixed in 032b92a0, its round 2 (sonnet, 1c225096..032b92a0) is due. Next: M7-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
 followups:
+  - "M7 (T050, T051): write the fault tests of the revert before its code and log their red (review B of M6)."
   - "M7 (T050, T051): a revert uses WorkerPods::store_change with a Write that has `reverts` and no proposal. SqlWorkerSettingsStore::begin is for proposals only (it needs an open one); TokenService::finish_write gives a write without a proposal an empty reason, no message and no audit entry: the revert has to fill these, also when a pass settles it."
   - "M7 (T052): recheck in worker_tuning/proposal.rs and TokenService::end_outdated do what is needed once a change, a limit or the template is seen; today only a confirmation calls them."
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
