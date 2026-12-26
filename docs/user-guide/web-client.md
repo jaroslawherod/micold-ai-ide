@@ -315,7 +315,7 @@ already had keep the kind they were created with.
   card from inside a subagent shows under the group line even while it is folded.
 - **The composer**: one box under the transcript, with the prompt field above one row of controls: the
   **Model**, **Mode**, **Effort** and **Attach** chips, the **Slash commands** and **Expand editor** icon
-  buttons, and the round **Send** arrow. While the field has the focus the row also names the send keys. On a phone
+  buttons, and the round **Send** arrow. While the field has the focus the row also names the send keys. On a phone, or where a waiting question leaves little height,
   the chips and icon buttons are one line that you can scroll sideways, and the keys are not named.
 - **Effort**: the **Effort** chip names how hard the agent reasons and opens the
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
