@@ -20,9 +20,13 @@ export interface AppDialogProps {
   actions?: ReactNode;
   testID?: string;
   style?: StyleProp<ViewStyle>;
+  /** `wide`: room for long text, such as the composer's large editor. */
+  size?: "default" | "wide";
 }
 
-export function AppDialog({ visible, onDismiss, busy = false, title, children, actions, testID, style }: AppDialogProps) {
+const MAX_WIDTH = { default: 560, wide: 900 };
+
+export function AppDialog({ visible, onDismiss, busy = false, title, children, actions, testID, style, size = "default" }: AppDialogProps) {
   // One entry per open spell, updated in place so Escape reads the current busy state and handler.
   const entry = useRef<OverlayEntry>({ onDismiss, busy });
   entry.current.onDismiss = onDismiss;
@@ -37,7 +41,7 @@ export function AppDialog({ visible, onDismiss, busy = false, title, children, a
   };
   return (
     <Portal>
-      <Dialog visible={visible} onDismiss={dismiss} dismissable={!busy} testID={testID} style={[{ width: "100%", maxWidth: 560, alignSelf: "center", borderRadius: shape.large, paddingHorizontal: spacing.lg }, style]}>
+      <Dialog visible={visible} onDismiss={dismiss} dismissable={!busy} testID={testID} style={[{ width: "100%", maxWidth: MAX_WIDTH[size], alignSelf: "center", borderRadius: shape.large, paddingHorizontal: spacing.lg }, style]}>
         {title ? <Dialog.Title style={{ color: colors.onSurface, fontFamily: sansFamilyForWeight(typeScale.titleLarge.weight), fontSize: typeScale.titleLarge.size, lineHeight: typeScale.titleLarge.lineHeight, marginHorizontal: 0 }}>{title}</Dialog.Title> : null}
         {children}
         {actions ? <Dialog.Actions style={{ paddingHorizontal: 0, gap: spacing.sm }}>{actions}</Dialog.Actions> : null}

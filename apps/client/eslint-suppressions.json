@@ -373,26 +373,6 @@
       "count": 1
     }
   },
-  "src/features/sessions/transcript/CommandPalette.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/sessions/transcript/Composer.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/sessions/transcript/LargeEditor.tsx": {
-    "no-restricted-imports": {
-      "count": 4
-    }
-  },
-  "src/features/sessions/transcript/SessionChoiceChips.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/features/trackers/GithubTokens.tsx": {
     "no-restricted-imports": {
       "count": 3

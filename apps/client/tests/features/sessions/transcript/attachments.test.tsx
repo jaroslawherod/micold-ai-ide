@@ -168,7 +168,7 @@ describe("composer pictures", () => {
     files = [{ name: "b.png", bytes: PNG }];
     await attach();
     expect(screen.getAllByTestId("composer-picture")).toHaveLength(1);
-    expect(screen.getByTestId("composer-picture")).toHaveTextContent("b.png");
+    expect(screen.getByTestId("composer-picture")).toHaveTextContent(/b\.png/);
   });
 
   it("removes a picture from the draft with its close button", async () => {

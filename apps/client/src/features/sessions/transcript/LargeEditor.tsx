@@ -2,9 +2,9 @@
 // Ctrl/Cmd+Enter, hands the text back; Cancel, or Escape (AppDialog), drops the copy. Text only: the composer keeps
 // its pictures (plan.md *M6b design*).
 import React, { useState } from "react";
-import { Button, Dialog, Text, TextInput } from "react-native-paper";
-import { AppDialog } from "../../../ui/AppDialog";
-import type { TextInputKeyPressEvent } from "react-native";
+import { View, type TextInputKeyPressEvent } from "react-native";
+import { spacing } from "../../../theme/tokens.generated";
+import { AppButton, AppDialog, AppText, AppTextField } from "../../../ui";
 import { useT } from "../../../i18n/IntlProvider";
 
 type KeyPress = TextInputKeyPressEvent & { nativeEvent: { ctrlKey?: boolean; metaKey?: boolean }; preventDefault?(): void };
@@ -27,31 +27,25 @@ export function LargeEditor({ initial, onDone, onCancel }: LargeEditorProps) {
     }
   };
   return (
-    <AppDialog visible onDismiss={onCancel} testID="large-editor" style={{ maxWidth: 900 }}>
-      <Dialog.Title>{t("editor.title")}</Dialog.Title>
-      <Dialog.Content>
-        <TextInput
-          testID="large-editor-input"
-          mode="outlined"
-          multiline
-          numberOfLines={16}
-          label={t("editor.field")}
-          accessibilityLabel={t("editor.field")}
-          value={text}
-          onChangeText={setText}
-          onKeyPress={onKeyPress}
-          autoFocus
-        />
-        <Text variant="bodySmall">{t("editor.hint")}</Text>
-      </Dialog.Content>
-      <Dialog.Actions>
-        <Button testID="large-editor-cancel" onPress={onCancel} accessibilityLabel={t("common.cancel")}>
-          {t("common.cancel")}
-        </Button>
-        <Button testID="large-editor-done" mode="contained" onPress={() => onDone(text)} accessibilityLabel={t("editor.done")}>
-          {t("editor.done")}
-        </Button>
-      </Dialog.Actions>
-      </AppDialog>
+    <AppDialog
+      visible
+      size="wide"
+      onDismiss={onCancel}
+      testID="large-editor"
+      title={t("editor.title")}
+      actions={
+        <>
+          <AppButton testID="large-editor-cancel" label={t("common.cancel")} onPress={onCancel} />
+          <AppButton testID="large-editor-done" emphasis="primary" label={t("editor.done")} onPress={() => onDone(text)} />
+        </>
+      }
+    >
+      <View style={{ gap: spacing.sm, paddingBottom: spacing.md }}>
+        <AppTextField testID="large-editor-input" multiline numberOfLines={16} label={t("editor.field")} value={text} onChangeText={setText} onKeyPress={onKeyPress} autoFocus />
+        <AppText role="caption" tone="muted">
+          {t("editor.hint")}
+        </AppText>
+      </View>
+    </AppDialog>
   );
 }
