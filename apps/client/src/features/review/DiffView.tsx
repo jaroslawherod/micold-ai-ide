@@ -6,12 +6,14 @@
 // plain text until it is scrolled to (#2370).
 import React, { useMemo, useRef, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, useTheme, type MD3Theme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import type { DiffLine, FileDiff, Hunk, ReviewComment } from "@micold/protocol";
 import { assertNever } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
+import type { AppTheme } from "../../theme/buildTheme";
 import { spacing } from "../../theme/tokens.generated";
+import { AppButton, AppText } from "../../ui";
 import { Deferred } from "../../ui/Deferred";
 import { AddCommentButton, CommentCard, EditorFor, commentLineOf, endsOn, extendTo, sameLine, type CommentLine, type CommentTools, type Editing, type EditorControl } from "./LineComments";
 
@@ -36,7 +38,23 @@ function savedAt(lines: Hunk["lines"], editing: Editing | undefined, at: Comment
 const CHUNK_LINES = 100;
 const EAGER_LINES = 300;
 
-const tintOf = (theme: MD3Theme) => ({ context: undefined, added: theme.colors.tertiaryContainer, removed: theme.colors.errorContainer }) as const;
+const tintOf = (theme: AppTheme) => ({ context: undefined, added: theme.extraColors.diffAdded, removed: theme.extraColors.diffRemoved }) as const;
+
+/** A line number's column, its digits against the end. */
+function LineNumber({ testID, n }: { testID: string; n?: number }) {
+  return (
+    <View style={{ width: NUMBER_WIDTH, alignItems: "flex-end", flexShrink: 0 }}>
+      <AppText testID={testID} role="code" tone="muted">
+        {n ?? ""}
+      </AppText>
+    </View>
+  );
+}
+
+/** Five digits at the code size, narrow enough for the panel. */
+const NUMBER_WIDTH = 40;
+/** Where a line's text starts when there is no comment button: past both number columns. */
+const TEXT_INSET = NUMBER_WIDTH * 2 + spacing.sm * 2;
 
 type Comments = ReadonlyMap<string, readonly ReviewComment[]>;
 
@@ -79,7 +97,7 @@ interface LinesProps {
 
 const Lines = React.memo(function Lines({ hunk, start, eager, index, tools, editing, set, latest }: LinesProps) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme<AppTheme>();
   const tint = tintOf(theme);
   const control: EditorControl = { editing, set };
   const last = hunk.lines.length - 1;
@@ -93,24 +111,20 @@ const Lines = React.memo(function Lines({ hunk, start, eager, index, tools, edit
         <View key={i}>
           <View testID={`diff-line-${line.kind}`} style={{ flexDirection: "row", gap: spacing.sm, backgroundColor: tint[line.kind] }}>
             {tools ? at ? <AddCommentButton at={at} onPress={(shift) => set(openAt(hunk.lines, latest.current, at, shift))} /> : <View style={{ width: 24 }} /> : null}
-            <Text testID="diff-old" variant="labelSmall" style={{ width: 48, textAlign: "end", color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
-              {line.old ?? ""}
-            </Text>
-            <Text testID="diff-new" variant="labelSmall" style={{ width: 48, textAlign: "end", color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
-              {line.new ?? ""}
-            </Text>
-            <Text
-              variant="bodySmall"
-              accessibilityLabel={line.kind === "context" ? undefined : `${t(`changes.diff.${line.kind}`)}: ${line.text}`}
-              style={{ flex: 1, minWidth: 0, fontFamily: "monospace", flexWrap: "wrap" }}
-            >
-              {`${SIGN[line.kind]} ${line.text}`}
-            </Text>
+            <LineNumber testID="diff-old" n={line.old} />
+            <LineNumber testID="diff-new" n={line.new} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <AppText role="code" accessibilityLabel={line.kind === "context" ? undefined : `${t(`changes.diff.${line.kind}`)}: ${line.text}`}>
+                {`${SIGN[line.kind]} ${line.text}`}
+              </AppText>
+            </View>
           </View>
           {noNewline ? (
-            <Text testID="diff-no-newline" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, paddingStart: 48 * 2 + spacing.sm * 2 }}>
-              {t("changes.diff.noNewline")}
-            </Text>
+            <View style={{ paddingStart: TEXT_INSET }}>
+              <AppText testID="diff-no-newline" role="caption" tone="muted">
+                {t("changes.diff.noNewline")}
+              </AppText>
+            </View>
           ) : null}
           {tools ? commentsUnder(index, line).map((c) => <CommentCard key={c.id} comment={c} tools={tools} control={control} />) : null}
           {tools && at ? <EditorFor target={at} control={control} busy={tools.busy} save={(draft) => tools.onAdd(savedAt(hunk.lines, editing, at), draft)} /> : null}
@@ -121,9 +135,11 @@ const Lines = React.memo(function Lines({ hunk, start, eager, index, tools, edit
     <Deferred
       eager={eager}
       placeholder={
-        <Text testID="diff-deferred" variant="bodySmall" style={{ fontFamily: "monospace", paddingStart: 48 * 2 + spacing.sm * 2 }}>
-          {lines.map((line) => `${SIGN[line.kind]} ${line.text}`).join("\n")}
-        </Text>
+        <View style={{ paddingStart: TEXT_INSET }}>
+          <AppText testID="diff-deferred" role="code">
+            {lines.map((line) => `${SIGN[line.kind]} ${line.text}`).join("\n")}
+          </AppText>
+        </View>
       }
     >
       {rows}
@@ -134,14 +150,16 @@ const Lines = React.memo(function Lines({ hunk, start, eager, index, tools, edit
 /** `before`: the lines of the hunks above this one. */
 function HunkView({ hunk, before, index, tools, control, latest }: { hunk: Hunk; before: number; index: Comments; tools?: CommentTools; control: EditorControl; latest: React.RefObject<Editing | undefined> }) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme<AppTheme>();
   const header = `@@ -${hunk.oldStart},${hunk.oldLen} +${hunk.newStart},${hunk.newLen} @@${hunk.section ? ` ${hunk.section}` : ""}`;
   const starts = Array.from({ length: Math.ceil(hunk.lines.length / CHUNK_LINES) }, (_, i) => i * CHUNK_LINES);
   return (
     <View testID="diff-hunk" accessibilityLabel={t("changes.diff.hunk", { header })} style={{ gap: 0 }}>
-      <Text testID="diff-hunk-header" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, paddingVertical: spacing.xs }}>
-        {header}
-      </Text>
+      <View style={{ paddingVertical: spacing.xs, backgroundColor: theme.extraColors.surfaceContainer }}>
+        <AppText testID="diff-hunk-header" role="code" tone="muted">
+          {header}
+        </AppText>
+      </View>
       {starts.map((start) => {
         const lines = hunk.lines.slice(start, start + CHUNK_LINES);
         const editing = editorWithin(lines, index, control.editing) ? control.editing : undefined;
@@ -166,9 +184,7 @@ export interface DiffViewProps {
 function Note({ id, values }: { id: MessageId; values?: Record<string, number> }) {
   const t = useT();
   return (
-    <Text testID="diff-note" variant="bodyMedium">
-      {t(id, values)}
-    </Text>
+    <AppText testID="diff-note">{t(id, values)}</AppText>
   );
 }
 
@@ -178,7 +194,6 @@ const linesOf = (diff: FileDiff) => (diff.kind === "text" ? diff.hunks.flatMap((
 /** Memoised: the view around it is rendered again for much that leaves the diff as it was (#2370). */
 export const DiffView = React.memo(function DiffView({ diff, onShowAnyway, comments, editor }: DiffViewProps) {
   const t = useT();
-  const theme = useTheme();
   const [own, setOwn] = useState<Editing | undefined>(undefined);
   const control: EditorControl = editor ?? { editing: own, set: setOwn };
   const { editing } = control;
@@ -199,15 +214,15 @@ export const DiffView = React.memo(function DiffView({ diff, onShowAnyway, comme
     <View style={{ gap: spacing.sm }}>
       {comments && (off.length > 0 || lost) ? (
         <View testID="comments-off-diff" style={{ gap: spacing.xs }}>
-          <Text variant="labelMedium" style={{ color: theme.colors.onSurfaceVariant }}>
+          <AppText role="labelMedium" tone="muted">
             {t("review.comment.offDiff")}
-          </Text>
+          </AppText>
           {off.map((c) => (
             <CommentCard key={c.id} comment={c} tools={comments} control={control} />
           ))}
           {lost ? (
             <>
-              <Text variant="labelSmall">{t("review.comment.at", { side: lost.side, line: lost.line })}</Text>
+              <AppText role="caption">{t("review.comment.at", { side: lost.side, line: lost.line })}</AppText>
               <EditorFor target={lost} control={control} busy={comments.busy} save={(draft) => comments.onAdd(lost, draft)} />
             </>
           ) : null}
@@ -236,9 +251,7 @@ function DiffBody({ diff, onShowAnyway, index, tools, control }: { diff: FileDif
         <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
           <Note id="changes.diff.tooLarge" values={{ added: diff.added, removed: diff.removed }} />
           {onShowAnyway ? (
-            <Button mode="outlined" compact testID="diff-show-anyway" onPress={onShowAnyway} accessibilityLabel={t("changes.diff.showAnyway")}>
-              {t("changes.diff.showAnyway")}
-            </Button>
+            <AppButton emphasis="tonal" testID="diff-show-anyway" label={t("changes.diff.showAnyway")} onPress={onShowAnyway} />
           ) : null}
         </View>
       );

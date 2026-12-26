@@ -127,3 +127,11 @@ disconnected message and the refusals are below the box. The hint keeps its room
 blur moves nothing; with no room left on the line it goes under the chips. On a phone, and on the desk under a waiting item (`tight`),
 the row is one line that scrolls sideways, without the hint.
 `e2e/geometry.spec.ts` pins the row.
+
+### Changes view
+
+`features/review/` holds the diff view. `app/(app)/sessions.tsx` shows it in `ChangesPanel` (400 px, on the right,
+beside the list or the session) when the content pane passes `fitsBeside`, else in place of them. The address keeps
+the session behind it (`?session=…&changes=…`, `features/platform/navigation/history.ts`). In the panel
+`ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
+`AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.
