@@ -1,0 +1,378 @@
+flow: feature
+issue: 3030
+slug: desk-bottom
+input: "Spec 3030: Redesign the bottom of the main screen: one message box, status moved to the coordinator list (issue #3030)"
+labels:
+  - "flow:feature"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-ejvzl2
+started: 2026-12-25
+phase: done
+next_step: handoff
+prs:
+  - pr: 3039
+    purpose: "M1 and close: Redesign the bottom of the main screen"
+    state: ci
+milestones:
+  - id: M1
+    deliverable: "One message box, status under the list"
+    tasks: T001-T015
+    tier: full
+    pr: 3039
+    state: ci
+tasks:
+  - id: spec
+    unit: Spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: run
+        result: "round 1 CLEAN, 3 MINOR folded in"
+  - id: clarify
+    unit: Clarify 3030
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: speckit-clarify
+        status: run
+        result: "2 rounds, no open doubt; no question for the user"
+  - id: plan
+    unit: Plan 3030
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: ui-design
+        status: run
+        result: "rule anchors and primitives in plan.md#design-rules-used; no deviation beyond the approved design"
+  - id: M1
+    unit: Milestone M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "client: tsc, eslint, Jest"
+        status: run
+        result: "clean; 280 suites, 2963 tests, after the fixes of review round 1; after round 2's tsc, eslint on the changed directories, and 97 suites, 1191 tests (coordination, sessions, theme), 2 new"
+      - gate: "Playwright, Chromium, the whole suite"
+        status: run
+        result: "482 tests passed after the fixes of review round 1; after round 2's desk-bottom.spec.ts only, 29 passed; E14 with --repeat-each 4; E7, E10, E14 and E15 also with --repeat-each 8; desk-bottom.spec.ts on the old build: 22 failed, 3 passed (E8, which held before); red runs in tdd/cycle-log.md"
+      - gate: "quickstart.md §B visual pass"
+        status: run
+        result: "19 screens and the coordinator dialogs, light, dark, Polish, right to left, 320 px, 1024x420; no change needed"
+      - gate: "scripts/tests: e2e-inventory, ui-rules-doc, documentation-set, links; check-doc-set-complete, check-criteria-observables, plan-drift"
+        status: run
+        result: "green; links skipped its link checks (no lychee)"
+      - gate: "Playwright, Firefox and WebKit"
+        status: run
+        result: "CI on 31b949157: Firefox green, WebKit 11 failed and 1 flaky, Chromium 1 failed (E3); fixed (tdd/cycle-log.md, CI round 1), then in the official Playwright image WebKit 114 and Firefox 87 passed on the composer, desk, default-models and workers specs"
+      - gate: "pixel spec (e2e/visual)"
+        status: excluded
+        reason: "baselines are made in CI; its new and changed screens need an update there"
+      - gate: "row L26 on kind"
+        status: excluded
+        reason: "no Docker or kind in the container; the row's new assertions are syntax-checked only and were written after the code, never seen failing; CI runs it"
+      - gate: "Rust gates and mise run duplication"
+        status: excluded
+        reason: "no Rust change; mise and similarity-rs are not in the container"
+  - id: close
+    unit: Close 3030
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: speckit-tdd-verify
+        status: run
+        result: "PASS_WITH_GAPS (tdd/verification.md): 12 of 13 hand mutants caught, the survivor closed with a test; row L26 never seen failing"
+      - gate: speckit-converge
+        status: excluded
+        reason: "Review B of M1 is CLEAN"
+      - gate: "plan-drift M1"
+        status: run
+        result: "no plan drift"
+      - gate: "client: tsc, Jest; eslint on the changed test"
+        status: run
+        result: "clean; 280 suites, 2973 tests, on the merge of main"
+      - gate: "the second merge of main (#3043, #3040): tsc, eslint, Jest, Playwright"
+        status: run
+        result: "tsc and eslint clean; Jest 281 suites, 2984 tests; Chromium, the whole suite, 491 passed on the merge; after the E14 fix desk-bottom and composer* only: Chromium 61, Firefox 61, WebKit (with md3, default-models) 85 passed and 1 failed: composer-enter 'Enter on an empty or blank draft', a flaky test that #3030 does not touch and that fails as often on the head before the merge (3 of 12, now 4 of 12)"
+decisions:
+  - id: D1
+    phase: spec
+    question: Which design for the bottom of the main screen
+    answer: "Both, as mocked: one message box, and the status under the coordinator list"
+    by: user
+    evidence: "issue #3030; specs/3030-desk-bottom/design/approved.md"
+  - id: D2
+    phase: spec
+    question: PR slicing
+    answer: "One PR for the whole run, opened after the design is done"
+    by: agent-resolved
+    evidence: "orchestrator's unit prompt for #3030; no separate design PR, the one PR is opened after M1"
+  - id: D3
+    phase: spec
+    question: Where the status shows while the coordinator list is collapsed to its icon bar
+    answer: "A mark at the bar's foot with the whole status in words on hover, focus and for screen readers (FR-010)"
+    by: agent-resolved
+    evidence: "apps/client/src/features/platform/shell/NavigationRail.tsx has no footer; without it the strip's content would be lost"
+  - id: D4
+    phase: clarify
+    question: Does the phone's menu button carry a mark while something waits elsewhere (FR-012)
+    answer: "Yes, a small mark following the counts the menu shows (other coordinators' rows and All sessions); nothing else in the header"
+    by: agent-resolved
+    evidence: "issue #3030 acceptance: what waits can still be seen, also on a phone; spec.md#clarifications"
+  - id: D5
+    phase: plan
+    question: How high may the plan usage under the list get (FR-008)
+    answer: "At most 96 px and at most 15 % of the window's height, then it scrolls; the connection and daemon count stay outside it"
+    by: agent-resolved
+    evidence: "specs/3030-desk-bottom/research.md R5"
+  - id: D6
+    phase: plan
+    question: How many milestones
+    answer: "One (M1), one PR"
+    by: agent-resolved
+    evidence: "ledger D2; plan.md#milestones"
+  - id: D7
+    phase: plan
+    question: How wide is the message box
+    answer: "It fills its pane, less the pane's padding, on the main screen and in a session from All sessions; the transcript's text keeps its reading width"
+    by: user
+    evidence: "user, 2026-12-25 22:23Z: make the input wider to fill the whole space; spec.md FR-017, design/approved.md. That the text keeps its width is the agent's reading"
+  - id: D8
+    phase: plan
+    question: What yields so that a notice above the message box stays readable on a phone with an item waiting
+    answer: "While there is a notice: the conversation's lines (least height 0 at any view height) and, only in a low view, its header; the notes keep at least 96 px"
+    by: agent-resolved
+    evidence: "plan review rounds 1 and 2; research.md R3"
+  - id: D9
+    phase: milestones
+    question: What keeps the message box whole in a low window
+    answer: "Below TRANSCRIPT_LOW_HEIGHT, by the view's height alone, the transcript header goes and the transcript has no least height; its Connection lost banner goes there too while the app-wide banner says it; the notes take at most half of the view and scroll"
+    by: agent-resolved
+    evidence: "tasks review round 1, F1 and F2; research.md R3"
+  - id: D10
+    phase: milestones
+    question: When do the controls show inline
+    answer: "From the measured width in which the usual English values fit in one row; longer values wrap to a second line instead of going into +"
+    by: agent-resolved
+    evidence: "orchestrator's unit prompt; the mock shows them; research.md R1"
+  - id: D11
+    phase: milestones
+    question: What gives way in a window as low as a phone on its side (844x390, 667x375, 1024x420)
+    answer: "An agent session on the desk has no header of its own below 244 px (its Rename, Restart and End stay in All sessions), and one whole notice or command stays above the box, which scrolls behind its row with Send"
+    by: agent-resolved
+    evidence: "ui-review round 1; research.md R3, Lower still; FR-005"
+  - id: D12
+    phase: milestones
+    question: How is the red-green evidence kept
+    answer: "A short tdd/cycle-log.md from the commits and runs; the full audit is speckit-tdd-verify's at close"
+    by: agent-resolved
+    evidence: "Review B round 1, F4"
+  - id: D13
+    phase: milestones
+    question: What gives way when a worker runs in such a low window
+    answer: "The desk's row of workers, below 272 px of the desk's centre; the Workers tab and the phone's menu open the same list. While the field has the focus the box stays at the field, not at Send"
+    by: agent-resolved
+    evidence: "ui-review round 2; Review A round 2; research.md R3, Lower still"
+  - id: D14
+    phase: close
+    question: Where does the close go
+    answer: "On M1's pull request, before its merge; no second PR"
+    by: agent-resolved
+    evidence: "orchestrator's unit prompt; ledger D2"
+  - id: D15
+    phase: close
+    question: How do the + menu and the chips' menus look after #2381 M5.9
+    answer: "Drawn by the kit's AppMenu; the + menu's choices also have a check, as a dropdown field's; R-MENU-1 says so"
+    by: agent-resolved
+    evidence: "merge of #3043; docs/development/ui-design-rules.md R-MENU-1"
+reviews:
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "7eef5f6f71105b83f39d83c65a7ba7138bb449da:6ea9e3ea4c0de659d83499ebf54c721609f611ab"
+    head: 6ea9e3ea4c0de659d83499ebf54c721609f611ab
+    verdict: "CLEAN (3 MINOR: SC-004 sizes, FR-008 low window, collapsed mark by touch; all folded into spec.md in the clarify unit)"
+  - review: Review plan
+    round: 1
+    scope: design
+    snapshot: "790d87ffc165630d7b6c7142fdc7e0d59c93e25b:87ed4d65633684ab11e5295f58bbea15d0333a0a"
+    head: 87ed4d65633684ab11e5295f58bbea15d0333a0a
+    verdict: "CHANGES (1 MAJOR: composer-notes could shrink to nothing on a phone with an item waiting; 3 MINOR: full width and its tests, usePlanUsages ids, SessionChoicePickers; all fixed, none declined)"
+  - review: Review plan
+    round: 2
+    scope: design
+    snapshot: "e22cc52b7011e70061d8ec4f8cf2a02ac6ec90d4:aa4ebb912a671b906d921da5dde3843156d7625b"
+    head: aa4ebb912a671b906d921da5dde3843156d7625b
+    verdict: "CHANGES (1 MAJOR: TRANSCRIPT_LOW_HEIGHT 336 counted the transcript at its tight 40 and no banner, so composer-box got cut on a full desk; fixed in plan.md, research.md R3, data-model.md and the contract, with e2e E14; no further plan round, the tasks review covers it)"
+  - review: Review tasks
+    round: 1
+    scope: design
+    snapshot: "2f1338dd778f6ff7176d741c568f32f03daccf8a:5bb983177d62580e71618f36aa199a5a4368b9f7"
+    head: 5bb983177d62580e71618f36aa199a5a4368b9f7
+    verdict: "CHANGES (2 MAJOR: height budget without the app-wide connection-banner; header and least transcript cut the box at rest on a low full desk; 3 MINOR: e2e before the code, modelChipResolved test, stale checklist note; all fixed, none declined; no separate tasks re-review by the orchestrator's decision, the diff reviews cover the fixes)"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
+    head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
+    verdict: "CHANGES (1 MAJOR: the Commands chip kept its tip and focus ring once off; 3 MINOR: a kept tip held back the shortcuts, a tip too high for the window lost its first line, the rule on the menu's mark; all fixed, none declined)"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
+    head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
+    verdict: "CHANGES (2 MAJOR: E10 measured a moving drawer; planned files not touched had no reason and the pickers' disabled state no test; 2 MINOR: row L26 written after the code, no cycle log; all fixed, none declined)"
+  - review: ui-review
+    round: 1
+    scope: M1
+    snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
+    head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
+    verdict: "CHANGES (1 MAJOR: in windows as low as 844x390, 667x375 and 1024x420 the notes had 0 to 17 px and the box was cut; fixed, none declined)"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "c1f720c9de41ae1e9bf8a544bb216a133f947df7:5c4720987b88988c9185483905ad08320c5e0a35"
+    head: 5c4720987b88988c9185483905ad08320c5e0a35
+    verdict: "CLEAN (1 MINOR: the box scrolled away from the field while typing; fixed)"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "c1f720c9de41ae1e9bf8a544bb216a133f947df7:5c4720987b88988c9185483905ad08320c5e0a35"
+    head: 5c4720987b88988c9185483905ad08320c5e0a35
+    verdict: "CHANGES (1 MAJOR: the user guide did not say that the desk's chat has no session header in a very low window; MINORs: T011's note on E14 and E15, research.md on Send; all fixed, none declined)"
+  - review: ui-review
+    round: 2
+    scope: M1
+    snapshot: "c1f720c9de41ae1e9bf8a544bb216a133f947df7:5c4720987b88988c9185483905ad08320c5e0a35"
+    head: 5c4720987b88988c9185483905ad08320c5e0a35
+    verdict: "CHANGES (1 MAJOR: at 667x375 with one running worker a refused send showed 20 of its 62 px; fixed: the row of workers goes in a very low window; none declined)"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
+    head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
+    verdict: CLEAN
+  - review: Review B
+    round: 3
+    scope: M1
+    snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
+    head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
+    verdict: CLEAN
+  - review: ui-review
+    round: 3
+    scope: M1
+    snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
+    head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
+    verdict: CLEAN
+  - review: Review A
+    round: 4
+    scope: M1
+    snapshot: "b2e54a433305e3417d4930f7f746e23dbbb55b92:ec02bcccf8052b5f42b33b2bfe046daa1e3744f0"
+    head: ec02bcccf8052b5f42b33b2bfe046daa1e3744f0
+    verdict: "CLEAN (close review: 2 MINOR in docs; since 0e7d7d406 only a merge of main and close docs and one unit test, no client source change)"
+  - review: Review B
+    round: 4
+    scope: M1
+    snapshot: "b2e54a433305e3417d4930f7f746e23dbbb55b92:ec02bcccf8052b5f42b33b2bfe046daa1e3744f0"
+    head: ec02bcccf8052b5f42b33b2bfe046daa1e3744f0
+    verdict: "CLEAN (close review: 2 MINOR in docs; since 0e7d7d406 only a merge of main and close docs and one unit test, no client source change)"
+  - review: ui-review
+    round: 4
+    scope: M1
+    snapshot: "b2e54a433305e3417d4930f7f746e23dbbb55b92:ec02bcccf8052b5f42b33b2bfe046daa1e3744f0"
+    head: ec02bcccf8052b5f42b33b2bfe046daa1e3744f0
+    verdict: "CLEAN (close review: 2 MINOR in docs; since 0e7d7d406 only a merge of main and close docs and one unit test, no client source change)"
+  - review: Review A
+    round: 5
+    scope: M1
+    snapshot: "622b80b207a492b94e2a4a73377a1aa1fa824692:1d645268c8d79eb4e05828418d8fde130a953571"
+    head: 1d645268c8d79eb4e05828418d8fde130a953571
+    verdict: CLEAN
+  - review: Review B
+    round: 5
+    scope: M1
+    snapshot: "622b80b207a492b94e2a4a73377a1aa1fa824692:1d645268c8d79eb4e05828418d8fde130a953571"
+    head: 1d645268c8d79eb4e05828418d8fde130a953571
+    verdict: "CLEAN (its one MAJOR, the drift record, fixed)"
+  - review: ui-review
+    round: 5
+    scope: M1
+    snapshot: "622b80b207a492b94e2a4a73377a1aa1fa824692:1d645268c8d79eb4e05828418d8fde130a953571"
+    head: 1d645268c8d79eb4e05828418d8fde130a953571
+    verdict: CLEAN
+  - review: Review A
+    round: 6
+    scope: M1
+    snapshot: "d97b71f8392e4d2c64a63d323871b574e5fc43ca:e62c6ec23c6690701ce3971c5a1314f8c49f18ec"
+    head: e62c6ec23c6690701ce3971c5a1314f8c49f18ec
+    verdict: "CLEAN (merge of main only; no client source change since the reviewed head)"
+  - review: Review B
+    round: 6
+    scope: M1
+    snapshot: "d97b71f8392e4d2c64a63d323871b574e5fc43ca:e62c6ec23c6690701ce3971c5a1314f8c49f18ec"
+    head: e62c6ec23c6690701ce3971c5a1314f8c49f18ec
+    verdict: "CLEAN (merge of main only; no client source change since the reviewed head)"
+  - review: ui-review
+    round: 6
+    scope: M1
+    snapshot: "d97b71f8392e4d2c64a63d323871b574e5fc43ca:e62c6ec23c6690701ce3971c5a1314f8c49f18ec"
+    head: e62c6ec23c6690701ce3971c5a1314f8c49f18ec
+    verdict: "CLEAN (merge of main only; no client source change since the reviewed head)"
+  - review: Review A
+    round: 7
+    scope: M1
+    snapshot: "7cad5008fdaa6dd3e0446d1b900a6448ef57c91a:7906a2fe7d85a9f6e018ac625aa656d11d7176db"
+    head: 7906a2fe7d85a9f6e018ac625aa656d11d7176db
+    verdict: CLEAN
+  - review: Review B
+    round: 7
+    scope: M1
+    snapshot: "7cad5008fdaa6dd3e0446d1b900a6448ef57c91a:7906a2fe7d85a9f6e018ac625aa656d11d7176db"
+    head: 7906a2fe7d85a9f6e018ac625aa656d11d7176db
+    verdict: CLEAN
+  - review: ui-review
+    round: 7
+    scope: M1
+    snapshot: "7cad5008fdaa6dd3e0446d1b900a6448ef57c91a:7906a2fe7d85a9f6e018ac625aa656d11d7176db"
+    head: 7906a2fe7d85a9f6e018ac625aa656d11d7176db
+    verdict: CLEAN
+  - review: Review A
+    round: 8
+    scope: M1
+    snapshot: "c84209292196ca0ef3d8dc8985b9c6c4b6d88db6:1c43087b8fb5be286ff1555e1567bcee36268771"
+    head: 1c43087b8fb5be286ff1555e1567bcee36268771
+    verdict: "CLEAN (merge of main and a 4-line probe fix)"
+  - review: Review B
+    round: 8
+    scope: M1
+    snapshot: "c84209292196ca0ef3d8dc8985b9c6c4b6d88db6:1c43087b8fb5be286ff1555e1567bcee36268771"
+    head: 1c43087b8fb5be286ff1555e1567bcee36268771
+    verdict: "CLEAN (merge of main and a 4-line probe fix)"
+  - review: ui-review
+    round: 8
+    scope: M1
+    snapshot: "c84209292196ca0ef3d8dc8985b9c6c4b6d88db6:1c43087b8fb5be286ff1555e1567bcee36268771"
+    head: 1c43087b8fb5be286ff1555e1567bcee36268771
+    verdict: "CLEAN (merge of main and a 4-line probe fix)"
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "e2e/composer-enter.spec.ts, 'Enter on an empty or blank draft sends nothing', is flaky in WebKit: it reads the transcript while that still says Opening the transcript. Not from #3030; CI's retry covers it."
+  - "A menu takes the keyboard only when it has faded in (250 ms, Paper's Menu): keys pressed before that move the focus elsewhere, and it then jumps to the first item. It did before #3030 too, in every menu; the e2e tests now wait for it (menuHasFocus)."
+  - "Round 3 minors left open: the row of workers also goes where the coordinator has no message box (stated in research.md R3)"
+  - "In a window lower than about 420 px and at least 600 wide, a waiting item leaves 5 to 68 px for the chat (667x375, 844x390, 1024x420), so the message box is cut or out of view until the item is answered. It did before #3030 too, with less room."
+  - "The top bar at 320 px in Polish: the logo and the quick switcher's button overlap. It did before #3030 too."
+  - "ChoiceChip's menu does not say which option is current to a screen reader on the web: React Native Web drops accessibilityState. It did before #3030 too; the + menu's choices use aria props."

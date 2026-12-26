@@ -5,13 +5,18 @@
 // Kept: sign-in, overview (with and without a daemon), drawer, transcript with tool cards, offline banner,
 // session and composer menus, changes of a worktree, the new-session, add-project and new-worktree
 // dialogs (both steps of new-session), project setup, the forget and end-session confirmations, a select field's
-// menu, Settings account and appearance, the quick switcher. M5 adds a screen here when an area adds one.
+// menu, Settings account and appearance, the quick switcher; the coordinator desk with its menu, a plan near its
+// limit, its rail and its Edit dialog (#3030). M5 adds a screen here when an area adds one.
 import type { Page } from "@playwright/test";
 
 export interface Screen {
   name: string;
   /** Extra query for the mock build; `null` = not signed in. */
   query: string | null;
+  /** On the coordinator desk, with two running coordinators, instead of All sessions; `query` is not used. */
+  desk?: true;
+  /** On the desk: what the mock holds before the sign-in. */
+  before?: (page: Page) => Promise<unknown>;
   /** Steps after sign-in; `narrow` tells a step the navigation drawer is modal. */
   steps: (page: Page, narrow: boolean) => Promise<void>;
 }
@@ -23,6 +28,8 @@ const tid = (page: Page, id: string) => page.getByTestId(id);
 const openNav = async (page: Page, narrow: boolean) => {
   if (narrow) await tid(page, "nav-toggle").click();
 };
+/** The first daemon's plan usage, with no reset time: it would change with the clock. */
+const plan = (page: Page, usedTenths: number) => mock(page, "setPlanUsage", "d1", { windows: [{ key: "five_hour", name: "5-hour", usedTenths }], headline: 0, warnPercent: 80, obtainedAt: 1 });
 const openFirstSession = async (page: Page, narrow: boolean) => {
   await openNav(page, narrow);
   await tid(page, "session-row").first().click();
@@ -44,7 +51,12 @@ export const screens: Screen[] = [
   { name: "session-transcript", query: "", steps: async (page, narrow) => { await mock(page, "seedToolRun", "d1-p1-l1-s1"); await openFirstSession(page, narrow); } },
   { name: "session-offline-banner", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await mock(page, "dropConnection"); await tid(page, "session-title").waitFor(); } },
   { name: "session-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); } },
-  { name: "composer-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "composer-menu").click(); } },
+  { name: "composer-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, narrow ? "composer-menu" : "mode-chip").click(); } },
+  { name: "desk", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page) => { await tid(page, "composer-box").waitFor(); } },
+  { name: "desk-menu", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-plan-d1").waitFor(); } },
+  { name: "desk-status-warning", query: "", desk: true, before: (page) => plan(page, 850), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-plan-d1").waitFor(); } },
+  { name: "desk-rail", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { if (!narrow) { await tid(page, "nav-toggle").click(); await tid(page, "desk-status-mark").focus(); await tid(page, "tooltip").waitFor(); } } },
+  { name: "desk-edit", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "coordinator-edit").click(); await tid(page, "new-coordinator-dialog").waitFor(); } },
   {
     name: "changes-worktree",
     query: "",
@@ -83,10 +95,16 @@ export const variants = [
   { scheme: "dark", width: 390, height: 800, label: "narrow-dark" },
 ] as const;
 
-/** Opens `screen`, from "All sessions", in a page that already has its viewport and colour scheme; signs in unless `query` is null. */
+/** Opens `screen`, from "All sessions" or on the desk, in a page that already has its viewport and colour scheme; signs in unless `query` is null. */
 export async function openScreen(page: Page, screen: Screen, narrow: boolean): Promise<void> {
   if (screen.query === null) {
     await page.goto("/");
+  } else if (screen.desk) {
+    await page.goto("/?mock-coordinators=alpha,beta");
+    await page.getByRole("button", { name: /GitHub/ }).waitFor();
+    await screen.before?.(page);
+    await page.getByRole("button", { name: /GitHub/ }).click();
+    await tid(page, "desk").waitFor();
   } else {
     await page.goto(`/sessions${screen.query}`);
     await page.getByRole("button", { name: /GitHub/ }).click();

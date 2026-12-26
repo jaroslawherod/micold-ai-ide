@@ -427,7 +427,7 @@ jobs:
       && needs.classify.outputs.fast_lane != 'true'
       && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20 # #2296: three browsers in one job ran past 20 minutes; #2618: one browser per job (the slowest, WebKit, is ~16 min of test time)
+    timeout-minutes: 30 # #2296: three browsers in one job ran past 20 minutes; #2618: one browser per job (the slowest, WebKit); #3030: its suite reached the 20 minute limit
     strategy:
       fail-fast: false
       matrix:

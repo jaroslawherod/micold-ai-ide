@@ -29,8 +29,14 @@ export interface IconActionProps {
   shortcut?: ShortcutId;
   /** False: out of the tab order (a tree row's button, reached with Shift+F10); still focusable by script. */
   tabbable?: boolean;
-  /** A 32 px target with a 20 px icon, for a control that sits inside a field (the composer's pill). */
+  /** A 32 px target with a 20 px icon, for a control that sits inside a field. */
   compact?: boolean;
+  /** No fill of its own: the button sits on a tinted surface (the message box). */
+  plain?: boolean;
+  /** "danger": the icon in the error colour, for a state that needs a look. */
+  tone?: "default" | "danger";
+  /** A press also shows the tooltip and keeps it (Tooltip `press`): the label is what the button is for. */
+  tipOnPress?: boolean;
   testID?: string;
 }
 
@@ -44,7 +50,7 @@ export const ICON_TARGET = 48;
 export const COMPACT_TARGET = 32;
 
 export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconActionProps>(function IconAction(
-  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, shortcut, tabbable = true, compact = false, testID },
+  { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, shortcut, tabbable = true, compact = false, plain = false, tone = "default", tipOnPress = false, testID },
   ref,
 ) {
   const theme = useTheme();
@@ -65,14 +71,15 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
       accessibilityLabel={label}
       aria-expanded={expanded}
       aria-selected={selected}
-      iconColor={disabled ? theme.colors.onSurfaceDisabled : selected ? theme.colors.primary : theme.colors.onSurfaceVariant}
+      iconColor={disabled ? theme.colors.onSurfaceDisabled : selected ? theme.colors.primary : tone === "danger" ? theme.colors.error : theme.colors.onSurfaceVariant}
+      {...(plain ? { containerColor: "transparent" } : {})}
       onPress={disabled ? undefined : onPress}
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
       style={[{ margin: 0, width: target, height: target }, ring.style]}
     />
   );
-  if (!disabled) return <Tooltip title={tip}>{button}</Tooltip>;
+  if (!disabled) return <Tooltip title={tip} press={tipOnPress}>{button}</Tooltip>;
   // A disabled pressable takes no hover: a plain one around it does, for the tooltip.
   return (
     <Tooltip title={tip}>

@@ -2,7 +2,7 @@
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openSettings, seedChildren, openDecision, seedBoard, pickFromComposerMenu, pickLocale, signIn, signInToDesk, startInLocale } from "./helpers";
+import { createCoordinator, openSettings, seedChildren, openDecision, seedBoard, pickLocale, signIn, signInToDesk, startInLocale } from "./helpers";
 
 /** The texts under `testId` that look like an untransformed English sentence. */
 function plainTextIn(page: Page, testId: string): Promise<string[]> {
@@ -212,7 +212,6 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   await signIn(page);
   // The mock's first session of a location is an agent session, the second a terminal (fixture.ts).
   await page.getByTestId("session-row").first().click();
-  await pickFromComposerMenu(page, "effort");
   await page.getByTestId("composer-input").focus();
   await expect(page.getByTestId("composer-hint")).toBeVisible();
   await expect(page.getByTestId("composer-hint")).not.toHaveText(/^Enter to send/);
@@ -294,6 +293,8 @@ test("the pseudo-locale transforms the coordinator list, its dialog and the desk
   await startInLocale(page, "pseudo");
   await signInToDesk(page);
   expect(await plainTextIn(page, "desk")).toEqual([]);
+  // The status at its foot too (#3030).
+  await expect(page.getByTestId("desk-status-daemons")).toBeVisible();
   expect(await plainTextIn(page, "drawer")).toEqual([]);
   await page.getByTestId("new-coordinator-action").click();
   await expect(page.getByTestId("new-coordinator-projects")).toBeVisible();

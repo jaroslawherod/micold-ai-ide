@@ -3,20 +3,24 @@
 // Send sends (platform/composerKeys). Nothing is sent while disconnected (FR-009); a refused prompt keeps
 // its text and says so.
 // Pictures are picked or dropped (#2061 T060), checked against the daemon's limits, and sent with it.
-// One bar (#2296 FR-005): a round "+" menu (attach, slash commands, mode, effort, expand), a pill field with
-// quiet icon buttons, and a split Send. The Model chip always shows in the row below the bar (#2344 FR-001);
-// the mode and effort chips open from the menu into that row;
-// the hint naming the keys shows only while the field is focused (2174 FR-028).
+// One bordered box as wide as its pane (#3030, replacing #2296's bar): the field, and under it one row of
+// controls. With room for it the row has them all (attach, commands, mode, effort, model, expand, send); a
+// narrower box keeps the model and Send and has the rest in "+". What the composer says about a message
+// (refusals, pictures, commands, the hint naming the keys while the field is focused, 2174 FR-028) is above
+// the box, in an area that scrolls, so that the row never moves under the pointer.
 // Up and Down step through the messages sent to the session (2376, useInputHistory).
-import React, { useEffect, useRef, useState } from "react";
-import { View, type TextInputKeyPressEvent } from "react-native";
-import { Chip, Text, TextInput, useTheme } from "react-native-paper";
+import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ScrollView, useWindowDimensions, View, type TextInputKeyPressEvent } from "react-native";
+import { Chip, TextInput, useTheme } from "react-native-paper";
 import type { ContentEntry, DaemonId, PermissionMode, ReportedModel, SessionId } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
-import { shape, spacing } from "../../../theme/tokens.generated";
-import { IconAction } from "../../../ui/IconAction";
+import type { AppTheme } from "../../../theme/buildTheme";
+import { COMPOSER_COMMAND_MIN, COMPOSER_NOTES_MAX_SHARE, COMPOSER_NOTES_MIN, COMPOSER_NOTICE_MIN, COMPOSER_ROW_MIN } from "../../../theme/layout";
+import { shape, spacing, typeScale } from "../../../theme/tokens.generated";
+import { ActionChip, AppBanner, AppText } from "../../../ui";
+import { ICON_TARGET, IconAction } from "../../../ui/IconAction";
 import { OverflowMenu } from "../../../ui/OverflowMenu";
 import { SplitSendButton } from "./SplitSendButton";
 import { fieldCaret } from "../../../platform/caretLines";
@@ -24,12 +28,14 @@ import { enterSends } from "../../../platform/composerKeys";
 import { useDraft } from "../../../platform/drafts";
 import { isMac } from "../../../platform/keyboard";
 import { errorKeyOf } from "../../../platform/api/errors";
+import { reveal, type Measurable } from "../../../platform/reveal";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
 import { admitPicture, promptImages, type Picture } from "./attachments";
 import { narrow, paletteQuery, terminalOnlyOf, type SlashCommand } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
-import { EffortChip, ModeChip, ModelChip } from "./SessionChoiceChips";
+import { ChoiceChip } from "./ChoiceChip";
+import { useEffortChoice, useModeChoice, useModelChoice, type SessionChoice } from "./SessionChoiceChips";
 import { useInputHistory } from "./useInputHistory";
 
 /** On the web the key event carries its modifiers. */
@@ -44,6 +50,14 @@ type Caret = { start: number; end: number };
 
 const NO_ENTRIES: readonly ContentEntry[] = [];
 const NO_PICTURES: Picture[] = [];
+/** Between the notes and the box. */
+const GAP = spacing.xs;
+/** So much more than the box that a browser rounds the box's own share to nothing. */
+const NOTES_SHRINK = 1_000_000;
+/** The box's row of controls with the padding and the border under it. */
+const ROW_HEIGHT = ICON_TARGET + spacing.xs + 1;
+/** Paper's line of the field, in whole px: WebKit cuts a scroll area at a whole px, so a part of one took the box's lower border. It deliberately stands in for Paper's `fontSize * 1.2`. */
+const LINE_HEIGHT = Math.round(typeScale.bodyLarge.size * 1.2);
 
 export interface ComposerProps {
   daemon: DaemonId;
@@ -70,11 +84,45 @@ export interface ComposerProps {
   pickFiles?: () => Promise<PickedFile[]>;
   /** Called when a prompt is sent, before the orchestrator answers. */
   onSend?: () => void;
+  /** The coordinator whose session this is (#3030 FR-006): the empty field's prompt names it. */
+  coordinator?: string | undefined;
+  /** The height the whole composer may take at most; unknown before the first layout. */
+  room?: number | undefined;
+  /** Told whether the notes hold more than their status line. */
+  onNotes?: (shown: boolean) => void;
 }
 
-export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend }: ComposerProps) {
+/** A line the composer says about the message, scrolled into view when it appears. */
+function Note({ testID, onAppear, children }: { testID?: string; onAppear(node: Measurable | null): void; children: string }) {
+  const node = useRef<React.ComponentRef<typeof View>>(null);
+  useEffect(() => onAppear(node.current as unknown as Measurable | null), [children, onAppear]);
+  return (
+    <View ref={node} accessible accessibilityRole="alert">
+      <AppText role="caption" {...(testID ? { testID } : {})}>
+        {children}
+      </AppText>
+    </View>
+  );
+}
+
+/** Tells `onAppear` when it appears, and again when `of` changes. */
+function Shown({ of, onAppear, children }: { of: unknown; onAppear(node: Measurable | null): void; children: ReactNode }) {
+  const node = useRef<React.ComponentRef<typeof View>>(null);
+  useEffect(() => onAppear(node.current as unknown as Measurable | null), [of, onAppear]);
+  return <View ref={node}>{children}</View>;
+}
+
+/** A session choice as a chip; `short` shows the value alone. */
+const Choice = ({ testID, choice: c, short = false }: { testID: string; choice: SessionChoice; short?: boolean }) => (
+  <ChoiceChip testID={testID} label={c.label} {...(short ? { text: c.text } : {})} value={c.value} options={c.options} onChange={c.onChange} repick={c.repick} disabled={c.disabled} />
+);
+
+/** A session choice as an entry of the "+" menu. */
+const entry = (id: string, icon: string, { label, value, options, onChange, repick, disabled }: SessionChoice) => ({ id, icon, label, disabled, choices: { value, options, onChange, repick } });
+
+export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, coordinator, room, onNotes }: ComposerProps) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme<AppTheme>();
   const { orchestrator } = useApi();
   // The message being written outlives a remount of the page (#2989).
   const [text, setText] = useDraft(`prompt:${sessionId}`, "");
@@ -85,8 +133,15 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const [failure, setFailure] = useDraft<MessageId | null>(`prompt-failure:${sessionId}`, null);
   const [editing, setEditing] = useState(false);
   const [focused, setFocused] = useState(false);
-  // Which of the "+" menu's mode and effort chips is open below the bar.
-  const [settings, setSettings] = useState<{ mode: boolean; effort: boolean }>({ mode: false, effort: false });
+  const mode = useModeChoice({ daemon, sessionId, mode: permissionMode, autoUnavailable: autoUnavailable ?? false, enabled });
+  const level = useEffortChoice({ daemon, sessionId, effort, enabled });
+  const modelChoice = useModelChoice({ daemon, sessionId, model, models, resolved: resolvedModel, provider, enabled });
+  // The box's own width decides its form; until it is laid out, the window's.
+  const { width: windowWidth } = useWindowDimensions();
+  const [box, setBox] = useState<{ width: number; height: number } | undefined>(undefined);
+  const wide = (box?.width ?? windowWidth) >= COMPOSER_ROW_MIN;
+  const [notesHeight, setNotesHeight] = useState(0);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [highlight, setHighlight] = useState(0);
   // Escape closes the list for the text it was pressed on; typing opens it again.
   const [closedFor, setClosedFor] = useState<string | null>(null);
@@ -105,6 +160,12 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     setPlaced(next);
   };
   const history = useInputHistory(entries);
+  // What the notes said last: brought into view, also when their area changes height a moment later.
+  const latest = useRef<Measurable | null>(null);
+  const bringUp = useCallback((node: Measurable | null) => {
+    latest.current = node;
+    reveal(node);
+  }, []);
   const dropZone = useRef<React.ComponentRef<typeof View>>(null);
 
   // The draft store's updater runs at once, so two picks or drops before a render each see the other's files.
@@ -239,31 +300,111 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const slash = () => {
     if (!idle && text === "") edit("/");
   };
+  const refusals = [mode.refusal, level.refusal, modelChoice.refusal].filter((x) => x !== null);
+  const notice = failure !== null || refusal !== null || terminalRefused !== null || !!autoUnavailable || refusals.length > 0 || pictures.length > 0;
+  const shown = notice || query !== null;
+  useEffect(() => onNotes?.(shown), [shown, onNotes]);
+  useEffect(() => () => onNotes?.(false), [onNotes]);
+  // The command list takes the box's room: the field stays in view while one types there. A browser brings it into
+  // view on focus alone, before the list is there, and WebKit not always.
+  const typesCommand = focused && query !== null;
+  useEffect(() => {
+    if (typesCommand) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [typesCommand]);
+  // The status line keeps its height where Enter sends, so a blur (a click on Send) moves nothing.
+  const status = sendsOnEnter || !connected;
+  // The notes keep their least height as long as the box has its own (a reported height is rounded: 1 px less),
+  // and take at most a share of the room. With less room than that, one whole notice or command stays in view, and
+  // the box scrolls behind its row of controls.
+  const statusHeight = status ? theme.fonts.bodySmall.lineHeight + GAP : 0;
+  const one = shown ? Math.min(notesHeight - statusHeight, notice ? COMPOSER_NOTICE_MIN : COMPOSER_COMMAND_MIN) : 0;
+  const left = room === undefined || !box ? Infinity : Math.max(room - box.height - GAP - 1, Math.min(one, room - GAP - ROW_HEIGHT));
+  const least = Math.max(0, Math.min(notesHeight, COMPOSER_NOTES_MIN, left));
+  const most = room === undefined ? undefined : Math.max(least, room * COMPOSER_NOTES_MAX_SHARE);
+  const expand = () => setEditing(true);
+  const muted = theme.colors.onSurfaceVariant;
   return (
-    <View testID="composer" ref={dropZone} style={{ gap: spacing.xs }}>
-      <View testID="composer-bar" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-        <OverflowMenu
-          testID="composer-menu"
-          icon="plus"
-          label={t("composer.menu")}
-          items={[
-            { id: "composer-menu-attach", label: t("attach.action"), icon: "paperclip", disabled: idle, onPress: choosePicture },
-            { id: "composer-menu-commands", label: t("composer.commands"), icon: "slash-forward", disabled: idle, onPress: slash },
-            { id: "composer-menu-mode", label: t("composer.menuMode"), icon: "shield-check-outline", onPress: () => setSettings((v) => ({ ...v, mode: !v.mode })) },
-            { id: "composer-menu-effort", label: t("composer.menuEffort"), icon: "speedometer", onPress: () => setSettings((v) => ({ ...v, effort: !v.effort })) },
-            { id: "composer-menu-expand", label: t("editor.open"), icon: "arrow-expand", disabled: idle, onPress: () => setEditing(true) },
-          ]}
-        />
-        <View testID="composer-pill" style={{ flex: 1, flexDirection: "row", alignItems: "center", minHeight: 48, borderRadius: shape.full, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outline, backgroundColor: theme.colors.surfaceVariant, paddingStart: spacing.md, paddingEnd: spacing.xs, gap: spacing.xs }}>
+    <View testID="composer" ref={dropZone} style={{ flexShrink: 1, minHeight: 0, gap: GAP }}>
+      {shown || status ? (
+        // It gives way before the box does, down to its least height.
+        <ScrollView
+          testID="composer-notes"
+          onContentSizeChange={(_, height) => setNotesHeight(height)}
+          onLayout={() => reveal(latest.current)}
+          style={{ flexGrow: 0, flexShrink: NOTES_SHRINK, minHeight: least, maxHeight: most }}
+          contentContainerStyle={{ gap: spacing.xs }}
+        >
+          {failure ? (
+            <Shown of={failure} onAppear={bringUp}>
+              <AppBanner testID="composer-failed" tone="error" text={`${t("composer.failed")} ${t(failure)}`} />
+            </Shown>
+          ) : null}
+          {refusal ? (
+            <Note testID="composer-attach-refused" onAppear={bringUp}>
+              {t(refusal.id, { name: refusal.name })}
+            </Note>
+          ) : null}
+          {terminalRefused ? <Note onAppear={bringUp}>{t("commands.refused", { name: terminalRefused.name, why: t(terminalRefused.why) })}</Note> : null}
+          {autoUnavailable ? (
+            <Note testID="mode-auto-unavailable" onAppear={bringUp}>
+              {t("mode.autoUnavailable")}
+            </Note>
+          ) : null}
+          {refusals.map((r) => (
+            <Note key={r.title} onAppear={bringUp}>
+              {`${t(r.title)} ${t(r.failure)}`}
+            </Note>
+          ))}
+          {pictures.length > 0 ? (
+            <Shown of={pictures.length} onAppear={bringUp}>
+              <View testID="composer-pictures" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+                {pictures.map((p, i) => (
+                  <Chip
+                    key={`${i}-${p.name}`}
+                    testID="composer-picture"
+                    compact
+                    onClose={() => drop(i)}
+                    closeIconAccessibilityLabel={t("attach.remove", { name: p.name })}
+                  >
+                    {p.name}
+                  </Chip>
+                ))}
+              </View>
+            </Shown>
+          ) : null}
+          {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} onHighlight={bringUp} /> : null}
+          {status ? (
+            <View testID="composer-status" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm, minHeight: theme.fonts.bodySmall.lineHeight }}>
+              {connected ? null : <AppText role="caption">{t("composer.disconnected")}</AppText>}
+              <View style={{ flexGrow: 1 }} />
+              {sendsOnEnter && focused ? (
+                <AppText testID="composer-hint" role="caption" tone="muted">
+                  {t("composer.hint", { key: isMac() ? "Option" : "Alt" })}
+                </AppText>
+              ) : null}
+            </View>
+          ) : null}
+        </ScrollView>
+      ) : null}
+      {/* Only a window too low for the box itself, or for it and one notice, scrolls it: to its row of controls, but not away from the field
+          while one types there. */}
+      <ScrollView ref={scroll} testID="composer-scroll" onLayout={() => (focused ? undefined : scroll.current?.scrollToEnd({ animated: false }))} style={{ flexGrow: 0, flexShrink: 1 }}>
+        <View
+          testID="composer-box"
+          onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
+          style={{ borderWidth: 1, borderRadius: shape.large, borderColor: focused ? theme.colors.primary : theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow, padding: spacing.xs }}
+        >
           <TextInput
             testID="composer-input"
             mode="flat"
             multiline
             dense
             underlineStyle={{ height: 0 }}
-            style={{ flex: 1, backgroundColor: "transparent", alignSelf: "center" }}
+            style={{ backgroundColor: "transparent" }}
+            contentStyle={{ paddingHorizontal: spacing.xs, lineHeight: LINE_HEIGHT }}
             accessibilityLabel={t("composer.label")}
-            placeholder={t("composer.placeholder")}
+            placeholder={coordinator === undefined ? t("composer.placeholder") : t("composer.placeholderCoordinator", { name: coordinator })}
+            placeholderTextColor={muted}
             value={text}
             onChangeText={edit}
             onKeyPress={onKeyPress}
@@ -277,60 +418,42 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
             }}
             {...(placed ? { selection: placed } : {})}
           />
-          <IconAction compact testID="composer-attach" icon="paperclip" label={t("attach.action")} onPress={choosePicture} disabled={idle} />
-          <IconAction compact testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
-          <IconAction compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle} />
+          <View testID="composer-actions" style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.xs, paddingHorizontal: spacing.xs }}>
+            <View style={{ flex: 1, minWidth: 0, minHeight: ICON_TARGET, flexDirection: "row", flexWrap: wide ? "wrap" : "nowrap", alignItems: "center", alignContent: "center", gap: spacing.xs }}>
+              {wide ? (
+                <>
+                  <ActionChip testID="composer-attach" label={t("attach.action")} text={t("composer.attachShort")} onPress={choosePicture} disabled={idle} />
+                  <ActionChip testID="composer-commands" label={t("composer.commands")} text={t("composer.commandsShort")} onPress={slash} disabled={idle || text !== ""} />
+                  <Choice testID="mode-chip" choice={mode} />
+                  <Choice testID="effort-chip" choice={level} />
+                </>
+              ) : (
+                <OverflowMenu
+                  testID="composer-menu"
+                  icon="plus"
+                  plain
+                  label={t("composer.menu")}
+                  items={[
+                    { id: "composer-menu-attach", label: t("attach.action"), icon: "paperclip", disabled: idle, onPress: choosePicture },
+                    { id: "composer-menu-commands", label: t("composer.commands"), icon: "slash-forward", disabled: idle || text !== "", onPress: slash },
+                    entry("composer-menu-mode", "shield-check-outline", mode),
+                    entry("composer-menu-effort", "speedometer", level),
+                    { id: "composer-menu-expand", label: t("editor.open"), icon: "arrow-expand", disabled: idle, onPress: expand },
+                  ]}
+                />
+              )}
+              <Choice testID="model-chip" choice={modelChoice} short={!wide} />
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", minHeight: ICON_TARGET, gap: spacing.xs }}>
+              {wide ? <IconAction plain testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={expand} disabled={idle} /> : null}
+              <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
+            </View>
+          </View>
         </View>
-        <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
-      </View>
-      {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} /> : null}
-      {pictures.length > 0 ? (
-        <View testID="composer-pictures" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-          {pictures.map((p, i) => (
-            <Chip
-              key={`${i}-${p.name}`}
-              testID="composer-picture"
-              compact
-              onClose={() => drop(i)}
-              closeIconAccessibilityLabel={t("attach.remove", { name: p.name })}
-            >
-              {p.name}
-            </Chip>
-          ))}
-        </View>
-      ) : null}
-      {refusal ? (
-        <View accessible accessibilityRole="alert">
-          <Text testID="composer-attach-refused" variant="bodySmall">
-            {t(refusal.id, { name: refusal.name })}
-          </Text>
-        </View>
-      ) : null}
-      {/* Always mounted, so a blur (a click on Send) does not shift the bar under the pointer. */}
-      <View testID="composer-actions" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm, minHeight: 32 }}>
-          <ModelChip daemon={daemon} sessionId={sessionId} model={model} models={models} resolved={resolvedModel} provider={provider} enabled={enabled} />
-          {settings.mode ? <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} /> : null}
-          {settings.effort ? <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} /> : null}
-          <View style={{ flex: 1 }} />
-          {sendsOnEnter && focused ? (
-            <Text testID="composer-hint" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-              {t("composer.hint", { key: isMac() ? "Option" : "Alt" })}
-            </Text>
-          ) : null}
-          {connected ? null : <Text variant="bodySmall">{t("composer.disconnected")}</Text>}
-        </View>
-      {autoUnavailable ? (
-        <View accessible accessibilityRole="alert">
-          <Text testID="mode-auto-unavailable" variant="bodySmall">
-            {t("mode.autoUnavailable")}
-          </Text>
-        </View>
-      ) : null}
-      {terminalRefused ? (
-        <View accessible accessibilityRole="alert">
-          <Text variant="bodySmall">{t("commands.refused", { name: terminalRefused.name, why: t(terminalRefused.why) })}</Text>
-        </View>
-      ) : null}
+      </ScrollView>
+      {mode.dialog}
+      {level.dialog}
+      {modelChoice.dialog}
       {editing ? (
         <LargeEditor
           initial={text}
@@ -341,12 +464,6 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
             setEditing(false);
           }}
         />
-      ) : null}
-      {failure ? (
-        <View accessible accessibilityRole="alert">
-          <Text variant="bodySmall">{t("composer.failed")}</Text>
-          <Text variant="bodySmall">{t(failure)}</Text>
-        </View>
       ) : null}
     </View>
   );

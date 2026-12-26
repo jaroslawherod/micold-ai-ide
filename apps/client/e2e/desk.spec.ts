@@ -400,10 +400,10 @@ for (const [width, height] of [[375, 667], [390, 844], [600, 844]] as const)
     expect((await page.getByTestId("content-pane").boundingBox())!.width).toBeGreaterThanOrEqual(360);
     const area = page.getByTestId("desk-item-area");
     expect((await area.boundingBox())!.height).toBeLessThanOrEqual(height * 0.35 + 1);
-    await expect(prompt(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("composer-box")).toBeInViewport({ ratio: 1 });
     await area.evaluate((n) => void (n.scrollTop = n.scrollHeight));
     await expect(page.getByRole("button", { name: "Answer option 11" })).toBeInViewport({ ratio: 1 });
-    await expect(prompt(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("composer-box")).toBeInViewport({ ratio: 1 });
     expect(await fits(page)).toBe(true);
     await page.getByRole("button", { name: "Answer option 11" }).click();
     await expect(area).toHaveCount(0);

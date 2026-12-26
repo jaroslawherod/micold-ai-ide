@@ -18,7 +18,7 @@ export interface AppMenuItem {
   disabled?: boolean;
   /** One option of a choice: sets the selected state; the chosen one has the selection fill. */
   selected?: boolean;
-  /** A check mark at the end, for a field that lists its values. */
+  /** A check mark at the end, for a field or a menu item that lists its values. */
   checked?: boolean;
   testID?: string;
   onPress(): void;

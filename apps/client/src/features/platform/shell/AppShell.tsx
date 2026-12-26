@@ -41,6 +41,10 @@ export interface ShellDrawer {
   body: ReactNode;
   /** Stays put at the drawer's end, under the scrolling body. */
   footer?: ReactNode;
+  /** The rail's counterpart of `footer`, above its expand control. */
+  railFoot?: ReactNode;
+  /** Below 600 px: something the closed drawer counts waits for the user; its button carries a mark. */
+  waits?: boolean;
   /** The most the standard drawer may take of this page; the remembered width is not changed. */
   maxWidth?: number;
   /** Below 600 px: whether the modal drawer is open, and its controls (a history entry, FR-005). */
@@ -111,7 +115,7 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
     closedOver = undefined;
   }, [modalOpen, view]);
   const navigation = modal
-    ? { label: t("shell.nav.open"), onPress: drawer.onModalOpen, expanded: drawer.modalOpen, ref: navIcon }
+    ? { label: t(drawer.waits ? "shell.nav.openWaits" : "shell.nav.open"), mark: drawer.waits ?? false, onPress: drawer.onModalOpen, expanded: drawer.modalOpen, ref: navIcon }
     : { label: t(collapsed ? "shell.nav.show" : "shell.nav.hide"), onPress: () => setCollapsed(!collapsed), expanded: !collapsed, ref: navIcon };
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface }}>
@@ -129,7 +133,7 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
       </TopAppBar>
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         {drawer && wide && collapsed ? (
-          <NavigationRail label={t("shell.drawer")} expandLabel={t("shell.nav.show")} fab={drawer.railFab} destinations={drawer.destinations} onExpand={() => setCollapsed(false)} />
+          <NavigationRail label={t("shell.drawer")} expandLabel={t("shell.nav.show")} fab={drawer.railFab} destinations={drawer.destinations} foot={drawer.railFoot} onExpand={() => setCollapsed(false)} />
         ) : null}
         {drawer && wide && !collapsed ? (
           <NavigationDrawer

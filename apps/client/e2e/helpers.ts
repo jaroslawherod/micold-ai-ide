@@ -1,7 +1,7 @@
 // Shared steps of the Playwright specs (#1735, M4): sign in through the mock and drive its feed.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /** Signs in with the mock's first provider and stays on the coordinator desk (#2989). */
 export async function signInToDesk(page: Page, address = "/"): Promise<void> {
@@ -27,6 +27,11 @@ export async function signIn(page: Page): Promise<void> {
 /** Pushes one change through the mock feed (`globalThis.__micoldMock`, mock builds only). */
 export async function pushChange(page: Page, change: Record<string, unknown>): Promise<void> {
   await page.evaluate((c) => (globalThis as unknown as { __micoldMock: { pushChange(c: unknown): void } }).__micoldMock.pushChange(c), change);
+}
+
+/** Waits until the open menu that holds `item` has the keyboard: it takes the focus once it has faded in, so a focus set before that is lost. */
+export async function menuHasFocus(item: Locator): Promise<void> {
+  await expect.poll(() => item.evaluate((n) => n.parentElement!.contains(document.activeElement))).toBe(true);
 }
 
 /** Makes every load of this page start in `locale`, as a choice saved in Settings would (2174 FR-014). */
@@ -76,10 +81,11 @@ export async function startNewSession(page: Page): Promise<void> {
   await dialog.getByTestId("new-session-start").click();
 }
 
-/** Picks an item of the composer's "+" menu (#2296): `mode` and `effort` show their chip below the bar. */
-export async function pickFromComposerMenu(page: Page, item: "attach" | "commands" | "mode" | "effort" | "expand"): Promise<void> {
+/** Picks an item of the "+" menu of a narrow message box (#3030); `mode` and `effort` then show their choices, of which `choice` is one. */
+export async function pickFromComposerMenu(page: Page, item: "attach" | "commands" | "mode" | "effort" | "expand", choice?: string): Promise<void> {
   await page.getByTestId("composer-menu").click();
   await page.getByTestId(`composer-menu-${item}`).click();
+  if (choice !== undefined) await page.getByTestId(`composer-menu-${item}-${choice}`).click();
 }
 
 type ProvisionMock = {

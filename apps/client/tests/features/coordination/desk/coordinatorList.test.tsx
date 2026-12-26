@@ -9,13 +9,15 @@ import { routerCalls } from "../../../support/mockRouter";
 import { openDesk, press, PROJECT, setRuntime, withCoordinators } from "./support";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
-jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
+const mockWindow = { width: 1440, height: 900, scale: 1, fontScale: 1 };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => mockWindow }));
 
 beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   localeStore.getState().setLocale("en");
   preferences.setState({ drawerCollapsed: false });
+  mockWindow.width = 1440;
 });
 
 const child = (coordinator: string, unit: string, state: ChildRow["state"]): ChildRow => ({ unit, coordinator, project: PROJECT, workspace: ["api"], state, last_activity: 1, prs: [], ready_to_close: false });
@@ -124,5 +126,39 @@ describe("All sessions", () => {
     jest.spyOn(mock.api.orchestrator, "getSnapshot").mockResolvedValue({ ...snapshot, sessions: [] });
     await openDesk(mock, {});
     expect(screen.getByTestId("all-sessions-entry")).toHaveTextContent(/0 sessions$/);
+  });
+});
+
+// #3030 US3: what waits elsewhere, on the rail and on the phone's menu button.
+describe("what waits", () => {
+  it("counts the waiting sessions on the rail's All sessions", async () => {
+    preferences.setState({ drawerCollapsed: true });
+    const mock = createMockApi();
+    await openDesk(mock, {});
+    const waiting = triage(await mock.api.orchestrator.getSnapshot(), { kind: "connected" }, undefined).counts["needs-you"];
+    expect(screen.getByTestId("rail-badge-all-sessions")).toHaveTextContent(String(waiting));
+    expect(screen.getByTestId("rail-destination-all-sessions").props.accessibilityLabel).toBe(`All sessions, ${waiting} wait for you`);
+  });
+
+  it("marks the phone's menu button for another coordinator's item or a waiting session, not for the selected one's", async () => {
+    mockWindow.width = 390;
+    const { mock, ids } = await withCoordinators("alpha", "beta");
+    const snapshot = await mock.api.orchestrator.getSnapshot();
+    jest.spyOn(mock.api.orchestrator, "getSnapshot").mockResolvedValue({ ...snapshot, sessions: [] });
+    await openDesk(mock, { id: ids.alpha! });
+    const marked = () => screen.queryByTestId("nav-toggle-mark", { includeHiddenElements: true }) !== null;
+    const name = () => screen.getByTestId("nav-toggle").props.accessibilityLabel;
+    const push = (value: QuestionRow) => act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "question", value } }));
+    expect(marked()).toBe(false);
+    expect(name()).toBe("Open navigation");
+    await push({ ...question(ids.alpha!), request_id: "own" });
+    expect(marked()).toBe(false);
+    await push(question(ids.beta!));
+    expect(marked()).toBe(true);
+    expect(name()).toBe("Open navigation, something waits for you");
+    await push({ ...question(ids.beta!), status: "answered", answered_by: { kind: "coordinator" }, answer: "main" });
+    expect(marked()).toBe(false);
+    await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...snapshot.sessions[0]!, state: "waiting" } } }));
+    expect(marked()).toBe(true);
   });
 });

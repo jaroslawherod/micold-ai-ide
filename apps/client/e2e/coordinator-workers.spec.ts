@@ -3,7 +3,7 @@
 // keyboard with the focus given back, on a phone, for a viewer, and a worker's daemon in Settings.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardTask, BOARD_PROJECT, createCoordinator, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk } from "./helpers";
+import { boardTask, BOARD_PROJECT, createCoordinator, menuHasFocus, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk } from "./helpers";
 
 const work = (path: string, files_total = 1) => ({
   read: "read",
@@ -123,7 +123,9 @@ test("a removal lists the work it takes, and asks before it takes it", async ({ 
   await pushChange(page, kept("u1", work("src/a.rs")));
   await page.getByTestId("desk-menu").focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("menuitem", { name: "Remove" }).focus();
+  const remove = page.getByRole("menuitem", { name: "Remove" });
+  await menuHasFocus(remove);
+  await remove.focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByTestId("coordinator-remove-dialog");
   await page.getByTestId("coordinator-remove-dialog-confirm").click();

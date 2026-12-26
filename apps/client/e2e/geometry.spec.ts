@@ -32,7 +32,7 @@ test.describe("regions at 1280", () => {
   });
 });
 
-// #2381 M5.3 (US4 scenario 3): the conversation and the composer share one centred column at a readable width.
+// #2381 M5.3 (US4 scenario 3): the conversation is centred at a readable width; the message box spans the pane (#3030 FR-017).
 for (const width of [1280, 1920]) {
   test(`the conversation is a centred column at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -44,11 +44,11 @@ for (const width of [1280, 1920]) {
     });
     const composer = (await page.getByTestId("composer-scroll").boundingBox())!;
     expect(column.width).toBe(720);
-    expect(composer.width).toBe(720);
+    expect(composer.width).toBe(pane.width);
+    expect(composer.x).toBe(pane.x);
     const centre = pane.x + pane.width / 2;
     // A classic scrollbar takes its width from the scroll view only.
     expect(Math.abs(column.x + column.width / 2 - centre)).toBeLessThanOrEqual(10);
-    expect(Math.abs(composer.x + composer.width / 2 - centre)).toBeLessThanOrEqual(1);
   });
 }
 

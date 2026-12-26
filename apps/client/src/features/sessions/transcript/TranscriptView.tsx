@@ -4,12 +4,12 @@
 // subagent run's entries show under its call, folded until opened; the permission prompts of its
 // calls show under the fold's header (#2061 T268, spawnTree.ts). The "Show raw events" toggle opens
 // it again with thinking and the CLI's raw lines (#2061 T266). The transcript scrolls in its own view
-// and the composer sits below it, so it stays at the bottom of the session pane (2174 FR-027); the
-// view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
+// and the composer sits below it, as wide as the pane (#3030 FR-017), so it stays at the bottom of the session
+// pane (2174 FR-027); the view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { ActivityIndicator, useTheme } from "react-native-paper";
-import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId, type SessionState } from "@micold/protocol";
+import { assertNever, type AgentRow, type ConnectionState, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId, type SessionState } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
@@ -18,6 +18,7 @@ import { AppIcon } from "../../../ui/AppIcon";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import type { AppTheme } from "../../../theme/buildTheme";
+import { TRANSCRIPT_LOW_HEIGHT } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AvatarMark } from "./AvatarMark";
 import { ToolCard } from "./ToolCard";
@@ -252,7 +253,7 @@ function Empty() {
 const ICON_SIZE = 16;
 const EMPTY_ICON_SIZE = 24;
 
-/** The conversation's readable width, in px (R-TCARD-1): it and the composer are one centred column. */
+/** The conversation's readable width, in px (R-TCARD-1), centred; the composer below it spans the pane (#3030). */
 export const COLUMN_WIDTH = 720;
 const COLUMN = { width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const;
 
@@ -277,6 +278,8 @@ export interface TranscriptViewProps {
   title?: string;
   /** Little height is left for it: its least height is smaller, so that the composer stays in view. */
   tight?: boolean;
+  /** The coordinator whose session this is (#3030 FR-006): the composer names it. */
+  coordinator?: string;
 }
 
 const NO_AGENTS: readonly AgentRow[] = [];
@@ -290,11 +293,25 @@ export const ENTRY_PAGE = 200;
 const TRANSCRIPT_MIN_HEIGHT = 96;
 const TRANSCRIPT_MIN_HEIGHT_TIGHT = 40;
 
-export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false }: TranscriptViewProps) {
+/** The height the jump button needs in the transcript: lower, it would cover what is above it. */
+const JUMP_ROOM = 70;
+
+/** Whether the app's own banner says that the connection is lost (ConnectionBanner.tsx): not in a rollout's redial. */
+const bannerSays = (c: ConnectionState): boolean => c.kind !== "connected" && !(c.kind === "reconnecting" && c.rollout);
+
+export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false, coordinator }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
-  const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
+  const [link, setLink] = useState<ConnectionState>(() => orchestrator.connection.get());
+  const connected = link.kind === "connected";
+  // The heights the parts share (#3030 FR-005), from the view's own, which its parent gives it: nothing here
+  // changes it, so what they decide cannot flip back and forth. Undefined until laid out.
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  const [area, setArea] = useState<number | undefined>(undefined);
+  const [notes, setNotes] = useState(false);
+  const low = height !== undefined && height < TRANSCRIPT_LOW_HEIGHT;
+  const gap = low ? spacing.xs : spacing.md;
   const [showRaw, setShowRaw] = useState(false);
   // How many pages of older entries are open, and the seq of the first main-flow entry drawn: the
   // window is anchored to it, so entries streaming in below do not shift its top (#2249).
@@ -327,7 +344,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
     anchor.current = null;
     open();
     const offConnection = orchestrator.connection.subscribe((c) => {
-      setConnected(c.kind === "connected");
+      setLink(c);
       // Back from a drop: open again, also after a refusal that a new connection may clear.
       if (c.kind !== "connected" || (current.connection !== "disconnected" && current.connection !== "refused")) return;
       apply(reopenTranscript(current));
@@ -343,9 +360,10 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   useEffect(() => setPages(1), [daemon, project, sessionId]);
 
   // What stops the conversation shows above it (R-STATE-3): the lost connection, or why it was refused.
+  // In a low view the app's own banner says the lost connection for both.
   const trouble =
     state.connection === "disconnected"
-      ? t("transcript.disconnected")
+      ? low && bannerSays(link) ? null : t("transcript.disconnected")
       : state.connection === "refused"
         ? [t("transcript.refused"), state.refused ? t(streamRefusalMessage(state.refused.code, state.refused.reason)) : null].filter((x) => x !== null).join(" ")
         : null;
@@ -409,17 +427,17 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   markDrawn(shownMain);
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !drawn.has(h.prompt.tool_use_id));
   return (
-    <View testID="transcript-view" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
-      <TranscriptHeader
+    <View testID="transcript-view" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap }}>
+      {low ? null : <TranscriptHeader
         {...(title ? { title } : {})}
         status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length, working: sessionState === "working" })}
         usage={usageOf(state.entries)}
         activity={activityOf(state.entries)}
         showRaw={showRaw}
         onShowRaw={setShowRaw}
-      />
+      />}
       {trouble ? <AppBanner tone="error" text={trouble} testID="transcript-banner" /> : null}
-      <View style={{ flex: 1, minHeight: tight ? TRANSCRIPT_MIN_HEIGHT_TIGHT : TRANSCRIPT_MIN_HEIGHT }}>
+      <View testID="transcript-area" onLayout={(e) => setArea(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: low || notes || trouble ? 0 : tight ? TRANSCRIPT_MIN_HEIGHT_TIGHT : TRANSCRIPT_MIN_HEIGHT }}>
       <ScrollView
         ref={bottom.ref}
         onScroll={bottom.onScroll}
@@ -447,7 +465,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
           </View>
         ) : null}
       </ScrollView>
-      {bottom.away ? (
+      {bottom.away && (area === undefined || area >= JUMP_ROOM) ? (
         // It floats over the text, so it has the shadow of a thing that floats (R-ELEV-2).
         <View style={{ position: "absolute", bottom: spacing.md, alignSelf: "center" }}>
           <AppCard tone="raised" padding="none">
@@ -456,12 +474,10 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         </View>
       ) : null}
       </View>
-      {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
-          shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
+      {/* What the composer says above its box can be taller than the pane: it then scrolls, and the
+          transcript gives up its least height for it (#3030 FR-005). */}
       <WhenMayChange>
-        <ScrollView testID="composer-scroll" style={{ ...COLUMN, flexGrow: 0, flexShrink: 1 }}>
-          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} />
-        </ScrollView>
+        <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} coordinator={coordinator} onNotes={setNotes} room={height === undefined ? undefined : height - gap} />
       </WhenMayChange>
     </View>
   );

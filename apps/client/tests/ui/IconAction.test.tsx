@@ -3,7 +3,11 @@
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
+import { isEmpty } from "../../src/platform/dialogStack";
+import { buildTheme } from "../../src/theme/buildTheme";
 import { IconAction } from "../../src/ui/IconAction";
+import { tipPlace } from "../../src/ui/Tooltip";
+import { pressEscape } from "../support/escape";
 import { renderWithApi } from "../support/renderWithApi";
 
 async function show(props: Partial<React.ComponentProps<typeof IconAction>> = {}) {
@@ -64,5 +68,71 @@ describe("IconAction", () => {
     expect(screen.getByRole("button", { name: "Go to" })).toBeTruthy();
     await act(async () => fireEvent(screen.getByTestId("action"), "hoverIn"));
     expect(screen.getByTestId("tooltip")).toHaveTextContent(/^Go to \((Ctrl|Cmd)\+K\)$/);
+  });
+
+  it("shows in the error colour with the danger tone (#3030)", async () => {
+    await show({ tone: "danger" });
+    const error = buildTheme("light").colors.error;
+    const colours: unknown[] = [];
+    type Node = { props?: { style?: unknown; color?: unknown }; children?: (Node | string)[] };
+    const walk = (n: Node | string) => {
+      if (typeof n === "string") return;
+      colours.push(n.props?.color, (StyleSheet.flatten(n.props?.style as never) as { color?: string } | undefined)?.color);
+      n.children?.forEach(walk);
+    };
+    walk(screen.getByTestId("action") as unknown as Node);
+    expect(colours).toContain(error);
+  });
+
+  describe("with its tip on press (#3030)", () => {
+    const press = () => act(async () => fireEvent.press(screen.getByTestId("action")));
+    const leave = () => act(async () => fireEvent(screen.getByTestId("action"), "hoverOut"));
+
+    it("keeps the tip after the pointer left, until a second press", async () => {
+      await show({ tipOnPress: true });
+      await act(async () => fireEvent(screen.getByTestId("action"), "hoverIn"));
+      await press();
+      await leave();
+      expect(screen.getByTestId("tooltip")).toHaveTextContent("Settings");
+      expect(isEmpty()).toBe(false);
+      await press();
+      await leave();
+      expect(screen.queryByTestId("tooltip")).toBeNull();
+      expect(isEmpty()).toBe(true);
+    });
+
+    it("lets it go with the focus, so that the shortcuts are not held back", async () => {
+      await show({ tipOnPress: true });
+      await act(async () => fireEvent(screen.getByTestId("action"), "focus"));
+      await press();
+      await leave();
+      expect(isEmpty()).toBe(false);
+      await act(async () => fireEvent(screen.getByTestId("action"), "blur"));
+      expect(screen.queryByTestId("tooltip")).toBeNull();
+      expect(isEmpty()).toBe(true);
+    });
+
+    it("lets it go on Escape", async () => {
+      await show({ tipOnPress: true });
+      await press();
+      expect(await pressEscape()).toBe(true);
+      expect(screen.queryByTestId("tooltip")).toBeNull();
+    });
+
+    it("does not take a press without it", async () => {
+      await show();
+      await press();
+      expect(screen.queryByTestId("tooltip")).toBeNull();
+    });
+  });
+
+  it("places a tip under its button, or, by its own height, above it when there is no room below (#3030)", () => {
+    const win = { width: 400, height: 800 };
+    const tip = { width: 100, height: 60 };
+    expect(tipPlace({ x: 150, y: 100, width: 48, height: 48 }, tip, win)).toEqual({ top: 153, start: 124 });
+    expect(tipPlace({ x: 0, y: 740, width: 48, height: 48 }, tip, win)).toEqual({ top: 675, start: 10 });
+    expect(tipPlace({ x: 380, y: 100, width: 20, height: 48 }, tip, win).start).toBe(290);
+    // Too high for both: its first lines are in the window.
+    expect(tipPlace({ x: 0, y: 700, width: 48, height: 48 }, { width: 100, height: 760 }, win).top).toBe(10);
   });
 });

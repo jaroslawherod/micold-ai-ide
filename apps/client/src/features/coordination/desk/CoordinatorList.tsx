@@ -1,9 +1,9 @@
 // The desk's drawer (#2989 FR-004, FR-005, FR-012): "New coordinator", the coordinators with their state,
-// unfinished workers and what needs the user, and "All sessions" at its end. The rail has the same as
-// destinations, the phone's modal drawer as it is here.
+// unfinished workers and what needs the user, and at its end "All sessions" and the status (#3030). The rail
+// has the same as destinations and a mark, the phone's modal drawer as it is here.
 import React from "react";
 import { View } from "react-native";
-import { Badge } from "react-native-paper";
+import { Badge, useTheme } from "react-native-paper";
 import type { CoordinatorView } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
@@ -16,6 +16,7 @@ import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
 import { needsYouCounts } from "../child";
 import { coordinatorMark } from "../coordinatorCauseKey";
 import { unfinishedWorkers } from "./derive";
+import { DeskStatus, DeskStatusMark, useDeskStatus } from "./DeskStatus";
 
 export interface CoordinatorDrawerInput extends Pick<ShellDrawer, "modalOpen" | "onModalOpen" | "onModalClose" | "maxWidth"> {
   selected: string | undefined;
@@ -27,7 +28,11 @@ export interface CoordinatorDrawerInput extends Pick<ShellDrawer, "modalOpen" | 
 export function useCoordinatorDrawer({ selected, onPick, onNew, onAllSessions, ...modal }: CoordinatorDrawerInput): ShellDrawer {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
+  const connection = useSnapshot((s) => s.connection);
+  const status = useDeskStatus();
   const coordinators = snapshot?.coordinators ?? [];
+  // The Overview's waiting group.
+  const waiting = snapshot ? triage(snapshot, connection, undefined).counts["needs-you"] : 0;
   const counts = needsYouCounts(snapshot);
   const badge = (id: string) => {
     const count = counts.get(id);
@@ -44,7 +49,7 @@ export function useCoordinatorDrawer({ selected, onPick, onNew, onAllSessions, .
     ),
     destinations: [
       ...coordinators.map((c) => ({ id: c.id, icon: "account-tie-outline", label: c.name, selected: c.id === selected, badge: badge(c.id), onPress: () => onPick(c.id) })),
-      { id: "all-sessions", icon: "view-dashboard-outline", label: t("desk.allSessions.title"), onPress: onAllSessions },
+      { id: "all-sessions", icon: "view-dashboard-outline", label: t("desk.allSessions.title"), ...(waiting > 0 ? { badge: { count: waiting, label: t("desk.allSessions.waiting", { count: waiting }) } } : {}), onPress: onAllSessions },
     ],
     header: (
       <WhenMayChange>
@@ -63,7 +68,16 @@ export function useCoordinatorDrawer({ selected, onPick, onNew, onAllSessions, .
         ))}
       </View>
     ),
-    footer: <AllSessions onPress={onAllSessions} />,
+    railFoot: <DeskStatusMark status={status} />,
+    // The selected coordinator's own items are in the desk's header (FR-012).
+    waits: waiting > 0 || [...counts.keys()].some((id) => id !== selected),
+    footer: (
+      <View style={{ gap: spacing.sm }}>
+        <AllSessions sessions={snapshot?.sessions.length} waiting={waiting} onPress={onAllSessions} />
+        <Line />
+        <DeskStatus status={status} />
+      </View>
+    ),
   };
 }
 
@@ -92,13 +106,16 @@ function Row({ coordinator: c, workers, badge, selected, onPress }: { coordinato
   );
 }
 
+/** Sets the status apart from "All sessions". */
+function Line() {
+  const { colors } = useTheme();
+  return <View style={{ borderTopWidth: 1, borderColor: colors.outlineVariant }} />;
+}
+
 /** The way to every session (FR-012): how many there are, and how many the Overview's waiting group shows. */
-function AllSessions({ onPress }: { onPress(): void }) {
+function AllSessions({ sessions, waiting, onPress }: { sessions: number | undefined; waiting: number; onPress(): void }) {
   const t = useT();
-  const snapshot = useSnapshot((s) => s.snapshot);
-  const connection = useSnapshot((s) => s.connection);
-  const waiting = snapshot ? triage(snapshot, connection, undefined).counts["needs-you"] : 0;
-  const counts = snapshot ? [t("desk.allSessions.count", { count: snapshot.sessions.length }), ...(waiting > 0 ? [t("desk.allSessions.waiting", { count: waiting })] : [])].join(" · ") : undefined;
+  const counts = sessions !== undefined ? [t("desk.allSessions.count", { count: sessions }), ...(waiting > 0 ? [t("desk.allSessions.waiting", { count: waiting })] : [])].join(" · ") : undefined;
   const title = t("desk.allSessions.title");
   return <AppListRow testID="all-sessions-entry" title={title} subtitle={counts} accessibilityLabel={counts ? `${title}, ${counts}` : title} onPress={onPress} />;
 }

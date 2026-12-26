@@ -138,7 +138,7 @@ describe("composer pictures", () => {
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "look"));
     await act(async () => fireEvent.press(screen.getByTestId("composer-send")));
     await settle();
-    expect(screen.getByText("A picture was refused: it is not a picture or passes the size limits.")).toBeTruthy();
+    expect(screen.getByText(/A picture was refused: it is not a picture or passes the size limits\./)).toBeTruthy();
     expect(screen.getAllByTestId("composer-picture")).toHaveLength(1);
   });
 
