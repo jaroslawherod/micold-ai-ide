@@ -238,8 +238,9 @@ releases:
       - orchestrator: {auth: {bootstrapCodeFile: {{ . }}}}
       {{- end }}
       {{- if $v | get "sessions" false }}
-      # The database of the release instead of an external one, and no address to advertise outside the cluster.
-      - database: {existingSecret: null}
+      # The database of the release instead of an external one, and no address to advertise outside the cluster. Empty and not
+      # null: Helm stores a null, and the chart's schema refuses it in an upgrade with --reuse-values.
+      - database: {existingSecret: ""}
         postgres: {enabled: true}
         provisioner: {namespace: {{ $sessions }}, advertiseUrl: ""}
       {{- end }}

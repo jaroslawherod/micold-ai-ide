@@ -128,6 +128,11 @@ else
     render "$e"
     check "$e renders" '[ "$rc" = 0 ] && grep -q "name: micold-orchestrator" <<<"$out"'
   done
+  # Helm stores a null with the release, and `helm upgrade --reuse-values` then refuses it: "got null, want string" (#3015).
+  out="$(for e in local prod policy e2e-tokens e2e-provisioner e2e-listener e2e-coordinator e2e-workers; do
+    helmfile -q -f "$HELMFILE" -e "$e" build 2>&1 | grep -E 'chart: \./helm/micold$|: (null|~)$' | sed "s/^/$e/"
+  done)"
+  check "no release is installed with a null value" '[ "$(grep -c "chart: " <<<"$out")" = 8 ] && ! grep -vq "chart: " <<<"$out" && ! grep -rqE ": *(null|~)$" "$ROOT/deploy/environments"'
   render e2e-listener --state-values-set imageTag=t1,namespace=ns1
   check "the image tag and the namespace are state values" 'grep -q "micold-orchestrator:t1" <<<"$out" && grep -q "micold-postgres.ns1.svc" <<<"$out"'
   render e2e-signin --state-values-set bootstrapCodeFile=/etc/x/code

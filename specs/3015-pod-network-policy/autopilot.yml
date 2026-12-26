@@ -105,6 +105,9 @@ tasks:
       - gate: suites after the merge of main
         status: run
         result: "pass: chart-policy (219), chart-local, chart-conformance, chart-defaults, chart-provisioner, helmfile, e2e-inventory, e2e-kind-outside, local-stack-docs, local-stack-tools, local-stack-kind (151, from the copy); micold-e2e clippy and 46 unit tests; cargo fmt"
+      - gate: red CI, workers suite (r2 and w5)
+        status: run
+        result: "r2: the helmfile installed database.existingSecret as null, which the schema refuses under --reuse-values; reproduced and fixed on a local cluster (off, on, exception, restore; no Deployment changed). w5: a race of the test's /proc walk, whose shell errors reached the compared text; not the policy. Both have a case seen failing first; helmfile (59), micold-e2e clippy and 47 unit tests pass. CI runs the suite"
 decisions:
   - id: D1
     phase: spec
