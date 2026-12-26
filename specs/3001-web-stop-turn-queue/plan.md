@@ -142,7 +142,7 @@ and are refused `on_hold` / `waits_for_room`; `stop_turn`, `stop_session`, `remo
   records today, and the log must tell a kept session from a removed one. A coordinator's own session is refused `coordinator_session`
   (`worker_loss::refuse_on_coordinator`, by the runtime rows) and its notice offers only **Stop again**: its supervisor starts a
   *new* session in the place of one that ended, and the conversation and the queue would be gone (FR-005).
-- The queue requests use `operate_with` with a new `queue_refusal` that names the daemon's reason.
+- The queue requests use `session_on` and `operation_with` with a new `queue_refusal` that names the daemon's reason; `unanswered` maps a bare refusal.
 - `take_queued` answers `queued_taken` with the text and the pictures as `PromptImage`s.
 - `read_permission_input` answers `permission_input { text }`; the daemon's refusal becomes `prompt_closed`.
 

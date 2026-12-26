@@ -193,4 +193,5 @@ reviews:
 declined: []
 handover: None.
 escalation: None.
-followups: []
+followups:
+  - "Review round 2 F2: if the reopen after a lost take-back is refused while connected, Send stays disabled until a reconnect or a session switch (TranscriptView.tsx)"
