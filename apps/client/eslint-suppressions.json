@@ -40,7 +40,7 @@
   },
   "src/features/coordination/BoardItem.tsx": {
     "no-restricted-imports": {
-      "count": 3
+      "count": 2
     }
   },
   "src/features/coordination/BoardPane.tsx": {
@@ -53,19 +53,9 @@
       "count": 2
     }
   },
-  "src/features/coordination/DecisionDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 4
-    }
-  },
   "src/features/coordination/Mark.tsx": {
     "no-restricted-imports": {
       "count": 1
-    }
-  },
-  "src/features/coordination/NewCoordinatorDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 4
     }
   },
   "src/features/coordination/PrChip.tsx": {
@@ -74,11 +64,6 @@
     }
   },
   "src/features/coordination/ProjectKanbanGroup.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/coordination/RunFirstDialog.tsx": {
     "no-restricted-imports": {
       "count": 3
     }
@@ -104,11 +89,6 @@
   "src/features/coordination/runs/RunsView.tsx": {
     "no-restricted-imports": {
       "count": 2
-    }
-  },
-  "src/features/fleet/AddDaemonDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 4
     }
   },
   "src/features/fleet/DaemonConnections.tsx": {
@@ -246,37 +226,12 @@
       "count": 3
     }
   },
-  "src/features/sessions/BypassConfirmDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
   "src/features/sessions/ClaudeStateLine.tsx": {
     "no-restricted-imports": {
       "count": 2
     }
   },
-  "src/features/sessions/ConfirmationHost.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/sessions/EndSessionDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
   "src/features/sessions/NewSessionDetails.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/sessions/NewSessionDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/sessions/NewSessionPicker.tsx": {
     "no-restricted-imports": {
       "count": 3
     }
@@ -294,11 +249,6 @@
   "src/features/sessions/PromptTemplateField.tsx": {
     "no-restricted-imports": {
       "count": 3
-    }
-  },
-  "src/features/sessions/RenameDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 4
     }
   },
   "src/features/sessions/SegmentedChoice.tsx": {
@@ -319,12 +269,7 @@
       "count": 1
     },
     "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/sessions/TextEntryDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 4
+      "count": 2
     }
   },
   "src/features/sessions/terminal/TerminalView.tsx": {
@@ -395,11 +340,6 @@
       "count": 3
     }
   },
-  "src/features/workspaces/AddProjectDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 4
-    }
-  },
   "src/features/workspaces/DaemonEnvAllowlist.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -415,11 +355,6 @@
       "count": 3
     }
   },
-  "src/features/workspaces/ForgetProjectDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
   "src/features/workspaces/GitAuthorEditor.tsx": {
     "no-restricted-imports": {
       "count": 3
@@ -428,11 +363,6 @@
   "src/features/workspaces/ListingPicker.tsx": {
     "no-restricted-imports": {
       "count": 2
-    }
-  },
-  "src/features/workspaces/NewWorktreeDialog.tsx": {
-    "no-restricted-imports": {
-      "count": 4
     }
   },
   "src/features/workspaces/OrchestratorProjects.tsx": {
@@ -460,14 +390,6 @@
       "count": 3
     }
   },
-  "src/features/workspaces/setup/ProjectSetupDialog.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 4
-    }
-  },
   "src/platform/api/ApiProvider.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -482,16 +404,6 @@
     },
     "no-restricted-imports": {
       "count": 2
-    }
-  },
-  "src/ui/ConfirmDialog.tsx": {
-    "design-tokens/no-raw-spacing": {
-      "count": 1
-    }
-  },
-  "src/ui/SelectField.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 1
     }
   }
 }

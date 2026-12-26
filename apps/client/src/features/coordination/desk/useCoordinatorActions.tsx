@@ -72,6 +72,7 @@ export function useCoordinatorActions(c: CoordinatorView): CoordinatorActions {
             body={loss ? t("coordinator.worker.removeBody", { name: c.name, count: loss.workers.length }) : t("coordinator.remove.confirm", { name: c.name })}
             notice={loss?.again ? t("coordinator.worker.changed") : null}
             confirmLabel={t(loss ? "coordinator.worker.removeConfirm" : "coordinator.remove.yes")}
+            destructive
             cancelLabel={t("coordinator.form.cancel")}
             busy={busy}
             failure={failure ? t(failure) : null}
