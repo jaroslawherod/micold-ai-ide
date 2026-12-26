@@ -26,3 +26,12 @@ pnpm --filter @micold/client exec playwright test default-models   # all three e
 8. Sign in as a viewer: Settings shows the read-only notice; the coordinator's view names the defaults.
 9. Stop the network and pick another model: the banner says it was not saved and the chip keeps its value.
 10. Repeat step 1 at 390 px, in dark, in Polish, right to left, and with the keyboard alone.
+
+## Results
+
+- **A**: green on the head of PR #3035 (9b1a2ed44) in CI, with the browser spec on Chromium, Firefox and WebKit, and
+  row L26 of the kind stack, which picks both defaults in Settings. After the close's test changes the
+  orchestrator's four `default_models` tests of `--lib`, the four Jest files of the feature (client and protocol) and the browser spec in Chromium were run again.
+- **B**: not run by hand. Steps 1 to 10 are covered by the tests that `tdd/test-list.md` names and by the keyboard and 390 px
+  tests of `default-models.spec.ts`, but for dark
+  colours, which were looked at in the screenshots of the UI review.

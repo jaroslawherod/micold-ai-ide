@@ -148,6 +148,8 @@ cleanup() {
   wait 2>/dev/null || true
   [ -z "${par_dir:-}" ] || rm -rf "$par_dir"
   [ "$rc" -eq 0 ] || collect_logs
+  # The workers suite's containers beside the cluster, when a failure left them (scripts/e2e/e2e-kind-outside.sh).
+  ! declare -F outside_down >/dev/null || outside_down "$cluster"
   if [ "${MICOLD_E2E_KEEP:-}" = 1 ]; then
     say "cluster $cluster kept (MICOLD_E2E_KEEP=1); delete it with: kind delete cluster --name $cluster"
   else
