@@ -7,16 +7,19 @@
 // It opens on the first file's diff; from 600 px the list and the diff sit side by side (2174 FR-030).
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, SegmentedButtons, Text, useTheme } from "react-native-paper";
+import { SegmentedButtons, useTheme } from "react-native-paper";
 import type { ChangeList, Location, PrHead, Project, PullRequestBadge, ReviewComment } from "@micold/protocol";
 import { ChangedFileList } from "./ChangedFileList";
 import { BACK_ICON, IconAction } from "../../ui/IconAction";
+import { AppBanner, AppButton, AppPill, AppText, type BannerTone } from "../../ui";
+import { EmptyState } from "../../ui/EmptyState";
 import { DiffView } from "./DiffView";
 import { ReviewBadges } from "./ReviewBadges";
 import { useT } from "../../i18n/IntlProvider";
 import { locationTitle } from "../workspaces/worktreeLabel";
 import type { MessageId } from "../../i18n/catalog";
 import { isWide, useLayout } from "../../theme/layout";
+import type { AppTheme } from "../../theme/buildTheme";
 import { spacing } from "../../theme/tokens.generated";
 import { isEditor, type CommentTools, type Editing, type EditorControl } from "./LineComments";
 import { useMayChange } from "../../platform/api/useMayChange";
@@ -27,11 +30,17 @@ import { useReview } from "./useReview";
 import { useReviewStatus, type ReviewState } from "./useReviewStatus";
 import { useChanges, type Listing } from "./useChanges";
 
-function Notice({ id, values, alert = false, testID }: { id: MessageId; values?: Record<string, string>; alert?: boolean; testID?: string }) {
+/** A state of the list or the diff: a banner when something is wrong (R-STATE-3), else a line of text. */
+function Notice({ id, values, tone, testID }: { id: MessageId; values?: Record<string, string>; tone?: Extract<BannerTone, "warning" | "error">; testID?: string }) {
   const t = useT();
+  if (tone) {
+    const banner = <AppBanner tone={tone} text={t(id, values)} testID={testID ?? "changes-diff-failed"} />;
+    // An error banner is an alert by itself; a stale list is announced as one too.
+    return tone === "error" ? banner : <View accessible accessibilityRole="alert">{banner}</View>;
+  }
   return (
-    <View testID={testID} accessible accessibilityRole={alert ? "alert" : "text"} style={{ padding: spacing.md }}>
-      <Text variant="bodyMedium">{t(id, values)}</Text>
+    <View testID={testID} accessible accessibilityRole="text" style={{ padding: spacing.md }}>
+      <AppText>{t(id, values)}</AppText>
     </View>
   );
 }
@@ -52,47 +61,41 @@ const readingOf = (review: ReviewState) => (review.kind === "ready" || review.ki
 /** `pr`: the pull request shown, with the head its open diff was read at once one is. */
 function Header({ location, list, review, pr }: { location: Location; list?: Listing; review: ReviewState; pr?: { badge: PullRequestBadge; head?: PrHead } }) {
   const t = useT();
-  const theme = useTheme();
   const reading = readingOf(review);
-  const muted = { color: theme.colors.onSurfaceVariant };
   return (
     <View testID="changes-header" style={{ gap: spacing.xs }}>
       {pr ? (
         <>
-          <Text testID="changes-pr-title" variant="bodyMedium">
-            {t("changes.pr.title", { number: pr.badge.number, title: pr.head?.title ?? pr.badge.title })}
-          </Text>
+          <AppText testID="changes-pr-title">{t("changes.pr.title", { number: pr.badge.number, title: pr.head?.title ?? pr.badge.title })}</AppText>
           {pr.head ? (
-            <Text testID="changes-pr-head" variant="bodySmall" style={muted}>
+            <AppText testID="changes-pr-head" role="caption" tone="muted">
               {t("changes.pr.head", { commit: pr.head.headCommit.slice(0, 7) })}
-            </Text>
+            </AppText>
           ) : null}
         </>
       ) : null}
       {list && "base" in list ? (
         <>
-          <Text testID="changes-branch" variant="bodyMedium">
-            {list.branch ? t("changes.branch", { branch: list.branch }) : t("changes.noBranch")}
-          </Text>
-          <Text testID="changes-base" variant="bodySmall" style={muted}>
+          <AppText testID="changes-branch">{list.branch ? t("changes.branch", { branch: list.branch }) : t("changes.noBranch")}</AppText>
+          <AppText testID="changes-base" role="caption" tone="muted">
             {baseText(list, t)}
-          </Text>
+          </AppText>
           {list.ahead !== undefined && list.behind !== undefined ? (
-            <Text testID="changes-ahead-behind" variant="bodySmall" style={muted}>
+            <AppText testID="changes-ahead-behind" role="caption" tone="muted">
               {t("changes.aheadBehind", { ahead: list.ahead, behind: list.behind })}
-            </Text>
+            </AppText>
           ) : null}
         </>
       ) : null}
       {reading && !reading.pullRequests ? (
-        <Text testID="review-off" variant="labelSmall" accessibilityLabel={t("review.prOffHint")} style={muted}>
+        <AppText testID="review-off" role="caption" tone="muted" accessibilityLabel={t("review.prOffHint")}>
           {t("review.prOff")}
-        </Text>
+        </AppText>
       ) : null}
       {review.kind === "failed" ? (
-        <Text testID="review-failed" variant="labelSmall" style={muted}>
+        <AppText testID="review-failed" role="caption" tone="muted">
           {t("review.failed", { reason: t(review.reason) })}
-        </Text>
+        </AppText>
       ) : null}
       {reading?.rows.get(location.id) ? <ReviewBadges review={reading.rows.get(location.id)!} /> : null}
     </View>
@@ -111,6 +114,8 @@ export interface ChangesViewProps {
    * FR-030); with `onFile`, a tapped file opens there, and its back arrow calls `onFile(undefined)`. */
   file?: string;
   onFile?: (path: string | undefined) => void;
+  /** In the panel beside the conversation (#2381 M5.5), which is closed rather than gone back from. */
+  panel?: boolean;
 }
 
 /** Working tree or Pull request #n: shown while the location's review row has a pull request. */
@@ -133,11 +138,15 @@ function SourceSwitch({ number, pr, onChange }: { number: number; pr: boolean; o
   );
 }
 
+/** react-native-web passes `sticky` to the DOM; the native types lack it. */
+const STICKY = { position: "sticky", top: 0, zIndex: 1 } as object;
+
 /** The file list's width beside the diff, in a pane of `BREAKPOINT` or more. */
 const LIST_WIDTH = 320;
 
-export function ChangesView({ project, location, onClose, width, file, onFile }: ChangesViewProps) {
+export function ChangesView({ project, location, onClose, width, file, onFile, panel = false }: ChangesViewProps) {
   const t = useT();
+  const theme = useTheme<AppTheme>();
   // A viewer reads the diffs and cannot review: no send, mark, drawer or line comment (#1736 FR-004).
   const mayChange = useMayChange();
   const { width: windowWidth } = useLayout();
@@ -268,12 +277,15 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
   }, [mayChange, entry, path, busy, add, setText, remove, pr, anchor, focus, locationId]);
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
-      <View testID="changes-pane-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-        <IconAction icon={BACK_ICON} mirrored label={t("changes.closeLabel")} onPress={onClose} testID="changes-close" />
-        <Text variant="titleMedium" accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
-          {t("changes.title", { name: locationTitle(location, t) })}
-        </Text>
+      {/* In the panel it stays at the top while the panel scrolls, its close button at the end (the mockup). */}
+      <View testID="changes-pane-header" style={[{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }, panel ? [STICKY, { backgroundColor: theme.extraColors.surfaceContainerLow }] : null]}>
+        {panel ? null : <IconAction icon={BACK_ICON} mirrored label={t("changes.closeLabel")} onPress={onClose} testID="changes-close" />}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText role="heading">{t("changes.title", { name: locationTitle(location, t) })}</AppText>
+        </View>
+        {panel && list.kind === "ready" ? <AppPill testID="changes-count" label={t("changes.fileCount", { count: list.list.total })} /> : null}
         <IconAction icon="refresh" label={t("changes.refreshLabel")} onPress={refresh} disabled={changes.refreshing} testID="changes-refresh" />
+        {panel ? <IconAction icon="close" label={t("changes.closeLabel")} onPress={onClose} testID="changes-close" /> : null}
       </View>
       {badge ? <SourceSwitch number={badge.number} pr={pr !== undefined} onChange={(on) => {
             setWanted(undefined);
@@ -285,9 +297,7 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
       </WhenMayChange>
       {entry && mayChange ? (
         <View style={{ flexDirection: "row" }}>
-          <Button mode="text" compact testID="review-drawer-toggle" onPress={() => setDrawer((on) => !on)} accessibilityState={{ expanded: drawer }} accessibilityLabel={t("review.drawer.toggleLabel", { count: entry.comments.length })}>
-            {t("review.drawer.toggle", { count: entry.comments.length })}
-          </Button>
+          <AppButton testID="review-drawer-toggle" label={t("review.drawer.toggle", { count: entry.comments.length })} onPress={() => setDrawer((on) => !on)} expanded={drawer} accessibilityLabel={t("review.drawer.toggleLabel", { count: entry.comments.length })} />
         </View>
       ) : null}
       {entry && drawer && mayChange ? (
@@ -299,11 +309,11 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
           }} missing={missing} />
       ) : null}
       {list.kind === "loading" ? <Notice id="changes.loading" /> : null}
-      {list.kind === "failed" ? <Notice testID="changes-failed" id={list.offline ? "changes.offline" : "changes.failed"} values={{ reason: t(list.reason) }} alert /> : null}
-      {list.kind === "ready" && list.stale ? <Notice testID="changes-stale" id="changes.stale" alert /> : null}
-      {list.kind === "ready" && list.error ? <Notice testID="changes-failed" id="changes.failed" values={{ reason: t(list.error) }} alert /> : null}
+      {list.kind === "failed" ? <Notice testID="changes-failed" id={list.offline ? "changes.offline" : "changes.failed"} values={{ reason: t(list.reason) }} tone="error" /> : null}
+      {list.kind === "ready" && list.stale ? <Notice testID="changes-stale" id="changes.stale" tone="warning" /> : null}
+      {list.kind === "ready" && list.error ? <Notice testID="changes-failed" id="changes.failed" values={{ reason: t(list.error) }} tone="error" /> : null}
       {changes.dropped ? <Notice testID="changes-dropped" id="changes.dropped" values={{ path: changes.dropped }} /> : null}
-      {list.kind === "ready" && list.list.files.length === 0 ? <Notice id="changes.empty" /> : null}
+      {list.kind === "ready" && list.list.files.length === 0 ? <EmptyState icon="file-check-outline" title={t("changes.empty")} text={t("changes.emptyHint")} /> : null}
       {list.kind === "ready" && list.list.files.length > 0 ? (
         <View testID="changes-body" style={wide ? { flexDirection: "row", alignItems: "flex-start", gap: spacing.md } : { gap: spacing.md }}>
           {showList ? (
@@ -316,13 +326,15 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
             </View>
           ) : null}
           {showDiff ? (
-          <View testID="changes-diff" accessibilityLabel={selected ? t("changes.diff.label", { path: selected.path }) : undefined} style={wide ? { flex: 1, minWidth: 0, gap: spacing.sm } : { gap: spacing.sm }}>
+          <View testID="changes-diff" accessibilityLabel={selected ? t("changes.diff.label", { path: selected.path }) : undefined} style={wide ? { flex: 1, minWidth: 0, gap: spacing.sm } : [{ gap: spacing.sm }, levels ? null : { borderTopWidth: 1, borderColor: theme.colors.outlineVariant, paddingTop: spacing.sm }]}>
             {levels ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
                 <IconAction icon={BACK_ICON} mirrored label={t("changes.file.back")} onPress={() => onFile(undefined)} testID="changes-file-back" />
-                <Text variant="titleSmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-                  {file}
-                </Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <AppText role="bodyStrong" numberOfLines={1}>
+                    {file}
+                  </AppText>
+                </View>
               </View>
             ) : null}
             {diff.kind === "idle" ? <Notice id="changes.diff.select" /> : null}
@@ -332,7 +344,7 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
               </WhenMayChange>
             ) : null}
             {diff.kind === "loading" ? <Notice id="changes.diff.loading" /> : null}
-            {diff.kind === "failed" ? <Notice id="changes.diff.failed" values={{ reason: t(diff.reason) }} alert /> : null}
+            {diff.kind === "failed" ? <Notice id="changes.diff.failed" values={{ reason: t(diff.reason) }} tone="error" /> : null}
             {diff.kind === "ready" && list.stale ? <Notice testID="changes-diff-stale" id="changes.diff.stale" /> : null}
             {diff.kind === "ready" ? (
               <ScrollView horizontal={false}>

@@ -118,7 +118,7 @@ describe("QueueCard", () => {
     expect(s.calls).toEqual([["takeQueued", "s9", 1]]);
     await s.pending[0]!.resolve({ text: "first", images: [{ name: "a.png", data: "AAAA" }] });
     expect(composer().props.value).toBe("first");
-    expect(screen.getByTestId("composer-picture")).toHaveTextContent("a.png");
+    expect(screen.getByTestId("composer-picture")).toHaveTextContent(/^a\.png/);
   });
 
   it("does not take a message back over a draft, and says why", async () => {

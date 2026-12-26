@@ -31,7 +31,7 @@ in what is left. On the desk under a waiting item, the chat
 keeps its `DESK_CHAT_HEIGHT` (304) while nothing runs or waits; a turn, its overdue notice, the folded card and an opened list each
 add their own height (`theme/layout.ts`), which the item above gives, down to `DESK_ITEM_MIN_HEIGHT`. There the count is the fold
 toggle, so the folded header is one row, with the reason under it when the agent does not run (`QUEUE_HOLD_REASON_HEIGHT`), and the overdue notice stands in the place of the folded card until the turn ends. When
-even so the view is under 300 px (667 px height under a waiting item) it leaves out its own header and the notice's second sentence,
+even so the view is under 300 px (667 px height under a waiting item) it leaves out its own header and the notice's second sentence, sets its parts `spacing.xs` apart and shows one line of the prompt field, so that Send stays in view,
 and the opened list has no height left: it shows once the item is answered. The transcript's line and the prompt never give way.
 
 `geometry.spec.ts` and, for the desk, `desk.spec.ts` pin: transcript and composer whole in view with 20 waiting messages at 1280 and 390 px; on the desk at 390 px,

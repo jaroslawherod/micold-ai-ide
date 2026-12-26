@@ -12,7 +12,7 @@ import { useChangingState } from "../../src/platform/api/useMayChange";
 import { WhenMayChange } from "../../src/ui/WhenMayChange";
 import { useSessionHistory } from "../../src/features/platform/navigation/history";
 import { StatusBar } from "../../src/features/platform/navigation/StatusBar";
-import { ChangesView } from "../../src/features/review/ChangesView";
+import { CHANGES_PANEL_WIDTH, ChangesPanel, fitsBeside } from "../../src/features/review/ChangesPanel";
 import { RunsView } from "../../src/features/coordination/runs/RunsView";
 import { AddProjectDialog } from "../../src/features/workspaces/AddProjectDialog";
 import { Overview } from "../../src/features/platform/overview/Overview";
@@ -60,7 +60,8 @@ function Home() {
   const snapshot = useSnapshot((s) => s.snapshot);
   // A session named by the URL or history that is gone (or never was) shows the Overview (T087).
   const open = history.open && (!snapshot || snapshot.sessions.some((s) => s.id === history.open)) ? history.open : undefined;
-  // The worktree whose Changes view fills the content pane (#2098), by its address (2174 FR-030).
+  // The worktree whose Changes view is open (#2098), by its address (2174 FR-030): beside the list or
+  // the session where there is room (#2381 M5.5), else filling the content pane.
   const changesLocation = history.changes ? snapshot?.locations.find((l) => l.id === history.changes) : undefined;
   const changesProject = changesLocation ? snapshot?.projects.find((p) => p.id === changesLocation.projectId) : undefined;
   const changesOf = changesLocation && changesProject ? { project: changesProject, location: changesLocation } : undefined;
@@ -68,6 +69,8 @@ function Home() {
   const runsLocation = history.runs ? snapshot?.locations.find((l) => l.id === history.runs) : undefined;
   const runsProject = runsLocation ? snapshot?.projects.find((p) => p.id === runsLocation.projectId) : undefined;
   const runsOf = runsLocation && runsProject ? { project: runsProject, location: runsLocation } : undefined;
+  const beside = changesOf !== undefined && fitsBeside(width);
+  const full = beside ? undefined : changesOf;
   const onListNow = useRef(true);
   const leaveList = useCallback(() => {
     if (onListNow.current) listMemory.saved = listMemory.offset;
@@ -99,8 +102,8 @@ function Home() {
   useEffect(() => {
     if (!gone) return;
     setEndedNotice(true);
-    history.replace(undefined);
-  }, [gone, history.replace]);
+    history.leaveSession();
+  }, [gone, history.leaveSession]);
   // The session pane's height as laid out, for its least height below.
   const [paneHeight, setPaneHeight] = useState(0);
   // Add project from the Overview's empty state (2174 T007).
@@ -129,7 +132,7 @@ function Home() {
   const showOverview = useCallback(() => setOpen(undefined), [setOpen]);
   // Content scrolled under the top app bar gives it the scrolled-under tone (FR-041).
   const [scrolled, setScrolled] = useState(false);
-  const level = open ? `session:${open}` : changesOf ? `changes:${changesOf.location.id}` : runsOf ? `runs:${runsOf.location.id}` : "list";
+  const level = full ? `changes:${full.location.id}` : open ? `session:${open}` : runsOf ? `runs:${runsOf.location.id}` : "list";
   const onList = level === "list";
   onListNow.current = onList;
   // The offset the list is being put back at, until a scroll event reports it there (its rows may still
@@ -150,10 +153,11 @@ function Home() {
         // when the list is there, not when the effect starts: a level shown and dropped before it is
         // (a transient render or a remount) would otherwise take the offset with it.
         restore.current = undefined;
-        listMemory.saved = 0;
+        // Kept beside the Changes panel: closing that mounts the screen afresh.
+        if (!beside) listMemory.saved = 0;
       }
     },
-    [onList],
+    [onList, beside],
   );
   // A new level starts at its top; the list at the offset it was left at.
   useEffect(() => {
@@ -198,21 +202,17 @@ function Home() {
     onModalClose: history.closeDrawer,
   });
   const pad = spacing.lg;
-  const estimatedWidth = width - 2 * pad;
-  const content = runsOf ? (
+  const estimatedWidth = width - (beside ? CHANGES_PANEL_WIDTH : 0) - 2 * pad;
+  // A file's level closes to what is behind the view, as the view itself does.
+  const closeChanges = () => {
+    // The list beside the panel comes back where it was scrolled to.
+    if (beside) leaveList();
+    if (history.file === undefined) history.up();
+    else history.replace(open);
+  };
+  const content = runsOf && !full ? (
     <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
       <RunsView project={runsOf.project} location={runsOf.location} onBack={history.up} onOpenSession={openSession} />
-    </View>
-  ) : changesOf ? (
-    <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
-      <ChangesView
-        project={changesOf.project}
-        location={changesOf.location}
-        width={estimatedWidth}
-        onClose={() => (history.file === undefined ? history.up() : history.replace(undefined))}
-        {...(history.file !== undefined ? { file: history.file } : {})}
-        onFile={history.openFile}
-      />
     </View>
   ) : open ? (
     // An open session fills the pane and scrolls inside it, its composer pinned below (2174 FR-027);
@@ -220,12 +220,14 @@ function Home() {
     <View testID="overview-pane" style={{ flex: 1, minWidth: 0, minHeight: 0, paddingHorizontal: pad, paddingVertical: spacing.sm }}>
       <SessionContent
         sessionId={open}
-        wide={wide}
-        focus={!history.fromHistory}
-        onBack={history.up}
+        // Two sessions side by side need the room the panel takes.
+        wide={wide && (!beside || fitsBeside(width - CHANGES_PANEL_WIDTH))}
+        focus={!history.fromHistory && !changesOf}
+        // Back is up to the list, also past a Changes panel.
+        onBack={history.changes ? () => history.replace(undefined) : history.up}
         onOpenChanges={(location) => history.openChanges(location)}
-        onEnded={() => history.replace(undefined)}
-        onOpenSession={openSession}
+        onEnded={history.leaveSession}
+        onOpenSession={history.changes ? history.switchSession : openSession}
       />
     </View>
   ) : (
@@ -246,7 +248,9 @@ function Home() {
     <>
       <QuestionNotifier />
       <AppShell {...shell} scrolled={scrolled} drawer={drawer}>
-        <View testID="home-body" style={{ flex: 1, minHeight: 0 }}>
+        <View testID="home-body" style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+          {full ? null : (
+          <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           {open ? (
             // Below MIN_SESSION_HEIGHT (a short window) the session pane scrolls as a whole, so a
             // terminal's minimum height or the composer is never cut off (Review A M1b F3).
@@ -266,7 +270,7 @@ function Home() {
             <ScrollView
               key={level}
               ref={onList ? listScroll : undefined}
-              testID={onList ? "home-scroll" : runsOf ? "runs-scroll" : "changes-scroll"}
+              testID={onList ? "home-scroll" : "runs-scroll"}
               focusable
               accessibilityLabel={onList ? t("overview.title") : undefined}
               style={{ flex: 1 }}
@@ -279,6 +283,18 @@ function Home() {
           )}
           {/* The phone's list level has the floating FAB (FR-038); a detail level has none. */}
           {!wide && onList ? <WhenMayChange>{fab("floating")}</WhenMayChange> : null}
+          </View>
+          )}
+          {/* One place in the tree whether it fills the pane or sits beside, so a resize keeps what is typed. */}
+          {changesOf ? (
+            <ChangesPanel
+              key={changesOf.location.id}
+              project={changesOf.project}
+              location={changesOf.location}
+              onClose={closeChanges}
+              {...(full ? { full: { width: estimatedWidth, padding: pad, file: history.file, onFile: history.openFile, onScroll } } : {})}
+            />
+          ) : null}
         </View>
         <StatusBar open={open} onOpenSession={openSession} />
       </AppShell>

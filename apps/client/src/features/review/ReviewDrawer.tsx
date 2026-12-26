@@ -5,11 +5,11 @@
 // beside it stays usable.
 import React, { useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput, useTheme } from "react-native-paper";
 import type { ReviewComment } from "@micold/protocol";
 import { STATUS, commentAt } from "./LineComments";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { AppButton, AppCard, AppText, AppTextField } from "../../ui";
 import type { Review } from "./useReview";
 
 /** The sources a list of comments is on, the working tree (absent) first, then the pull requests by number. */
@@ -31,53 +31,36 @@ export interface ReviewDrawerProps {
 
 function Row({ comment, review, reachable, onOpen }: { comment: ReviewComment; review: Review; reachable: boolean; onOpen: () => void }) {
   const t = useT();
-  const theme = useTheme();
   const [noting, setNoting] = useState<string | undefined>(undefined);
   const at = commentAt(t, comment);
   return (
     <View testID="drawer-comment" style={{ gap: spacing.xs, paddingVertical: spacing.xs }}>
-      <View accessible accessibilityLabel={t("review.comment.label", { status: t(STATUS[comment.status]), at, text: comment.text })} style={{ gap: 2 }}>
-        <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+      <View accessible accessibilityLabel={t("review.comment.label", { status: t(STATUS[comment.status]), at, text: comment.text })} style={{ gap: spacing.xs }}>
+        <AppText role="caption" tone="muted">
           {`${t(STATUS[comment.status])} · ${at}`}
-        </Text>
-        <Text variant="bodySmall">{comment.text}</Text>
+        </AppText>
+        <AppText>{comment.text}</AppText>
         {comment.reply ? (
-          <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+          <AppText role="caption" tone="muted">
             {t("review.comment.reply", { reply: comment.reply })}
-          </Text>
+          </AppText>
         ) : null}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-        <Button mode="text" compact testID="drawer-open" disabled={!reachable} onPress={onOpen} accessibilityLabel={t("review.drawer.openLabel", { path: comment.path, at })}>
-          {t("review.drawer.open")}
-        </Button>
+        <AppButton testID="drawer-open" label={t("review.drawer.open")} disabled={!reachable} onPress={onOpen} accessibilityLabel={t("review.drawer.openLabel", { path: comment.path, at })} />
         {comment.status === "sent" ? (
           <>
-            <Button mode="text" compact testID="drawer-applied" disabled={review.busy} onPress={() => void review.mark(comment.id, "applied", "")} accessibilityLabel={t("review.drawer.appliedLabel", { path: comment.path, at })}>
-              {t("review.drawer.applied")}
-            </Button>
-            <Button mode="text" compact testID="drawer-answered" disabled={review.busy} onPress={() => setNoting(noting === undefined ? "" : undefined)} accessibilityLabel={t("review.drawer.answeredLabel", { path: comment.path, at })}>
-              {t("review.drawer.answered")}
-            </Button>
+            <AppButton testID="drawer-applied" label={t("review.drawer.applied")} disabled={review.busy} onPress={() => void review.mark(comment.id, "applied", "")} accessibilityLabel={t("review.drawer.appliedLabel", { path: comment.path, at })} />
+            <AppButton testID="drawer-answered" label={t("review.drawer.answered")} disabled={review.busy} onPress={() => setNoting(noting === undefined ? "" : undefined)} expanded={noting !== undefined} accessibilityLabel={t("review.drawer.answeredLabel", { path: comment.path, at })} />
           </>
         ) : null}
       </View>
       {noting !== undefined && comment.status === "sent" ? (
         <View testID="drawer-note" style={{ gap: spacing.xs }}>
-          <TextInput testID="drawer-note-input" mode="outlined" dense multiline autoFocus label={t("review.drawer.note")} accessibilityLabel={t("review.drawer.note")} value={noting} onChangeText={setNoting} editable={!review.busy} />
+          <AppTextField testID="drawer-note-input" multiline autoFocus label={t("review.drawer.note")} value={noting} onChangeText={setNoting} disabled={review.busy} />
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <Button
-              mode="contained"
-              compact
-              testID="drawer-note-save"
-              disabled={review.busy || noting.trim() === ""}
-              onPress={() => void review.mark(comment.id, "answered", noting).then((ok) => ok && setNoting(undefined))}
-            >
-              {t("review.drawer.noteSave")}
-            </Button>
-            <Button mode="text" compact testID="drawer-note-cancel" onPress={() => setNoting(undefined)}>
-              {t("review.comment.cancel")}
-            </Button>
+            <AppButton emphasis="tonal" testID="drawer-note-save" label={t("review.drawer.noteSave")} disabled={review.busy || noting.trim() === ""} onPress={() => void review.mark(comment.id, "answered", noting).then((ok) => ok && setNoting(undefined))} />
+            <AppButton testID="drawer-note-cancel" label={t("review.comment.cancel")} onPress={() => setNoting(undefined)} />
           </View>
         </View>
       ) : null}
@@ -87,45 +70,36 @@ function Row({ comment, review, reachable, onOpen }: { comment: ReviewComment; r
 
 function Source({ pr, comments, review, reachable, onOpen }: { pr: number | undefined; comments: readonly ReviewComment[]; review: Review; reachable: boolean; onOpen: (c: ReviewComment) => void }) {
   const t = useT();
-  const theme = useTheme();
   const [confirm, setConfirm] = useState(false);
   const drafts = comments.filter((c) => c.status === "draft").length;
   const paths = [...new Set(comments.map((c) => c.path))].sort();
   return (
     <View testID="drawer-source" style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-        <Text variant="titleSmall" style={{ flex: 1, minWidth: 120 }}>
-          {pr === undefined ? t("changes.source.workingTree") : t("changes.source.pr", { number: pr })}
-        </Text>
-        {drafts > 0 && !confirm ? (
-          <Button mode="text" compact testID="drawer-discard" disabled={review.busy} onPress={() => setConfirm(true)} accessibilityLabel={t("review.drawer.discardLabel", { count: drafts })}>
-            {t("review.drawer.discard")}
-          </Button>
-        ) : null}
+        <View style={{ flex: 1, minWidth: 120 }}>
+          <AppText role="bodyStrong">{pr === undefined ? t("changes.source.workingTree") : t("changes.source.pr", { number: pr })}</AppText>
+        </View>
+        {drafts > 0 && !confirm ? <AppButton testID="drawer-discard" label={t("review.drawer.discard")} disabled={review.busy} onPress={() => setConfirm(true)} accessibilityLabel={t("review.drawer.discardLabel", { count: drafts })} /> : null}
       </View>
       {confirm ? (
         <View testID="drawer-discard-confirm" accessibilityRole="alert" style={{ gap: spacing.xs }}>
-          <Text variant="bodySmall">{t("review.drawer.discardAsk", { count: drafts })}</Text>
+          <AppText>{t("review.drawer.discardAsk", { count: drafts })}</AppText>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <Button mode="contained" compact testID="drawer-discard-yes" disabled={review.busy} onPress={() => void review.discardPending(pr).then((ok) => ok && setConfirm(false))}>
-              {t("review.drawer.discardYes")}
-            </Button>
-            <Button mode="text" compact testID="drawer-discard-no" onPress={() => setConfirm(false)}>
-              {t("review.comment.cancel")}
-            </Button>
+            <AppButton emphasis="destructive" testID="drawer-discard-yes" label={t("review.drawer.discardYes")} disabled={review.busy} onPress={() => void review.discardPending(pr).then((ok) => ok && setConfirm(false))} />
+            <AppButton testID="drawer-discard-no" label={t("review.comment.cancel")} onPress={() => setConfirm(false)} />
           </View>
         </View>
       ) : null}
       {!reachable ? (
-        <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+        <AppText role="caption" tone="muted">
           {t("review.drawer.unreachable")}
-        </Text>
+        </AppText>
       ) : null}
       {paths.map((path) => (
-        <View key={path} style={{ gap: 0 }}>
-          <Text testID="drawer-path" variant="labelMedium" style={{ fontFamily: "monospace" }}>
+        <View key={path}>
+          <AppText testID="drawer-path" role="code">
             {path}
-          </Text>
+          </AppText>
           {comments
             .filter((c) => c.path === path)
             .sort((a, b) => a.end - b.end)
@@ -140,31 +114,30 @@ function Source({ pr, comments, review, reachable, onOpen }: { pr: number | unde
 
 export function ReviewDrawer({ comments, review, reachable, onOpen, onClose, missing }: ReviewDrawerProps) {
   const t = useT();
-  const theme = useTheme();
   return (
-    <View testID="review-drawer" accessibilityLabel={t("review.drawer.label")} style={{ gap: spacing.sm, padding: spacing.md, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
+    <AppCard testID="review-drawer" label={t("review.drawer.label")} gap="sm">
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="titleSmall" accessibilityRole="header" style={{ flex: 1 }}>
-          {t("review.drawer.title", { count: comments.length })}
-        </Text>
-        <Button mode="text" compact testID="drawer-close" onPress={onClose} accessibilityLabel={t("review.drawer.closeLabel")}>
-          {t("review.drawer.close")}
-        </Button>
+        <View style={{ flex: 1 }}>
+          <AppText role="bodyStrong" accessibilityRole="header">
+            {t("review.drawer.title", { count: comments.length })}
+          </AppText>
+        </View>
+        <AppButton testID="drawer-close" label={t("review.drawer.close")} onPress={onClose} accessibilityLabel={t("review.drawer.closeLabel")} />
       </View>
       {review.error ? (
-        <Text testID="drawer-error" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+        <AppText testID="drawer-error" accessibilityRole="alert" role="caption" tone="danger">
           {t(review.error)}
-        </Text>
+        </AppText>
       ) : null}
       {missing ? (
-        <Text testID="drawer-missing" accessibilityRole="alert" variant="bodySmall">
+        <AppText testID="drawer-missing" accessibilityRole="alert" role="caption">
           {t("review.drawer.missing", { path: missing })}
-        </Text>
+        </AppText>
       ) : null}
-      {comments.length === 0 ? <Text variant="bodySmall">{t("review.drawer.empty")}</Text> : null}
+      {comments.length === 0 ? <AppText>{t("review.drawer.empty")}</AppText> : null}
       {sourcesOf(comments).map((pr) => (
         <Source key={pr ?? "tree"} pr={pr} comments={comments.filter((c) => c.pr === pr)} review={review} reachable={reachable(pr)} onOpen={onOpen} />
       ))}
-    </View>
+    </AppCard>
   );
 }

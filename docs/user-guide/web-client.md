@@ -353,13 +353,11 @@ already had keep the kind they were created with.
   call: its type, how many entries it has and its state (running, finished, failed, or ended when
   the CLI exited). **Show the run** opens its entries; **Hide the run** folds them. A permission
   card from inside a subagent shows under the group line even while it is folded.
-- **The composer**: one bar under the transcript. The round **More actions** (+) button opens a menu
-  of **Attach**, **Slash commands**, **Permission mode**, **Effort** and **Expand editor**; **Permission
-  mode** and **Effort** show their chip below the bar. The **Model** chip always shows below the bar,
-  without the menu. The prompt field is a rounded pill with
-  attach, slash-command and expand icons at its end, and the round **Send** arrow sits beside it. The
-  line naming the send keys shows while the field has the focus.
-- **Effort**: the **Effort** chip (from the + menu) names how hard the agent reasons and opens the
+- **The composer**: one box under the transcript, with the prompt field above one row of controls: the
+  **Model**, **Mode**, **Effort** and **Attach** chips, the **Slash commands** and **Expand editor** icon
+  buttons, and the round **Send** arrow. While the field has the focus the row also names the send keys. On a phone, or where a waiting question leaves little height,
+  the chips and icon buttons are one line that you can scroll sideways, and the keys are not named.
+- **Effort**: the **Effort** chip names how hard the agent reasons and opens the
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
@@ -387,7 +385,7 @@ already had keep the kind they were created with.
     mode** dropdown shows **Auto** with its one-line description; open it to see the five modes and pick
     another to start the session in it (**Bypass** asks first). The list is not shown for a terminal session, which has no
     permission mode.
-  - **Changing it later**: the **Mode** chip (from the + menu) names the
+  - **Changing it later**: the **Mode** chip names the
     session's mode; choose another from its list at any time. The change takes effect for the next
     request without a restart and without losing the conversation, and every window shows it. If the
     change is refused, the chip says the mode was not changed and why.
@@ -445,7 +443,7 @@ already had keep the kind they were created with.
   again. The switch is off each time a session is opened. Subagent runs fold the same way with the
   switch on: a subagent's thinking and raw lines stay under its run. An orchestrator from before
   this switch ignores it: the transcript stays as it was, with nothing more shown.
-- **Pictures**: choose **Attach** (the paperclip, or in the + menu) to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
+- **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a
   chip you can remove before sending. A file that does not fit is refused with a line naming it and
@@ -717,9 +715,12 @@ page opened is tagged but not notified.
 ### Checking a repository's changes
 
 The **Changes** icon button on a worktree's row in the sidebar, and on the project's root row
-("Default"), opens that location's changes in the right-hand pane. There is no separate "Changes"
-line under the row. Close it with the back arrow at the start of its header to get back to
-where you were. The view has its own address (`?changes=…`), so the browser's Back closes it too.
+("Default"), opens that location's changes. There is no separate "Changes" line under the row.
+Where there is room (the page beside the navigation drawer is 760 px or wider), they open in a panel
+on the right, beside the Overview or the open session, which stays in view; the panel's header says
+how many files changed, and the **✕** at its end closes it. In a narrower window they fill the page, and the back arrow gets you
+back to where you were. The view has its own address (`?changes=…`, after `?session=…` when a session
+is beside it), so the browser's Back closes it too.
 
 The header shows the branch, what it is compared with, and the pull request and checks badge as the
 sidebar shows it, including "PR status off" and a refused status read. A worktree is compared with the
@@ -731,12 +732,12 @@ against `HEAD`.
 Below it is one row per changed file, sorted by path: its status (added, modified, deleted, renamed),
 the lines added and removed, and a mark for an untracked, binary or large file. A renamed file shows
 its old and new path. When more files changed than the list holds, a note says how many are not
-listed. A location with no changes says "No changes."
+listed. A location with no changes says "No changes." and that **Refresh** reads the files again.
 
-The view opens on the first file, its diff already shown; when the view itself is 600 px or wider
-(beside the drawer, a window of about 950 px) the list and the diff sit side by side. Narrower, the
-list comes first with the first file marked; tapping a file opens its diff as a level of its own
-(`&file=…`), with a back arrow, and the browser's Back, returning to the list. Select another file,
+The view opens on the first file, its diff already shown. In the panel the list is above the diff.
+Where the view fills the page: at 600 px or wider the list and the diff sit side by side; narrower,
+the list comes first with the first file marked, and tapping a file opens its diff as a level of its
+own (`&file=…`), with a back arrow, and the browser's Back, returning to the list. Select another file,
 with the pointer or with the arrow keys and Enter, to read its diff:
 hunks with the old and new line numbers, added lines marked `+` and removed lines `-`. An untracked
 file is shown as all added lines. A binary or non-UTF-8 file is marked as such and shows no content. A

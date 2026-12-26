@@ -23,6 +23,8 @@ export interface AppButtonProps {
   compact?: boolean;
   /** Chip use: sets the selected accessibility state. */
   selected?: boolean;
+  /** A button that opens and closes a part of the page: whether it is open. */
+  expanded?: boolean;
   testID?: string;
   accessibilityLabel?: string;
 }
@@ -32,7 +34,7 @@ export const BUTTON_HEIGHT = 40;
 export const BUTTON_HEIGHT_COMPACT = 30;
 const ICON_SIZE = 20;
 
-export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID, disabled = false, loading = false, compact = false, selected, testID, accessibilityLabel }: AppButtonProps) {
+export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID, disabled = false, loading = false, compact = false, selected, expanded, testID, accessibilityLabel }: AppButtonProps) {
   const { colors } = useTheme();
   const inert = disabled || loading;
   const [fill, own] = {
@@ -52,7 +54,9 @@ export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID,
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled: inert, selected, busy: loading }}
+      accessibilityState={{ disabled: inert, selected, expanded, busy: loading }}
+      // react-native-web does not read `expanded` from the state.
+      aria-expanded={expanded}
       rippleColor={ink}
       style={{
         minHeight: height,

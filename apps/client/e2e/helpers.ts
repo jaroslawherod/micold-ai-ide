@@ -76,12 +76,6 @@ export async function startNewSession(page: Page): Promise<void> {
   await dialog.getByTestId("new-session-start").click();
 }
 
-/** Picks an item of the composer's "+" menu (#2296): `mode` and `effort` show their chip below the bar. */
-export async function pickFromComposerMenu(page: Page, item: "attach" | "commands" | "mode" | "effort" | "expand"): Promise<void> {
-  await page.getByTestId("composer-menu").click();
-  await page.getByTestId(`composer-menu-${item}`).click();
-}
-
 type ProvisionMock = {
   setProvisionerKinds(kinds: { kind: string; offered: boolean; reason?: string }[]): void;
   failProvisionStart(failure: { step: string; cause: string; reason?: string } | null): void;

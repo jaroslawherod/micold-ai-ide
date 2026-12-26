@@ -401,6 +401,7 @@ for (const [width, height] of [[375, 667], [390, 844], [600, 844]] as const)
     const area = page.getByTestId("desk-item-area");
     expect((await area.boundingBox())!.height).toBeLessThanOrEqual(height * 0.35 + 1);
     await expect(prompt(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("composer-send")).toBeInViewport({ ratio: 1 });
     await area.evaluate((n) => void (n.scrollTop = n.scrollHeight));
     await expect(page.getByRole("button", { name: "Answer option 11" })).toBeInViewport({ ratio: 1 });
     await expect(prompt(page)).toBeInViewport({ ratio: 1 });
@@ -640,6 +641,7 @@ for (const [width, height] of [[390, 667], [390, 844]] as const)
       await expect(chat.getByRole("button", { name: "Stop the session" })).toHaveCount(0);
       await expect(shown === "stopped" ? chat.getByText(/The agent is not running, so these cannot be sent yet/) : chat.getByRole("button", { name: /^Stop/ }).last()).toBeInViewport({ ratio: 0.99 });
       await expect(prompt(page)).toBeInViewport({ ratio: 0.99 });
+      await expect(chat.getByTestId("composer-send")).toBeInViewport({ ratio: 0.99 });
       expect((await chat.getByTestId("transcript-scroll").boundingBox())!.height).toBeGreaterThanOrEqual(39);
       expect((await page.getByTestId("desk-item-area").boundingBox())!.height).toBeGreaterThanOrEqual(64);
       expect(await fits(page)).toBe(true);

@@ -8,7 +8,8 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import { useGlobalSearchParams, useRouter } from "expo-router";
 import { locationId as toLocationId, sessionId as toSessionId, type LocationId, type SessionId } from "@micold/protocol";
 
-/** What the home screen shows: the list (nothing set), a session, or a worktree's Changes. */
+/** What the home screen shows: the list (nothing set), a session, or a worktree's Runs; a worktree's
+ * Changes open over the list or a session, which stays behind them (#2381 M5.5). */
 export interface HomeView {
   session?: SessionId;
   changes?: LocationId;
@@ -32,6 +33,10 @@ export interface SessionHistory {
   /** Like `go`, but replaces the current entry: for a session that ended, so Back skips it. */
   replace(id: SessionId | undefined): void;
   openChanges(id: LocationId): void;
+  /** Another session in place of the one behind an open Changes view, which stays (the current entry is replaced). */
+  switchSession(id: SessionId): void;
+  /** The session behind the view is gone: its entry is replaced, and an open Changes view stays. */
+  leaveSession(): void;
   openRuns(id: LocationId): void;
   /** A narrow Changes view's file level (pushed), or back to its list (`undefined`). */
   openFile(path: string | undefined): void;
@@ -47,8 +52,9 @@ const keyOf = (v: HomeView) => JSON.stringify([v.session ?? null, v.changes ?? n
 /** The view one level above `v`. */
 function parentOf(v: HomeView): HomeView {
   if (v.drawer) return { ...v, drawer: false };
-  if (v.file !== undefined && v.changes) return { changes: v.changes };
-  return {};
+  const under = v.session ? { session: v.session } : {};
+  if (v.file !== undefined && v.changes) return { ...under, changes: v.changes };
+  return v.changes ? under : {};
 }
 
 /**
@@ -107,14 +113,9 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
   const rawRuns = one("runs");
   const rawFile = one("file");
   const view: HomeView = {
-    ...(rawSession
-      ? { session: toSessionId(rawSession) }
-      : rawChanges
-        ? { changes: toLocationId(rawChanges) }
-        : rawRuns
-          ? { runs: toLocationId(rawRuns) }
-          : {}),
-    ...(rawChanges && !rawSession && rawFile ? { file: rawFile } : {}),
+    ...(rawSession ? { session: toSessionId(rawSession) } : {}),
+    ...(rawChanges ? { changes: toLocationId(rawChanges) } : rawRuns && !rawSession ? { runs: toLocationId(rawRuns) } : {}),
+    ...(rawChanges && rawFile ? { file: rawFile } : {}),
     ...(one("drawer") === "1" ? { drawer: true } : {}),
   };
   const key = keyOf(view);
@@ -177,8 +178,20 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
   const open = useCallback((target: HomeView) => navigate(target, seen.current?.view.drawer ? "replace" : "push"), [navigate]);
   const go = useCallback((id: SessionId | undefined) => open(id ? { session: id } : {}), [open]);
   const replace = useCallback((id: SessionId | undefined) => navigate(id ? { session: id } : {}, "replace"), [navigate]);
-  const openChanges = useCallback((id: LocationId) => open({ changes: id }), [open]);
+  /** The session shown, which Changes and its files are opened over. */
+  const behind = useCallback((): HomeView => {
+    const session = seen.current?.view.session;
+    return session ? { session } : {};
+  }, []);
+  const openChanges = useCallback((id: LocationId) => open({ ...behind(), changes: id }), [open, behind]);
   const openRuns = useCallback((id: LocationId) => open({ runs: id }), [open]);
+  /** The Changes view shown, with its file. */
+  const over = useCallback((): HomeView => {
+    const { changes, file } = seen.current?.view ?? {};
+    return changes ? { changes, ...(file !== undefined ? { file } : {}) } : {};
+  }, []);
+  const switchSession = useCallback((id: SessionId) => navigate({ ...over(), session: id }, "replace"), [navigate, over]);
+  const leaveSession = useCallback(() => navigate(over(), "replace"), [navigate, over]);
   const up = useCallback(() => {
     const current = seen.current?.view ?? {};
     if (trail.pending) return;
@@ -200,9 +213,9 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
       if (!changes) return;
       if (path === undefined) {
         if (seen.current?.view.file !== undefined) up();
-      } else navigate({ changes, file: path }, "push");
+      } else navigate({ ...behind(), changes, file: path }, "push");
     },
-    [navigate, up],
+    [navigate, up, behind],
   );
   const openDrawer = useCallback(() => {
     const current = seen.current?.view ?? {};
@@ -221,6 +234,8 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
     go,
     replace,
     openChanges,
+    switchSession,
+    leaveSession,
     openRuns,
     openFile,
     up,

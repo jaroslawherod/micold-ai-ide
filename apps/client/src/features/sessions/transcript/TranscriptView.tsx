@@ -7,7 +7,7 @@
 // and the composer sits below it, so it stays at the bottom of the session pane (2174 FR-027); the
 // view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
 import React, { useEffect, useRef, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { ActivityIndicator, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId, type SessionState } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
@@ -18,7 +18,7 @@ import { AppIcon } from "../../../ui/AppIcon";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { TURN_OVERDUE_HEIGHT, TURN_STRIP_HEIGHT } from "../../../theme/layout";
+import { isWide, TURN_OVERDUE_HEIGHT, TURN_STRIP_HEIGHT } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AvatarMark } from "./AvatarMark";
 import { ToolCard } from "./ToolCard";
@@ -442,8 +442,10 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   markDrawn(shownMain);
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !drawn.has(h.prompt.tool_use_id));
   const cramped = tight && height !== null && height < HEADER_MIN_VIEW_HEIGHT;
+  // A phone gives the room of its gaps to the queue, the turn and the composer (#3001).
+  const wide = isWide(useWindowDimensions().width);
   return (
-    <View testID="transcript-view" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
+    <View testID="transcript-view" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap: cramped ? spacing.xs : wide ? spacing.md : spacing.sm }}>
       {cramped ? null : (
         <TranscriptHeader
           {...(title ? { title } : {})}
@@ -502,7 +504,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <WhenMayChange>
         <ScrollView testID="composer-scroll" style={{ ...COLUMN, flexGrow: 0, flexShrink: 1 }}>
-          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} fieldRef={composer} />
+          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} tight={tight} oneLine={cramped} fieldRef={composer} />
         </ScrollView>
       </WhenMayChange>
     </View>

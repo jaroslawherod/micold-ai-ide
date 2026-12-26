@@ -70,7 +70,7 @@ tasks:
         result: "fmt, workspace clippy, structured_input, ws_turn_queue, api-types green; core tests green but 2 settings tests that fail only as root; workspace tests left to CI"
       - gate: jest-and-playwright-mock
         status: run
-        result: "after the round 1 fixes and the merge of main: Jest 2998 passed; Chromium turn-queue, desk, geometry, composer, transcript-state, coordinator-approval 143 passed; red runs in tdd/cycle-log.md"
+        result: "after the round 1 fixes and the merge of main with the new composer (M5.4, M5.5): Jest 3051 passed; Chromium turn-queue, desk, geometry, composer, transcript-state, coordinator-approval 145 passed; red runs in tdd/cycle-log.md"
       - gate: playwright-firefox-webkit
         status: excluded
         reason: the cloud container has only Chromium; CI runs the changed specs in all three engines once the PR is ready (or with run-e2e), T046 stays open until then

@@ -10,8 +10,9 @@ import { shape, spacing } from "../theme/tokens.generated";
 import { AppText } from "./AppText";
 import { floatingShadow } from "./floating";
 
-/** The widest a dialog gets: 400 px as the approved mockup, 560 px for a large form. */
-const MAX_WIDTH = { small: 400, large: 560 } as const;
+/** The widest a dialog gets: 400 px as the approved mockup, 560 px for a large form, 900 px (`wide`) for long
+ * text, such as the composer's large editor. */
+const MAX_WIDTH = { small: 400, large: 560, wide: 900 } as const;
 
 export interface AppDialogProps {
   visible: boolean;

@@ -1,5 +1,6 @@
 // The kit's one text field (#2381 M3, R-INPUT-1): outlined, `shape.small`, `bodyMedium`, label inside,
-// the error as text under the field in the `error` role (R-COLOR-4: never colour alone).
+// the error as text under the field in the `error` role (R-COLOR-4: never colour alone). `bare` is the same
+// field inside a surface that already draws the edge, such as the composer's box (#2381 M5.4).
 import React from "react";
 import { View, type TextInputProps } from "react-native";
 import { HelperText, TextInput, useTheme } from "react-native-paper";
@@ -38,18 +39,26 @@ export interface AppTextFieldProps {
   autoFocus?: boolean;
   onKeyPress?: TextInputProps["onKeyPress"];
   onSubmitEditing?: TextInputProps["onSubmitEditing"];
+  /** No outline, fill or floating label: the surface around it shows the edge and the focus. `label` stays the accessible name. */
+  bare?: boolean;
+  /** Where to put the caret; absent leaves it to the field. */
+  selection?: TextInputProps["selection"];
+  onSelectionChange?: TextInputProps["onSelectionChange"];
+  onFocus?: TextInputProps["onFocus"];
+  onBlur?: TextInputProps["onBlur"];
+  /** The field itself, for what gives it the focus. */
+  fieldRef?: React.RefObject<{ focus(): void } | null> | undefined;
 }
 
-export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, readOnly, maxHeight, height, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
+export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, readOnly, maxHeight, height, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing, bare = false, selection, onSelectionChange, onFocus, onBlur, fieldRef }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
     <View>
       <TextInput
-        mode="outlined"
-        label={placeholder ? undefined : label}
+        {...(fieldRef ? { ref: fieldRef as never } : {})}
+        {...(bare ? { mode: "flat" as const, dense: true, underlineStyle: { height: 0 } } : { mode: "outlined" as const, label: placeholder ? undefined : label, dense })}
         placeholder={placeholder}
-        dense={dense}
         right={trailing ? <TextInput.Icon icon={trailing.icon} accessibilityLabel={trailing.label} onPress={trailing.onPress} /> : undefined}
         value={value}
         onChangeText={onChangeText}
@@ -63,6 +72,10 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCorrect}
         keyboardType={keyboardType}
+        {...(selection ? { selection } : {})}
+        onSelectionChange={onSelectionChange}
+        onFocus={onFocus}
+        onBlur={onBlur}
         autoFocus={autoFocus}
         onKeyPress={onKeyPress}
         onSubmitEditing={onSubmitEditing}
@@ -70,11 +83,12 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         outlineStyle={{ borderRadius: shape.small }}
         outlineColor={colors.outline}
         activeOutlineColor={colors.primary}
-        style={{ backgroundColor: colors.surface, ...(maxHeight === undefined ? {} : { maxHeight }), ...(height === undefined ? {} : { height }) }}
+        style={{ backgroundColor: bare ? "transparent" : colors.surface, ...(maxHeight === undefined ? {} : { maxHeight }), ...(height === undefined ? {} : { height }) }}
         contentStyle={{
           fontFamily: mono ? monoFamily : sansFamily,
           fontSize: typeScale.bodyMedium.size,
           lineHeight: typeScale.bodyMedium.lineHeight,
+          ...(bare ? { paddingHorizontal: 0 } : {}),
         }}
       />
       {note ? (
