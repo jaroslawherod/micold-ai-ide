@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-43moxk
 started: 2026-12-25
 phase: implement
-next_step: "M1: re-review of the round 1 fixes, then CI on PR #3037 and the merge with the squash text of T024"
+next_step: "CI on PR #3037, then merge with the squash text of T024"
 prs: [3037]
 milestones:
   - id: M1
@@ -139,6 +139,12 @@ reviews:
     scope: M1
     head: 78d69b0ea
     verdict: "CHANGES: 2 MAJOR, 3 MINOR (all fixed: tool descriptions and CONFIRMING_TOOLS, two older-daemon tests restored behind a relay, notice text, dead code, stale comments)"
+  - review: Re-review and UI review M1
+    round: 2
+    scope: "3037"
+    snapshot: "b5f3a2838604071bd0067a8881b76d433db2597b:12f124e8590b3fe68aee1346cfe74251267ba463"
+    head: 12f124e8590b3fe68aee1346cfe74251267ba463
+    verdict: "CLEAN: two comment nits fixed; ui-review clean"
 declined: []
 handover: |
   Done: T001 to T024, except quickstart B (no cluster here), and the fixes of diff review round 1. The daemon card was shot before
