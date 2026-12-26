@@ -272,13 +272,17 @@ impl WorkerPods {
             .spawn(async move { stopped.run_until_cancelled_owned(dropping).await });
     }
 
-    /// Settle the writes of confirmed changes now, and then every 30 seconds.
+    /// Settle the writes of confirmed changes now, and then every 30 seconds, and look whether the open
+    /// proposals still hold.
     fn keep_settling(self: &Arc<Self>) {
         let pods = Arc::clone(self);
         let settling = async move {
             loop {
                 if let Err(error) = pods.settle_writes().await {
                     tracing::warn!(error, "worker settings: the writes were not settled");
+                }
+                if let Err(error) = pods.look_at_all().await {
+                    tracing::warn!(error, "worker settings: the proposals were not looked at");
                 }
                 tokio::time::sleep(pods.poll * SETTLE_LOOKS).await;
             }

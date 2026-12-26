@@ -42,6 +42,7 @@ use crate::coordination::coordinator_runtime;
 use crate::coordination::coordinator_runtime::Removal;
 use crate::coordination::worker_loss::Accept;
 use crate::coordination::worker_proposals::confirm;
+use crate::coordination::worker_settings;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
     ReviewedFile,
@@ -1975,10 +1976,7 @@ impl Connection {
                 answer,
                 note,
             } => {
-                let mut user = self.decider();
-                if user.1.trim().is_empty() {
-                    self.role().as_str().clone_into(&mut user.1);
-                }
+                let user = self.named_user();
                 let confirmed = match answer {
                     ProposalAnswer::Decline => None,
                     ProposalAnswer::Confirm => {
@@ -1999,6 +1997,20 @@ impl Connection {
                     })
                 })
                 .await?
+            }
+            RequestBody::WorkerSettings { project, before } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let shown = worker_settings::view(&tokens, project, before).await;
+                let body = shown.map(|settings| ServerBody::WorkerSettings {
+                    settings: Box::new(settings),
+                });
+                body.map_err(|error| refused_call(id, error))?
+            }
+            RequestBody::RevertWorkerChange { change } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let came = worker_settings::revert(tokens, self.named_user(), change).await;
+                let body = came.map(|outcome| ServerBody::WorkerChangeReverted { outcome });
+                body.map_err(|error| refused_call(id, error))?
             }
             RequestBody::DismissQuestion { request_id } => {
                 let now = unix_now();
@@ -2623,6 +2635,15 @@ impl Connection {
         (user, name)
     }
 
+    /// [`Self::decider`], whose name is that of the role where the user has none.
+    fn named_user(&self) -> (String, String) {
+        let mut user = self.decider();
+        if user.1.trim().is_empty() {
+            self.role().as_str().clone_into(&mut user.1);
+        }
+        user
+    }
+
     /// Carries a decision out now rather than at the next tick; the answer does not wait for GitHub.
     fn run_merge_gate(&self, id: u64) {
         if let Ok(tokens) = self.coordinator_tokens(id) {
@@ -2796,15 +2817,7 @@ impl Connection {
                 "the message store failed",
             ))
         })?;
-        done.map_err(
-            |e: micold_core::platform::protocol::messages::CoordinatorCallError| {
-                Box::new(if e.code == "internal" {
-                    ServerMessage::error(Some(id), ErrorCode::Internal, e.message)
-                } else {
-                    ServerMessage::refused(id, e.code, e.message)
-                })
-            },
-        )
+        done.map_err(|error| refused_call(id, error))
     }
 
     /// The directory's list, on its own task so a panic there is an internal failure.
@@ -2861,6 +2874,18 @@ impl Connection {
             }
         }
     }
+}
+
+/// The answer to request `id` that `error` refuses.
+fn refused_call(
+    id: u64,
+    error: micold_core::platform::protocol::messages::CoordinatorCallError,
+) -> Box<ServerMessage> {
+    Box::new(if error.code == "internal" {
+        ServerMessage::error(Some(id), ErrorCode::Internal, error.message)
+    } else {
+        ServerMessage::refused(id, error.code, error.message)
+    })
 }
 
 /// The terminal key of a session named on the wire; `None` for a string that is no session id.

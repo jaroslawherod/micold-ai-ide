@@ -108,6 +108,9 @@ ALTER TABLE worker_pods ADD COLUMN failure TEXT;
 ALTER TABLE worker_pods ADD COLUMN memory_peak BIGINT;
 ALTER TABLE worker_pods ADD COLUMN memory_peak_at BIGINT;
 ALTER TABLE worker_pods ADD COLUMN measurements TEXT;
+-- Whether the model and the effort that its session started on are the project's confirmed ones.
+ALTER TABLE worker_pods ADD COLUMN model_of_project BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE worker_pods ADD COLUMN effort_of_project BIGINT NOT NULL DEFAULT 0;
 
 -- When a user last wrote to the coordinator.
 ALTER TABLE coordinators ADD COLUMN last_user_prompt_at BIGINT;

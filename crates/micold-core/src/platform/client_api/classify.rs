@@ -123,6 +123,8 @@ pub const KINDS: &[&str] = &[
     "get_first_room",
     "answer_question",
     "answer_worker_proposal",
+    "worker_settings",
+    "revert_worker_change",
     "dismiss_question",
     "update_project",
     "delete_project",
@@ -205,6 +207,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. }
+        // How a project's workers run (#2996, FR-031): every role reads it.
+        | RequestBody::WorkerSettings { .. }
         | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
         // What a viewer may do beyond reading (#1736 FR-006): follow a transcript, close its own
         // streams, report its own view. None of them changes a session's content; a reported view
@@ -276,6 +280,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         // A user's answer to a worker's question (#2778 M3, FR-033): owner and operator.
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::AnswerWorkerProposal { .. }
+        | RequestBody::RevertWorkerChange { .. }
         | RequestBody::DismissQuestion { .. }
         // #2778 M5: the user reorders and cancels; a viewer is refused `forbidden` (FR-065).
         | RequestBody::ReorderQueueTask { .. }
@@ -457,6 +462,8 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::AnswerWorkerProposal { .. }
+        | RequestBody::WorkerSettings { .. }
+        | RequestBody::RevertWorkerChange { .. }
         | RequestBody::DismissQuestion { .. }
         | RequestBody::DeleteProject { .. }
         | RequestBody::SetProjectJiraToken { .. }
@@ -573,6 +580,8 @@ pub fn sample(kind: &str) -> ClientRequest {
         | "get_task_plan" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "answer_worker_proposal" => r#","proposal":"p","answer":"decline""#,
+        "worker_settings" => r#","project":"remote:x/y""#,
+        "revert_worker_change" => r#","change":"h1""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_choices" => r#","coordinator":"c1","choices":{"model":"opus"}"#,
@@ -764,6 +773,7 @@ mod tests {
             "list_provisioners",
             "list_provisioned_daemons",
             "get_coordinator_runtime",
+            "worker_settings",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",
@@ -846,6 +856,7 @@ mod tests {
         for kind in [
             "answer_question",
             "answer_worker_proposal",
+            "revert_worker_change",
             "dismiss_question",
             "reorder_queue_task",
             "cancel_queue_task",
@@ -860,7 +871,10 @@ mod tests {
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
             assert_eq!(sample(kind).body.daemon(), None, "{kind}");
         }
-        assert_eq!(classify(&sample("list_questions")), Access::Read);
+        for kind in ["list_questions", "worker_settings"] {
+            assert_eq!(classify(&sample(kind)), Access::Read, "{kind}");
+            assert_eq!(sample(kind).body.daemon(), None, "{kind}");
+        }
     }
 
     /// #2460 (contracts/coordinator-api.md): starting a coordinator session and removing a

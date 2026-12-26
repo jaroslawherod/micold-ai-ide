@@ -4023,6 +4023,49 @@
           "type": "object"
         },
         {
+          "description": "How the workers of a project run: its values, the open proposals and the changes (#2996\nFR-031); answered `worker_settings`. Refused `not_found`. Every role.",
+          "properties": {
+            "before": {
+              "description": "The id of the last change that is shown already: the changes before it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "project": {
+              "description": "The project's registry identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "worker_settings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Take a change of how a project's workers run back: the value before it applies again (#2996\nFR-032); answered `worker_change_reverted`. Refused `not_found`.",
+          "properties": {
+            "change": {
+              "description": "The change's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "revert_worker_change",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "change"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Dismiss an `asker gone` question (#2778 M3, FR-036); answered `question`. Refused\n`not_found` or `question_closed`.",
           "properties": {
             "request_id": {
@@ -5936,6 +5979,23 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "description": "How the workers of a registry project run was changed (#2996).",
+          "properties": {
+            "type": {
+              "const": "worker_settings",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/WorkerSettingsMark"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -6137,6 +6197,23 @@
             },
             "type": {
               "const": "project_board",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The settings of a registry project's workers, by its identity (#2996).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "worker_settings",
               "type": "string"
             }
           },
@@ -7474,6 +7551,26 @@
         "subject"
       ],
       "type": "object"
+    },
+    "Mark": {
+      "description": "How the project's value stands to what is allowed.",
+      "oneOf": [
+        {
+          "const": "cut_to_limit",
+          "description": "Outside the limits: the nearest one is used.",
+          "type": "string"
+        },
+        {
+          "const": "above_limit",
+          "description": "Above the largest limit, as the user confirmed it.",
+          "type": "string"
+        },
+        {
+          "const": "not_in_effect",
+          "description": "Not used, because of something that is said beside it.",
+          "type": "string"
+        }
+      ]
     },
     "MemoryEvents": {
       "description": "The cumulative `memory.events` counters of a cgroup.",
@@ -9769,6 +9866,68 @@
           "const": "ahead",
           "description": "The position is beyond anything this orchestrator sent.",
           "type": "string"
+        }
+      ]
+    },
+    "RevertOutcome": {
+      "description": "What came of a user's revert of a change (#2996 FR-032).",
+      "oneOf": [
+        {
+          "description": "The value before the change is in the cluster: every next pod has it. It is a change itself.",
+          "properties": {
+            "outcome": {
+              "const": "reverted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The change is not what the cluster has any more: a later one, or an edit in the cluster, took\nits place. Nothing changed.",
+          "properties": {
+            "outcome": {
+              "const": "not_in_force",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The value could not be stored. Nothing changed.",
+          "properties": {
+            "outcome": {
+              "const": "not_written",
+              "type": "string"
+            },
+            "why": {
+              "description": "Why not.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "why"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Another change of the setting is being stored, or it is not known yet whether this one was.",
+          "properties": {
+            "outcome": {
+              "const": "settling",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -12121,6 +12280,50 @@
           "type": "object"
         },
         {
+          "description": "The answer to `worker_settings` (#2996).",
+          "properties": {
+            "settings": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/WorkerSettingsView"
+                }
+              ],
+              "description": "How the project's workers run."
+            },
+            "type": {
+              "const": "worker_settings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `revert_worker_change` (#2996).",
+          "properties": {
+            "outcome": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/RevertOutcome"
+                }
+              ],
+              "description": "What came of it."
+            },
+            "type": {
+              "const": "worker_change_reverted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `start_coordinator_session`, `remove_coordinator` and\n`get_coordinator_runtime` (#2460).",
           "properties": {
             "runtime": {
@@ -13010,6 +13213,26 @@
       ],
       "type": "object"
     },
+    "SizeRange": {
+      "description": "The smallest and the largest size a project may give its workers.",
+      "properties": {
+        "max": {
+          "description": "The largest, a Kubernetes quantity.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "min": {
+          "description": "The smallest, a Kubernetes quantity.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "type": "object"
+    },
     "Snapshot": {
       "description": "Everything the client shows, in the orchestrator's stable order (FR-012).",
       "properties": {
@@ -13127,6 +13350,14 @@
             "$ref": "#/definitions/TaskRow"
           },
           "type": "array"
+        },
+        "worker_settings": {
+          "default": [],
+          "description": "The projects whose workers' settings were changed or looked at (#2996).",
+          "items": {
+            "$ref": "#/definitions/WorkerSettingsMark"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -13138,6 +13369,36 @@
         "sessions"
       ],
       "type": "object"
+    },
+    "Source": {
+      "description": "Where the value in force comes from.",
+      "oneOf": [
+        {
+          "const": "template",
+          "description": "The administrator's template.",
+          "type": "string"
+        },
+        {
+          "const": "default",
+          "description": "The CLI's own.",
+          "type": "string"
+        },
+        {
+          "const": "chosen_at_start",
+          "description": "Named when the worker was started: by the call, or as the workers' default of its\ncoordinator (#2811) or of Settings (#2992).",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "Confirmed by a user for the project.",
+          "type": "string"
+        },
+        {
+          "const": "cluster",
+          "description": "Written, changed or removed in the cluster, past the runtime.",
+          "type": "string"
+        }
+      ]
     },
     "StartEnd": {
       "description": "How the last start of a task ended without a worker (#2915 FR-010, FR-013).",
@@ -14636,6 +14897,87 @@
         }
       ]
     },
+    "WorkerChangeRow": {
+      "description": "A change of how a project's workers run, which a user confirmed or made by a revert (#2996\nFR-031).",
+      "properties": {
+        "at": {
+          "description": "Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "by": {
+          "description": "The user who confirmed or reverted.",
+          "type": "string"
+        },
+        "coordinator": {
+          "description": "The coordinator that proposed it; absent for a revert.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "in_force": {
+          "description": "Its value is still in force: `revert_worker_change` takes it.",
+          "type": "boolean"
+        },
+        "new_above_limit": {
+          "description": "The limit that `new_value` was confirmed above.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "new_value": {
+          "description": "The project's value after it; absent when it removed the value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "old_above_limit": {
+          "description": "The limit that `old_value` was confirmed above.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "old_value": {
+          "description": "The project's value before it; absent when it had none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Why, in the coordinator's words: plain text. Of a revert, what it took back.",
+          "type": "string"
+        },
+        "reverts": {
+          "description": "The change that this one took back.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "setting": {
+          "description": "`memory`, `cpu`, `model` or `effort`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "setting",
+        "by",
+        "reason",
+        "at",
+        "in_force"
+      ],
+      "type": "object"
+    },
     "WorkerLoss": {
       "description": "A worker that would lose work (#2915, contracts/client-api.md).",
       "properties": {
@@ -14870,6 +15212,124 @@
         "coordinator",
         "state",
         "created_at"
+      ],
+      "type": "object"
+    },
+    "WorkerSettingRow": {
+      "description": "One setting of a project's workers as the client shows it (#2996 FR-031).",
+      "properties": {
+        "allowed": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SizeRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The administrator's limits, of a size."
+        },
+        "because": {
+          "description": "Why the project's value is not in effect.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mark": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Mark"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the project's value stands to the administrator's limits."
+        },
+        "setting": {
+          "description": "`memory`, `cpu`, `model` or `effort`.",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Source"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where it comes from; `cluster` when it was changed there. Absent when that is not known."
+        },
+        "value": {
+          "description": "The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot\nbe read now; `unavailable`: this installation makes no pods for workers.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "setting",
+        "value"
+      ],
+      "type": "object"
+    },
+    "WorkerSettingsMark": {
+      "description": "That how a project's workers run is not what it was (#2996): a window that shows it asks for\n`worker_settings` again. Keyed by `project`.",
+      "properties": {
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "Another one for other values, limits or changes; it says nothing else.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "WorkerSettingsView": {
+      "description": "How the workers of a project run, and how that came about (#2996 FR-031).",
+      "properties": {
+        "changes": {
+          "description": "The changes, the newest first: at most [`WORKER_CHANGES_PAGE`].",
+          "items": {
+            "$ref": "#/definitions/WorkerChangeRow"
+          },
+          "type": "array"
+        },
+        "more_changes": {
+          "description": "There are older ones: ask with the last one's id as `before`.",
+          "type": "boolean"
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "proposals": {
+          "description": "The open proposals, the oldest first.",
+          "items": {
+            "$ref": "#/definitions/WorkerProposal"
+          },
+          "type": "array"
+        },
+        "settings": {
+          "description": "What its next worker gets: memory, cpu, model, effort.",
+          "items": {
+            "$ref": "#/definitions/WorkerSettingRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "project",
+        "settings",
+        "proposals",
+        "changes",
+        "more_changes"
       ],
       "type": "object"
     }

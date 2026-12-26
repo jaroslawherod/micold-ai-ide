@@ -12,6 +12,8 @@ use micold_core::coordination::placement::{choose_daemon, Candidate, PlacedRepos
 use micold_core::coordination::unit::{
     CoordinatorId, NewUnit, StoredUnit, UnitState, UnitWorkspace,
 };
+use micold_core::fleet::daemon_instance::worker_settings::{choice, NotTheProjects};
+use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::mcp::peer::split_project_ref;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
@@ -222,18 +224,85 @@ pub fn create_worktree(
 }
 
 /// How the worker of a call with `args` starts (#2811 FR-004): what it names, else the workers'
-/// default of `record`, else the model `default` of Settings (#2992 FR-005). A value outside the tool's schema is `invalid_argument`.
+/// default of `record`, else the model `default` of Settings (#2992 FR-005); but on what is
+/// `confirmed` for the project, where that has a value (#2996 FR-020). A value outside the tool's
+/// schema is `invalid_argument`.
 fn worker_session(
     args: &serde_json::Value,
     record: &CoordinatorRecord,
     default: &ModelChoice,
+    confirmed: Result<Option<WorkerSettingsSpec>, CoordinatorCallError>,
 ) -> Result<WorkerSession, CoordinatorCallError> {
     let (named, structured) = named_picks(args)?;
-    Ok(WorkerSession::resolve(
+    let confirmed = match confirmed {
+        // A terminal session's start asks nothing of them.
+        Err(_) if structured == Some(false) => None,
+        confirmed => confirmed?,
+    };
+    let workers = record.choices.workers.clone().or_model(default);
+    choice(named, structured, confirmed.as_ref(), &workers).map_err(project_value)
+}
+
+fn project_value(refused: NotTheProjects) -> CoordinatorCallError {
+    let NotTheProjects {
+        setting,
+        value,
         named,
-        structured,
-        &record.choices.workers.clone().or_model(default),
-    ))
+    } = refused;
+    refusal(
+        "project_value",
+        format!(
+            "a user confirmed the {setting} {value} for the workers of this project, so nothing was \
+             started on {named}: leave {setting} out, or propose another one for the project with \
+             propose_worker_setting"
+        ),
+    )
+}
+
+/// Refuse a `create_session` that names another model or effort than the project of its worker has
+/// (#2996 FR-020). It gives a prompt to a session that is there and keeps what it has, so
+/// `structured` changes nothing. A call that is not in order is left to the tool.
+async fn keeps_project_value(
+    tokens: &std::sync::Arc<crate::trackers::tokens::TokenService>,
+    rows: &[ProjectRow],
+    caller: &CallerRole,
+    args: &str,
+) -> Result<(), CoordinatorCallError> {
+    let Ok(args) = args_of(args) else {
+        return Ok(());
+    };
+    let Ok((named, _)) = named_picks(&args) else {
+        return Ok(());
+    };
+    if named == NamedPicks::default() {
+        return Ok(());
+    }
+    let Ok(reference) = text_arg(&args, "ref") else {
+        return Ok(());
+    };
+    let keys: Vec<ProjectKey> = rows
+        .iter()
+        .map(|row| ProjectKey {
+            identity: row.identity.clone(),
+            name: display_name(&row.identity, &row.name),
+        })
+        .collect();
+    let (reference, caller) = (reference.to_owned(), caller.clone());
+    let unit = super::worker_diagnostics::blocking(tokens, move |tokens| {
+        let project_of = |named: &str| {
+            let mut keys = keys.iter();
+            let key = keys.find(|key| names_project(&key.identity, &key.name, named));
+            key.cloned()
+        };
+        let tool = "create_session";
+        Ok(resolve_unit(&*tokens.units, &caller, tool, &reference, &project_of).ok())
+    });
+    let Some(unit) = unit.await? else {
+        return Ok(());
+    };
+    let confirmed = super::worker_settings::for_start(tokens, &unit.record.project).await?;
+    let kept = choice(named, None, confirmed.as_ref(), &SessionPicks::default());
+    kept.map(drop).map_err(project_value)
 }
 
 /// The model, the effort and `structured` that a call's `args` name.
@@ -279,8 +348,12 @@ fn create_worktree_unit(
         name: called.to_owned(),
     });
     let record = authorize_create(env.coordinators, caller, &key)?;
-    env.ops
-        .prepare_session(&worker_session(&args, &record, &env.worker_model)?);
+    env.ops.prepare_session(&worker_session(
+        &args,
+        &record,
+        &env.worker_model,
+        Ok(None),
+    )?);
     let repositories = (env.repositories)(called);
     if repositories.is_empty() {
         return Err(CallRefusal::NotFound.into());
@@ -680,6 +753,9 @@ pub async fn answer(
             }
         }
     }
+    if tool == "create_session" {
+        keeps_project_value(&tokens, &rows, &caller, &args).await?;
+    }
     if tool != "create_worktree" {
         let projects: Vec<ProjectFacts> = rows
             .iter()
@@ -733,7 +809,12 @@ async fn start_own_worktree(
 ) -> Result<String, CoordinatorCallError> {
     use super::worker_calls::{accept, judge, Start, Until};
     let until = Until::of_start();
-    let template = pods.template().await;
+    let called = project_arg(&args);
+    let identity = row_of(&rows, &called).map_or(&*called, |row| &row.identity);
+    let (template, confirmed) = tokio::join!(
+        pods.template(),
+        super::worker_settings::for_start(&tokens, identity)
+    );
     let (shared, store) = (
         std::sync::Arc::clone(shared),
         std::sync::Arc::clone(&tokens),
@@ -758,7 +839,7 @@ async fn start_own_worktree(
         let record = authorize_create(&*store.coordinators, &caller, &key)?;
         let row = row.ok_or(CallRefusal::NotFound)?;
         let default = store.default_models_for_start().worker;
-        let session = worker_session(&args, &record, &default)?;
+        let session = worker_session(&args, &record, &default, confirmed)?;
         let coordinator = record.id.as_str().to_owned();
         judge(&shared, &store, &rows, row, &coordinator, template, until)?;
         let start = Start {
@@ -1132,10 +1213,24 @@ async fn serve_queue(
     let queue_shared = std::sync::Arc::clone(shared);
     let pods = tokens.worker_service().cloned();
     let until = super::worker_calls::Until::of_start();
-    let template = match (&pods, tool.as_str()) {
-        (Some(pods), "start_task") => Some(pods.template().await),
-        _ => None,
+    let (template, confirmed) = match (&pods, tool.as_str()) {
+        (Some(pods), "start_task") => {
+            let task = args_of(&args).ok();
+            let task = task.and_then(|args| text_arg(&args, "task").ok().map(str::to_owned));
+            let project = super::worker_diagnostics::blocking(&tokens, move |tokens| {
+                let task = tokens.queue.get(&task.unwrap_or_default());
+                Ok(task.map_err(internal)?.map(|stored| stored.task.project))
+            });
+            let project = project.await?.unwrap_or_default();
+            let (template, confirmed) = tokio::join!(
+                pods.template(),
+                super::worker_settings::for_start(&tokens, &project)
+            );
+            (Some(template), confirmed)
+        }
+        _ => (None, Ok(None)),
     };
+    let unread = confirmed.as_ref().err().cloned();
     // The rules and the claim; `Some(task)` when a start must follow.
     let first = tokio::task::spawn_blocking(move || {
         let tokens = blocking_tokens;
@@ -1166,6 +1261,7 @@ async fn serve_queue(
             let mut judge = |project: &str| {
                 let row = row_of(&repository_rows, project).ok_or(CallRefusal::NotFound)?;
                 if let Some(template) = template {
+                    unread.clone().map_or(Ok(()), Err)?;
                     return super::worker_calls::judge(
                         &queue_shared,
                         &tokens,
@@ -1244,7 +1340,8 @@ async fn serve_queue(
             project,
             branch,
             task: Some(id.clone()),
-            session: WorkerSession::resolve(NamedPicks::default(), None, &workers),
+            session: choice(NamedPicks::default(), None, confirmed?.as_ref(), &workers)
+                .map_err(project_value)?,
             until,
         };
         super::worker_calls::accept(&pods, &tokens, start).await?;

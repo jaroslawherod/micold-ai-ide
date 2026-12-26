@@ -2,7 +2,8 @@
 //! force, where it comes from, the one that waits for the next pod, and how the project's value
 //! stands to the limits. Pure.
 
-use serde::Serialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use super::coordinator_pod::text_enum;
 use super::worker_tuning::{cpu_of, cpu_value, memory_of, memory_value};
@@ -69,7 +70,7 @@ impl Setting {
 }
 
 /// Where the value in force comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
     /// The administrator's template.
@@ -86,7 +87,7 @@ pub enum Source {
 }
 
 /// How the project's value stands to what is allowed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Mark {
     /// Outside the limits: the nearest one is used.
@@ -152,13 +153,13 @@ impl Project<'_> {
     /// Whether what the cluster has is not what the last confirmed change wrote (data-model.md).
     fn is_of_cluster(&self, setting: Setting) -> bool {
         let changes = self.spec.map_or(&[][..], |spec| &spec.changes);
-        let entry = changes.iter().find(|c| c.setting == setting.as_str());
-        let wrote = self.last.and_then(|last| {
-            let value = last.value.as_deref()?;
-            Some((value, last.above_limit.as_deref()))
-        });
-        entry.map(|c| c.id.as_str()) != self.last.map(|last| last.id.as_str())
-            || self.written(setting) != wrote
+        let Some(last) = self.last else {
+            let named = changes.iter().any(|c| c.setting == setting.as_str());
+            return named || self.written(setting).is_some();
+        };
+        let wrote = last.value.as_deref();
+        let wrote = wrote.map(|value| (value, last.above_limit.as_deref()));
+        !stands(setting, self.spec, &last.id, wrote)
     }
 
     /// Where the value comes from that the next worker gets, `from_project` or `else_`.
@@ -187,6 +188,21 @@ impl Project<'_> {
             _ => None,
         }
     }
+}
+
+/// Whether the change `id` of `setting`, which `wrote` this value with its limit, or removed it, is
+/// what `spec` has now: only then it can be reverted (FR-032).
+#[must_use]
+pub fn stands(
+    setting: Setting,
+    spec: Option<&WorkerSettingsSpec>,
+    id: &str,
+    wrote: Option<(&str, Option<&str>)>,
+) -> bool {
+    let Some(spec) = spec else { return false };
+    let mut changes = spec.changes.iter();
+    let named = changes.any(|c| c.setting == setting.as_str() && c.id == id);
+    named && setting.written(spec) == wrote
 }
 
 /// A size of the next pod of a worker of the project: `now` by its template and values. With
@@ -361,6 +377,25 @@ mod tests {
         assert_eq!(source(None, Some(&eight)), Source::Cluster);
         let confirmed_away = spec(None, Some("c2"));
         assert_eq!(source(Some(&confirmed_away), Some(&gone)), Source::Template);
+    }
+
+    /// FR-032: the last change of the setting stands while the cluster has what it wrote.
+    #[test]
+    fn a_change_stands_while_the_cluster_has_what_it_wrote() {
+        let is = |spec: &WorkerSettingsSpec, id: &str, wrote: Option<(&str, Option<&str>)>| {
+            stands(Setting::Memory, Some(spec), id, wrote)
+        };
+        let eight = spec(Some("8Gi"), Some("c2"));
+        assert!(is(&eight, "c2", Some(("8Gi", None))));
+        assert!(!is(&eight, "c1", Some(("8Gi", None))), "an older one");
+        assert!(!is(&eight, "c2", Some(("6Gi", None))), "edited");
+        assert!(!is(&eight, "c2", Some(("8Gi", Some("6Gi")))), "its mark");
+        assert!(!is(&eight, "c2", None), "added again");
+        assert!(!is(&spec(None, Some("c2")), "c2", Some(("8Gi", None))));
+        assert!(is(&spec(None, Some("c2")), "c2", None), "a removal");
+        assert!(!is(&spec(None, None), "c2", None));
+        assert!(!stands(Setting::Memory, None, "c2", None), "no object");
+        assert!(!stands(Setting::Cpu, Some(&eight), "c2", None));
     }
 
     #[test]

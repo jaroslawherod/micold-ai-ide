@@ -4,7 +4,9 @@
 
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
+use crate::coordination::worker_settings_view::{Mark, SettingView, Source};
 use crate::coordination::worker_tuning::proposal::{Cited, ProposalState};
+use crate::fleet::daemon_instance::SizeRange;
 use crate::platform::mcp::binding::BindingNotice;
 use crate::workspaces::unsaved::UnsavedWork;
 use schemars::JsonSchema;
@@ -970,6 +972,21 @@ pub enum RequestBody {
         /// A note to the coordinator, up to 2,000 characters.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
+    },
+    /// How the workers of a project run: its values, the open proposals and the changes (#2996
+    /// FR-031); answered `worker_settings`. Refused `not_found`. Every role.
+    WorkerSettings {
+        /// The project's registry identity.
+        project: String,
+        /// The id of the last change that is shown already: the changes before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
+    /// Take a change of how a project's workers run back: the value before it applies again (#2996
+    /// FR-032); answered `worker_change_reverted`. Refused `not_found`.
+    RevertWorkerChange {
+        /// The change's id.
+        change: String,
     },
     /// Dismiss an `asker gone` question (#2778 M3, FR-036); answered `question`. Refused
     /// `not_found` or `question_closed`.
@@ -2039,6 +2056,8 @@ impl RequestBody {
             | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
             | Self::AnswerWorkerProposal { .. }
+            | Self::WorkerSettings { .. }
+            | Self::RevertWorkerChange { .. }
             | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
@@ -2685,6 +2704,16 @@ pub enum ServerBody {
         /// The proposal's question as stored now.
         question: QuestionRow,
     },
+    /// The answer to `worker_settings` (#2996).
+    WorkerSettings {
+        /// How the project's workers run.
+        settings: Box<WorkerSettingsView>,
+    },
+    /// The answer to `revert_worker_change` (#2996).
+    WorkerChangeReverted {
+        /// What came of it.
+        outcome: RevertOutcome,
+    },
     /// The answer to `start_coordinator_session`, `remove_coordinator` and
     /// `get_coordinator_runtime` (#2460).
     CoordinatorRuntime {
@@ -3210,6 +3239,123 @@ pub struct WorkerProposal {
     pub note: Option<String>,
     /// Unix seconds.
     pub created_at: i64,
+}
+
+/// One setting of a project's workers as the client shows it (#2996 FR-031).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerSettingRow {
+    /// `memory`, `cpu`, `model` or `effort`.
+    pub setting: String,
+    /// The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot
+    /// be read now; `unavailable`: this installation makes no pods for workers.
+    pub value: String,
+    /// Where it comes from; `cluster` when it was changed there. Absent when that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    /// How the project's value stands to the administrator's limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Mark>,
+    /// Why the project's value is not in effect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub because: Option<String>,
+    /// The administrator's limits, of a size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<SizeRange>,
+}
+
+impl From<SettingView> for WorkerSettingRow {
+    fn from(view: SettingView) -> Self {
+        Self {
+            setting: view.setting.to_owned(),
+            value: view.value,
+            source: view.source,
+            mark: view.mark,
+            because: view.because.map(str::to_owned),
+            allowed: view.allowed,
+        }
+    }
+}
+
+/// A change of how a project's workers run, which a user confirmed or made by a revert (#2996
+/// FR-031).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerChangeRow {
+    /// Its id.
+    pub id: String,
+    /// `memory`, `cpu`, `model` or `effort`.
+    pub setting: String,
+    /// The project's value before it; absent when it had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_value: Option<String>,
+    /// The limit that `old_value` was confirmed above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_above_limit: Option<String>,
+    /// The project's value after it; absent when it removed the value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_value: Option<String>,
+    /// The limit that `new_value` was confirmed above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_above_limit: Option<String>,
+    /// The coordinator that proposed it; absent for a revert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator: Option<String>,
+    /// The change that this one took back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverts: Option<String>,
+    /// The user who confirmed or reverted.
+    pub by: String,
+    /// Why, in the coordinator's words: plain text. Of a revert, what it took back.
+    pub reason: String,
+    /// Unix seconds.
+    pub at: i64,
+    /// Its value is still in force: `revert_worker_change` takes it.
+    pub in_force: bool,
+}
+
+/// The most changes one `worker_settings` answer carries (contracts/client-api.md).
+pub const WORKER_CHANGES_PAGE: usize = 50;
+
+/// How the workers of a project run, and how that came about (#2996 FR-031).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerSettingsView {
+    /// The project's registry identity.
+    pub project: String,
+    /// What its next worker gets: memory, cpu, model, effort.
+    pub settings: Vec<WorkerSettingRow>,
+    /// The open proposals, the oldest first.
+    pub proposals: Vec<WorkerProposal>,
+    /// The changes, the newest first: at most [`WORKER_CHANGES_PAGE`].
+    pub changes: Vec<WorkerChangeRow>,
+    /// There are older ones: ask with the last one's id as `before`.
+    pub more_changes: bool,
+}
+
+/// What came of a user's revert of a change (#2996 FR-032).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum RevertOutcome {
+    /// The value before the change is in the cluster: every next pod has it. It is a change itself.
+    Reverted,
+    /// The change is not what the cluster has any more: a later one, or an edit in the cluster, took
+    /// its place. Nothing changed.
+    NotInForce,
+    /// The value could not be stored. Nothing changed.
+    NotWritten {
+        /// Why not.
+        why: String,
+    },
+    /// Another change of the setting is being stored, or it is not known yet whether this one was.
+    Settling,
+}
+
+/// That how a project's workers run is not what it was (#2996): a window that shows it asks for
+/// `worker_settings` again. Keyed by `project`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerSettingsMark {
+    /// The project's registry identity.
+    pub project: String,
+    /// Another one for other values, limits or changes; it says nothing else.
+    pub revision: String,
 }
 
 /// The most rows one `list_children` answer carries (contracts/client-api.md).
@@ -4021,6 +4167,9 @@ pub struct Snapshot {
     /// The boards of the registry's projects (#2814).
     #[serde(default)]
     pub project_boards: Vec<ProjectBoard>,
+    /// The projects whose workers' settings were changed or looked at (#2996).
+    #[serde(default)]
+    pub worker_settings: Vec<WorkerSettingsMark>,
     /// The default models of Settings (#2992, FR-012, FR-013); absent until they were read once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_models: Option<DefaultModelsWire>,
@@ -4789,6 +4938,8 @@ pub enum Entity {
     Pr(PrRow),
     /// The board of a registry project (#2814).
     ProjectBoard(ProjectBoard),
+    /// How the workers of a registry project run was changed (#2996).
+    WorkerSettings(WorkerSettingsMark),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -4819,6 +4970,8 @@ pub enum EntityRef {
     Pr(String),
     /// The board of a registry project, by its identity (#2814).
     ProjectBoard(String),
+    /// The settings of a registry project's workers, by its identity (#2996).
+    WorkerSettings(String),
 }
 
 /// Who wrote a [`ContentEntry`].

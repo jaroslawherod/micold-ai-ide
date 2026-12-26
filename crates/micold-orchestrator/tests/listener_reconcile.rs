@@ -1417,6 +1417,31 @@ async fn a_change_of_the_values_waits_for_the_next_pod() {
     assert_eq!(w.count("create persistentvolumeclaims"), 1);
 }
 
+/// T055, FR-027, US4.1: a confirmed processor value is what the next pod asks for and may use, and
+/// the running one keeps its own.
+#[tokio::test]
+async fn a_confirmed_cpu_value_reaches_the_next_pod() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    let cpu = |body: &Value| {
+        let resources = &body["spec"]["containers"][0]["resources"];
+        let of = |what: &str| resources[what]["cpu"].as_str().unwrap().to_owned();
+        (of("requests"), of("limits"))
+    };
+    let same = |cpu: &str| (cpu.to_owned(), cpu.to_owned());
+    w.store
+        .put_settings(VALUES, values(json!({"cpu": {"value": "2"}})));
+    w.passes(3).await;
+    let (now, body) = w.live(&name).await;
+    assert_eq!((now, cpu(&body)), (pod.clone(), same("100m")));
+    w.kill(&pod).await;
+    w.passes(3).await;
+    let (_, body) = w.live(&name).await;
+    assert!(body["spec"]["nodeName"].is_string(), "{body}");
+    assert_eq!(cpu(&body), same("2000m"));
+    assert_eq!(memory_of(&body), 128 << 20, "the template's");
+}
+
 /// A suspended worker's new pod is made once, from the values of then.
 #[tokio::test]
 async fn a_resumed_worker_has_the_values_of_then() {

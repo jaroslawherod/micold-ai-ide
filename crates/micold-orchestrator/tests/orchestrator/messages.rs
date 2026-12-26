@@ -1167,6 +1167,13 @@ mod ws {
             json!({"id":4,"type":"answer_worker_proposal","proposal":"p","answer":"decline"});
         let reply = ws.ask(decline).await;
         assert_eq!(reply["code"], "forbidden", "{reply}");
+        let revert = json!({"id":5,"type":"revert_worker_change","change":"h"});
+        let reply = ws.ask(revert).await;
+        assert_eq!(reply["code"], "forbidden", "{reply}");
+        // What the workers run with is a read: only the project is missing.
+        let settings = json!({"id":6,"type":"worker_settings","project":"p"});
+        let reply = ws.ask(settings).await;
+        assert_eq!(reply["reason"], "not_found", "{reply}");
         let listed = ws.ask(json!({"id":3,"type":"list_questions"})).await;
         assert_eq!(listed["type"], "questions", "{listed}");
     }
@@ -1187,6 +1194,8 @@ mod ws {
                 "AnswerQuestion",
                 "AnswerWorkerProposal",
                 "answer_worker_proposal",
+                "RevertWorkerChange",
+                "revert_worker_change",
                 "DismissQuestion",
                 "dismiss_question",
                 "list_questions",

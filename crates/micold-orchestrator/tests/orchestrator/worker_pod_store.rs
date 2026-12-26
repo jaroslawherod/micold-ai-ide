@@ -1518,4 +1518,60 @@ mod changes {
             assert!(!rig.finish("w2"), "it went with the project");
         });
     }
+
+    /// FR-031, FR-032: the changes of a project are listed in the order in which they were made, also
+    /// those of several settings within a second, in pages; one is reverted while it is there.
+    #[test]
+    fn changes_are_paged_and_a_revert_needs_the_one_it_takes_back() {
+        each(|rig| {
+            let store = rig.changes();
+            let made = [
+                ("z", "p1", Setting::Memory),
+                ("a", "p2", Setting::Cpu),
+                ("m", "p3", Setting::Memory),
+            ];
+            for (change, proposal, setting) in made {
+                if proposal != "p1" {
+                    assert!(rig.propose(&rig.proposal(proposal, setting, None)));
+                }
+                assert_eq!(rig.begin(&write(change, setting, proposal)), Begun::Yes);
+                assert!(rig.finish(change));
+            }
+            let page = |before: Option<&str>, count| {
+                let (all, more) = store.changes(PROJECT, before, count).unwrap();
+                (all.into_iter().map(|c| c.id).collect::<Vec<_>>(), more)
+            };
+            let ids = |all: &[&str]| all.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+            assert_eq!(page(None, 3), (ids(&["m", "a", "z"]), false));
+            assert_eq!(page(None, 2), (ids(&["m", "a"]), true));
+            assert_eq!(page(Some("a"), 2), (ids(&["z"]), false));
+            assert_eq!(page(Some("gone"), 2), (ids(&[]), false));
+            assert_eq!(store.counts().unwrap()[PROJECT], 3);
+            let last = store.change("m").unwrap().unwrap();
+            assert_eq!((last.setting, last.by.as_str()), (Setting::Memory, "jo"));
+            assert_eq!(last.coordinator.as_deref(), Some(rig.coordinator.as_str()));
+            assert_eq!(last.new.above_limit.as_deref(), Some("8Gi"));
+
+            let back = |id: &str, of: &str| Write {
+                proposal: None,
+                reverts: Some(of.into()),
+                ..write(id, last.setting, "")
+            };
+            assert_eq!(store.begin_revert(&back("r1", "m")).unwrap(), Begun::Yes);
+            let twice = store.begin_revert(&back("r2", "m")).unwrap();
+            assert_eq!(twice, Begun::Settling);
+            let done = store.finish("r1", ("back", None), &rig.with("r1"), 210);
+            assert!(done.unwrap().is_some());
+            let made = store.change("r1").unwrap().unwrap();
+            assert_eq!(
+                (made.reverts.as_deref(), made.coordinator),
+                (Some("m"), None)
+            );
+            rig.selects(&[]);
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            let gone = store.begin_revert(&back("r3", "m")).unwrap();
+            assert_eq!(gone, Begun::Barred(Barred::Unregistered));
+            assert_eq!(rig.count("worker_settings_writes"), 0);
+        });
+    }
 }

@@ -271,3 +271,22 @@ red was only a `todo!`, the code was broken on purpose, the test seen to fail an
   `a_project_that_is_gone_again_meanwhile_is_not_done`: `holds` is false (A2); `kube_worker_settings_tell_absent_from_not_read`: `Err(NotFound)` for a create (A3)
 - green: `--lib` (`projects_store`, `coordination`, `provisioning`: 151), `--test main` (54), `--test crd_provisioner` (21), `--test orchestrator worker_tuning` (49, SQLite)
 - the half of the first test where something else overtakes the write (`Fault::Overtaken`) was not seen red by itself: the old code did that right
+
+## M7: changes, revert, model and effort
+
+### Cycle 27: the choice of a start, the mark in force, the wire and the tools (core; tests before the code)
+
+- red: `micold-core --lib worker_settings`, `choice` being a stub without the confirmed values: `20 passed; 2 failed`:
+  `a_start_takes_the_projects_value…` (`haiku`, `low`, not `opus`, `low`), `a_start_that_names_another…` (`Ok`)
+- red: `--lib -- worker_ client_api::diff client_api::classify proposal`: `107 passed; 4 failed`: `a_change_stands_while_the_cluster_has_what_it_wrote`,
+  `a_value_has_the_form_of_its_setting` (the effort `huge` was `new`), `every_kind_is_classified…`, `a_change_of_the_workers_settings_reaches_a_follower`
+  (an empty diff)
+- red: `--lib -- worker_ client_api:: proposal mcp::tools`: `220 passed; 1 failed`: `a_confirmed_project_value_is_named_by_the_tools_that_start_a_worker`
+
+### Cycle 28: the list, the revert with its faults, the feed and the start (T049 to T054; tests before the code)
+
+- red: `--test orchestrator -- worker_tuning_changes worker_tuning_choice worker_tuning_write messages` (SQLite): `16 failed`: the viewer's test
+  (`not_yet`, not `not_found`), the five of `worker_tuning_changes`, the four of `worker_tuning_choice` (each start was taken) and the six of the
+  revert in `worker_tuning_write` (`not_yet`), the faults among them
+- red after the code was there: `a_change_in_force_is_reverted_to_the_value_before_it`: the model stayed `opus`, since a revert of one setting within the
+  second of a change of another one was listed below it; the time of a change now rises within its project, not within its setting

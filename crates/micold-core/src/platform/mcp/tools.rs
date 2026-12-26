@@ -841,7 +841,10 @@ const TOOLS: &[Tool] = &[
         description: "Create a worktree exactly as the app's create-worktree dialog does: under \
             the project's .claude/worktrees/, recorded as created by the app, shown in every \
             window. A coordinator's worker starts on its workers' default model and effort \
-            unless the call names its own; with no such model, on the default model of Settings. Two alternatives. (1) A literal branch: branch, with \
+            unless the call names its own; with no such model, on the default model of Settings. \
+            Where a user confirmed a model or an effort for the project, the one that the user \
+            confirmed for the project goes before those defaults, and a call that names another one \
+            is refused project_value. Two alternatives. (1) A literal branch: branch, with \
             mode new_branch (default, \
             starts a new branch at HEAD), existing_local (checks out a local branch no worktree \
             holds) or track_remote (starts a local branch from <remote>/<branch>), and name as the \
@@ -1298,9 +1301,17 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "list_worker_settings",
         description: "Read what the next workers of a project run with (coordinators only): each \
-            setting with where its value comes from, the administrator's limits, the open proposals, and the evidence of \
-            the last 30 days that workers there failed or used nearly all of a limit.",
-        properties: || json!({"project": {"type": "string", "minLength": 1}}),
+            setting with where its value comes from, the administrator's limits, the open proposals, the evidence of \
+            the last 30 days that workers there failed or used nearly all of a limit, and the \
+            changes that users confirmed or took back, the newest first.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "before": {"type": "string", "minLength": 1,
+                    "description": "The id of the last change you have, when more_changes is true: \
+                        the 50 changes before it."},
+            })
+        },
         required: &["project"],
         read_only: true,
         destructive: false,
@@ -1356,7 +1367,9 @@ const TOOLS: &[Tool] = &[
             comes before the worker runs: a worker_started, worker_start_failed or worker_no_room \
             event tells you how the start went, so go on with other work and do not start the \
             task again before it. The worker starts on the model and effort you were given as your \
-            workers' default; with no such model, on the default model of Settings.",
+            workers' default; with no such model, on the default model of Settings. Where \
+            a user confirmed a model or an effort for the project, the one that the user confirmed \
+            for the project goes before those defaults.",
         properties: || json!({"task": {"type": "string", "minLength": 1}}),
         required: &["task"],
         read_only: false,
@@ -2466,6 +2479,20 @@ mod tests {
             let text = words.join(" ");
             assert!(
                 text.contains("the default model of Settings"),
+                "{name}: {text}"
+            );
+        }
+    }
+
+    /// #2996 FR-020: both say that a value confirmed for the project goes before the defaults.
+    #[test]
+    fn a_confirmed_project_value_is_named_by_the_tools_that_start_a_worker() {
+        for name in ["create_worktree", "start_task"] {
+            let tool = TOOLS.iter().find(|t| t.name == name).unwrap();
+            let words: Vec<_> = tool.description.split_whitespace().collect();
+            let text = words.join(" ");
+            assert!(
+                text.contains("the one that the user confirmed for the project goes before"),
                 "{name}: {text}"
             );
         }

@@ -17,7 +17,7 @@ use crate::fleet::daemon_instance::worker_settings::{
 };
 use crate::fleet::daemon_instance::{DaemonTemplateSpec, SizeRange, WorkerSettingsSpec};
 use crate::fleet::kube_settings::Quantity;
-use crate::sessions::structured::effort::EffortLevel;
+use crate::sessions::structured::effort::{EffortLevel, EFFORT_LEVELS};
 use crate::sessions::structured::model::{ModelName, MODEL_SHORTCUTS};
 
 /// The longest reason, in characters (FR-006).
@@ -303,14 +303,21 @@ fn read(setting: Setting, value: &str) -> Result<String, Refused> {
     read.ok_or_else(|| refused("unknown_value", format!("the value has to be {form}")))
 }
 
-/// [`read`], for a value that is proposed: a model has one of the names that every picker offers
-/// (FR-020). No list of a worker's CLI reaches the orchestrator.
+/// [`read`], for a value that is proposed: a model and an effort have one of the names that every
+/// picker offers (FR-020). No list of a worker's CLI reaches the orchestrator.
 fn proposed(setting: Setting, value: &str) -> Result<String, Refused> {
     let value = read(setting, value)?;
-    if setting == Setting::Model && !MODEL_SHORTCUTS.contains(&value.as_str()) {
-        let known = MODEL_SHORTCUTS.join(", ");
-        let message =
-            format!("{value} is no model that can be proposed: it has to be one of {known}");
+    let known: &[&str] = match setting {
+        Setting::Memory | Setting::Cpu => return Ok(value),
+        Setting::Model => &MODEL_SHORTCUTS,
+        Setting::Effort => &EFFORT_LEVELS,
+    };
+    if !known.contains(&value.as_str()) {
+        let message = format!(
+            "{value} is no {} that can be proposed: it has to be one of {}",
+            setting.as_str(),
+            known.join(", ")
+        );
         return Err(refused("unknown_value", message));
     }
     Ok(value)
@@ -881,6 +888,9 @@ mod tests {
             (Model, ""),
             (Effort, "level 3"),
             (Effort, ""),
+            // The form of a level, and none that a CLI has.
+            (Effort, "huge"),
+            (Effort, "auto"),
         ] {
             assert_eq!(
                 case.with(setting, Some(value), &[]).code(),

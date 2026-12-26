@@ -1,4 +1,4 @@
-//! Milestones M3 to M5 of #2996 end to end (T028, T034, T043): a real orchestrator, and the worker's real daemon whose
+//! #2996 end to end (T028, T034, T043, T048, T057): a real orchestrator, and the worker's real daemon whose
 //! sampler reads a cgroup, over their real link.
 
 use micold_core::coordination::worker_tuning::EvidenceKind;
@@ -291,4 +291,60 @@ async fn a_proposal_that_the_user_confirms_is_in_the_projects_resource() {
         "{inbox}"
     );
     assert_eq!(format!("{:?}", stand.listener.instances.all()), instances);
+}
+
+/// T057, US3.5, US4.2, SC-005: the user takes a confirmed change back over the client's socket: the
+/// project's resource has the value before it, which was none. And once a model is confirmed, a start
+/// on another one makes no worker, while one that names none runs on it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_is_taken_back_and_a_confirmed_model_binds() {
+    let (stand, office, _cgroup) = Stand::with_a_kill().await;
+    let mut ws = stand.api.client().await;
+    let before = stand.project_settings(&office).await["settings"].clone();
+    let instances = format!("{:?}", stand.listener.instances.all());
+    let more = stand.more_is_proposed(&office).await;
+    let answer = json!({"id": 1, "type": "answer_worker_proposal", "proposal": more,
+        "answer": "confirm"});
+    let answered = ws.ask(answer).await;
+    assert_eq!(answered["outcome"]["outcome"], "confirmed", "{answered}");
+
+    let ask = json!({"id": 2, "type": "worker_settings", "project": A});
+    let shown = ws.ask(ask.clone()).await;
+    let change = &shown["settings"]["changes"][0];
+    assert_eq!(change["in_force"], true, "{shown}");
+    let revert = json!({"id": 3, "type": "revert_worker_change", "change": change["id"]});
+    let done = ws.ask(revert.clone()).await;
+    assert_eq!(done["outcome"]["outcome"], "reverted", "{done}");
+    let again = ws.ask(revert).await;
+    assert_eq!(again["outcome"]["outcome"], "not_in_force", "{again}");
+    let now = stand.project_settings(&office).await["settings"].clone();
+    assert_eq!(now, before);
+    let shown = ws.ask(ask).await;
+    let changes = shown["settings"]["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 2, "{shown}");
+    assert_eq!(changes[0]["reverts"], changes[1]["id"], "{shown}");
+    assert_eq!(format!("{:?}", stand.listener.instances.all()), instances);
+
+    let model = json!({"project": A, "setting": "model", "value": "opus", "reason": "it is hard"});
+    stand.confirmed(&office, &mut ws, model).await;
+    let workers = stand.workers().await.len();
+    let other = json!({"project": A, "branch": "feat/other", "model": "haiku"});
+    let refused = stand.call(&office, "create_worktree", other).await;
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.code, "project_value", "{refused:?}");
+    assert!(refused.message.contains("propose_worker_setting"));
+    assert_eq!(stand.workers().await.len(), workers);
+    let free = json!({"project": A, "branch": "feat/free"});
+    stand.call(&office, "create_worktree", free).await.unwrap();
+    let row = async || {
+        let mut all = stand.workers().await.into_iter();
+        all.find(|row| row.branch == "feat/free").unwrap()
+    };
+    until("it runs", async || {
+        let row = row().await;
+        row.state == WorkerState::Running && row.briefed
+    })
+    .await;
+    let runs = crate::ws_default_models::starts::runs_on(&stand.worktree(&row().await));
+    assert_eq!(runs, (Some("opus".into()), None));
 }

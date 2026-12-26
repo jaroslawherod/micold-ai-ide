@@ -63,7 +63,7 @@ INSERT INTO room_backoff (tenant_id, step, quiet_until) VALUES ('default', 1, 40
 UPDATE queue_tasks SET holds_slot = 0, on_hold_at = 134, on_hold_by = '{"user":"u1","name":"ann"}', orders = 1;
 UPDATE coordinators SET model = 'opus', effort = 'high', worker_model = 'sonnet' WHERE id = 'c1';
 INSERT INTO default_models VALUES ('default', 'coordinator', 'opus'), ('default', 'worker', NULL);
-UPDATE worker_pods SET resize = 'holding', resize_memory = '8Gi', failure = '{"kind":"out_of_memory"}', memory_peak = 4000, memory_peak_at = 136;
+UPDATE worker_pods SET resize = 'holding', resize_memory = '8Gi', failure = '{"kind":"out_of_memory"}', memory_peak = 4000, memory_peak_at = 136, model_of_project = 1;
 UPDATE coordinators SET last_user_prompt_at = 137;
 INSERT INTO worker_evidence VALUES ('default','e1','remote:github.com/acme-org/tool','c1','unit-pod','task-pod','out_of_memory','killed at 4Gi','4Gi',137,2,136,138,'end:2026-12-25T10:00:00Z');
 INSERT INTO worker_proposals VALUES ('default','q1','remote:github.com/acme-org/tool','memory',NULL,'8Gi','its build was killed','[]',0,NULL,NULL,'c1',NULL,'applying',NULL,NULL,NULL,139);

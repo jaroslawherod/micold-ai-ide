@@ -63,6 +63,10 @@ mod hold;
 mod merged;
 mod room;
 mod settings;
+#[path = "worker_tuning_changes.rs"]
+mod worker_tuning_changes;
+#[path = "worker_tuning_choice.rs"]
+mod worker_tuning_choice;
 #[path = "worker_tuning_diagnostics.rs"]
 mod worker_tuning_diagnostics;
 #[path = "worker_tuning_e2e.rs"]

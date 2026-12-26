@@ -49,10 +49,18 @@ const OPTIONS: [&str; 2] = ["Confirm", "Decline"];
 
 /// How long a proposal waits for a confirmation of the one before it that is being stored.
 const SETTLE_LIMIT: Duration = Duration::from_secs(10);
-/// How often a confirmation is judged again when something else was faster.
-const CONFIRM_TRIES: u32 = 5;
+/// How often a confirmation or a revert is judged again when something else was faster.
+pub(super) const CONFIRM_TRIES: u32 = 5;
 /// How often it looks meanwhile.
 const SETTLE_LOOK: Duration = Duration::from_millis(250);
+
+/// Why nothing was written: something else was always faster.
+pub(super) const KEEPS_CHANGING: &str = "the values of the project keep changing, try again";
+/// Why nothing is written for a project whose old values would take the new one with them.
+pub(super) const OF_REMOVED: &str =
+    "the project was removed and added again, and its old values are not deleted yet";
+/// Why nothing is written on what was not seen.
+pub(super) const UNREADABLE: &str = "the template or the values of the workers could not be read";
 
 fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
     CoordinatorCallError::new(code, message)
@@ -551,7 +559,7 @@ impl TokenService {
     }
 
     /// End `proposal`, which no longer holds because of `why`: `None` when it is not open.
-    fn end_outdated(
+    pub(super) fn end_outdated(
         &self,
         user: &str,
         proposal: &Proposal,
@@ -613,18 +621,6 @@ impl TokenService {
             let Some(proposal) = known.remove(&row.request_id) else {
                 continue;
             };
-            let mut affects = ProposalAffects::default();
-            if proposal.state == ProposalState::Open {
-                if workers.is_none() {
-                    workers = Some(self.worker_pods.list().map_err(internal)?);
-                }
-                let workers = workers.as_deref().unwrap_or_default();
-                affects = self.affected(&proposal, workers).map_err(internal)?;
-            }
-            let replaced = match &proposal.replaces {
-                Some(id) => self.worker_proposals.get(id).map_err(internal)?,
-                None => None,
-            };
             let answer = match proposal.state {
                 ProposalState::Confirmed => Some(OPTIONS[0]),
                 ProposalState::Declined => Some(OPTIONS[1]),
@@ -633,9 +629,46 @@ impl TokenService {
             if let Some(answer) = answer {
                 row.answer = Some(answer.to_owned());
             }
-            row.proposal = Some(Box::new(view(proposal, affects, replaced)));
+            row.proposal = Some(Box::new(self.shown(proposal, &mut workers)?));
         }
         Ok(())
+    }
+
+    /// The open proposals for `project`, the oldest first. **Blocking.**
+    pub(super) fn open_proposals(
+        &self,
+        project: &str,
+    ) -> Result<Vec<WorkerProposal>, CoordinatorCallError> {
+        let mut workers = None;
+        let all = self
+            .worker_proposals
+            .of_project(project)
+            .map_err(internal)?;
+        let open = |p: &Proposal| matches!(p.state, ProposalState::Open | ProposalState::Applying);
+        let open = all.into_iter().filter(open);
+        open.map(|proposal| self.shown(proposal, &mut workers))
+            .collect()
+    }
+
+    /// `proposal` as the client shows it; `workers` are all there are, once they were read.
+    fn shown(
+        &self,
+        proposal: Proposal,
+        workers: &mut Option<Vec<WorkerRecord>>,
+    ) -> Result<WorkerProposal, CoordinatorCallError> {
+        let mut affects = ProposalAffects::default();
+        if proposal.state == ProposalState::Open {
+            if workers.is_none() {
+                *workers = Some(self.worker_pods.list().map_err(internal)?);
+            }
+            let workers = workers.as_deref().unwrap_or_default();
+            affects = self.affected(&proposal, workers).map_err(internal)?;
+        }
+        let replaced = match &proposal.replaces {
+            Some(id) => self.worker_proposals.get(id).map_err(internal)?,
+            None => None,
+        };
+        Ok(view(proposal, affects, replaced))
     }
 
     /// The workers of `all` that `proposal` reaches.
@@ -692,7 +725,7 @@ pub(crate) async fn confirm(
                 return Ok(came);
             }
         }
-        let why = "the values of the project keep changing, try again".to_owned();
+        let why = KEEPS_CHANGING.to_owned();
         Ok((ProposalOutcome::NotWritten { why }, Vec::new()))
     });
     confirming.await.map_err(internal)?
@@ -722,13 +755,11 @@ async fn try_confirm(
         return only(late);
     }
     if tokens.projects.gone().holds(&proposal.project) {
-        return not_written(
-            "the project was removed and added again, and its old values are not deleted yet",
-        );
+        return not_written(OF_REMOVED);
     }
     let cluster = Cluster::read(pods, tokens, &proposal.project).await;
     let (Some(template), Some(seen)) = (cluster.template, cluster.values) else {
-        return not_written("the template or the values of the workers could not be read");
+        return not_written(UNREADABLE);
     };
     let spec = seen.as_ref().map(|seen| &seen.spec);
     let above_limit = match recheck(&proposal, spec, &template) {
@@ -787,7 +818,10 @@ async fn try_confirm(
         Begun::NotOpen | Begun::Barred(_) => return Ok(None),
     }
     match pods.store_change(tokens, &write, seen.as_ref()).await {
-        Stored::Yes(told) => Ok(Some((ProposalOutcome::Confirmed, told))),
+        Stored::Yes(told) => {
+            pods.look_at(&write.project).await;
+            Ok(Some((ProposalOutcome::Confirmed, told)))
+        }
         Stored::No(why) => not_written(&why),
         Stored::Unknown => only(ProposalOutcome::Settling),
         Stored::Changed | Stored::Over => Ok(None),

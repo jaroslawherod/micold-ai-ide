@@ -1299,6 +1299,24 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The id of the last change that is shown already: the changes before it.
+       */
+      before?: string | null;
+      /**
+       * The project's registry identity.
+       */
+      project: string;
+      type: "worker_settings";
+    }
+  | {
+      /**
+       * The change's id.
+       */
+      change: string;
+      type: "revert_worker_change";
+    }
+  | {
+      /**
        * The question's request id.
        */
       request_id: string;
@@ -2570,6 +2588,20 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * How the project's workers run.
+       */
+      settings: WorkerSettingsView;
+      type: "worker_settings";
+    }
+  | {
+      /**
+       * What came of it.
+       */
+      outcome: RevertOutcome;
+      type: "worker_change_reverted";
+    }
+  | {
+      /**
        * The coordinator's runtime.
        */
       runtime: CoordinatorRuntimeView;
@@ -3215,6 +3247,10 @@ export type Entity =
   | {
       type: "project_board";
       value: ProjectBoard;
+    }
+  | {
+      type: "worker_settings";
+      value: WorkerSettingsMark;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -3267,6 +3303,10 @@ export type EntityRef =
   | {
       id: string;
       type: "project_board";
+    }
+  | {
+      id: string;
+      type: "worker_settings";
     };
 /**
  * Why a resume cannot be served.
@@ -3431,6 +3471,34 @@ export type ProposalOutcome =
        * What is different now.
        */
       why: string;
+    }
+  | {
+      outcome: "not_written";
+      /**
+       * Why not.
+       */
+      why: string;
+    }
+  | {
+      outcome: "settling";
+    };
+/**
+ * How the project's value stands to what is allowed.
+ */
+export type Mark = "cut_to_limit" | "above_limit" | "not_in_effect";
+/**
+ * Where the value in force comes from.
+ */
+export type Source = "template" | "default" | "chosen_at_start" | "project" | "cluster";
+/**
+ * What came of a user's revert of a change (#2996 FR-032).
+ */
+export type RevertOutcome =
+  | {
+      outcome: "reverted";
+    }
+  | {
+      outcome: "not_in_force";
     }
   | {
       outcome: "not_written";
@@ -4743,6 +4811,10 @@ export interface Snapshot {
    * The coordinators' queued tasks, each queue in position order (#2778 M5, FR-064).
    */
   tasks?: TaskRow[];
+  /**
+   * The projects whose workers' settings were changed or looked at (#2996).
+   */
+  worker_settings?: WorkerSettingsMark[];
 }
 /**
  * A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
@@ -5694,6 +5766,20 @@ export interface AccessRefusal {
   project: string;
 }
 /**
+ * That how a project's workers run is not what it was (#2996): a window that shows it asks for
+ * `worker_settings` again. Keyed by `project`.
+ */
+export interface WorkerSettingsMark {
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Another one for other values, limits or changes; it says nothing else.
+   */
+  revision: string;
+}
+/**
  * One command of a session's own list, as the web menu gets it (FR-003).
  */
 export interface SessionCommand {
@@ -6365,6 +6451,128 @@ export interface TaskName {
    * Its title.
    */
   title: string;
+}
+/**
+ * How the workers of a project run, and how that came about (#2996 FR-031).
+ */
+export interface WorkerSettingsView {
+  /**
+   * The changes, the newest first: at most [`WORKER_CHANGES_PAGE`].
+   */
+  changes: WorkerChangeRow[];
+  /**
+   * There are older ones: ask with the last one's id as `before`.
+   */
+  more_changes: boolean;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * The open proposals, the oldest first.
+   */
+  proposals: WorkerProposal[];
+  /**
+   * What its next worker gets: memory, cpu, model, effort.
+   */
+  settings: WorkerSettingRow[];
+}
+/**
+ * A change of how a project's workers run, which a user confirmed or made by a revert (#2996
+ * FR-031).
+ */
+export interface WorkerChangeRow {
+  /**
+   * Unix seconds.
+   */
+  at: number;
+  /**
+   * The user who confirmed or reverted.
+   */
+  by: string;
+  /**
+   * The coordinator that proposed it; absent for a revert.
+   */
+  coordinator?: string | null;
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its value is still in force: `revert_worker_change` takes it.
+   */
+  in_force: boolean;
+  /**
+   * The limit that `new_value` was confirmed above.
+   */
+  new_above_limit?: string | null;
+  /**
+   * The project's value after it; absent when it removed the value.
+   */
+  new_value?: string | null;
+  /**
+   * The limit that `old_value` was confirmed above.
+   */
+  old_above_limit?: string | null;
+  /**
+   * The project's value before it; absent when it had none.
+   */
+  old_value?: string | null;
+  /**
+   * Why, in the coordinator's words: plain text. Of a revert, what it took back.
+   */
+  reason: string;
+  /**
+   * The change that this one took back.
+   */
+  reverts?: string | null;
+  /**
+   * `memory`, `cpu`, `model` or `effort`.
+   */
+  setting: string;
+}
+/**
+ * One setting of a project's workers as the client shows it (#2996 FR-031).
+ */
+export interface WorkerSettingRow {
+  /**
+   * The administrator's limits, of a size.
+   */
+  allowed?: SizeRange | null;
+  /**
+   * Why the project's value is not in effect.
+   */
+  because?: string | null;
+  /**
+   * How the project's value stands to the administrator's limits.
+   */
+  mark?: Mark | null;
+  /**
+   * `memory`, `cpu`, `model` or `effort`.
+   */
+  setting: string;
+  /**
+   * Where it comes from; `cluster` when it was changed there. Absent when that is not known.
+   */
+  source?: Source | null;
+  /**
+   * The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot
+   * be read now; `unavailable`: this installation makes no pods for workers.
+   */
+  value: string;
+}
+/**
+ * The smallest and the largest size a project may give its workers.
+ */
+export interface SizeRange {
+  /**
+   * The largest, a Kubernetes quantity.
+   */
+  max: string;
+  /**
+   * The smallest, a Kubernetes quantity.
+   */
+  min: string;
 }
 /**
  * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon

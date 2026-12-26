@@ -2,6 +2,7 @@
 //! cluster that are under way (#2996, FR-016, FR-031, research R8, migration 0040), over the SQL
 //! store. Nothing here says which value is in force: the cluster's `WorkerSettings` does (FR-026).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use micold_core::coordination::message::StoredMessage;
@@ -48,6 +49,34 @@ pub struct Write {
     /// Since when, in Unix seconds.
     pub at: i64,
 }
+
+/// A change that a user confirmed, or made by a revert, as it is listed (FR-031).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// Its id.
+    pub id: String,
+    /// The project's identity.
+    pub project: String,
+    /// The setting.
+    pub setting: Setting,
+    /// What the cluster had before.
+    pub old: Value,
+    /// What it got.
+    pub new: Value,
+    /// The change that it takes back.
+    pub reverts: Option<String>,
+    /// The coordinator that proposed it.
+    pub coordinator: Option<String>,
+    /// The name of the user.
+    pub by: String,
+    /// Why.
+    pub reason: String,
+    /// When, in Unix seconds.
+    pub at: i64,
+}
+
+const CHANGE_COLUMNS: &str = "id, project, setting, old_value, old_above_limit, new_value, \
+     new_above_limit, reverts, coordinator, by_user, reason, at";
 
 /// What came of [`SqlWorkerSettingsStore::begin`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +140,89 @@ impl SqlWorkerSettingsStore {
         })
     }
 
+    /// Put `write`, the revert of a change, under way.
+    pub fn begin_revert(&self, write: &Write) -> Result<Begun, StoreError> {
+        self.db.run(async {
+            let tenant = self.tenant();
+            let mut tx = self.db.begin_write().await?;
+            // The project goes before this lock, with its changes, or sees what is stored here.
+            super::board_store::lock_board_in(&mut tx, &tenant).await?;
+            let there: Option<i64> = sqlx::query_scalar(
+                "SELECT CAST(1 AS BIGINT) FROM worker_changes WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(tenant.clone())
+            .bind(write.reverts.clone())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if there.is_none() {
+                return Ok(Begun::Barred(Barred::Unregistered));
+            }
+            if !insert_in(&mut tx, &tenant, write).await? {
+                return Ok(Begun::Settling);
+            }
+            tx.commit().await?;
+            Ok(Begun::Yes)
+        })
+    }
+
+    /// The change `id`.
+    pub fn change(&self, id: &str) -> Result<Option<Change>, StoreError> {
+        self.db.run(async {
+            let row = sqlx::query(&format!(
+                "SELECT {CHANGE_COLUMNS} FROM worker_changes WHERE tenant_id = $1 AND id = $2"
+            ))
+            .bind(self.tenant())
+            .bind(id.to_owned())
+            .fetch_optional(self.db.pool())
+            .await?;
+            row.as_ref().map(change_of).transpose()
+        })
+    }
+
+    /// The newest `count` changes of `project`, the newest first: those before the change `before`,
+    /// when one is named. Whether there are older ones.
+    pub fn changes(
+        &self,
+        project: &str,
+        before: Option<&str>,
+        count: usize,
+    ) -> Result<(Vec<Change>, bool), StoreError> {
+        self.db.run(async {
+            let more = i64::try_from(count).unwrap_or(i64::MAX).saturating_add(1);
+            let rows = sqlx::query(&format!(
+                "SELECT {CHANGE_COLUMNS} FROM worker_changes c WHERE tenant_id = $1 \
+                 AND project = $2 AND ($3 = '' OR EXISTS (SELECT 1 FROM worker_changes b \
+                   WHERE b.tenant_id = $1 AND b.project = $2 AND b.id = $3 \
+                   AND (c.at < b.at OR (c.at = b.at AND c.id < b.id)))) \
+                 ORDER BY at DESC, id DESC LIMIT $4"
+            ))
+            .bind(self.tenant())
+            .bind(project.to_owned())
+            .bind(before.unwrap_or_default().to_owned())
+            .bind(more)
+            .fetch_all(self.db.pool())
+            .await?;
+            let mut all: Vec<Change> = rows.iter().map(change_of).collect::<Result<_, _>>()?;
+            let older = all.len() > count;
+            all.truncate(count);
+            Ok((all, older))
+        })
+    }
+
+    /// How many changes each project has that has one.
+    pub fn counts(&self) -> Result<BTreeMap<String, i64>, StoreError> {
+        self.db.run(async {
+            let rows: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT project, COUNT(*) FROM worker_changes WHERE tenant_id = $1 \
+                 GROUP BY project",
+            )
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await?;
+            Ok(rows.into_iter().collect())
+        })
+    }
+
     /// The writes that are under way, the oldest first.
     pub fn under_way(&self) -> Result<Vec<Write>, StoreError> {
         self.db.run(async {
@@ -168,14 +280,13 @@ impl SqlWorkerSettingsStore {
             let Some(write) = take_in(&mut tx, &tenant, change).await? else {
                 return Ok(None);
             };
-            // The newest change of a setting is the last by its time.
+            // The changes of a project are listed by their time, and the newest one of a setting counts.
             let last: Option<i64> = sqlx::query_scalar(
                 "SELECT at FROM worker_changes WHERE tenant_id = $1 AND project = $2 \
-                 AND setting = $3 ORDER BY at DESC LIMIT 1",
+                 ORDER BY at DESC LIMIT 1",
             )
             .bind(tenant.clone())
             .bind(write.project.clone())
-            .bind(write.setting.as_str())
             .fetch_optional(&mut *tx)
             .await?;
             let (_, by_name) = &write.by;
@@ -281,24 +392,45 @@ async fn take_in(
     decode(&row).map(Some)
 }
 
-fn decode(row: &AnyRow) -> Result<Write, sqlx::Error> {
+fn setting_of(row: &AnyRow) -> Result<Setting, sqlx::Error> {
     let setting: String = row.try_get("setting")?;
-    let unknown = || sqlx::Error::Decode("a write has an unknown setting".into());
-    let value = |value: &str, above_limit: &str| -> Result<Value, sqlx::Error> {
-        Ok(Value {
-            value: row.try_get(value)?,
-            above_limit: row.try_get(above_limit)?,
-        })
-    };
+    let unknown = || sqlx::Error::Decode("a change has an unknown setting".into());
+    Setting::parse(&setting).ok_or_else(unknown)
+}
+
+/// The value before or after, `end`, in `row`.
+fn value_of(row: &AnyRow, end: &str) -> Result<Value, sqlx::Error> {
+    Ok(Value {
+        value: row.try_get(&*format!("{end}_value"))?,
+        above_limit: row.try_get(&*format!("{end}_above_limit"))?,
+    })
+}
+
+fn change_of(row: &AnyRow) -> Result<Change, sqlx::Error> {
+    Ok(Change {
+        id: row.try_get("id")?,
+        project: row.try_get("project")?,
+        setting: setting_of(row)?,
+        old: value_of(row, "old")?,
+        new: value_of(row, "new")?,
+        reverts: row.try_get("reverts")?,
+        coordinator: row.try_get("coordinator")?,
+        by: row.try_get("by_user")?,
+        reason: row.try_get("reason")?,
+        at: row.try_get("at")?,
+    })
+}
+
+fn decode(row: &AnyRow) -> Result<Write, sqlx::Error> {
     Ok(Write {
         change: row.try_get("change_id")?,
         project: row.try_get("project")?,
-        setting: Setting::parse(&setting).ok_or_else(unknown)?,
+        setting: setting_of(row)?,
         proposal: row.try_get("proposal")?,
         reverts: row.try_get("reverts")?,
         by: (row.try_get("by_user")?, row.try_get("by_name")?),
-        old: value("old_value", "old_above_limit")?,
-        new: value("new_value", "new_above_limit")?,
+        old: value_of(row, "old")?,
+        new: value_of(row, "new")?,
         at: row.try_get("at")?,
     })
 }

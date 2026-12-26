@@ -8,7 +8,7 @@ use std::time::Duration;
 use micold_core::coordination::unit::StoredUnit;
 use micold_core::coordination::worker_pod::{WorkerCause, WorkerRecord, WorkerState};
 use micold_core::coordination::worker_settings_view::{
-    in_session, name, size, untold, Project, Setting, SettingView, UNKNOWN,
+    in_session, name, size, untold, Project, Setting, SettingView, Source, UNKNOWN,
 };
 use micold_core::coordination::worker_tuning::{
     cpu_of, cpu_value, memory_of, memory_value, EvidenceKind, EvidenceRecord, Health, WorkerFailure,
@@ -67,7 +67,8 @@ pub(super) async fn answer(
         diagnostics(shared, &tokens, &*directory, rows, coordinator, unit).await?
     } else {
         let project = text_arg(&args, "project")?.to_owned();
-        settings(&tokens, caller, rows, project).await?
+        let before = args.get("before").and_then(Value::as_str);
+        settings(&tokens, caller, rows, project, before.map(str::to_owned)).await?
     };
     blocking(&tokens, move |tokens| {
         Ok(tokens.files.mask().apply_to(answer).to_string())
@@ -105,15 +106,21 @@ impl Cluster {
             in_time("template", template.api.get(&template.name)),
             in_time("values", template.settings.get(&name)),
         );
-        Self {
+        let read = Self {
             // One that is refused makes no pods, so its sizes are in force nowhere.
             template: spec.flatten().filter(|spec| spec.refusal().is_none()),
             values,
+        };
+        if let (Some(template), Some(_)) = (&read.template, &read.values) {
+            if tokens.settings_seen.note(project, read.spec(), template) {
+                tokens.messages_changed();
+            }
         }
+        read
     }
 
     /// The project's values; `None` when it has none or they were not read.
-    fn spec(&self) -> Option<&WorkerSettingsSpec> {
+    pub(super) fn spec(&self) -> Option<&WorkerSettingsSpec> {
         self.values.as_ref()?.as_ref().map(|view| &view.spec)
     }
 
@@ -257,15 +264,28 @@ async fn diagnostics(
             snapshot.sessions.iter().find(|session| session.id == id)
         });
         let picks = session.map(|s| (s.model.clone(), s.effort.clone()));
-        let picks = picks.or_else(|| row.map(|row| row.session.picks.to_stored()));
+        let started = row.map(|row| (row.session.picks.to_stored(), row.session.of_project));
+        let picks = picks.or_else(|| Some(started.as_ref()?.0.clone()));
         let (model, effort) = picks.unzip();
+        // One that a user chose in the session since is not the project's.
+        let of_project = started.map_or((false, false), |(at_start, of)| {
+            let same = |now: &Option<Option<String>>, then| now.as_ref() == Some(then);
+            (
+                of.model && same(&model, &at_start.0),
+                of.effort && same(&effort, &at_start.1),
+            )
+        });
         let word = if known.pod.is_some() {
             UNKNOWN
         } else {
             UNAVAILABLE
         };
-        let in_session = |which, chosen: &Option<Option<String>>| match chosen {
-            Some(chosen) => in_session(which, chosen.as_deref()),
+        let in_session = |which, chosen: &Option<Option<String>>, of_project: bool| match chosen {
+            Some(chosen) => {
+                let view = in_session(which, chosen.as_deref());
+                let source = of_project.then_some(Source::Project).or(view.source);
+                SettingView { source, ..view }
+            }
             None => untold(which, UNKNOWN),
         };
         let health = known.pod.as_ref().map(|(_, health)| health.clone());
@@ -277,8 +297,8 @@ async fn diagnostics(
         let settings = [
             cluster.size(Setting::Memory, memory.as_deref(), &known.changes, word),
             cluster.size(Setting::Cpu, cpu.as_deref(), &known.changes, word),
-            in_session(Setting::Model, &model),
-            in_session(Setting::Effort, &effort),
+            in_session(Setting::Model, &model, of_project.0),
+            in_session(Setting::Effort, &effort, of_project.1),
         ];
         let (last, m) = (&health.measurements, &health.measurements.measured);
         let mib = |mib: Option<u64>| or(mib.map(memory_value), word);
@@ -408,13 +428,47 @@ fn of_start(row: &WorkerRecord, known: Option<&WorkerFailure>) -> Option<Evidenc
     is_later.then_some(kind)
 }
 
+/// What stands for a value that nobody tells: whether somebody could.
+fn no_word(tokens: &TokenService) -> &'static str {
+    match tokens.worker_service() {
+        Some(_) => UNKNOWN,
+        None => UNAVAILABLE,
+    }
+}
+
+/// What the next workers of `project` get, whose newest changes are `last`, and what the cluster says
+/// of it.
+pub(super) async fn project_settings(
+    tokens: &TokenService,
+    project: &str,
+    last: &LastChanges,
+) -> (Cluster, [SettingView; 4]) {
+    let word = no_word(tokens);
+    let cluster = match tokens.worker_service() {
+        Some(pods) => Cluster::read(pods, tokens, project).await,
+        None => Cluster::NOTHING,
+    };
+    let named = |which| match (&cluster.values, word) {
+        (None, UNKNOWN) => untold(which, UNKNOWN),
+        _ => name(which, cluster.project(last, which)),
+    };
+    let settings = [
+        cluster.size(Setting::Memory, None, last, word),
+        cluster.size(Setting::Cpu, None, last, word),
+        named(Setting::Model),
+        named(Setting::Effort),
+    ];
+    (cluster, settings)
+}
+
 async fn settings(
     tokens: &Arc<TokenService>,
     caller: CallerRole,
     rows: Vec<ProjectRow>,
     named: String,
+    before: Option<String>,
 ) -> Result<Value, CoordinatorCallError> {
-    let (project, open, coordinator, changes, evidence) = blocking(tokens, move |tokens| {
+    let (project, open, coordinator, last, evidence, page) = blocking(tokens, move |tokens| {
         let row = row_of(&rows, &named);
         let key = row.map_or_else(
             || ProjectKey {
@@ -429,32 +483,18 @@ async fn settings(
         let stores = &*tokens.coordinators;
         let record = authorize(stores, &caller, "list_worker_settings", &key)?;
         let store = &tokens.worker_evidence;
-        let changes = store.last_changes(&key.identity).map_err(internal)?;
+        let last = store.last_changes(&key.identity).map_err(internal)?;
         let evidence = store.of_project(&key.identity, tokens.now());
         let evidence = evidence.map_err(internal)?;
         let id = record.id.as_str().to_owned();
         let proposals = tokens.worker_proposals.of_project(&key.identity);
         let open = super::worker_proposals::listed(&proposals.map_err(internal)?, &id);
-        Ok((key, open, id, changes, evidence))
+        let page = super::worker_settings::page(tokens, &key.identity, before.as_deref())?;
+        Ok((key, open, id, last, evidence, page))
     })
     .await?;
-    let (cluster, word) = match tokens.worker_service() {
-        Some(pods) => {
-            let read = Cluster::read(pods, tokens, &project.identity).await;
-            (read, UNKNOWN)
-        }
-        None => (Cluster::NOTHING, UNAVAILABLE),
-    };
-    let named = |which| match (&cluster.values, word) {
-        (None, UNKNOWN) => untold(which, UNKNOWN),
-        _ => name(which, cluster.project(&changes, which)),
-    };
-    let settings = [
-        cluster.size(Setting::Memory, None, &changes, word),
-        cluster.size(Setting::Cpu, None, &changes, word),
-        named(Setting::Model),
-        named(Setting::Effort),
-    ];
+    let (cluster, settings) = project_settings(tokens, &project.identity, &last).await;
+    let word = no_word(tokens);
     let limits = cluster.template.as_ref().map(|template| {
         let limits = template.limits();
         json!({ "memory": limits.memory, "cpu": limits.cpu })
@@ -469,8 +509,8 @@ async fn settings(
         "limits": or(limits, word),
         "evidence": shown,
         "proposals": open,
-        // M6 of #2996 fills it.
-        "changes": [],
+        "changes": super::worker_settings::listed(page.0, &cluster),
+        "more_changes": page.1,
     });
     if evidence.len() > EVIDENCE {
         answer["older_evidence"] = (evidence.len() - EVIDENCE).into();

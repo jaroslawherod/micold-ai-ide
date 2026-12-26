@@ -1,5 +1,6 @@
 //! A confirmation that is stored in the cluster and in the store, with the cluster, the store and the
-//! orchestrator failing around it (#2996 T044 to T047, research R8), over a real orchestrator, a
+//! orchestrator failing around it (#2996 T044 to T047, research R8), and the revert of a change with
+//! the same faults (T050), over a real orchestrator, a
 //! played listener and real daemons.
 
 use micold_core::fleet::daemon_instance::worker_settings::settings_name;
@@ -11,23 +12,23 @@ use super::worker_tuning_proposals::{memory, question, roomy};
 use super::*;
 use crate::ws_support::Ws;
 
-fn object() -> String {
+pub(super) fn object() -> String {
     settings_name(TenantId::default().as_str(), A)
 }
 
 /// The answer of a user to the proposal `id`.
-async fn answer(ws: &mut Ws, id: &str, answer: &str) -> Value {
+pub(super) async fn answer(ws: &mut Ws, id: &str, answer: &str) -> Value {
     let ask = json!({"id": 92, "type": "answer_worker_proposal", "proposal": id, "answer": answer});
     ws.ask(ask).await
 }
 
 /// How the proposal `id` stands.
-async fn state(ws: &mut Ws, id: &str) -> String {
+pub(super) async fn state(ws: &mut Ws, id: &str) -> String {
     let asked = question(ws, id).await;
     asked["proposal"]["state"].as_str().unwrap().to_owned()
 }
 
-fn limited(max: &str) -> DaemonTemplateSpec {
+pub(super) fn limited(max: &str) -> DaemonTemplateSpec {
     let mut spec = roomy();
     let limits = json!({"memory": {"min": "1Gi", "max": max}, "cpu": {"min": "500m", "max": "8"}});
     spec.worker_limits = Some(serde_json::from_value(limits).unwrap());
@@ -36,17 +37,17 @@ fn limited(max: &str) -> DaemonTemplateSpec {
 
 impl Stand {
     /// The values of the project in the cluster.
-    fn values(&self) -> Option<WorkerSettingsSpec> {
+    pub(super) fn values(&self) -> Option<WorkerSettingsSpec> {
         self.listener.settings.spec(&object())
     }
 
     /// Its memory there.
-    fn memory(&self) -> Option<String> {
+    pub(super) fn memory(&self) -> Option<String> {
         Some(self.values()?.memory?.value)
     }
 
     /// The stored changes: the setting, the values before and after, and the user.
-    async fn changes(&self) -> Vec<(Option<String>, Option<String>, String)> {
+    pub(super) async fn changes(&self) -> Vec<(Option<String>, Option<String>, String)> {
         read(self.dir(), |db| {
             let rows = db.block_on(async {
                 sqlx::query_as(
@@ -61,7 +62,7 @@ impl Stand {
     }
 
     /// What a coordinator reads of the project's memory.
-    async fn memory_view(&self, office: &Office) -> Value {
+    pub(super) async fn memory_view(&self, office: &Office) -> Value {
         let args = json!({ "project": A });
         let read = self.call(office, "list_worker_settings", args).await;
         read.unwrap()["settings"][0].clone()
@@ -80,7 +81,7 @@ impl Stand {
     }
 
     /// The proposal of `args`, confirmed.
-    async fn confirmed(&self, office: &Office, ws: &mut Ws, args: Value) -> String {
+    pub(super) async fn confirmed(&self, office: &Office, ws: &mut Ws, args: Value) -> String {
         let id = self.proposed(office, args).await;
         let done = answer(ws, &id, "confirm").await;
         assert_eq!(done["outcome"], json!({"outcome": "confirmed"}), "{done}");
@@ -88,7 +89,7 @@ impl Stand {
     }
 }
 
-fn removal() -> Value {
+pub(super) fn removal() -> Value {
     json!({"project": A, "setting": "memory", "remove": true, "reason": "it is enough"})
 }
 
@@ -641,4 +642,322 @@ async fn the_cluster_alone_says_the_value_also_after_a_restart() {
         (&view["value"], &view["source"]),
         (&json!("6Gi"), &json!("cluster"))
     );
+}
+
+/// How a user's revert of the change `id` ends.
+pub(super) async fn revert(ws: &mut Ws, id: &str) -> Value {
+    let ask = json!({"id": 93, "type": "revert_worker_change", "change": id});
+    ws.ask(ask).await
+}
+
+/// The changes of the project as the client lists them, the newest first.
+pub(super) async fn listed_changes(ws: &mut Ws) -> Vec<Value> {
+    let ask = json!({"id": 94, "type": "worker_settings", "project": A});
+    let answer = ws.ask(ask).await;
+    let changes = answer["settings"]["changes"].as_array();
+    changes.unwrap_or_else(|| panic!("{answer}")).clone()
+}
+
+async fn newest(ws: &mut Ws) -> String {
+    let changes = listed_changes(ws).await;
+    changes[0]["id"].as_str().unwrap().to_owned()
+}
+
+fn outcome(of: &str) -> Value {
+    json!({ "outcome": of })
+}
+
+fn reverts(audit: &[(String, String)]) -> Vec<&str> {
+    let of_it = audit.iter().filter(|(a, _)| a == "worker_setting.reverted");
+    of_it.map(|(_, detail)| detail.as_str()).collect()
+}
+
+/// US3.5, FR-032, FR-033: the value before a change applies again, with the mark that it had, or no
+/// value does; the revert is a change, which can be reverted too; no pod is touched.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_in_force_is_reverted_to_the_value_before_it() {
+    let (stand, office) = Stand::proposing().await;
+    stand.worker(&office, "feat/one").await;
+    let mut ws = stand.api.client().await;
+    let pods = format!("{:?}", stand.listener.instances.all());
+    stand.templates.put(TEMPLATE, limited("8Gi"));
+    stand.ran_out("e1", stand.now() - 10).await;
+    stand
+        .confirmed(&office, &mut ws, memory("12Gi", &["e1"]))
+        .await;
+    let first = newest(&mut ws).await;
+    let less = json!({"project": A, "setting": "memory", "value": "7Gi", "reason": "enough"});
+    stand.confirmed(&office, &mut ws, less).await;
+    let second = newest(&mut ws).await;
+    let done = revert(&mut ws, &first).await;
+    assert_eq!(done["outcome"], outcome("not_in_force"), "an older one");
+    assert_eq!(stand.memory().as_deref(), Some("7Gi"));
+
+    let done = revert(&mut ws, &second).await;
+    assert_eq!(done["type"], "worker_change_reverted", "{done}");
+    assert_eq!(done["outcome"], outcome("reverted"), "{done}");
+    let size = stand.values().unwrap().memory.unwrap();
+    assert_eq!(
+        (size.value.as_str(), size.above_limit.as_deref()),
+        ("12Gi", Some("8Gi"))
+    );
+    let view = stand.memory_view(&office).await;
+    assert_eq!(
+        (&view["value"], &view["mark"], &view["source"]),
+        (&json!("12Gi"), &json!("above_limit"), &json!("project")),
+        "{view}"
+    );
+    let changes = listed_changes(&mut ws).await;
+    assert_eq!(changes.len(), 3, "{changes:?}");
+    let last = &changes[0];
+    assert_eq!(
+        (&last["reverts"], &last["by"], &last["in_force"]),
+        (&json!(second), &json!("test"), &json!(true)),
+        "{last}"
+    );
+    assert_eq!(
+        (
+            &last["old_value"],
+            &last["new_value"],
+            &last["new_above_limit"]
+        ),
+        (&json!("7Gi"), &json!("12Gi"), &json!("8Gi")),
+        "{last}"
+    );
+    assert_eq!(last.get("coordinator"), None, "{last}");
+    assert_eq!(last["reason"], "Takes back the change from 12Gi to 7Gi.");
+    assert_eq!(changes[1]["in_force"], false, "{changes:?}");
+    let audit = stand.audited_settings().await;
+    let of_it = reverts(&audit);
+    assert_eq!(of_it.len(), 1, "{audit:?}");
+    for part in ["setting=memory", &*second, "above_limit=true"] {
+        assert!(of_it[0].contains(part), "{of_it:?}");
+    }
+
+    // A second one of the same change, and the revert of the revert.
+    let done = revert(&mut ws, &second).await;
+    assert_eq!(done["outcome"], outcome("not_in_force"), "{done}");
+    let third = newest(&mut ws).await;
+    assert_eq!(
+        revert(&mut ws, &third).await["outcome"],
+        outcome("reverted")
+    );
+    let size = stand.values().unwrap().memory.unwrap();
+    assert_eq!((size.value.as_str(), size.above_limit), ("7Gi", None));
+
+    // The first value of a setting, and its removal.
+    let model = json!({"project": A, "setting": "model", "value": "opus", "reason": "r"});
+    stand.confirmed(&office, &mut ws, model).await;
+    let named = newest(&mut ws).await;
+    assert_eq!(
+        revert(&mut ws, &named).await["outcome"],
+        outcome("reverted")
+    );
+    assert_eq!(stand.values().unwrap().model, None);
+    let read = stand.call(&office, "list_worker_settings", json!({"project": A}));
+    let read = read.await.unwrap();
+    assert_eq!(
+        read["settings"][2],
+        json!({"setting": "model", "value": "default", "source": "default"}),
+        "no change in the cluster"
+    );
+    assert_eq!(read["changes"][0]["reverts"], *named, "{read}");
+    let gone = stand.confirmed(&office, &mut ws, removal()).await;
+    assert_eq!(stand.memory(), None, "{gone}");
+    let removed = newest(&mut ws).await;
+    let done = revert(&mut ws, &removed).await;
+    assert_eq!(done["outcome"], outcome("reverted"), "of a removal");
+    assert_eq!(stand.memory().as_deref(), Some("7Gi"));
+
+    assert_eq!(format!("{:?}", stand.listener.instances.all()), pods);
+    assert_eq!(stand.told_and_audited(&office).await, (4, 4), "no answers");
+}
+
+/// FR-019, FR-032: a value that is put back is held to the limits of now, like any other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_value_that_is_put_back_is_cut_to_the_limits_of_now() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    stand.ran_out("e1", stand.now() - 10).await;
+    stand
+        .confirmed(&office, &mut ws, memory("12Gi", &["e1"]))
+        .await;
+    stand.confirmed(&office, &mut ws, removal()).await;
+    stand.templates.put(TEMPLATE, limited("8Gi"));
+    let removed = newest(&mut ws).await;
+    let done = revert(&mut ws, &removed).await;
+    assert_eq!(done["outcome"], outcome("reverted"), "{done}");
+    assert_eq!(stand.memory().as_deref(), Some("12Gi"));
+    let view = stand.memory_view(&office).await;
+    assert_eq!(
+        (&view["value"], &view["mark"]),
+        (&json!("8Gi"), &json!("cut_to_limit")),
+        "{view}"
+    );
+}
+
+/// FR-032: only what a user confirmed and the cluster still has is reverted, and nothing is said to
+/// be done that the cluster did not take.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revert_changes_nothing_that_it_cannot_put_back() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    stand.ran_out("e1", stand.now() - 10).await;
+    stand
+        .confirmed(&office, &mut ws, memory("8Gi", &["e1"]))
+        .await;
+    let change = newest(&mut ws).await;
+    let unknown = revert(&mut ws, "no-such").await;
+    assert_eq!(unknown["reason"], "not_found", "{unknown}");
+    let settings = Arc::clone(&stand.listener.settings);
+    let written = stand.values().unwrap();
+    type Set<'a> = &'a dyn Fn(bool);
+    let faults: [(&str, Set); 3] = [
+        ("refuses", &|on| settings.set_refusing(on)),
+        ("is away", &|on| settings.set_down(on)),
+        ("is silent", &|on| settings.set_silent(on)),
+    ];
+    for (what, set) in faults {
+        set(true);
+        let done = revert(&mut ws, &change).await;
+        set(false);
+        assert_eq!(done["outcome"]["outcome"], "not_written", "{what}: {done}");
+        let why = done["outcome"]["why"].as_str();
+        assert!(why.is_some_and(|why| !why.is_empty()), "{what}");
+        assert_eq!(stand.values(), Some(written.clone()), "{what}");
+        assert_eq!(stand.changes().await.len(), 1, "{what}");
+    }
+
+    // An administrator changed it since.
+    let mut edited = written.clone();
+    edited.memory = serde_json::from_value(json!({"value": "9Gi"})).unwrap();
+    settings.put(&object(), edited.clone());
+    let done = revert(&mut ws, &change).await;
+    assert_eq!(done["outcome"], outcome("not_in_force"), "{done}");
+    assert_eq!(stand.values(), Some(edited));
+    assert_eq!(listed_changes(&mut ws).await[0]["in_force"], false);
+    settings.put(&object(), written);
+    assert_eq!(
+        revert(&mut ws, &change).await["outcome"],
+        outcome("reverted")
+    );
+    assert_eq!(stand.memory(), None);
+    assert_eq!(reverts(&stand.audited_settings().await).len(), 1);
+}
+
+/// Research R8 for a revert to the value before and to no value: stored with its change, or not at
+/// all, and a write that comes late fails. The same after a restart in the middle.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revert_with_an_unknown_end_is_settled() {
+    for restart in [false, true] {
+        for fault in [Fault::Before, Fault::AnswerLost, Fault::Late] {
+            for to_none in [false, true] {
+                revert_settled(fault, to_none, restart).await;
+            }
+        }
+    }
+}
+
+async fn revert_settled(fault: Fault, to_none: bool, restart: bool) {
+    let case = format!("{fault:?} to_none={to_none} restart={restart}");
+    let (mut stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    stand.ran_out("e1", stand.now() - 10).await;
+    let eight = memory("8Gi", &["e1"]);
+    stand.confirmed(&office, &mut ws, eight).await;
+    if !to_none {
+        stand.confirmed(&office, &mut ws, removal()).await;
+    }
+    let before = stand.memory();
+    let after = (!to_none).then(|| "8Gi".to_owned());
+    let changed = stand.changes().await.len();
+    let change = newest(&mut ws).await;
+    let settings = Arc::clone(&stand.listener.settings);
+    settings.break_at_write(fault);
+    let done = revert(&mut ws, &change).await;
+    assert_eq!(done["outcome"], outcome("settling"), "{case}: {done}");
+    assert_eq!(stand.changes().await.len(), changed, "{case}: not listed");
+    if restart {
+        drop(ws);
+        stand = stand.restart().await;
+        ws = stand.api.client().await;
+    }
+    settings.set_down(false);
+    until("it is settled", async || {
+        read(stand.dir(), |db| {
+            let left = db.block_on(async {
+                sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM worker_settings_writes")
+                    .fetch_one(db.pool())
+                    .await
+            });
+            left.unwrap().unwrap() == 0
+        })
+        .await
+    })
+    .await;
+    if fault == Fault::Late {
+        let late = settings.land_late();
+        assert!(
+            matches!(late, Err(SettingsError::Conflict | SettingsError::NotFound)),
+            "{case}: {late:?}"
+        );
+    }
+    if fault != Fault::AnswerLost {
+        assert_eq!(stand.memory(), before, "{case}");
+        assert_eq!(stand.changes().await.len(), changed, "{case}");
+        let again = revert(&mut ws, &change).await;
+        assert_eq!(again["outcome"], outcome("reverted"), "{case}: {again}");
+    }
+    assert_eq!(stand.memory(), after, "{case}");
+    let changes = listed_changes(&mut ws).await;
+    assert_eq!(changes.len(), changed + 1, "{case}: {changes:?}");
+    let last = &changes[0];
+    assert_eq!(
+        (&last["reverts"], &last["by"], &last["in_force"]),
+        (&json!(change), &json!("test"), &json!(true)),
+        "{case}: {last}"
+    );
+    assert!(
+        last["reason"].as_str().unwrap().starts_with("Takes back"),
+        "{case}: {last}"
+    );
+    assert_eq!(reverts(&stand.audited_settings().await).len(), 1, "{case}");
+}
+
+/// Research R8: of a revert, too, "the object changed" says nothing of what became of the write.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revert_that_is_answered_with_a_conflict_is_settled() {
+    for fault in [Fault::SentAgain, Fault::Overtaken] {
+        let (stand, office) = Stand::proposing().await;
+        let mut ws = stand.api.client().await;
+        stand.ran_out("e1", stand.now() - 10).await;
+        stand
+            .confirmed(&office, &mut ws, memory("8Gi", &["e1"]))
+            .await;
+        let change = newest(&mut ws).await;
+        stand.listener.settings.break_at_write(fault);
+        let done = revert(&mut ws, &change).await;
+        assert_eq!(done["outcome"], outcome("reverted"), "{fault:?}: {done}");
+        assert_eq!(stand.memory(), None, "{fault:?}");
+        assert_eq!(stand.changes().await.len(), 2, "{fault:?}");
+    }
+}
+
+/// Of two users who revert at the same moment, one does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_is_reverted_once() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    stand.ran_out("e1", stand.now() - 10).await;
+    stand
+        .confirmed(&office, &mut ws, memory("8Gi", &["e1"]))
+        .await;
+    let change = newest(&mut ws).await;
+    let mut other = stand.api.client().await;
+    let (a, b) = tokio::join!(revert(&mut ws, &change), revert(&mut other, &change));
+    let mut outcomes = [&a["outcome"], &b["outcome"]].map(Value::to_string);
+    outcomes.sort();
+    let wanted = [outcome("not_in_force"), outcome("reverted")].map(|o| o.to_string());
+    assert_eq!(outcomes, wanted);
+    assert_eq!(stand.changes().await.len(), 2);
 }

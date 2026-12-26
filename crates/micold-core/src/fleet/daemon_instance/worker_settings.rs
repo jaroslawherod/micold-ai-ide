@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::spec::{memory_bytes, parse_cpu_milli, DaemonTemplateSpec};
+use crate::coordination::coordinator::{NamedPicks, OfProject, SessionPicks, WorkerSession};
+use crate::coordination::worker_settings_view::CLI_DEFAULT;
 use crate::platform::protocol::hashing::sha256_hex;
 
 /// A size, with the limit it was confirmed against when that limit is lower than it.
@@ -208,6 +210,75 @@ pub fn effective_cpu(
         read,
         "the cpu value is not a quantity like 500m",
     ))
+}
+
+/// A start that names another model or effort than the one confirmed for its project (FR-020).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotTheProjects {
+    /// `model` or `effort`.
+    pub setting: &'static str,
+    /// The project's.
+    pub value: String,
+    /// The one that the start named.
+    pub named: String,
+}
+
+/// How a worker's session starts (FR-020), for the model and the effort each on its own: on the
+/// project's value, and a start that `named` another one is refused; without one on what the start
+/// `named`, else on `workers`, the default for them. A value that no CLI can have is none. A start
+/// with `structured: false` is a terminal session's, which takes and refuses nothing (#2811 FR-004a).
+pub fn choice(
+    named: NamedPicks,
+    structured: Option<bool>,
+    settings: Option<&WorkerSettingsSpec>,
+    workers: &SessionPicks,
+) -> Result<WorkerSession, NotTheProjects> {
+    let picks = |spec: &WorkerSettingsSpec| {
+        let value = |name: &Option<NameSetting>| name.as_ref().map(|name| name.value.clone());
+        SessionPicks::stored(value(&spec.model), value(&spec.effort))
+    };
+    let of_project = settings.map(picks).unwrap_or_default();
+    let has = OfProject {
+        model: !of_project.model.is_default(),
+        effort: !of_project.effort.is_default(),
+    };
+    let session = WorkerSession::resolve(
+        named,
+        structured,
+        &SessionPicks {
+            model: if has.model {
+                of_project.model.clone()
+            } else {
+                workers.model.clone()
+            },
+            effort: if has.effort {
+                of_project.effort.clone()
+            } else {
+                workers.effort.clone()
+            },
+        },
+    );
+    if session.terminal {
+        return Ok(session);
+    }
+    let name = |name: Option<String>| name.unwrap_or_else(|| CLI_DEFAULT.to_owned());
+    let (value, taken) = (of_project.to_stored(), session.picks.to_stored());
+    for (setting, bound, value, taken) in [
+        ("model", has.model, value.0, taken.0),
+        ("effort", has.effort, value.1, taken.1),
+    ] {
+        if bound && value != taken {
+            return Err(NotTheProjects {
+                setting,
+                value: name(value),
+                named: name(taken),
+            });
+        }
+    }
+    Ok(WorkerSession {
+        of_project: has,
+        ..session
+    })
 }
 
 /// What a worker's pod is made from besides its template.
@@ -476,5 +547,127 @@ mod tests {
         let (a, b) = (hashes(a, &template()), hashes(b, &template()));
         assert_eq!(a.0, b.0, "both are cut to the largest");
         assert_ne!(a.1, b.1);
+    }
+
+    fn named(model: Option<&str>, effort: Option<&str>) -> NamedPicks {
+        let picks = |name: &str| SessionPicks::stored(Some(name.into()), Some(name.into()));
+        let of = |name: &str| (name != "default").then(|| picks(name)).unwrap_or_default();
+        NamedPicks {
+            model: model.map(|name| of(name).model),
+            effort: effort.map(|name| of(name).effort),
+        }
+    }
+
+    /// The model and the effort of a start of a project with `values`, and which are the project's;
+    /// the default for workers is haiku, low.
+    fn starts(
+        values: Value,
+        (model, effort): (Option<&str>, Option<&str>),
+    ) -> Result<(String, String, bool, bool), NotTheProjects> {
+        let mut spec = json!({"project": "p"});
+        let fields = values.as_object().unwrap().clone();
+        spec.as_object_mut().unwrap().extend(fields);
+        let spec: WorkerSettingsSpec = serde_json::from_value(spec).unwrap();
+        let workers = SessionPicks::stored(Some("haiku".into()), Some("low".into()));
+        let session = choice(named(model, effort), None, Some(&spec), &workers)?;
+        let (model, effort) = session.picks.to_stored();
+        let or = |name: Option<String>| name.unwrap_or_else(|| "default".into());
+        let of = session.of_project;
+        Ok((or(model), or(effort), of.model, of.effort))
+    }
+
+    /// FR-020, US4.2, US4.5: the project's value goes before the default for workers, for the model
+    /// and the effort each on its own.
+    #[test]
+    fn a_start_takes_the_projects_value_and_else_what_it_took_before() {
+        let took = |model: &str, effort: &str, of_model, of_effort| {
+            Ok((model.to_owned(), effort.to_owned(), of_model, of_effort))
+        };
+        let opus = json!({"model": {"value": "opus"}});
+        let high = json!({"effort": {"value": "high"}});
+        let both = json!({"model": {"value": "opus"}, "effort": {"value": "high"}});
+        for (values, start, want) in [
+            (json!({}), (None, None), took("haiku", "low", false, false)),
+            (
+                json!({}),
+                (Some("sonnet"), Some("max")),
+                took("sonnet", "max", false, false),
+            ),
+            (opus.clone(), (None, None), took("opus", "low", true, false)),
+            (
+                opus.clone(),
+                (Some("opus"), Some("max")),
+                took("opus", "max", true, false),
+            ),
+            (
+                high.clone(),
+                (None, None),
+                took("haiku", "high", false, true),
+            ),
+            (
+                high,
+                (Some("default"), None),
+                took("default", "high", false, true),
+            ),
+            (both, (None, None), took("opus", "high", true, true)),
+        ] {
+            assert_eq!(starts(values.clone(), start), want, "{values} {start:?}");
+        }
+        // An administrator wrote it: a full id is in force, what no CLI can have is no value.
+        let id = json!({"model": {"value": "claude-opus-5-6"}});
+        assert_eq!(
+            starts(id, (None, None)),
+            took("claude-opus-5-6", "low", true, false)
+        );
+        let wrong = json!({"model": {"value": "no model"}, "effort": {"value": "no level"}});
+        assert_eq!(
+            starts(wrong, (Some("sonnet"), None)),
+            took("sonnet", "low", false, false)
+        );
+    }
+
+    /// FR-020: another one is refused, and `default` is another one too.
+    #[test]
+    fn a_start_that_names_another_value_than_the_projects_is_refused() {
+        let refused = |setting, value: &str, named: &str| {
+            Err(NotTheProjects {
+                setting,
+                value: value.into(),
+                named: named.into(),
+            })
+        };
+        let both = json!({"model": {"value": "opus"}, "effort": {"value": "high"}});
+        for (start, want) in [
+            ((Some("haiku"), None), refused("model", "opus", "haiku")),
+            ((Some("default"), None), refused("model", "opus", "default")),
+            (
+                (Some("opus"), Some("low")),
+                refused("effort", "high", "low"),
+            ),
+            (
+                (None, Some("default")),
+                refused("effort", "high", "default"),
+            ),
+        ] {
+            assert_eq!(starts(both.clone(), start), want, "{start:?}");
+        }
+    }
+
+    /// #2811 FR-004a: a terminal session takes no model and no effort, so none is refused either.
+    #[test]
+    fn a_terminal_session_skips_the_projects_values() {
+        let spec: WorkerSettingsSpec =
+            serde_json::from_value(json!({"project": "p", "model": {"value": "opus"}})).unwrap();
+        let workers = SessionPicks::stored(Some("haiku".into()), None);
+        for model in [None, Some("haiku")] {
+            let session = choice(named(model, None), Some(false), Some(&spec), &workers);
+            let terminal = WorkerSession {
+                terminal: true,
+                ..WorkerSession::default()
+            };
+            assert_eq!(session, Ok(terminal));
+        }
+        let without = choice(named(None, None), Some(true), None, &workers).unwrap();
+        assert_eq!(without.picks, workers, "a project without an object");
     }
 }

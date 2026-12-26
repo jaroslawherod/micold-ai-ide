@@ -129,6 +129,19 @@ impl SqlWorkerProposalStore {
         })
     }
 
+    /// The projects that have an open proposal.
+    pub fn open_projects(&self) -> Result<Vec<String>, StoreError> {
+        self.db.run(async {
+            sqlx::query_scalar(
+                "SELECT DISTINCT project FROM worker_proposals \
+                 WHERE tenant_id = $1 AND state = 'open'",
+            )
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await
+        })
+    }
+
     /// Why `coordinator` can propose nothing for the project of this identity and name; `None`
     /// when it can.
     pub fn barred(

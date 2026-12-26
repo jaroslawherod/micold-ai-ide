@@ -5465,6 +5465,14 @@ impl LinkDirectory for InProcess {
                     .flatten(),
                 None => Some(Vec::new()),
             };
+            // #2996: the projects whose workers' settings were changed; `None` keeps the last.
+            let settings = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => tokio::task::spawn_blocking(move || tokens.settings_marks().ok())
+                    .await
+                    .ok()
+                    .flatten(),
+                None => Some(Vec::new()),
+            };
             let mut last = self
                 .last
                 .lock()
@@ -5482,6 +5490,7 @@ impl LinkDirectory for InProcess {
             next.tasks = tasks.unwrap_or_else(|| last.tasks.clone());
             next.prs = prs.unwrap_or_else(|| last.prs.clone());
             next.project_boards = boards.unwrap_or_else(|| last.project_boards.clone());
+            next.worker_settings = settings.unwrap_or_else(|| last.worker_settings.clone());
             let prompting = crate::coordination::messages::prompting_sessions(&answered);
             crate::coordination::messages::mark_prompting(&mut next.children, |s| {
                 prompting.contains(s)
