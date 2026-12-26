@@ -24,6 +24,10 @@ export interface TurnStripProps {
   enabled: boolean;
   /** Too little height is left for more than the notice and its buttons. */
   brief?: boolean;
+  /** The session is a coordinator's: stopped, its supervisor would start another one in its place. */
+  coordinator?: boolean;
+  /** Gives the focus to the composer: the pressed button goes away. */
+  focusComposer(): void;
 }
 
 export function TurnStrip({ input, ...rest }: TurnStripProps) {
@@ -32,7 +36,7 @@ export function TurnStrip({ input, ...rest }: TurnStripProps) {
   return turn?.phase === "busy" ? <Turn key={turn.turn} turn={turn.turn} stop={turn.stop} {...rest} /> : null;
 }
 
-function Turn({ daemon, sessionId, turn, stop, enabled, brief = false }: Omit<TurnStripProps, "input"> & { turn: number; stop: "none" | "asked" | "overdue" }) {
+function Turn({ daemon, sessionId, turn, stop, enabled, brief = false, coordinator = false, focusComposer }: Omit<TurnStripProps, "input"> & { turn: number; stop: "none" | "asked" | "overdue" }) {
   const t = useT();
   const { extraColors } = useTheme<AppTheme>();
   const { orchestrator } = useApi();
@@ -44,6 +48,7 @@ function Turn({ daemon, sessionId, turn, stop, enabled, brief = false }: Omit<Tu
     setAsked(true);
     setBusy(true);
     setFailure(null);
+    focusComposer();
     request().then(
       () => setBusy(false),
       (err: unknown) => {
@@ -64,7 +69,7 @@ function Turn({ daemon, sessionId, turn, stop, enabled, brief = false }: Omit<Tu
             <AppIcon name="alert-outline" size={ICON_SIZE} color={extraColors.warning} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <AppText>{t("turn.stopOverdue")}</AppText>
-              {brief ? null : (
+              {brief || coordinator ? null : (
                 <WhenMayChange>
                   <AppText role="caption" tone="muted">
                     {t("turn.stopSessionHint")}
@@ -75,7 +80,7 @@ function Turn({ daemon, sessionId, turn, stop, enabled, brief = false }: Omit<Tu
           </View>
           <WhenMayChange>
             <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: spacing.sm }}>
-              <AppButton testID="turn-stop-session" label={t("turn.stopSession")} disabled={disabled} onPress={() => ask(() => orchestrator.stopSession(ref))} />
+              {coordinator ? null : <AppButton testID="turn-stop-session" label={t("turn.stopSession")} disabled={disabled} onPress={() => ask(() => orchestrator.stopSession(ref))} />}
               <AppButton testID="turn-stop-again" emphasis="tonal" icon="stop-circle-outline" label={t("turn.stopAgain")} disabled={disabled} onPress={stopTurn} />
             </View>
           </WhenMayChange>

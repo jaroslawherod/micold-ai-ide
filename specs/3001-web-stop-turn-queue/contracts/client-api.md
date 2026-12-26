@@ -7,7 +7,7 @@
 | `type` | Fields | Answer | Access | Daemon message |
 |---|---|---|---|---|
 | `stop_turn` | `turn` | `ok` | write | `TurnInterrupt`, then `Ping` |
-| `stop_session` | | `ok` | write | `SessionStop`, then `Ping` |
+| `stop_session` | | `ok`; `refused` / `coordinator_session` for a coordinator's own session | write | `SessionStop`, then `Ping` |
 | `edit_queued` | `entry`, `text`, `keep: u32[]`, `pictures: u32` | `ok` | write | `QueueEdit` |
 | `remove_queued` | `entry` | `ok` | write | `QueueRemove` |
 | `take_queued` | `entry` | `queued_taken { text, images: PromptImage[] }` | write | `QueueTake` |
@@ -25,8 +25,11 @@ Otherwise `refused` with `reason`:
 | `queue_pictures_changed` | the entry has another number of pictures than `pictures` | The pictures of that message changed meanwhile. Check them and save again. |
 | `queue_edit_outdated` | an entry with pictures, on a daemon before protocol 133 | This daemon is too old to edit a message with pictures. Update it, or take the message back. |
 | `blank_prompt`, `app_handled`, `needs_terminal` | as for `send_prompt` | the existing texts |
+| `coordinator_session` | `stop_session` of a coordinator's own session | A coordinator's session is not stopped on its own: another one would take its place. Stop the turn again. |
 | `prompt_closed` | the request was answered or withdrawn | That request is no longer waiting for an answer. |
 | `on_hold`, `waits_for_room` | `release_queue` or `edit_queued` on a worker whose task is on hold or waits for room (#2956) | as for `send_prompt` |
+
+`daemon_unreachable` also says that the link ended after a queue change was sent: what became of it is not known.
 
 `stop_turn` for a turn that is not open is `ok` and interrupts nothing.
 

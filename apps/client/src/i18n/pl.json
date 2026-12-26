@@ -1361,6 +1361,7 @@
   "refusal.queue.taskRunning": "Zadanie już działa.",
   "refusal.queue.taskFinished": "Zadanie jest zakończone.",
   "refusal.queue.notBlocked": "Zadanie poprzedzające już nie blokuje tego zadania.",
+  "refusal.coordinatorSession": "Sesji koordynatora nie zatrzymuje się osobno: jej miejsce zajęłaby nowa. Zatrzymaj turę ponownie.",
   "refusal.queue.picturesChanged": "Obrazy tej wiadomości w międzyczasie się zmieniły. Sprawdź je i zapisz ponownie.",
   "refusal.queue.editOutdated": "Na tej maszynie działa zbyt stary demon, aby edytować wiadomość z obrazami. Zaktualizuj go.",
   "refusal.hold.onHold": "Zadanie jest odłożone. Najpierw je wznów.",

@@ -139,6 +139,8 @@ const MAX_TRACKED_TERMINAL_REQUESTS = 1024;
 const ADD_PROJECT_TIMEOUT_MS = 70_000;
 /** `create_worktree` has 5 minutes on the server (setup scripts, submodules); wait a little longer. */
 const CREATE_WORKTREE_TIMEOUT_MS = 310_000;
+/** A message taken back comes with its pictures: 30 s on the orchestrator; wait a little longer. */
+const TAKE_QUEUED_TIMEOUT_MS = 35_000;
 /** GitHub reads have 30 s on the orchestrator (contracts/projects-ws.md); wait a little longer. */
 const GITHUB_READ_TIMEOUT_MS = 35_000;
 
@@ -511,7 +513,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   }
 
   async takeQueued(ref: TerminalRef, entry: number): Promise<TakenMessage> {
-    const reply = await this.request({ type: "take_queued", daemon: ref.daemon, session: ref.session, entry });
+    const reply = await this.request({ type: "take_queued", daemon: ref.daemon, session: ref.session, entry }, TAKE_QUEUED_TIMEOUT_MS);
     if (reply.type !== "queued_taken") throw new ApiError("internal");
     return { text: reply.text, images: reply.images };
   }

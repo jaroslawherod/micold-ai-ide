@@ -26,7 +26,7 @@ import { isMac } from "../../../platform/keyboard";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
 import { admitPicture, promptImages } from "./attachments";
-import { NO_PICTURES, useComposerDraft } from "./composerDraft";
+import { NO_PICTURES, useComposerDraft, useQueueTake } from "./composerDraft";
 import { narrow, paletteQuery, terminalOnlyOf, type SlashCommand } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
@@ -84,6 +84,8 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const [refusal, setRefusal] = useState<{ id: MessageId; name: string } | null>(null);
   // A send in flight follows its draft, so that a remount does not send the message a second time (#2989).
   const [busy, setBusy] = useDraft(`prompt-busy:${sessionId}`, false);
+  // A message on its way back into the prompt: sending or a copy in the large editor would lose it (#3001).
+  const taking = useQueueTake(sessionId)[0] !== null;
   const [failure, setFailure] = useDraft<MessageId | null>(`prompt-failure:${sessionId}`, null);
   const [editing, setEditing] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -96,7 +98,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const query = closedFor === text ? null : paletteQuery(text);
   const rows = query === null ? [] : narrow(query);
   const sendsOnEnter = enterSends();
-  const canSend = enabled && !busy && text.trim() !== "";
+  const canSend = enabled && !busy && !taking && text.trim() !== "";
   // The caret, so Alt+Enter can add a line where it is; unknown until the field reports it.
   const caret = useRef<Caret | null>(null);
   // Where the composer puts the caret, until the field reports one. A report is never handed back as
@@ -253,7 +255,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
             { id: "composer-menu-commands", label: t("composer.commands"), icon: "slash-forward", disabled: idle, onPress: slash },
             { id: "composer-menu-mode", label: t("composer.menuMode"), icon: "shield-check-outline", onPress: () => setSettings((v) => ({ ...v, mode: !v.mode })) },
             { id: "composer-menu-effort", label: t("composer.menuEffort"), icon: "speedometer", onPress: () => setSettings((v) => ({ ...v, effort: !v.effort })) },
-            { id: "composer-menu-expand", label: t("editor.open"), icon: "arrow-expand", disabled: idle, onPress: () => setEditing(true) },
+            { id: "composer-menu-expand", label: t("editor.open"), icon: "arrow-expand", disabled: idle || taking, onPress: () => setEditing(true) },
           ]}
         />
         <View testID="composer-pill" style={{ flex: 1, flexDirection: "row", alignItems: "center", minHeight: 48, borderRadius: shape.full, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outline, backgroundColor: theme.colors.surfaceVariant, paddingStart: spacing.md, paddingEnd: spacing.xs, gap: spacing.xs }}>
@@ -282,9 +284,9 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
           />
           <IconAction compact testID="composer-attach" icon="paperclip" label={t("attach.action")} onPress={choosePicture} disabled={idle} />
           <IconAction compact testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
-          <IconAction compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle} />
+          <IconAction compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle || taking} />
         </View>
-        <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
+        <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy || taking} disabled={!canSend} />
       </View>
       {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} /> : null}
       <PictureChips testID="composer-pictures" chipTestID="composer-picture" names={pictures.map((p) => p.name)} onDrop={drop} />

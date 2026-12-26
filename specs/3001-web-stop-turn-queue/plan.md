@@ -139,8 +139,9 @@ and are refused `on_hold` / `waits_for_room`; `stop_turn`, `stop_session`, `remo
 - `stop_session` refuses a terminal session `not_structured` (FR-022), then calls the existing `LinkDirectory::stop`. The check is the
   request's own: the board's callers of `stop_session` stay as they are. It is
   audited under its own action, `session.halt` (a new `LifecycleCommand::HaltSession`): `session.stop` is what `end_session`
-  records today, and the log must tell a kept session from a removed one. A coordinator's session stopped this way is started again by its
-  supervisor, as after any end; its queue stays on hold either way.
+  records today, and the log must tell a kept session from a removed one. A coordinator's own session is refused `coordinator_session`
+  (`worker_loss::refuse_on_coordinator`, by the runtime rows) and its notice offers only **Stop again**: its supervisor starts a
+  *new* session in the place of one that ended, and the conversation and the queue would be gone (FR-005).
 - The queue requests use `operate_with` with a new `queue_refusal` that names the daemon's reason.
 - `take_queued` answers `queued_taken` with the text and the pictures as `PromptImage`s.
 - `read_permission_input` answers `permission_input { text }`; the daemon's refusal becomes `prompt_closed`.
@@ -181,7 +182,7 @@ was not stopped, whatever was asked (R3). `UserSent` clears the mark. The note i
 - **Edit**: one at a time per session, in the draft store under `queue-edit:<session>`, so it survives a switch of session, a
   remount and a lost connection. [data-model.md](data-model.md) has its states.
 - **Take back**: on success the text and pictures go into the composer's drafts, after anything typed meanwhile. A failure with no
-  answer (`timeout`, `unavailable`, `daemon_unreachable`, `internal`) keeps a record of the message and opens the transcript again; the first input of that
+  answer (anything but a refusal with a reason; `timeout` too) keeps a record of the message and opens the transcript again; the first input of that
   open settles it: still queued (by id, or after a daemon restart by text and picture names, data-model.md), nothing happens; gone, the text goes into the composer with a notice that names the pictures (R6).
 - **Remove** asks with `ConfirmDialog` first (R-BTN-2: it cannot be undone). The queue may move on meanwhile; the refusal then says so.
 - **Permission input**: `FullInputDialog` shows the text in a read-only multi-line field. The browser's own text area scrolls and

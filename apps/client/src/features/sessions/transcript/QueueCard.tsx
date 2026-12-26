@@ -11,15 +11,16 @@ import { useMayChange } from "../../../platform/api/useMayChange";
 import { useDraft } from "../../../platform/drafts";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
-import { QUEUE_FOLDED_HEIGHT, QUEUE_EDIT_MAX_HEIGHT, QUEUE_MAX_HEIGHT, QUEUE_MAX_HEIGHT_TIGHT } from "../../../theme/layout";
+import { QUEUE_FOLDED_HEIGHT, QUEUE_HOLD_REASON_HEIGHT, QUEUE_EDIT_MAX_HEIGHT, QUEUE_MAX_HEIGHT, QUEUE_MAX_HEIGHT_TIGHT } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppBanner, AppButton, AppCard, AppListRow, AppPill, AppText, type BannerTone } from "../../../ui";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { IconAction } from "../../../ui/IconAction";
-import { putBack, useComposerDraft } from "./composerDraft";
+import { putBack, useComposerDraft, useQueueTake } from "./composerDraft";
+import { lastOpen } from "./opens";
 import { QueuedEdit } from "./QueuedEdit";
-import { editRefused, editRequest, holdOf, isGone, settled, shownEdit, startEdit, startTake, takeLost, type QueueEdit, type QueueTake } from "./queue";
+import { editRefused, editRequest, holdOf, isGone, needsReopen, settled, shownEdit, startEdit, startTake, takeLost, type QueueEdit } from "./queue";
 import { oneLine } from "./toolCards";
 
 /** What the last action came to, when it did not do what was asked. */
@@ -55,16 +56,18 @@ export interface QueueCardProps {
   column: ViewStyle;
   /** Gives the focus to the composer. */
   focusComposer(): void;
+  /** Opens the transcript again: its first input shows what a change without an answer came to. */
+  reopen(): void;
 }
 
-export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = false, giveWay = false, onWantsHeight, column, focusComposer }: QueueCardProps) {
+export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = false, giveWay = false, onWantsHeight, column, focusComposer, reopen }: QueueCardProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const ref = { daemon, session: sessionId };
   const draft = useComposerDraft(sessionId);
   const [storedEdit, setEdit] = useDraft<QueueEdit | null>(`queue-edit:${sessionId}`, null);
-  const [take, setTake] = useDraft<QueueTake | null>(`queue-take:${sessionId}`, null);
+  const [take, setTake] = useQueueTake(sessionId);
   const [notice, setNotice] = useDraft<Notice | null>(`queue-notice:${sessionId}`, null);
   const [removing, setRemoving] = useState<{ id: number; at: number; busy: boolean; failure: MessageId | null } | null>(null);
   const [releasing, setReleasing] = useState(false);
@@ -94,7 +97,13 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
     else focusComposer();
   });
 
-  // A take-back without an answer: where the message is shows in the queue (data-model.md *Take back*).
+  // A take-back without an answer: the next open of the transcript shows where the message is (data-model.md
+  // *Take back*). The queue on screen may be from before the message left it.
+  const ask = needsReopen(take, enabled, opened);
+  useEffect(() => {
+    if (ask) reopen();
+    // Once for each loss: `reopen` is made anew on every render.
+  }, [ask]);
   useEffect(() => {
     if (!take?.lost) return;
     const where = settled(take, input, enabled, opened);
@@ -124,19 +133,27 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
     setEdit(null);
   };
   const takeBack = (q: QueuedView) => {
-    const asked = startTake(q, queue, opened);
+    const asked = startTake(q, queue);
     setNotice(null);
     setTake(asked);
+    // An answer that comes after the drafts were dropped is not the next person's.
+    const becomes = (next: ReturnType<typeof takeLost>): boolean => {
+      let held = false;
+      setTake((now) => {
+        held = now === asked;
+        return held ? next : now;
+      });
+      return held;
+    };
     orchestrator.takeQueued(ref, q.id).then(
       (message) => {
-        setTake(null);
+        if (!becomes(null)) return;
         putBack(draft, message);
         focusComposer();
       },
       (err: unknown) => {
-        const lost = takeLost(asked, err);
-        setTake(lost);
-        if (!lost) setNotice(isGone(err) ? { tone: "info", id: "queue.gone" } : { tone: "error", id: "queue.takeFailed", reason: errorKeyOf(err) });
+        const lost = takeLost(asked, err, lastOpen());
+        if (becomes(lost) && !lost) setNotice(isGone(err) ? { tone: "info", id: "queue.gone" } : { tone: "error", id: "queue.takeFailed", reason: errorKeyOf(err) });
       },
     );
   };
@@ -164,7 +181,10 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
     setReleasing(true);
     setNotice(null);
     orchestrator.releaseQueue(ref).then(
-      () => setReleasing(false),
+      () => {
+        setReleasing(false);
+        focusComposer();
+      },
       (err: unknown) => {
         setReleasing(false);
         setNotice({ tone: "error", id: "queue.sendFailed", reason: errorKeyOf(err) });
@@ -222,7 +242,9 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
   const lost = notice?.pictures && notice.pictures.length > 0 ? t("queue.takenPictures", { names: notice.pictures.join(", ") }) : null;
   const showNotice = notice !== null && mayChange;
   const showCard = (queue.length > 0 || form !== null) && (open || !giveWay);
-  const wants = !tight || !showCard ? 0 : QUEUE_FOLDED_HEIGHT + (open ? QUEUE_MAX_HEIGHT_TIGHT : 0);
+  // The list, which holds the reason of the hold in a tight view, is folded: the header says it.
+  const foldedReason = tight && !open && hold === "stopped";
+  const wants = !tight || !showCard ? 0 : QUEUE_FOLDED_HEIGHT + (open ? QUEUE_MAX_HEIGHT_TIGHT : foldedReason ? QUEUE_HOLD_REASON_HEIGHT : 0);
   useEffect(() => onWantsHeight?.(wants), [onWantsHeight, wants]);
   const hint: MessageId | null = hold === "held" ? (mayChange ? "queue.holdHint" : null) : hold === "stopped" ? (mayChange ? "queue.holdStopped" : "queue.holdStoppedReader") : null;
   const holdHint = hint ? (
@@ -260,7 +282,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
                 )}
                 {hold === "held" && mayChange ? <AppButton testID="queue-send" emphasis="tonal" compact label={t("queue.send")} disabled={!enabled || releasing} onPress={release} /> : null}
                 </View>
-              {tight ? null : holdHint}
+              {!tight || foldedReason ? holdHint : null}
               {!tight && drafting && mayChange && enabled && queue.length > 0 ? (
                 <AppText role="caption" tone="muted">
                   {t("queue.takeBackBlocked")}

@@ -71,26 +71,23 @@ export interface QueueTake {
   pictures: string[];
   /** How many listed messages read the same at the press, this one included. */
   equal: number;
-  /** Which open of a transcript was shown at the press. */
-  opened: number;
-  /** No answer came, and why; with `reopen`, only a later open tells where the message is. */
-  lost: { reason: MessageId; reopen: boolean } | null;
+  /** No answer came: why, and the newest open then. Only the input of a later open tells where the message is. */
+  lost: { reason: MessageId; opened: number } | null;
 }
 
 const reads = (entry: QueuedView, text: string, pictures: readonly string[]): boolean =>
   entry.text === text && entry.pictures.length === pictures.length && entry.pictures.every((p, i) => p.name === pictures[i]);
 
-export function startTake(entry: QueuedView, queue: readonly QueuedView[], opened: number): QueueTake {
+export function startTake(entry: QueuedView, queue: readonly QueuedView[]): QueueTake {
   const pictures = names(entry);
-  return { entry: entry.id, text: entry.text, pictures, equal: queue.filter((q) => reads(q, entry.text, pictures)).length, opened, lost: null };
+  return { entry: entry.id, text: entry.text, pictures, equal: queue.filter((q) => reads(q, entry.text, pictures)).length, lost: null };
 }
 
-const NO_ANSWER: readonly string[] = ["timeout", "unavailable", "daemon_unreachable"];
-
-/** The take after its request failed: null when the service said no, so that the message still waits. */
-export function takeLost(take: QueueTake, err: unknown): QueueTake | null {
-  if (!(err instanceof ApiError) || !NO_ANSWER.includes(err.code)) return null;
-  return { ...take, lost: { reason: errorKeyOf(err), reopen: err.code !== "timeout" } };
+/** The take after its request failed: null when the service refused it and said why, so that the message still
+ * waits. Any other failure leaves it open where the message is. */
+export function takeLost(take: QueueTake, err: unknown, opened: number): QueueTake | null {
+  if (err instanceof ApiError && err.code === "refused" && err.reason) return null;
+  return { ...take, lost: { reason: errorKeyOf(err), opened } };
 }
 
 /** By its id, or by as many messages that read the same: a daemon that started again gives them new ids. */
@@ -98,9 +95,12 @@ export function stillQueued(take: QueueTake, queue: readonly QueuedView[]): bool
   return queue.some((q) => q.id === take.entry) || queue.filter((q) => reads(q, take.text, take.pictures)).length >= take.equal;
 }
 
+/** Whether a live transcript has to be opened again to tell where the message is. */
+export const needsReopen = (take: QueueTake | null, live: boolean, opened: number): boolean => live && take?.lost != null && opened <= take.lost.opened;
+
 /** Where a message whose take-back got no answer is: still in the queue, out of it, or not known yet. */
 export function settled(take: QueueTake, input: SessionInputView | null, live: boolean, opened: number): "wait" | "queued" | "taken" {
-  if (!take.lost || !input || !live || (take.lost.reopen && opened <= take.opened)) return "wait";
+  if (!take.lost || !input || !live || opened <= take.lost.opened) return "wait";
   return stillQueued(take, input.queue) ? "queued" : "taken";
 }
 

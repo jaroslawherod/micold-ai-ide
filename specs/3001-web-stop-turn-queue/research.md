@@ -59,6 +59,11 @@ All paths are in this repository as of `849cc14`.
 - **Rationale**: the daemon removes the entry before it answers. The take and the later open travel the same link in that order, and the
   daemon handles a take as it reads it, while an open first needs a handshake and the history. So the first input of the later open
   shows the outcome of the take. Decision D4 of the ledger excludes a new service rule.
+- **What is no answer**: every failure but `refused` with a `reason`. A link that ends after the take was sent is reported
+  `daemon_unreachable`, never a bare `refused`. A time-out is no exception: the queue on screen may be older than the removal, so
+  the view opens the transcript again itself, as no reconnect will. An open counts only when it was answered after the loss.
+- **Time**: the answer carries the pictures, so a take has 30 s on the orchestrator (`CREATE_DEADLINE`) and 35 s in the client.
+- **Meanwhile** the prompt is not sent and its large editor does not open: both work on a copy of the text the message is put after.
 - **Across a daemon restart**: restored messages have new ids (R5), so the id alone would read "gone" and the next **Send** would
   repeat the message. The client remembers how many listed messages had the same text and picture names at the press, the taken one
   included. It counts as still queued when its id is listed, or when at least that many equal messages are listed. So an equal

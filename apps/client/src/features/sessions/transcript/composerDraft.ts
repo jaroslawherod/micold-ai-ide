@@ -3,7 +3,7 @@
 import type { PromptImage, SessionId } from "@micold/protocol";
 import { useDraft } from "../../../platform/drafts";
 import type { Picture } from "./attachments";
-import { appended } from "./queue";
+import { appended, type QueueTake } from "./queue";
 
 export const NO_PICTURES: Picture[] = [];
 
@@ -12,6 +12,9 @@ export function useComposerDraft(sessionId: SessionId) {
   const [pictures, setPictures] = useDraft(`prompt-pictures:${sessionId}`, NO_PICTURES);
   return { text, setText, pictures, setPictures };
 }
+
+/** The waiting message being taken back into the draft, if any: while there is one the draft is not sent. */
+export const useQueueTake = (sessionId: SessionId) => useDraft<QueueTake | null>(`queue-take:${sessionId}`, null);
 
 /** The bytes a standard base64 text holds. */
 const bytesOf = (data: string): number => Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);

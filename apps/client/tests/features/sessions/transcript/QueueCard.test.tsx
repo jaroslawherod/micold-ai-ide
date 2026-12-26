@@ -145,6 +145,48 @@ describe("QueueCard", () => {
     expect(screen.queryByTestId("queue-notice")).toBeNull();
   });
 
+  it("opens the transcript again after a take-back that timed out, and settles on that open's queue", async () => {
+    const s = await open(input(busy(), false, waits(1, "first")));
+    await press("Take back into the prompt: first");
+    const before = s.opens();
+    await s.pending[0]!.reject(new ApiError("timeout"));
+    // The queue on screen may be older than the removal: it settles nothing.
+    expect(screen.queryByTestId("queue-notice")).toBeNull();
+    expect(composer().props.value).toBe("");
+    expect(s.opens()).toBe(before + 1);
+    await s.opened(input(busy()));
+    expect(composer().props.value).toBe("first");
+    expect(screen.getByTestId("queue-notice")).toHaveTextContent(/It may have been sent already/);
+    expect(s.opens()).toBe(before + 1);
+  });
+
+  it("gives nothing of a message to one who signs in while it is taken back", async () => {
+    for (const answer of ["taken", "lost", "refused"] as const) {
+      const s = await open(input(busy(), false, waits(1, "first")));
+      await press("Take back into the prompt: first");
+      await act(async () => resetDrafts());
+      if (answer === "taken") await s.pending[0]!.resolve({ text: "first", images: [] });
+      else await s.pending[0]!.reject(answer === "lost" ? new ApiError("unavailable") : refused("queue_gone"));
+      await s.opened(input(busy()));
+      expect(composer().props.value).toBe("");
+      expect(screen.queryByTestId("queue-notice")).toBeNull();
+      await act(async () => screen.unmount());
+    }
+  });
+
+  it("neither sends nor opens the large editor while a message is taken back", async () => {
+    const s = await open(input(busy(), false, waits(1, "first")));
+    const sent = jest.spyOn(s.mock.api.orchestrator, "sendPrompt");
+    await press("Take back into the prompt: first");
+    await act(async () => fireEvent.changeText(composer(), "typed"));
+    expect(disabled("Large editor")).toBe(true);
+    await act(async () => fireEvent(composer(), "keyPress", { nativeEvent: { key: "Enter", ctrlKey: true } }));
+    expect(sent).not.toHaveBeenCalled();
+    await s.pending[0]!.resolve({ text: "first", images: [] });
+    expect(composer().props.value).toBe("typed\n\nfirst");
+    expect(disabled("Large editor")).toBe(false);
+  });
+
   it("removes a message after a confirmation", async () => {
     const s = await open(input(busy(), false, waits(1, "first"), waits(2, "second")));
     await press("Remove message: first");

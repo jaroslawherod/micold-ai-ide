@@ -274,7 +274,9 @@ already had keep the kind they were created with.
   turn was waiting on can no longer be answered. If the turn has not ended after 10 seconds, a notice
   says **The turn has not stopped yet.** and offers **Stop again** or **Stop the session**. The
   second ends the agent's process but keeps the session, its conversation and the waiting messages;
-  your next message starts the agent again. Nothing stops the session on its own.
+  your next message starts the agent again. Nothing stops the session on its own. In a coordinator's
+  own chat only **Stop again** is offered, because a coordinator whose session ends gets a new one,
+  without the conversation.
 - **Waiting messages**: a message sent while the agent works waits its turn, and is not yet in the
   transcript. A card above the composer lists the waiting messages in order, with the names of their
   pictures, in every window that shows the session. Each row has three actions:
@@ -283,7 +285,8 @@ already had keep the kind they were created with.
     that cannot be sent, is refused. If the message was sent or removed meanwhile, the card says so
     and keeps what you typed until you choose **Discard**.
   - **Take back into the prompt**: the message leaves the queue, and its text and pictures become
-    your draft. This works only while the prompt is empty, so no draft is overwritten. If no answer
+    your draft. This works only while the prompt is empty, so no draft is overwritten; until the
+    message arrives the prompt cannot be sent. If no answer
     comes and the message has left the queue, its text is put in the prompt with a notice that it may
     have been sent already, naming any pictures that were not returned.
   - **Remove message**: it is never sent. You are asked to confirm.

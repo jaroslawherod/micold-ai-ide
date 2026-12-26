@@ -2039,7 +2039,7 @@
           "type": "object"
         },
         {
-          "description": "Stop a structured session's agent; its conversation and queue are kept, unlike with\n`end_session` (#3001 FR-003). Answered `ok`, `not_structured` for a terminal session.",
+          "description": "Stop a structured session's agent; its conversation and queue are kept, unlike with\n`end_session` (#3001 FR-003). Answered `ok`, `not_structured` for\na terminal session, `coordinator_session` for a coordinator's own.",
           "properties": {
             "daemon": {
               "description": "The daemon's id.",

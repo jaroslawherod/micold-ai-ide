@@ -39,6 +39,7 @@ for (const width of [1280, 390]) {
       await byKeyboard(page, "Stop");
       await expect(page.getByText("The turn was stopped before it finished.")).toBeVisible();
       await expect(button(page, "Stop")).toHaveCount(0);
+      await expect(prompt(page)).toBeFocused();
       await expect(prompt(page)).toBeInViewport({ ratio: 1 });
     });
 
@@ -79,6 +80,7 @@ for (const width of [1280, 390]) {
       await expect(page.getByText("On hold")).toBeVisible();
       await byKeyboard(page, "Send queued");
       await expect(page.getByTestId("queue-card")).toHaveCount(0);
+      await expect(prompt(page)).toBeFocused();
       await expect(page.getByTestId("transcript-scroll")).toContainText("Echo: second");
     });
 
@@ -121,6 +123,7 @@ test("says Stopping… within a second, and what to do when the turn does not st
   await expect(page.getByText("The agent is not running, so these cannot be sent yet. Send a message to start it again.")).toBeVisible();
   await expect(button(page, "Send queued")).toHaveCount(0);
   await expect(page.getByTestId("queue-row")).toHaveCount(1);
+  await expect(prompt(page)).toBeFocused();
 });
 
 test("a stop, a changed queue and its release show in both windows within a second", async ({ page, context }) => {

@@ -1361,6 +1361,7 @@
   "refusal.queue.taskRunning": "The task already started.",
   "refusal.queue.taskFinished": "The task is finished.",
   "refusal.queue.notBlocked": "The task it comes after no longer blocks this one.",
+  "refusal.coordinatorSession": "A coordinator's session is not stopped on its own: another one would take its place. Stop the turn again.",
   "refusal.queue.picturesChanged": "The pictures of that message changed meanwhile. Check them and save again.",
   "refusal.queue.editOutdated": "This machine runs a daemon that is too old to edit a message with pictures. Update it.",
   "refusal.hold.onHold": "The task is on hold. Resume it first.",

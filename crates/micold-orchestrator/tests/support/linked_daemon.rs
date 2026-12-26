@@ -59,7 +59,17 @@ impl Daemon {
         state: Arc<DaemonState>,
         edit: impl FnOnce(&mut LinkAnnouncement),
     ) -> Self {
-        let config = config(id, &orchestrator.socket);
+        Self::link_at(&orchestrator.socket, id, state, edit)
+    }
+
+    /// [`Self::link_announcing`], dialling `socket`: the orchestrator's, or one in front of it.
+    pub fn link_at(
+        socket: &Path,
+        id: &str,
+        state: Arc<DaemonState>,
+        edit: impl FnOnce(&mut LinkAnnouncement),
+    ) -> Self {
+        let config = config(id, socket);
         let mut announced = announcement(&config);
         edit(&mut announced);
         let link =

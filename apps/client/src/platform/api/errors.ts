@@ -171,6 +171,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   task_finished: "refusal.queue.taskFinished",
   not_blocked: "refusal.queue.notBlocked",
   // A session's waiting messages and a cut permission request (#3001).
+  coordinator_session: "refusal.coordinatorSession",
   queue_gone: "queue.gone",
   queue_pictures_changed: "refusal.queue.picturesChanged",
   queue_edit_outdated: "refusal.queue.editOutdated",

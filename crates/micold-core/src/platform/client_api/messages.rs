@@ -335,7 +335,8 @@ pub enum RequestBody {
         turn: u64,
     },
     /// Stop a structured session's agent; its conversation and queue are kept, unlike with
-    /// `end_session` (#3001 FR-003). Answered `ok`, `not_structured` for a terminal session.
+    /// `end_session` (#3001 FR-003). Answered `ok`, `not_structured` for
+    /// a terminal session, `coordinator_session` for a coordinator's own.
     StopSession {
         /// The daemon's id.
         daemon: String,

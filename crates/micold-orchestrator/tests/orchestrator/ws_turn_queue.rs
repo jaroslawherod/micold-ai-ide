@@ -9,14 +9,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use micold_core::access::auth::Role;
+use micold_core::coordination::coordinator_pod::PodState;
 use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
 use micold_core::sessions::terminal::LaunchMode;
 use micold_core::sessions::terminal_history::HistoryStore;
 use micold_orchestrator::access::authn::StaticAuthenticator;
+use micold_orchestrator::coordination::coordinator_runtime_store::RuntimeRow;
 use micold_orchestrator::platform::ws::ApiOptions;
 use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::UnixStream;
 
 use crate::history::catalog;
 use crate::linked_daemon::Daemon;
@@ -24,6 +28,8 @@ use crate::structured::{
     fake_stream_cli, fixture, prompt_answers, prompt_call_file, starts, stdin_lines, stream_script,
     structured_session,
 };
+use crate::support::offline_after_drop;
+use crate::ws_coordinator_runtime::{create, runtime_store};
 use crate::ws_session_control::project_and_root;
 use crate::ws_support::{fast, Api, Ws};
 use crate::ws_upstreams::audit_rows;
@@ -679,6 +685,150 @@ async fn an_older_daemon_edits_no_message_with_pictures() {
     )
     .await;
     one.sees("the edit", |i| texts(i) == ["q1", "x"]).await;
+}
+
+/// What the socket in front of the orchestrator does with a take-back the daemon was sent.
+#[derive(Clone, Copy)]
+enum OnTake {
+    /// The link ends before the answer, and the socket is gone.
+    Cut,
+    /// The answer comes this much later.
+    Late(Duration),
+}
+
+/// A socket in `dir` that passes the bytes of each link on to `orchestrator`, and does `on_take` once.
+fn in_front(dir: &Path, orchestrator: &Path, on_take: OnTake) -> PathBuf {
+    let at = dir.join("front.sock");
+    let listener = tokio::net::UnixListener::bind(&at).unwrap();
+    let orchestrator = orchestrator.to_path_buf();
+    tokio::spawn(async move {
+        let mut on_take = Some(on_take);
+        while let Ok((mut daemon, _)) = listener.accept().await {
+            let mut up = UnixStream::connect(&orchestrator).await.unwrap();
+            if pass_on(&mut daemon, &mut up, &mut on_take).await {
+                return;
+            }
+        }
+    });
+    at
+}
+
+/// Pass bytes both ways until one side ends, or until [`OnTake::Cut`]: whether it was that.
+async fn pass_on(
+    daemon: &mut UnixStream,
+    up: &mut UnixStream,
+    on_take: &mut Option<OnTake>,
+) -> bool {
+    let (mut from_daemon, mut from_up) = (vec![0; 65536], vec![0; 65536]);
+    loop {
+        tokio::select! {
+            Ok(n) = daemon.read(&mut from_daemon) => {
+                if n == 0 || up.write_all(&from_daemon[..n]).await.is_err() {
+                    return false;
+                }
+            }
+            Ok(n) = up.read(&mut from_up) => {
+                let sent = &from_up[..n];
+                if n == 0 || daemon.write_all(sent).await.is_err() {
+                    return false;
+                }
+                if !String::from_utf8_lossy(sent).contains("QueueTake") {
+                    continue;
+                }
+                match on_take.take() {
+                    Some(OnTake::Cut) => {
+                        // It does the take, and its answer goes nowhere.
+                        let _ = daemon.readable().await;
+                        return true;
+                    }
+                    Some(OnTake::Late(by)) => tokio::time::sleep(by).await,
+                    None => {}
+                }
+            }
+            else => return false,
+        }
+    }
+}
+
+/// A session with `q1` waiting behind a turn, on a daemon whose take-backs meet `on_take`.
+async fn behind(on_take: OnTake) -> (Rig, Window) {
+    let mut rig = Rig::start(&gated()).await;
+    rig.daemon.drop_link();
+    offline_after_drop(&rig.api.orchestrator, "d1").await;
+    let front = in_front(rig.dir.path(), &rig.api.orchestrator.socket, on_take);
+    rig.daemon = Daemon::link_at(&front, "d1", Arc::clone(&rig.daemon.state), |_| {});
+    rig.daemon.listed_online(&rig.api.orchestrator).await;
+    let mut one = rig.window().await;
+    one.sees("idle", idle).await;
+    one.send(1, "m1").await;
+    one.send(2, "q1").await;
+    one.waiting("q1").await;
+    (rig, one)
+}
+
+/// FR-019: a daemon that is gone once the take-back was sent has not refused it: the client keeps
+/// the text until the queue tells where the message is. (A link that is only cut resumes.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_take_back_whose_daemon_is_gone_says_that_no_answer_came() {
+    let (mut rig, mut one) = behind(OnTake::Cut).await;
+    let entry = one.waiting("q1").await;
+    let front = rig.dir.path().join("front.sock");
+    let (answer, ()) = tokio::join!(one.ask(9, "take_queued", json!({"entry":entry})), async {
+        while UnixStream::connect(&front).await.is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        rig.daemon.drop_link();
+        offline_after_drop(&rig.api.orchestrator, "d1").await;
+        // Another boot of it: nothing is resumed.
+        let (socket, state) = (&rig.api.orchestrator.socket, Arc::clone(&rig.daemon.state));
+        rig.daemon = Daemon::link_at(socket, "d1", state, |a| a.boot_id = None);
+        rig.daemon.listed_online(&rig.api.orchestrator).await;
+    });
+    assert_eq!(answer["code"], "daemon_unreachable", "{answer}");
+    assert!(answer["reason"].is_null(), "{answer}");
+    let again = rig.window().await;
+    assert_eq!(texts(&again.input), Vec::<&str>::new(), "it was taken");
+}
+
+/// The pictures of a message come with the answer, so it may take longer than a list may.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_take_back_is_waited_for_longer_than_a_list() {
+    let (_rig, mut one) = behind(OnTake::Late(Duration::from_millis(2500))).await;
+    let entry = one.waiting("q1").await;
+    let taken = one.ask(9, "take_queued", json!({"entry":entry})).await;
+    assert_eq!(taken["type"], "queued_taken", "{taken}");
+    assert_eq!(taken["text"], "q1", "{taken}");
+}
+
+/// FR-005: a coordinator's session is not stopped on its own, as its supervisor would start another
+/// one in its place. Its turn can be.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinators_session_is_not_stopped() {
+    let rig = Rig::start(&gated()).await;
+    let mut one = rig.window().await;
+    one.sees("idle", idle).await;
+    let coordinator = create(&mut one.ws, 1, "release", &[]).await;
+    let (data, session) = (
+        rig.api.orchestrator.dir.path().to_path_buf(),
+        rig.sid.to_string(),
+    );
+    tokio::task::spawn_blocking(move || {
+        let row = RuntimeRow {
+            state: PodState::Running,
+            session: Some(session),
+            ..RuntimeRow::dedicated(&coordinator, 1)
+        };
+        runtime_store(&data).put(&row).unwrap();
+    })
+    .await
+    .unwrap();
+    one.send(2, "m1").await;
+    let turn = one.busy().await;
+    one.refused("stop_session", json!({}), "coordinator_session")
+        .await;
+    one.does("stop_turn", json!({"turn":turn})).await;
+    one.sees("asked", asked).await;
+    assert_eq!(starts(rig.dir.path()), 1, "its agent runs on");
 }
 
 /// US3 scenario 5: after a daemon restart the queue is shown again, on hold, under new ids.

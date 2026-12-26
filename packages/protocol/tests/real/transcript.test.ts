@@ -270,6 +270,15 @@ describe("RealOrchestratorApi turn and queue (#3001)", () => {
     await expect(refused).rejects.toEqual(new ApiError("refused", "queue_gone"));
   });
 
+  it("waits longer for a message with its pictures than for another answer", async () => {
+    const { api, transport, clock, lastId } = await connected();
+    const taken = api.takeQueued(at, 4);
+    const id = lastId();
+    clock.advance(30_000);
+    transport.deliver({ id, type: "queued_taken", text: "later", images: [] });
+    await expect(taken).resolves.toEqual({ text: "later", images: [] });
+  });
+
   it("reads a permission request's whole input", async () => {
     const { api, transport, lastId } = await connected();
     const read = api.readPermissionInput(at, 7);

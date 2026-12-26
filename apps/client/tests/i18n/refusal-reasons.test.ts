@@ -40,6 +40,7 @@ const REASONS = [
   "app_handled",
   // A waiting message and a cut permission request (#3001).
   "queue_gone",
+  "coordinator_session",
   "queue_pictures_changed",
   "queue_edit_outdated",
   "prompt_closed",

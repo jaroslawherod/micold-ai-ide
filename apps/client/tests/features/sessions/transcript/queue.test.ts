@@ -1,6 +1,6 @@
 // The state machines of a waiting message's edit and take-back, and the shown hold (#3001, data-model.md).
 import { ApiError } from "@micold/protocol";
-import { appended, editBlock, editRefused, editRequest, holdOf, settled, shownEdit, startEdit, startTake, stillQueued } from "../../../../src/features/sessions/transcript/queue";
+import { appended, editBlock, editRefused, editRequest, holdOf, settled, shownEdit, startEdit, startTake, stillQueued, takeLost } from "../../../../src/features/sessions/transcript/queue";
 import { busy, IDLE, input, refused, waits } from "../../../support/turnQueue";
 
 describe("edit of a waiting message", () => {
@@ -50,30 +50,40 @@ describe("take-back of a waiting message", () => {
   const b = waits(2, "same", "p.png");
 
   it("is still queued by its id", () => {
-    expect(stillQueued(startTake(a, [a, b], 1), [a])).toBe(true);
-    expect(stillQueued(startTake(a, [a], 1), [waits(3, "other")])).toBe(false);
+    expect(stillQueued(startTake(a, [a, b]), [a])).toBe(true);
+    expect(stillQueued(startTake(a, [a]), [waits(3, "other")])).toBe(false);
   });
 
   it("is still queued by as many equal messages as there were, under new ids", () => {
-    const take = startTake(a, [a, b], 1);
+    const take = startTake(a, [a, b]);
     expect(take.equal).toBe(2);
     expect(stillQueued(take, [waits(11, "same", "p.png"), waits(12, "same", "p.png")])).toBe(true);
     expect(stillQueued(take, [waits(12, "same", "p.png")])).toBe(false);
     // Another picture, or another order of them, is another message.
-    expect(stillQueued(startTake(a, [a], 1), [waits(11, "same", "q.png")])).toBe(false);
+    expect(stillQueued(startTake(a, [a]), [waits(11, "same", "q.png")])).toBe(false);
   });
 
   it("settles only on a known input of a live transcript that was opened after the answer was lost", () => {
-    const lost = { ...startTake(a, [a], 1), lost: { reason: "error.unavailable" as const, reopen: true } };
+    const lost = takeLost(startTake(a, [a]), new ApiError("unavailable"), 1)!;
+    expect(lost.lost).toEqual({ reason: "error.unavailable", opened: 1 });
     expect(settled(lost, input(IDLE), true, 1)).toBe("wait");
     expect(settled(lost, input(IDLE), false, 2)).toBe("wait");
     expect(settled(lost, null, true, 2)).toBe("wait");
     expect(settled(lost, input(IDLE), true, 2)).toBe("taken");
     expect(settled(lost, input(IDLE, true, a), true, 2)).toBe("queued");
     // While the answer may still come nothing is settled.
-    expect(settled(startTake(a, [a], 1), input(IDLE), true, 2)).toBe("wait");
-    // A time-out leaves the connection up: what is listed now is the answer.
-    expect(settled({ ...lost, lost: { reason: "error.timeout", reopen: false } }, input(IDLE), true, 1)).toBe("taken");
+    expect(settled(startTake(a, [a]), input(IDLE), true, 2)).toBe("wait");
+    // An open that came before the answer was lost says nothing of it.
+    expect(settled(takeLost(startTake(a, [a]), new ApiError("timeout"), 2)!, input(IDLE), true, 2)).toBe("wait");
+  });
+
+  it.each([["timeout"], ["unavailable"], ["daemon_unreachable"], ["internal"], ["refused"]] as const)("does not take %s without a reason for a refusal", (code) => {
+    expect(takeLost(startTake(a, [a]), new ApiError(code), 1)).not.toBeNull();
+  });
+
+  it("is refused only with the service's reason", () => {
+    expect(takeLost(startTake(a, [a]), refused("queue_gone"), 1)).toBeNull();
+    expect(takeLost(startTake(a, [a]), new Error("x"), 1)).not.toBeNull();
   });
 
   it("puts taken text after text typed meanwhile", () => {

@@ -594,17 +594,17 @@ test("on a phone a long answer given first leaves the next question its place", 
 // #3001 (contracts/ui.md *Height*): under a waiting question the chat's queue gives way first, then the question;
 // a line of the conversation and the composer never do.
 for (const [width, height] of [[390, 667], [390, 844]] as const)
-  for (const shown of ["folded", "open", "overdue"] as const)
+  for (const shown of ["folded", "open", "overdue", "stopped"] as const)
     test(`waiting messages (${shown}) under a long question at ${width}x${height} leave the conversation and the composer in view`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await signInToDesk(page, TWO);
       await ask(page, "q1", LONG);
       await worker(page, "u1");
-      const chat = await page.evaluate((stop) => {
+      const chat = await page.evaluate((shown) => {
         const mock = (globalThis as unknown as { __micoldMock: { setSessionInput(s: string, i: unknown): void } }).__micoldMock;
         const queue = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, text: `waiting ${i + 1}`, pictures: [] }));
-        for (const l of [1, 2]) mock.setSessionInput(`d1-p1-l${l}-s1`, { turn: { phase: "busy", turn: 7, stop }, hold: true, queue });
-      }, shown === "overdue" ? "overdue" : "none").then(() => page.getByTestId("coordinator-chat"));
+        for (const l of [1, 2]) mock.setSessionInput(`d1-p1-l${l}-s1`, { turn: shown === "stopped" ? { phase: "not_running" } : { phase: "busy", turn: 7, stop: shown === "overdue" ? "overdue" : "none" }, hold: true, queue });
+      }, shown).then(() => page.getByTestId("coordinator-chat"));
       const queue = chat.getByRole("button", { name: "20 messages wait" });
       // The overdue notice stands in the place of the folded card.
       await expect(queue).toHaveCount(shown === "overdue" ? 0 : 1);
@@ -613,7 +613,9 @@ for (const [width, height] of [[390, 667], [390, 844]] as const)
         await expect(queue).toBeInViewport({ ratio: 0.99 });
         if (height > 667) expect((await chat.getByTestId("queue-list").boundingBox())!.height).toBeGreaterThanOrEqual(48);
       } else await expect(chat.getByTestId("queue-list")).toHaveCount(0);
-      await expect(chat.getByRole("button", { name: /^Stop/ }).last()).toBeInViewport({ ratio: 0.99 });
+      // A coordinator's session is not stopped on its own, and a folded queue says why it waits.
+      await expect(chat.getByRole("button", { name: "Stop the session" })).toHaveCount(0);
+      await expect(shown === "stopped" ? chat.getByText(/The agent is not running, so these cannot be sent yet/) : chat.getByRole("button", { name: /^Stop/ }).last()).toBeInViewport({ ratio: 0.99 });
       await expect(prompt(page)).toBeInViewport({ ratio: 0.99 });
       expect((await chat.getByTestId("transcript-scroll").boundingBox())!.height).toBeGreaterThanOrEqual(39);
       expect((await page.getByTestId("desk-item-area").boundingBox())!.height).toBeGreaterThanOrEqual(64);

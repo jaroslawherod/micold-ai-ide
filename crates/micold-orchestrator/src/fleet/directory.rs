@@ -1099,6 +1099,26 @@ fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
     }
 }
 
+/// How long a change of the queue may take: a take's answer carries the message's pictures.
+fn queue_deadline(change: &QueueChange) -> std::time::Duration {
+    match change {
+        QueueChange::Take(_) => CREATE_DEADLINE,
+        QueueChange::Edit { .. } | QueueChange::Remove(_) | QueueChange::Release => LIST_DEADLINE,
+    }
+}
+
+/// `error` of a request that was sent: without the daemon's own reason the link ended before the
+/// answer, so what became of the request is not known. It must not read as a refusal (FR-019).
+fn unanswered(error: ApiError) -> ApiError {
+    match (error.code, &error.reason) {
+        (ErrorCode::Refused, None) => ApiError {
+            code: ErrorCode::DaemonUnreachable,
+            ..error
+        },
+        _ => error,
+    }
+}
+
 /// One change of a session's waiting messages (#3001).
 #[derive(Clone, PartialEq, Eq)]
 pub enum QueueChange {
@@ -2246,13 +2266,8 @@ impl InProcess {
         structured_only: bool,
         request: impl FnOnce(SessionId) -> ClientMsg,
     ) -> Result<(), ApiError> {
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let (_, summary) = if structured_only {
-            structured_session(&catalog, session)?
-        } else {
-            find_session(&catalog, session).ok_or_else(|| no_session(session))?
-        };
-        conversation.send(&request(summary.id)).map_err(missing)?;
+        let (mut conversation, id) = self.session_on(daemon, session, structured_only).await?;
+        conversation.send(&request(id)).map_err(missing)?;
         // Leaving drops the link: wait until the daemon has read it.
         conversation
             .send(&ClientMsg::Ping { nonce: 1 })
@@ -2589,35 +2604,27 @@ impl InProcess {
         deadline: std::time::Duration,
         request: impl FnOnce(SessionId) -> ClientMsg,
     ) -> Result<(), ApiError> {
-        self.operate_with(
-            daemon,
-            session,
-            structured_only,
-            deadline,
-            |kind, _| refusal_reason(kind),
-            request,
-        )
-        .await?;
+        let (mut conversation, id) = self.session_on(daemon, session, structured_only).await?;
+        Self::operation(&mut conversation, &request(id), deadline).await?;
         Ok(())
     }
 
-    /// [`Self::operate`], naming a refusal with `reason` (its kind and its `detail`).
-    async fn operate_with(
+    /// A conversation with `daemon`, which has session `session`. With `structured_only`, a
+    /// terminal session is refused `not_structured`.
+    async fn session_on(
         &self,
         daemon: &str,
         session: &str,
         structured_only: bool,
-        deadline: std::time::Duration,
-        reason: fn(ErrorKind, Option<String>) -> String,
-        request: impl FnOnce(SessionId) -> ClientMsg,
-    ) -> Result<OperationResult, ApiError> {
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
+    ) -> Result<(Conversation, SessionId), ApiError> {
+        let (conversation, catalog) = self.welcome(daemon).await?;
         let (_, summary) = if structured_only {
             structured_session(&catalog, session)?
         } else {
             find_session(&catalog, session).ok_or_else(|| no_session(session))?
         };
-        Self::operation_with(&mut conversation, &request(summary.id), deadline, reason).await
+        let id = summary.id;
+        Ok((conversation, id))
     }
 
     /// One change of a structured session's waiting messages; the message a take took (#3001).
@@ -2635,41 +2642,36 @@ impl InProcess {
                 "the daemon is too old to edit a message with pictures",
             ));
         }
-        let done = self
-            .operate_with(
-                daemon,
+        let deadline = queue_deadline(&change);
+        let (mut conversation, session) = self.session_on(daemon, session, true).await?;
+        let request = match change {
+            QueueChange::Edit {
+                entry,
+                text,
+                keep,
+                pictures,
+            } => ClientMsg::QueueEdit {
+                req: REQ,
                 session,
-                true,
-                LIST_DEADLINE,
-                queue_refusal,
-                |session| match change {
-                    QueueChange::Edit {
-                        entry,
-                        text,
-                        keep,
-                        pictures,
-                    } => ClientMsg::QueueEdit {
-                        req: REQ,
-                        session,
-                        entry: QueueEntryId(entry),
-                        text,
-                        keep,
-                        pictures: Some(pictures),
-                    },
-                    QueueChange::Remove(entry) => ClientMsg::QueueRemove {
-                        req: REQ,
-                        session,
-                        entry: QueueEntryId(entry),
-                    },
-                    QueueChange::Take(entry) => ClientMsg::QueueTake {
-                        req: REQ,
-                        session,
-                        entry: QueueEntryId(entry),
-                    },
-                    QueueChange::Release => ClientMsg::QueueRelease { req: REQ, session },
-                },
-            )
-            .await?;
+                entry: QueueEntryId(entry),
+                text,
+                keep,
+                pictures: Some(pictures),
+            },
+            QueueChange::Remove(entry) => ClientMsg::QueueRemove {
+                req: REQ,
+                session,
+                entry: QueueEntryId(entry),
+            },
+            QueueChange::Take(entry) => ClientMsg::QueueTake {
+                req: REQ,
+                session,
+                entry: QueueEntryId(entry),
+            },
+            QueueChange::Release => ClientMsg::QueueRelease { req: REQ, session },
+        };
+        let done = Self::operation_with(&mut conversation, &request, deadline, queue_refusal).await;
+        let done = done.map_err(unanswered)?;
         Ok(match done {
             OperationResult::Taken { text, images } => Some(TakenMessage {
                 text,

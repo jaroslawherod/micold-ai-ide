@@ -990,6 +990,12 @@ impl Connection {
         )
         .await
         .map_err(|e| Box::new(e.to_message(id)))?;
+        crate::coordination::worker_loss::refuse_on_coordinator(
+            self.directory.github_token_store(),
+            &request.body,
+        )
+        .await
+        .map_err(|e| Box::new(e.to_message(id)))?;
         let body = match request.body {
             RequestBody::Ping => ServerBody::Pong,
             RequestBody::ListDaemons => {

@@ -124,7 +124,7 @@ Short names: `core` = `crates/micold-core`, `daemon` = `crates/micold-daemon`, `
 
 ## Phase 7: Across the stories
 
-- [X] T046 Run `apps/client/e2e/turn-queue.spec.ts` and `geometry.spec.ts` on the three engines and check that every acceptance scenario of spec.md has a case there or in a Jest or Rust task above; add the missing ones to `turn-queue.spec.ts` (SC-007)
+- [ ] T046 (Chromium done; Firefox and WebKit are left to CI, which runs the changed specs in all three once the pull request is ready; tick then) Run `apps/client/e2e/turn-queue.spec.ts` and `geometry.spec.ts` on the three engines and check that every acceptance scenario of spec.md has a case there or in a Jest or Rust task above; add the missing ones to `turn-queue.spec.ts` (SC-007)
 - [X] T047 Add the new states to `apps/client/e2e/visual/screens.ts`; fix what T046 and the screenshots find under `apps/client/src/features/sessions/transcript/` and `apps/client/src/theme/layout.ts`; if 667 px height cannot hold a state of contracts/ui.md *Height*, narrow spec.md and plan.md as that section says
 - [X] T048 Run quickstart.md §A and §B (`specs/3001-web-stop-turn-queue/quickstart.md`) and the `ui-review` skill; fix its findings under `apps/client/src`
 

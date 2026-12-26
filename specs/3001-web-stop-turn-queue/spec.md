@@ -64,7 +64,7 @@ was interrupted, send another message and check it is answered in the same sessi
    is offered.
 5. **Given** the user pressed **Stop**, **When** the turn has not ended after 10 seconds, **Then** the
    session says the stop has not taken effect yet and offers to stop again or to stop the session; it
-   never stops the session on its own.
+   never stops the session on its own. In a coordinator's own session it offers only to stop again.
 6. **Given** two windows showing the same turn, **When** both press **Stop**, **Then** the turn is
    interrupted once, both windows show it, and neither shows an error.
 7. **Given** a turn waiting for a permission answer, **When** the user presses **Stop**, **Then** the
@@ -220,7 +220,9 @@ check the end of the input is readable, then answer it.
 - **FR-005**: When a stop has not taken effect after 10 seconds the session MUST say so and offer to stop
   again and to stop the session. Stopping the session ends its agent and keeps the session, its
   conversation and its waiting messages, on hold; the next message resumes it. The session MUST NOT be
-  stopped unless the user chooses it. The notice MUST clear when the turn ends.
+  stopped unless the user chooses it. The notice MUST clear when the turn ends. In a coordinator's own
+  session the notice MUST offer only to stop again: that session is replaced by a new one when it ends, so
+  stopping it would lose the conversation and the waiting messages.
 - **FR-006**: A stop MUST affect only the turn the user saw in progress. Repeated stops, or stops from
   several windows, MUST interrupt it once. A stop for a turn that already ended MUST show no error.
 

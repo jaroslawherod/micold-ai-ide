@@ -19,11 +19,13 @@ interface Pending {
   reject(error: ApiError): Promise<void>;
 }
 
-export function scriptedQueue(role: CallerRole = "owner") {
+export function scriptedQueue(role: CallerRole = "owner", { coordinator = false } = {}) {
   const mock = createMockApi();
   mock.control.setRole(role);
+  let opens = 0;
   const listeners = new Set<(e: TranscriptEvent) => void>();
   mock.api.orchestrator.openTranscript = () => {
+    opens++;
     // As the relay: a handle opened later takes the place of the one before it.
     let own: ((e: TranscriptEvent) => void) | null = null;
     return {
@@ -50,12 +52,14 @@ export function scriptedQueue(role: CallerRole = "owner") {
     mock,
     calls,
     pending,
+    /** How many times the view asked for a transcript. */
+    opens: () => opens,
     send,
     /** Opens (again) with this input. */
     opened: (view: SessionInputView | undefined, rest: Partial<Extract<TranscriptEvent, { type: "opened" }>> = {}) => send({ type: "opened", entries: [], stream: ++stream, ...(view ? { input: view } : {}), ...rest }),
     push: (view: SessionInputView) => send({ type: "input", stream, input: view }),
     show: async (session = "s9") => {
-      const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={sessionId(session)} />, mock);
+      const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={sessionId(session)} coordinator={coordinator} />, mock);
       const shown = await view;
       await act(async () => {});
       return shown;

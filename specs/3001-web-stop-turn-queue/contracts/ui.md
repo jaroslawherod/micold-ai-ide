@@ -30,7 +30,7 @@ The transcript keeps its floor in every state: `TRANSCRIPT_MIN_HEIGHT_TIGHT` (40
 in what is left. On the desk under a waiting item, the chat
 keeps its `DESK_CHAT_HEIGHT` (304) while nothing runs or waits; a turn, its overdue notice, the folded card and an opened list each
 add their own height (`theme/layout.ts`), which the item above gives, down to `DESK_ITEM_MIN_HEIGHT`. There the count is the fold
-toggle, so the folded header is one row, and the overdue notice stands in the place of the folded card until the turn ends. When
+toggle, so the folded header is one row, with the reason under it when the agent does not run (`QUEUE_HOLD_REASON_HEIGHT`), and the overdue notice stands in the place of the folded card until the turn ends. When
 even so the view is under 300 px (667 px height under a waiting item) it leaves out its own header and the notice's second sentence,
 and the opened list has no height left: it shows once the item is answered. The transcript's line and the prompt never give way.
 
@@ -48,7 +48,7 @@ long queues* edge case of spec.md and the desk claim of plan.md to what holds, a
 | `turn.stop` | Stop | a turn is in progress |
 | `turn.stopping` | Stopping… | from the press, and in every window while the stop is asked for |
 | `turn.stopOverdue` | The turn has not stopped yet. | overdue |
-| `turn.stopAgain` / `turn.stopSession` | Stop again / Stop the session | overdue |
+| `turn.stopAgain` / `turn.stopSession` | Stop again / Stop the session | overdue; the second and the hint not in a coordinator's own session |
 | `turn.stopSessionHint` | The conversation and the waiting messages are kept; your next message starts the agent again. | overdue |
 | `turn.stopFailed` | The turn was not stopped. | with the error's text |
 | `transcript.interrupted` | The turn was stopped before it finished. | an `interrupted` entry, in place of its text and of "The agent stopped…" |
@@ -79,6 +79,6 @@ every control is disabled; the banner above the transcript says why.
 
 - All controls are buttons in tab order: queue, then strip, then composer. No new shortcut.
 - "Stopping…", the overdue notice, the hold and the notices are polite live regions; failures are alerts.
-- Focus: **Edit** puts it in the field; Save and Cancel give it back to the row's **Edit**; after a removal it goes to the next row's
+- Focus: a stop and **Send queued** go away, so they give it to the composer; **Edit** puts it in the field; Save and Cancel give it back to the row's **Edit**; after a removal it goes to the next row's
   **Edit**, else to the composer; a closed dialog gives it back to what opened it (`useReturnFocus`).
 - Row labels name their message, so a screen reader can tell equal buttons apart. Message text is shown with its own direction.

@@ -29,6 +29,7 @@ import { PermissionCard } from "./PermissionCard";
 import { QueueCard } from "./QueueCard";
 import { formatModelId } from "./modelName";
 import { Markdown } from "./markdown";
+import { nextOpen } from "./opens";
 import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
 import { TurnStrip } from "./TurnStrip";
 import { groupByRole, withoutEchoedResult } from "./groups";
@@ -288,6 +289,8 @@ export interface TranscriptViewProps {
   sessionState?: SessionState;
   /** The session title, shown in the run header. */
   title?: string;
+  /** It is a coordinator's own session (#3001). */
+  coordinator?: boolean;
   /** Little height is left for it: its least height is smaller, so that the composer stays in view. */
   tight?: boolean;
   /** How much taller the view wants to be, in px, while `tight`: for the turn and the waiting messages (#3001). */
@@ -295,9 +298,6 @@ export interface TranscriptViewProps {
 }
 
 const NO_AGENTS: readonly AgentRow[] = [];
-
-/** How many transcripts were opened: each open's number, also across mounts (#3001). */
-let opens = 0;
 
 /** How many of the newest main-flow entries are drawn, and how many more one press of "Show earlier
  * entries" adds (#2249): drawing the whole history made opening a long transcript take seconds. */
@@ -310,12 +310,14 @@ const TRANSCRIPT_MIN_HEIGHT_TIGHT = 40;
 /** Below this height a `tight` view leaves out its header, so that the prompt stays in reach (#3001). */
 const HEADER_MIN_VIEW_HEIGHT = 300;
 
-export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false, onWantsHeight }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, coordinator = false, tight = false, onWantsHeight }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
   const [opened, setOpened] = useState(0);
   const composer = useRef<{ focus(): void } | null>(null);
+  const focusComposer = () => composer.current?.focus();
+  const reopen = useRef(() => {});
   const [height, setHeight] = useState<number | null>(null);
   const [queueWants, setQueueWants] = useState(0);
   const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
@@ -343,7 +345,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         if (handle !== h) return;
         const step = onTranscriptEvent(current, event);
         apply(step.state);
-        if (event.type === "opened") setOpened(++opens);
+        if (event.type === "opened") setOpened(nextOpen());
         if (step.reopen) open();
       });
     };
@@ -351,12 +353,15 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
     // The raw toggle renumbers the entries: the window is found again from the newest, as wide as it was.
     anchor.current = null;
     open();
+    reopen.current = () => {
+      apply(reopenTranscript(current));
+      open();
+    };
     const offConnection = orchestrator.connection.subscribe((c) => {
       setConnected(c.kind === "connected");
       // Back from a drop: open again, also after a refusal that a new connection may clear.
       if (c.kind !== "connected" || (current.connection !== "disconnected" && current.connection !== "refused")) return;
-      apply(reopenTranscript(current));
-      open();
+      reopen.current();
     });
     return () => {
       offConnection();
@@ -487,10 +492,10 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         </View>
       ) : null}
       </View>
-      <QueueCard column={COLUMN} key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} opened={opened} tight={tight} giveWay={tight && overdue} onWantsHeight={setQueueWants} focusComposer={() => composer.current?.focus()} />
+      <QueueCard column={COLUMN} key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} opened={opened} tight={tight} giveWay={tight && overdue} onWantsHeight={setQueueWants} focusComposer={focusComposer} reopen={() => reopen.current()} />
       {state.input?.turn.phase === "busy" ? (
         <View style={COLUMN}>
-          <TurnStrip daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} brief={cramped} />
+          <TurnStrip daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} brief={cramped} coordinator={coordinator} focusComposer={focusComposer} />
         </View>
       ) : null}
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then

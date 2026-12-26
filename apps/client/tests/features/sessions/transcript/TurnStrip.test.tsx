@@ -70,6 +70,15 @@ describe("TurnStrip", () => {
     expect(screen.queryByText("The turn has not stopped yet.")).toBeNull();
   });
 
+  it("offers only to stop a coordinator's turn again: its session would be replaced", async () => {
+    const s = scriptedQueue("owner", { coordinator: true });
+    await s.show();
+    await s.opened(input(busy("overdue")));
+    expect(button("Stop again")).toBeTruthy();
+    expect(button("Stop the session")).toBeNull();
+    expect(screen.queryByText(/your next message starts the agent again/)).toBeNull();
+  });
+
   it("reports a stop that failed and offers it again", async () => {
     const s = scriptedQueue();
     await s.show();

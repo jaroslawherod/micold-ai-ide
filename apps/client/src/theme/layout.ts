@@ -35,6 +35,8 @@ export const DESK_CHAT_HEIGHT = 304;
 export const TURN_STRIP_HEIGHT = 56;
 export const TURN_OVERDUE_HEIGHT = 144;
 export const QUEUE_FOLDED_HEIGHT = 68;
+/** Two lines more: why the queue of an agent that does not run waits. */
+export const QUEUE_HOLD_REASON_HEIGHT = 40;
 export const DESK_ITEM_MIN_HEIGHT = 128;
 
 /** The most the list of a session's waiting messages takes above its composer; the second under other
