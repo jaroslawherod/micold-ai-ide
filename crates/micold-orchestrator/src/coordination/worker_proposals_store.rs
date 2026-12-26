@@ -212,6 +212,8 @@ impl SqlWorkerProposalStore {
         self.db.run(async {
             let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
+            // The order of a project's deletion, which takes the lock before it reaches these rows.
+            super::board_store::lock_board_in(&mut tx, &tenant).await?;
             let (state, answer) = match end {
                 End::Declined { by, note } => (ProposalState::Declined, Some((by, note.as_ref()))),
                 End::Withdrawn => (ProposalState::Withdrawn, None),
