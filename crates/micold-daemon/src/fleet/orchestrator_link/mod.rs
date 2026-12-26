@@ -641,6 +641,9 @@ impl Link {
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
+                if let Some(state) = &self.state {
+                    crate::sessions::resume_hold::linked(state, &listed).await;
+                }
                 let ended = dial::steady_peer(
                     framed,
                     self.state.clone(),

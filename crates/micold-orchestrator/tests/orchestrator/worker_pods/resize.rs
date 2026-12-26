@@ -180,7 +180,7 @@ async fn a_killed_worker_gets_a_new_pod_also_over_a_restart_at_each_step() {
     assert!(blocks(&stand.task(&office, &task).await).is_empty());
 }
 
-/// FR-028: a turn is not cut off, the value that is taken back meanwhile ends the restart, and a
+/// FR-028: a turn is not cut off, also over a restart of the orchestrator; the value that is taken back meanwhile ends the restart, and a
 /// worker that was not killed goes on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_waits_for_the_turn_and_leaves_the_others_alone() {
@@ -223,6 +223,12 @@ async fn a_restart_waits_for_the_turn_and_leaves_the_others_alone() {
 
     stand.project_has("8Gi", None);
     stand.resizes(&killed, Resize::Holding).await;
+    let stand = stand.restart().await;
+    stand.settle().await;
+    stand.some_looks().await;
+    let still = stand.resizes(&killed, Resize::Holding).await;
+    assert_eq!(still.state, WorkerState::Running);
+    assert!(!stand.is_suspended(&killed), "its turn goes on");
     std::fs::write(stand.worktree(&killed).join("turn-1"), "").unwrap();
     stand.resizes(&killed, Resize::Suspending).await;
     until("it is suspended", async || stand.is_suspended(&killed)).await;
@@ -315,11 +321,58 @@ async fn a_larger_pod_without_room_is_told_once_and_blocks_its_item() {
     }
 }
 
+/// FR-030: a pod that is larger without a value of the project, as by a changed template, is
+/// unreachable as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pod_that_is_larger_by_the_template_is_unreachable_without_room() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    stand.goes_away(&row).await;
+    stand.says(&row, without_room("8Gi", Reason::Unschedulable));
+    stand.leaps(181).await;
+    stand
+        .worker_when("it is unreachable", |w| {
+            w.state == WorkerState::Unreachable && !w.waits_for_room()
+        })
+        .await;
+    assert_eq!(stand.events_since(&office).await, ["worker_unreachable"]);
+}
+
+/// A worker that waits for room may be discarded as any that is away, on which it is lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_waits_for_room_is_discarded() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    stand.project_has("8Gi", None);
+    stand.goes_away(&row).await;
+    stand.says(&row, without_room("8Gi", Reason::Unschedulable));
+    stand.leaps(181).await;
+    stand.resizes(&row, Resize::WaitingForRoom).await;
+    let mut ws = stand.api.client().await;
+    let children = ws
+        .ask(json!({"id":1,"type":"list_children","coordinator":office.coordinator}))
+        .await;
+    let pod = &children["children"][0]["pod"];
+    assert_eq!(pod["can_discard"], true, "{children}");
+    let discard = |id: u32, seen: &Value| json!({"id":id,"type":"discard_worker_pod","unit":row.unit,"seen":seen});
+    let shown = ws.ask(discard(2, &json!(""))).await;
+    assert_eq!(shown["type"], "loss_confirmation", "{shown}");
+    let done = ws.ask(discard(3, &shown["workers"][0]["digest"])).await;
+    assert_eq!(done["type"], "ok", "{done}");
+    stand.nothing_left(&office).await;
+    let events = ["worker_waiting_for_room", "worker_lost"];
+    assert_eq!(stand.events_since(&office).await, events);
+    let item = stand.task(&office, &task).await;
+    assert_eq!(blocks(&item), ["workspace_lost"], "{item}");
+    assert_eq!(stand.audited("worker.discarded").await.len(), 1);
+}
+
 /// FR-030: a revert reaches the pod that waits; what keeps it away after that is told as before.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reverted_value_ends_the_wait_for_room() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, task) = stand.at_work(&office).await;
+    stand.project_has("8Gi", None);
     stand.goes_away(&row).await;
     stand.says(&row, without_room("8Gi", Reason::Unschedulable));
     stand.leaps(181).await;

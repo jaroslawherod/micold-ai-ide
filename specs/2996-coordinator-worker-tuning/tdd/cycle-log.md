@@ -372,3 +372,14 @@ within the revert reaches it.
   so the start in `server.rs` is covered, which no other test does. Broken on purpose with `hold_resume = false`: `it resumed in the old pod` (3 starts, not 2); restored
 - not tested: a daemon without `worker-hold/1`, input typed into a terminal session while the daemon holds, and the real listener or kubelet (M10)
 - found by the whole crate, not by a red: the two pins of the protocol version (133)
+
+### Cycle 37: the findings of reviews A and B of M8, round 1 (tests before the behaviour)
+
+- red (A1, A4, B3): `-p micold-core --test main worker_resize`: `15 passed; 3 failed`: a starting worker's held daemon got `StartSession` and no `Resume`; a pod larger by the
+  template gave `WaitingForRoom`; another failure left the row `Unreachable`. Green: 18
+- red (A2, A3, A5, A6): `-p micold-daemon --test hold_terminal --test hold_resume`: 4 failed: input typed while the hold ended was dropped, a submission was typed while the
+  daemon held, no warning was logged, and a daemon under an older orchestrator went on holding. Green: 10
+- red (A1, A4 in the driver): `-p micold-orchestrator --test orchestrator`: `2 passed; 3 failed`: a kept worker's daemon was not released within 20 s, one of a starting worker still
+  held when it ran, and the worker of a pod larger by the template was not `unreachable`. Green with `worker_pods::{resize,hold,away}` and `worker_tuning_resume`: 35
+- tests only, green at once (B1, B2): a restart of the orchestrator while a row is `Holding`, and the discard of a worker that waits for room
+- a unit that is closed while `Holding` is covered in the core only

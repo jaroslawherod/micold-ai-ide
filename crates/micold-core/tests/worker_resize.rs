@@ -2,11 +2,12 @@
 //! gets a pod of another size (FR-028 to FR-030, research R4 and R5).
 
 use micold_core::coordination::worker_pod::{
-    step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, Stepped,
-    WorkerCause, WorkerRecord, WorkerState,
+    step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, StartStep,
+    Stepped, WorkerCause, WorkerRecord, WorkerState,
 };
 use micold_core::coordination::worker_resize::{
-    answer, restarts_for, Answer, Because, EndSeen, HeldSeen, HoldSeen, Resize, Size, SizesSeen,
+    answer, restarts_for, Answer, Because, Confirmed, EndSeen, HeldSeen, HoldSeen, Resize, Size,
+    SizesSeen,
 };
 use micold_core::fleet::daemon_instance::{
     AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason, Termination,
@@ -430,7 +431,94 @@ fn a_new_pod_that_stays_away_for_another_reason_is_unreachable() {
 fn no_room(now: i64) -> Seen {
     with(unlinked(killed(now)), |s| {
         (s.bound, s.no_room, s.wanted) = (false, true, Some(LARGE));
+        s.confirmed = Confirmed {
+            memory: true,
+            cpu: true,
+        };
     })
+}
+
+/// FR-030: a pod that is larger for another reason, as a changed template, is unreachable as before.
+#[test]
+fn only_the_values_of_the_project_make_a_worker_wait_for_room() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    for (memory, cpu, want) in [
+        (false, false, Change::Unreachable),
+        (false, true, Change::Unreachable),
+        (true, false, Change::WaitingForRoom),
+    ] {
+        let seen = with(no_room(T0 + 180), |s| {
+            s.confirmed = Confirmed { memory, cpu };
+        });
+        assert_eq!(run(&down, &seen).change, Some(want), "{memory} {cpu}");
+    }
+}
+
+/// Room is there and something else keeps the pod away: it has the time of any other, and is then
+/// told as unreachable.
+#[test]
+fn another_failure_ends_the_wait_for_room() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    let waits = run(&down, &no_room(T0 + 180)).record;
+    let fails = |now| {
+        with(no_room(now), |s| {
+            (s.no_room, s.fails) = (false, true);
+        })
+    };
+    let ends = run(&waits, &fails(T0 + 500));
+    assert_eq!(ends.record.state, WorkerState::Running);
+    assert_eq!((ends.record.resize, ends.change), (Resize::Starting, None));
+    assert_eq!(ends.record.unlinked_since, Some(T0 + 500));
+    let gone = run(&ends.record, &fails(T0 + 680));
+    assert_eq!(gone.change, Some(Change::Unreachable));
+}
+
+/// A daemon that holds is released in every state in which nothing else answers it, and what cannot
+/// begin while it holds waits for that.
+#[test]
+fn a_held_daemon_is_released_also_while_its_worker_starts_or_is_over() {
+    let seen = |now| Seen {
+        held: Some(held(2)),
+        session: Some(SessionSeen::Ended),
+        sizes: None,
+        killed_mib: None,
+        ..killed(now)
+    };
+    let starting = WorkerRecord {
+        state: WorkerState::Starting,
+        step: Some(StartStep::Session),
+        ..worker()
+    };
+    assert_eq!(run(&starting, &seen(T0 + 5)).effects, [Effect::Resume]);
+    for resize in [Resize::None, Resize::Held, Resize::Holding] {
+        let closed = at(resize).ended(Ended::Closed, T0 + 5).unwrap();
+        let checks = run(&closed, &seen(T0 + 6));
+        assert_eq!(checks.effects, [Effect::Check, Effect::Resume]);
+        assert_eq!(checks.record.resize, Resize::None, "{resize:?} is over");
+        let kept = WorkerRecord {
+            state: WorkerState::Kept,
+            checked_at: Some(T0 + 6),
+            unsaved: Some(Default::default()),
+            ..closed
+        };
+        assert_eq!(run(&kept, &seen(T0 + 7)).effects, [Effect::Resume]);
+    }
+    let away = unlinked(seen(T0 + 6));
+    let closed = worker().ended(Ended::Closed, T0 + 5).unwrap();
+    assert_eq!(run(&closed, &away).effects, [Effect::Check]);
+    // Its pod is about to go: nothing resumes in it.
+    let suspending = at(Resize::Suspending).ended(Ended::Closed, T0 + 5).unwrap();
+    let ends = Seen {
+        held: Some(held(2)),
+        ..with(killed(T0 + 6), |s| s.suspended = true)
+    };
+    assert_eq!(run(&suspending, &ends).effects, [Effect::Unsuspend]);
 }
 
 /// FR-030: with or without a restart of ours, a pod that asks for more and finds no room is one

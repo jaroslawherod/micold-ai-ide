@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::SinkExt;
+use micold_core::coordination::work_order::{CAP_WORKER_HOLD, ORCHESTRATOR_CAPABILITIES};
 use micold_core::platform::memory::NoSource;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{
@@ -19,7 +20,7 @@ use micold_core::sessions::structured::input::Message;
 use micold_core::sessions::terminal::LaunchMode;
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::resume::{after_restore, startup, LaunchFuture, ResumeConfig};
-use micold_daemon::sessions::resume_hold::holds;
+use micold_daemon::sessions::resume_hold::{holds, linked};
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -177,6 +178,24 @@ async fn the_resume_waits_for_the_orchestrator() {
     // An answer that is repeated changes nothing.
     resume(&mut link, 3, true).await;
     state.start_session(id, LaunchMode::Fresh).expect("starts");
+}
+
+/// An orchestrator from before the hold, as after a rollback, never says go: a daemon that is linked
+/// to one goes on by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_does_not_hold_under_an_orchestrator_that_cannot_answer() {
+    let project = tempfile::tempdir().unwrap();
+    let (state, _) = daemon(project.path(), false);
+    state.hold_resume();
+    let all: std::collections::BTreeSet<String> = ORCHESTRATOR_CAPABILITIES
+        .iter()
+        .map(|listed| (*listed).to_owned())
+        .collect();
+    linked(&state, &all).await;
+    assert!(state.turns_held(), "this one answers");
+    let older = all.into_iter().filter(|c| c != CAP_WORKER_HOLD).collect();
+    linked(&state, &older).await;
+    assert!(!state.turns_held());
 }
 
 /// `Held`: no turn runs and none begins; what is sent meanwhile waits, and goes out after the go.

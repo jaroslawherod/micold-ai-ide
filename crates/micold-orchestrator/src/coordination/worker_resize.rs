@@ -5,7 +5,9 @@
 
 use micold_core::coordination::message::NewMessage;
 use micold_core::coordination::worker_pod::{Seen, SessionSeen, WorkerRecord, WorkerState};
-use micold_core::coordination::worker_resize::{HeldSeen, HoldSeen, Resize, Size, SizesSeen};
+use micold_core::coordination::worker_resize::{
+    Confirmed, HeldSeen, HoldSeen, Resize, Size, SizesSeen,
+};
 use micold_core::coordination::worker_tuning::{memory_mib_of, EvidenceKind, WorkerFailure};
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::worker_settings::{effective_cpu, effective_memory};
@@ -27,6 +29,21 @@ impl Cluster {
             cpu_milli: effective_cpu(self.spec(), template)?.size,
         })
     }
+
+    /// Which sizes of [`Self::in_force`] the project confirmed.
+    fn confirmed(&self) -> Confirmed {
+        let Some(template) = &self.template else {
+            return Confirmed::default();
+        };
+        let (memory, cpu) = (
+            effective_memory(self.spec(), template),
+            effective_cpu(self.spec(), template),
+        );
+        Confirmed {
+            memory: memory.is_some_and(|size| size.from_project),
+            cpu: cpu.is_some_and(|size| size.from_project),
+        }
+    }
 }
 
 /// Whether the size of its pods can decide something about `row` now.
@@ -42,20 +59,24 @@ fn is_of_interest(row: &WorkerRecord) -> bool {
 
 impl WorkerPods {
     /// Add to what was `seen` of `row`'s worker what its size decides on; the status of its instance,
-    /// when that was read for it. One that runs well is looked at when `age` is zero.
+    /// when that was read for it. One that runs well is looked at when `age` is zero. Whether its
+    /// daemon holds is read in every state: no other call releases it.
     pub(super) async fn size_up(
         &self,
         row: &WorkerRecord,
         seen: &mut Seen,
         age: u32,
     ) -> Option<DaemonInstanceStatus> {
-        let id = row.instance.as_deref().filter(|_| is_of_interest(row))?;
+        let id = row.instance.as_deref()?;
         let facts = self.shared.upgrade()?.facts().of(id).map(|f| f.facts);
         let linked = seen.linked == Some(true);
         let holds = facts.filter(|f| linked && f.measured.resume_held == Some(true));
         seen.held = holds.map(|facts| HeldSeen {
             starts: facts.measured.pod_starts,
         });
+        if !is_of_interest(row) {
+            return None;
+        }
         seen.killed_mib = self.killed_under(row).await;
         let is_due = row.resize != Resize::None
             || seen.held.is_some()
@@ -74,10 +95,13 @@ impl WorkerPods {
         };
         let mut sizes = SizesSeen::of(None, view.spec.suspended, view.status.as_ref());
         let killed = seen.killed_mib.is_some() || sizes.end.is_some_and(|end| end.out_of_memory);
-        if killed || seen.held.is_some() {
+        // What waits for room already goes by what its next pod asks for.
+        let no_room = sizes.no_room && row.resize != Resize::WaitingForRoom;
+        if killed || no_room || seen.held.is_some() {
             let tokens = self.hands.tokens().ok()?;
             let cluster = Cluster::read(self, &tokens, &row.project).await;
             sizes.in_force = cluster.in_force();
+            sizes.confirmed = cluster.confirmed();
         }
         sizes.limit_mib = facts.and_then(|facts| Some(facts.memory?.limit_mib));
         seen.sizes = Some(sizes);

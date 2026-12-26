@@ -89,11 +89,22 @@ pub struct EndSeen {
     pub restarts: u32,
 }
 
+/// Which sizes in force are values that the project confirmed; the template decides the others.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Confirmed {
+    /// The memory.
+    pub memory: bool,
+    /// The processor.
+    pub cpu: bool,
+}
+
 /// What the cluster says of the sizes of a worker's pods.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SizesSeen {
     /// What a pod made now gets; `None` when the template or the values were not read.
     pub in_force: Option<Size>,
+    /// Which of it the project confirmed; nothing while its values were not read.
+    pub confirmed: Confirmed,
     /// What the pod that was last bound to a node has.
     pub applied: Option<Size>,
     /// The memory limit that the daemon reads, for a pod whose size the listener does not say.
@@ -104,6 +115,8 @@ pub struct SizesSeen {
     pub bound: bool,
     /// The next one finds no node, or the quota refused it.
     pub no_room: bool,
+    /// The next one is kept away by something that room does not change.
+    pub fails: bool,
     /// The instance is to have no pod.
     pub suspended: bool,
     /// It has none, for that.
@@ -134,6 +147,7 @@ impl SizesSeen {
         let reason = status.reason;
         Self {
             in_force,
+            confirmed: Confirmed::default(),
             suspended,
             limit_mib: None,
             applied: status.applied.as_ref().and_then(Size::of),
@@ -144,6 +158,11 @@ impl SizesSeen {
                 Some(Reason::QuotaExceeded) => pod.is_none(),
                 _ => false,
             },
+            // The last two are said beside a pod that comes.
+            fails: reason.is_some_and(|reason| {
+                !reason.is_room()
+                    && !matches!(reason, Reason::RolloutPending | Reason::StorageDrift)
+            }),
             gone: suspended && status.phase == Phase::Suspended && pod.is_none(),
             crash_loop: reason == Some(Reason::CrashLoop),
             end: end
@@ -253,6 +272,14 @@ impl SizesSeen {
     fn larger(&self) -> Option<Size> {
         let wanted = self.wanted?;
         wanted.asks_more_than(self.applied?).then_some(wanted)
+    }
+
+    /// [`Self::larger`], when it is larger by a value that the project confirmed.
+    fn larger_as_confirmed(&self) -> Option<Size> {
+        let (wanted, applied) = (self.larger()?, self.applied?);
+        let memory = self.confirmed.memory && wanted.memory_mib > applied.memory_mib;
+        let cpu = self.confirmed.cpu && wanted.cpu_milli > applied.cpu_milli;
+        (memory || cpu).then_some(wanted)
     }
 }
 
@@ -395,7 +422,7 @@ fn waiting_or_away(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepp
         .sizes
         .as_ref()
         .filter(|sizes| sizes.no_room)
-        .and_then(SizesSeen::larger);
+        .and_then(SizesSeen::larger_as_confirmed);
     match larger {
         Some(size) if away.record.state == WorkerState::Unreachable => Stepped {
             change: Some(Change::WaitingForRoom),
@@ -415,14 +442,15 @@ fn no_room_for(record: &WorkerRecord, size: Size) -> WorkerRecord {
     }
 }
 
-/// Its next pod waits for room for as long as it takes. Placed, or no larger than the last one any
-/// more, it is on its way like any other.
+/// Its next pod waits for room for as long as it takes. Placed, no larger than the last one any
+/// more, or kept away by something else, it is on its way like any other.
 fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
     let Some(sizes) = &seen.sizes else {
         return Stepped::stay(record);
     };
     let not_larger = sizes.wanted.is_some() && sizes.applied.is_some() && sizes.larger().is_none();
-    if sizes.bound || not_larger {
+    let fails = sizes.fails && !sizes.no_room;
+    if sizes.bound || not_larger || fails {
         return Stepped::stay(&WorkerRecord {
             state: WorkerState::Running,
             cause: None,
@@ -472,4 +500,21 @@ pub(super) fn over(record: &WorkerRecord, seen: &Seen) -> Option<Stepped> {
         Some(sizes) if sizes.suspended => Stepped::ask(record, Effect::Unsuspend),
         Some(_) => Stepped::stay(&without_resize(record.clone())),
     })
+}
+
+/// `stepped` of a worker that starts or is over, with the go for its daemon when that holds: nothing
+/// is decided about its size any more, and nothing that it has to do begins before.
+pub(super) fn released(mut stepped: Stepped, was: &WorkerRecord, seen: &Seen) -> Stepped {
+    if matches!(was.resize, Resize::Suspending | Resize::Starting) {
+        return stepped;
+    }
+    if matches!(was.resize, Resize::Held | Resize::Holding) {
+        stepped.record = without_resize(stepped.record);
+    }
+    if seen.linked == Some(true) && seen.held.is_some() {
+        let begins = |effect: &Effect| matches!(effect, Effect::StartSession | Effect::SendPrompt);
+        stepped.effects.retain(|effect| !begins(effect));
+        stepped.effects.push(Effect::Resume);
+    }
+    stepped
 }

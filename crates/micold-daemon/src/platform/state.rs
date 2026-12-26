@@ -466,6 +466,8 @@ struct Inner {
     /// No session may start or begin a turn (#2996). Under this lock, so that a turn begins either
     /// before a hold, which then answers busy, or not at all.
     turns_held: bool,
+    /// The hold ends: what was typed meanwhile is being written.
+    turns_releasing: bool,
     /// What was typed for a terminal's AI process while they are held, in the order it came.
     typed_while_held: Vec<(SessionId, HeldInput)>,
     /// What each connected window has in view (feature 039, W1.2). Under this lock because
@@ -1412,6 +1414,7 @@ impl DaemonState {
                 model_picks: HashMap::new(),
                 effort_picks: HashMap::new(),
                 turns_held: false,
+                turns_releasing: false,
                 typed_while_held: Vec::new(),
                 views: Views::default(),
                 scrollback: DEFAULT_SCROLLBACK_LINES,
@@ -5240,12 +5243,12 @@ impl DaemonState {
     pub fn hold_turns(&self) -> HoldAnswer {
         {
             let mut inner = self.lock();
-            if !inner.turns_held && Self::works(&inner) {
+            if inner.turns_releasing || !inner.turns_held && Self::works(&inner) {
                 return HoldAnswer::Busy;
             }
             inner.turns_held = true;
+            self.memory.set_resume_held(true);
         }
-        self.memory.set_resume_held(true);
         HoldAnswer::Held
     }
 
@@ -5264,34 +5267,71 @@ impl DaemonState {
     }
 
     /// The sessions may work again: what waited goes out, in its order. **Blocking**: it writes to
-    /// the CLIs.
+    /// the CLIs. What is typed while it runs goes on waiting behind the rest, as in
+    /// [`Self::finish_start`]; the hold ends in the lock section that finds nothing left.
     pub fn release_turns(&self) {
-        let (deliveries, typed) = {
-            let mut guard = self.lock();
-            let inner = &mut *guard;
-            if !std::mem::take(&mut inner.turns_held) {
+        {
+            let mut inner = self.lock();
+            if !inner.turns_held || std::mem::replace(&mut inner.turns_releasing, true) {
                 return;
             }
-            let sessions: Vec<SessionId> = inner.sessions.keys().copied().collect();
-            let mut deliveries = Vec::new();
-            for session in sessions {
-                if let Some(delivery) = Self::pump_locked(inner, session) {
-                    deliveries.push((delivery, Self::follow_turn(inner, session, true, false)));
-                    Self::save_queue_locked(inner, session);
-                    Self::broadcast_input(inner, session);
+        }
+        let deliveries = loop {
+            let typed = {
+                let mut guard = self.lock();
+                let inner = &mut *guard;
+                if inner.typed_while_held.is_empty() {
+                    break self.end_hold(inner);
                 }
+                let typed = std::mem::take(&mut inner.typed_while_held);
+                // It reaches the CLI now, so its turn may begin now.
+                for (session, _) in &typed {
+                    if let Some(live) = inner.sessions.get_mut(session) {
+                        live.last_active = micold_core::platform::clock::now();
+                    }
+                }
+                typed
+            };
+            for (session, (serial, bytes, process)) in typed {
+                self.apply_input(session, serial, &bytes, process);
             }
-            (deliveries, std::mem::take(&mut inner.typed_while_held))
         };
-        self.memory.set_resume_held(false);
         self.turns_released.notify_waiters();
         for (delivery, activity) in deliveries {
             self.after_turn_activity(activity);
             let _ = self.deliver(delivery);
         }
-        for (session, (serial, bytes, process)) in typed {
-            self.apply_input(session, serial, &bytes, process);
+    }
+
+    /// End the hold, and open the turn of each queue that waited: the messages to deliver off the
+    /// lock, each with whether the catalog changed.
+    fn end_hold(&self, inner: &mut Inner) -> Vec<(Delivery, bool)> {
+        inner.turns_held = false;
+        inner.turns_releasing = false;
+        self.memory.set_resume_held(false);
+        let sessions: Vec<SessionId> = inner.sessions.keys().copied().collect();
+        let mut deliveries = Vec::new();
+        for session in sessions {
+            if let Some(delivery) = Self::pump_locked(inner, session) {
+                deliveries.push((delivery, Self::follow_turn(inner, session, true, false)));
+                Self::save_queue_locked(inner, session);
+                Self::broadcast_input(inner, session);
+            }
         }
+        deliveries
+    }
+
+    /// Whether a text may be submitted to `session`'s terminal now: not while turns are held. It
+    /// counts as typed in the same lock section, so that a hold after it is answered busy.
+    pub fn may_submit(&self, session: SessionId) -> bool {
+        let mut inner = self.lock();
+        if inner.turns_held {
+            return false;
+        }
+        if let Some(live) = inner.sessions.get_mut(&session) {
+            live.last_active = micold_core::platform::clock::now();
+        }
+        true
     }
 
     /// Resolves once the sessions may work.
@@ -11573,6 +11613,17 @@ impl DaemonState {
             if inner.turns_held && to_ai && inner.sessions.contains_key(&session) {
                 let typed = (serial, bytes.to_vec(), process);
                 inner.typed_while_held.push((session, typed));
+                let waiting = inner.typed_while_held.len();
+                // The process gets no word before its pod goes, so the loss is told ahead of it;
+                // at each doubling, not at each key.
+                if waiting.is_power_of_two() {
+                    tracing::warn!(
+                        session = %session.0,
+                        waiting,
+                        "typed input waits for the orchestrator's answer; it is lost if the \
+                         workspace is replaced"
+                    );
+                }
                 return;
             }
         }

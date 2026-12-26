@@ -683,6 +683,12 @@ pub fn step(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
         }
         WorkerState::Releasing => releasing(record, seen),
     };
+    if matches!(
+        record.state,
+        WorkerState::Starting | WorkerState::Checking | WorkerState::Kept
+    ) {
+        stepped = worker_resize::released(stepped, record, seen);
+    }
     if stepped.record != *record {
         stepped.record.updated_at = seen.now;
     }

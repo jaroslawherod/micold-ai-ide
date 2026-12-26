@@ -3048,8 +3048,13 @@ async fn deliver_input(
     }
     let pty = running()?;
     // A terminal without bracketed paste still gets the text, as one plain submission.
-    ops::write_submission(&pty, text.as_str(), false)
-        .map_err(|why| OpError::service_error(why.message(session)))?;
+    ops::write_submission(state, session, &pty, text.as_str(), false).map_err(|why| {
+        let message = why.message(session);
+        match why {
+            ops::Undelivered::Held => OpError::new(ErrorCategory::Conflict, message),
+            _ => OpError::service_error(message),
+        }
+    })?;
     Ok(json!({}))
 }
 

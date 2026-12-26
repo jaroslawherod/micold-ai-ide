@@ -35,6 +35,10 @@ impl Stand {
     async fn is_held(&self, row: &WorkerRecord, starts: u64) {
         self.says(row, up(FIRST, "4Gi"));
         self.goes_away(row).await;
+        self.starts_again(row, starts).await;
+    }
+
+    async fn starts_again(&self, row: &WorkerRecord, starts: u64) {
         let daemon = row.instance.as_ref().unwrap();
         self.listener.starts_again(daemon, starts);
         self.settle().await;
@@ -158,4 +162,60 @@ async fn a_held_worker_that_ran_out_of_memory_gets_a_new_pod() {
     assert_eq!(crate::structured::starts(&at), 2);
     let events = ["worker_failed", "worker_back"];
     assert_eq!(stand.events_since(&office).await, events);
+}
+
+/// A unit that is closed while its daemon holds, and a kept worker whose daemon starts again: nobody
+/// decides about its size any more, so the daemon is released and its session can save the work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_is_over_is_not_left_held() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
+    stand.project_has("8Gi", None);
+    stand.is_held(&row, 2).await;
+    stand.resizes(&row, Resize::Held).await;
+    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    until("it is released", async || !stand.holds(&row)).await;
+    let kept = stand.resizes(&row, Resize::None).await;
+    assert_eq!(kept.state, WorkerState::Kept);
+
+    let daemon = row.instance.as_ref().unwrap();
+    stand.listener.kill(daemon);
+    stand.goes_offline(daemon).await;
+    stand.starts_again(&row, 3).await;
+    until("it is released again", async || !stand.holds(&row)).await;
+    assert_eq!(stand.workers().await[0].state, WorkerState::Kept);
+}
+
+/// A daemon that starts again while its worker is still being made: it is released, and the start
+/// goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_whose_daemon_holds_while_it_starts_gets_its_session() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.listener.play(Play::HoldBack);
+    let args = json!({"project": A, "branch": "feat/one"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let row = stand
+        .worker_when("the pod is held back", |w| w.instance.is_some())
+        .await;
+    let daemon = row.instance.as_ref().unwrap();
+    let pod = Pod {
+        home: tempfile::tempdir().unwrap(),
+        daemon: None,
+    };
+    stand
+        .listener
+        .pods
+        .lock()
+        .unwrap()
+        .insert(daemon.clone(), pod);
+    stand.starts_again(&row, 2).await;
+    stand.listener.play(Play::Run);
+    let runs = stand
+        .worker_when("the worker runs", |w| {
+            w.state == WorkerState::Running && w.briefed
+        })
+        .await;
+    assert_eq!((runs.attempts, runs.instance), (0, row.instance.clone()));
+    assert!(!stand.holds(&row));
 }
