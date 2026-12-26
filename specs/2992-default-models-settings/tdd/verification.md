@@ -13,7 +13,7 @@ criteria_total: 21
 criteria_covered: 21
 mutation_score: unmeasured # no tool run; 8 deliberate mutants, 8 caught (2 of them by tests added at the close)
 mutants_survived: 0
-suite: scoped only; orchestrator `default_models` 4 lib and 13 integration, client Jest 31 in 3 files, Playwright Chromium 8, 0 failed; the full suite is CI's
+suite: scoped only; orchestrator `default_models` 4 lib and 13 integration, Jest 31 in 4 files (client 28 in 3, protocol 3 in 1), Playwright Chromium 8, 0 failed; the full suite is CI's
 ---
 
 # TDD Verification: Default models for coordinators and workers in Settings
@@ -47,7 +47,7 @@ Existing tests: none was removed, loosened or skipped. The lists of Settings sec
 | # | Severity | Finding | Evidence | State |
 | --- | --- | --- | --- | --- |
 | 1 | HIGH | No test reached the line that hands the service's model to the look at the sessions: the test of the replacement passes a model of its own, and the test of the service does not start anything. U20 could break unseen. | `crates/micold-orchestrator/src/coordination/queue.rs:1100` | fixed, T033 |
-| 2 | MED | "picked by keyboard alone and the focus comes back" set the focus on the item by script and never checked the focus afterwards | `apps/client/e2e/default-models.spec.ts:121` | fixed, T034 |
+| 2 | MED | "picked by keyboard from its chip and the focus comes back" set the focus on the item by script and never checked the focus afterwards | `apps/client/e2e/default-models.spec.ts:121` | fixed, T034 |
 | 3 | LOW | Two changes of the same default at once: the store locks the row, and no test runs two at once | `crates/micold-orchestrator/src/coordination/default_models_store.rs`, `set` | left: a race only affects the "before" value of an audit entry |
 
 ## Mutation results
@@ -80,7 +80,9 @@ The start paths were not mutated again: cycle 4's red is that mutant.
 | US4-1 to US4-5 | A17 to A21 | Yes: browser on the mock; the mock is held to the orchestrator by shared vectors |
 
 Row L26 of the kind stack joins the two halves: it picks both defaults in the real web client and sees them in the
-desk's header, on the real orchestrator. Untested criteria: none. Tests tracing to nothing: none.
+desk's header, on the real orchestrator. Untested criteria: none. Tests tracing to no row of `test-list.md`: the
+keyboard test and the three 390 px tests of `default-models.spec.ts`, which cover the edge case *Browsers and
+phones* of the spec.
 
 ## What was not audited
 

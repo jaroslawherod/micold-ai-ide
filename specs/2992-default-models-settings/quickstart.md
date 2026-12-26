@@ -31,6 +31,7 @@ pnpm --filter @micold/client exec playwright test default-models   # all three e
 
 - **A**: green on the head of PR #3035 (9b1a2ed44) in CI, with the browser spec on Chromium, Firefox and WebKit, and
   row L26 of the kind stack, which picks both defaults in Settings. After the close's test changes the
-  orchestrator's `--lib` tests, the three Jest files of the feature and the browser spec in Chromium were run again.
-- **B**: not run by hand. Steps 1 to 10 are covered by the tests that `tdd/test-list.md` names, but for dark
+  orchestrator's four `default_models` tests of `--lib`, the four Jest files of the feature (client and protocol) and the browser spec in Chromium were run again.
+- **B**: not run by hand. Steps 1 to 10 are covered by the tests that `tdd/test-list.md` names and by the keyboard and 390 px
+  tests of `default-models.spec.ts`, but for dark
   colours, which were looked at in the screenshots of the UI review.
