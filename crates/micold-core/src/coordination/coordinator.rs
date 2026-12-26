@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use super::unit::{CoordinatorId, IMPLICIT_COORDINATOR};
 use crate::fleet::store::StoreError;
-use crate::platform::client_api::messages::{CoordinatorChoicesWire, CoordinatorRow};
+use crate::platform::client_api::messages::{
+    CoordinatorChoicesWire, CoordinatorRow, DefaultModelsWire,
+};
 use crate::sessions::structured::effort::{EffortChoice, EffortLevel, EFFORT_LEVELS};
 use crate::sessions::structured::model::{ModelChoice, ModelName, MODEL_SHORTCUTS};
 
@@ -74,6 +76,54 @@ impl SessionPicks {
     /// Whether both values are `Default`.
     pub fn is_default(&self) -> bool {
         self.model.is_default() && self.effort.is_default()
+    }
+
+    /// These picks with `default`, the matching model of Settings, for a model that is still at
+    /// `Default` (#2992 FR-004, FR-005). The effort is never touched (FR-006).
+    pub fn or_model(self, default: &ModelChoice) -> Self {
+        if self.model.is_default() {
+            Self {
+                model: default.clone(),
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+}
+
+/// The models Settings holds for the coordinators and for the workers whose start is given no
+/// closer one (#2992 FR-001).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DefaultModels {
+    /// The coordinators' own sessions'.
+    pub coordinator: ModelChoice,
+    /// The sessions' that a coordinator starts.
+    pub worker: ModelChoice,
+}
+
+impl DefaultModels {
+    /// The pair two stored values name; as [`SessionPicks::stored`], one that is no name reads as
+    /// `Default`.
+    pub fn stored(coordinator: Option<String>, worker: Option<String>) -> Self {
+        let model = |name| SessionPicks::stored(name, None).model;
+        Self {
+            coordinator: model(coordinator),
+            worker: model(worker),
+        }
+    }
+}
+
+impl From<&DefaultModels> for DefaultModelsWire {
+    fn from(defaults: &DefaultModels) -> Self {
+        let name = |model: &ModelChoice| match model {
+            ModelChoice::Default => None,
+            ModelChoice::Named(name) => Some(name.as_str().to_owned()),
+        };
+        Self {
+            coordinator: name(&defaults.coordinator),
+            worker: name(&defaults.worker),
+        }
     }
 }
 
@@ -562,5 +612,64 @@ mod tests {
         };
         let without = WorkerSession::resolve(one, None, &SessionPicks::default());
         assert_eq!(without.picks, picks(Some("opus"), None));
+    }
+
+    /// #2992 FR-004, FR-005, FR-006 (SC-002): the shared vector, one row per level that can name the
+    /// model; the client's mock is held to the same rows (`mockContract.test.ts`).
+    #[test]
+    fn default_models_resolve_every_row_of_the_shared_vector() {
+        const ROWS: &str =
+            include_str!("../../../../packages/protocol/tests/vectors/default-models.json");
+        let rows: Vec<serde_json::Value> = serde_json::from_str(ROWS).unwrap();
+        assert!(rows.len() >= 12);
+        for row in rows {
+            let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+            let defaults = DefaultModels::stored(
+                text(&row["defaults"]["coordinator"]),
+                text(&row["defaults"]["worker"]),
+            );
+            let wire: CoordinatorChoicesWire =
+                serde_json::from_value(row["choices"].clone()).unwrap();
+            let choices = CoordinatorChoices::parse(&wire).unwrap();
+            let picks = if row["session"] == "coordinator" {
+                choices.own.or_model(&defaults.coordinator)
+            } else {
+                let named = NamedPicks {
+                    model: text(&row["named"])
+                        .map(|name| picks(Some(name.as_str()).filter(|n| *n != "default"), None))
+                        .map(|picks| picks.model),
+                    effort: None,
+                };
+                let workers = choices.workers.or_model(&defaults.worker);
+                WorkerSession::resolve(named, Some(true), &workers).picks
+            };
+            let want = (text(&row["model"]), text(&row["effort"]));
+            assert_eq!(picks.to_stored(), want, "{}", row["name"]);
+        }
+    }
+
+    /// #2992 FR-006, FR-009: only a model still at `Default` is filled in, the effort never is, and
+    /// a start that takes no picks takes no default either.
+    #[test]
+    fn default_models_fill_only_a_default_model() {
+        let opus = picks(Some("opus"), None).model;
+        let filled = picks(None, None).or_model(&opus);
+        assert_eq!(filled, picks(Some("opus"), None));
+        let kept = picks(Some("haiku"), Some("low")).or_model(&opus);
+        assert_eq!(kept, picks(Some("haiku"), Some("low")));
+        let none = picks(None, Some("low")).or_model(&ModelChoice::Default);
+        assert_eq!(none, picks(None, Some("low")));
+        let terminal = WorkerSession::resolve(NamedPicks::default(), Some(false), &filled);
+        assert!(terminal.terminal && terminal.picks.is_default());
+    }
+
+    /// #2992 data-model.md: a stored text that is no model name any more reads as `Default`; a name
+    /// the pickers no longer offer is kept.
+    #[test]
+    fn default_models_read_a_stored_text_that_is_no_name_as_default() {
+        let read = DefaultModels::stored(Some("a b".to_owned()), Some("gone-model".to_owned()));
+        assert!(read.coordinator.is_default());
+        assert_eq!(read.worker, picks(Some("gone-model"), None).model);
+        assert_eq!(DefaultModels::stored(None, None), DefaultModels::default());
     }
 }

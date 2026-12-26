@@ -2158,3 +2158,53 @@ async fn a_client_sees_how_far_a_workers_pod_is() {
         json!({"no_room": false, "cause": "worker.pod.storage"})
     );
 }
+
+/// #2992 (FR-005, FR-007): a worker with a pod of its own takes the default in force when its start
+/// was taken, by `create_worktree` and by `start_task`; a change while its pod comes up, or before it
+/// is resumed, does not reach it.
+#[tokio::test(flavor = "multi_thread")]
+async fn default_models_of_a_worker_in_its_own_pod_are_those_when_it_was_asked_for() {
+    use crate::ws_default_models::starts::{on, runs_on};
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let pick = async |model: &str| {
+        let pick = json!({"id":1,"type":"set_default_model","role":"worker","model":model});
+        let answer = stand.api.client().await.ask(pick).await;
+        assert_eq!(answer["type"], "default_models", "{answer}");
+    };
+    pick("opus").await;
+    stand.listener.play(Play::HoldBack);
+    let args = json!({"project": A, "branch": "feat/one"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    pick("haiku").await;
+    stand.listener.play(Play::Run);
+    let runs = |w: &WorkerRecord| w.state == WorkerState::Running && w.briefed;
+    let row = stand.worker_when("the worker runs", runs).await;
+    let at = stand.worktree(&row);
+    assert_eq!(runs_on(&at), on("opus"));
+
+    let session = stand.units().await[0].session_id.clone().unwrap();
+    crate::ws_stateless_restart::leave_conversation(&at, session.parse().unwrap());
+    stand.goes_away(&row).await;
+    stand.listener.revive(row.instance.as_ref().unwrap()).await;
+    until("it is resumed", async || {
+        crate::structured::starts(&at) == 2
+    })
+    .await;
+    let argv = crate::structured::record(&at, "argv-record");
+    assert!(argv.contains("--resume"), "{argv}");
+    assert_eq!(runs_on(&at), on("opus"), "{argv}");
+
+    let task = stand.enqueue(&office, "two").await;
+    let start = json!({"task": task});
+    stand.listener.play(Play::HoldBack);
+    stand.call(&office, "start_task", start).await.unwrap();
+    pick("sonnet").await;
+    stand.listener.play(Play::Run);
+    let second = async || {
+        let mut all = stand.workers().await.into_iter();
+        all.find(|w| w.task.is_some() && runs(w))
+    };
+    until("the second runs", async || second().await.is_some()).await;
+    let at = stand.worktree(&second().await.unwrap());
+    assert_eq!(runs_on(&at), on("haiku"));
+}

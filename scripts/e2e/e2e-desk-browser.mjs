@@ -1,8 +1,9 @@
 // #2989 (row L26): the coordinator desk in a real browser against the local stack's web client, orchestrator
-// and coordinator pods. It signs in with the one-time link, creates two coordinators in the page, sees that a
-// reload keeps the second one selected and that "All sessions" has a way back to it, sees each run with a
-// composer, and removes both in the page. The CI runner's memory holds one local coordinator pod at a time
-// (8Gi each), so the second one runs after the first is removed.
+// and coordinator pods. It signs in with the one-time link, picks the default models in Settings (#2992), creates
+// two coordinators in the page, sees the defaults in the first one's header, that a reload keeps the second one
+// selected and that "All sessions" has a way back to it, sees each run with a composer, and removes both in the
+// page. The CI runner's memory holds one local coordinator pod at a time (8Gi each), so the second one runs after
+// the first is removed. The defaults are set back at the end: the rows after this one share the stack.
 // Usage: MICOLD_DESK_URL=<sign-in link> node e2e-desk-browser.mjs <timeout s>
 // The link is a credential: it comes in the environment and no message prints it.
 import { createRequire } from "node:module";
@@ -37,6 +38,19 @@ async function create(name) {
   await see(id(`coordinator-row-${name}`));
 }
 
+/** Picks both default models in Settings, by their names in the menu (#2992 SC-007). */
+async function pickDefaults(models) {
+  await id("settings-open").click();
+  await id("settings-section-coordinators").click();
+  for (const [role, name] of Object.entries(models)) {
+    await id(`default-model-${role}`).click();
+    await id(`default-model-${role}-${name.toLowerCase()}`).click();
+    await expect(id(`default-model-${role}`)).toContainText(`: ${name}`, { timeout: 30_000 });
+  }
+  await id("settings-back").click();
+  await see(id("desk"));
+}
+
 async function runs() {
   await expect(id("coordinator-state")).toHaveText("running", { timeout });
   await expect(page.getByLabel("Prompt", { exact: true })).toBeEditable({ timeout: 60_000 });
@@ -57,9 +71,14 @@ try {
   await page.getByRole("button", { name: /Local orchestrator/ }).click();
   await see(id("desk"), 60_000);
   say("signed in; the app opens on the desk");
+  await pickDefaults({ coordinator: "Opus", worker: "Haiku" });
+  say("the default models are stored in Settings");
   await create(NAMES[0]);
+  await expect(id("coordinator-worker-choices-shown")).toContainText("model Default (Haiku)");
   await runs();
-  say("the first coordinator runs and takes a goal");
+  // A running session names its model alone, "Opus" or the version its CLI reported, never "Default (Opus)".
+  await expect(id("coordinator-choices")).toContainText("model Opus", { timeout: 30_000 });
+  say("the first coordinator runs on its default model and takes a goal");
   await create(NAMES[1]);
   await page.reload();
   await selected(NAMES[1]);
@@ -76,6 +95,7 @@ try {
   say("the second one runs and takes a goal");
   await remove(NAMES[1]);
   say("both are removed");
+  await pickDefaults({ coordinator: "Default", worker: "Default" });
 } catch (err) {
   console.error(`e2e-desk-browser: ${clean(err?.message ?? err)}`);
   console.error(`e2e-desk-browser: at ${clean(page.url())}`);

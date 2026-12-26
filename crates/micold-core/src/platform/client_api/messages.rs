@@ -1027,6 +1027,16 @@ pub enum RequestBody {
         /// The values.
         choices: CoordinatorChoicesWire,
     },
+    /// Change one of the two default models of Settings (#2992, FR-002): what sessions started
+    /// afterwards run on when nothing closer names a model. No running session is changed. Answered
+    /// `default_models`; the same value succeeds and is not audited. User-only; refused
+    /// `invalid_choice` for a model the pickers do not offer.
+    SetDefaultModel {
+        /// Whose default.
+        role: DefaultModelRole,
+        /// `default`, or one of the offered models.
+        model: String,
+    },
     /// Start a coordinator's session in its state area on `daemon`, creating the area there when
     /// it is not (#2460 M1, FR-017, FR-021); answered `coordinator_runtime`. For a coordinator
     /// with no dedicated pod. User-only; refused `implicit_coordinator`, `removed`,
@@ -2024,6 +2034,7 @@ impl RequestBody {
             | Self::CreateCoordinator { .. }
             | Self::SetCoordinatorProjects { .. }
             | Self::SetCoordinatorChoices { .. }
+            | Self::SetDefaultModel { .. }
             | Self::StartCoordinator { .. }
             | Self::RemoveCoordinator { .. }
             | Self::DiscardWorkerPod { .. }
@@ -2589,6 +2600,11 @@ pub enum ServerBody {
     Coordinator {
         /// The coordinator as stored.
         coordinator: CoordinatorRow,
+    },
+    /// The answer to `set_default_model` (#2992).
+    DefaultModels {
+        /// The pair as stored.
+        default_models: DefaultModelsWire,
     },
     /// The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit` and the
     /// removed ones, by name.
@@ -3884,6 +3900,38 @@ pub struct Snapshot {
     /// The boards of the registry's projects (#2814).
     #[serde(default)]
     pub project_boards: Vec<ProjectBoard>,
+    /// The default models of Settings (#2992, FR-012, FR-013); absent until they were read once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_models: Option<DefaultModelsWire>,
+}
+
+/// Whose default model a `set_default_model` changes (#2992, FR-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultModelRole {
+    /// The coordinators' own sessions'.
+    Coordinator,
+    /// The sessions' that a coordinator starts.
+    Worker,
+}
+
+impl DefaultModelRole {
+    /// Its name on the wire, in the store and in the audit log.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Coordinator => "coordinator",
+            Self::Worker => "worker",
+        }
+    }
+}
+
+/// The two default models of Settings (#2992): a model's name, or `null` for "Default".
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DefaultModelsWire {
+    /// The coordinators'.
+    pub coordinator: Option<String>,
+    /// The workers'.
+    pub worker: Option<String>,
 }
 
 /// One provisioner kind and whether this orchestrator offers it (#1957).
@@ -4579,6 +4627,11 @@ pub enum ChangeKind {
         /// The id of the row it follows in its list.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_key: Option<String>,
+    },
+    /// The default models of Settings changed (#2992, FR-012); replaces the pair.
+    DefaultModels {
+        /// The pair as stored.
+        default_models: DefaultModelsWire,
     },
     /// A row is gone.
     Remove {

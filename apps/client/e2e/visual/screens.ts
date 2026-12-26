@@ -33,6 +33,7 @@ export const screens: Screen[] = [
   { name: "overview", query: "", steps: async () => {} },
   { name: "overview-no-daemon", query: "?mock-daemons=offline", steps: async () => {} },
   { name: "drawer-open", query: "", steps: async (page, narrow) => { await openNav(page, narrow); } },
+  { name: "sidebar-tree", query: "", steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "sidebar-tree").evaluate((el) => el.scrollIntoView()); } },
   { name: "session-transcript", query: "", steps: async (page, narrow) => { await mock(page, "seedToolRun", "d1-p1-l1-s1"); await openFirstSession(page, narrow); } },
   { name: "session-offline-banner", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await mock(page, "dropConnection"); await tid(page, "session-title").waitFor(); } },
   { name: "session-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); } },
