@@ -156,8 +156,8 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 ### Dialogs
 - **R-DIALOG-1** Centred modal, `shape.large`, `spacing.lg` padding, a `titleLarge` title, actions
   right-aligned (primary last), scrim per R-ELEV-3. Escape and the scrim close it unless it is destructive.
-  The surface is `surfaceContainerLow` with a 1 px `outlineVariant` border; a question or one field is at most
-  400 px wide (`size="small"`), a form 560 px (the default).
+  The surface is `surfaceContainerLow` with a 1 px `outlineVariant` border; it is at most 400 px wide (the
+  default); only a large form (New worktree, Project setup, Add daemon) is 560 px (`size="large"`).
 
 ### Lists
 - **R-LIST-1** Rows at least 30 px, `bodyMedium` title and optional `bodySmall` second line; selected

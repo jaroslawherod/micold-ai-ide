@@ -105,7 +105,6 @@ function ConfirmationDialog() {
   return (
     <AppDialog
       visible
-      size={current.issue ? "large" : "small"}
       onDismiss={() => answer(false)}
       busy={busy}
       title={t("confirmation.title")}
