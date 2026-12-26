@@ -254,6 +254,9 @@ sees is in [Orchestrator mode](orchestrator-mode.md#stopping-it-sigterm).
 helm upgrade <release> deploy/helm/micold -n <namespace> -f values.yaml --set image.tag=<version>
 ```
 
+A pinned `daemons.image` or template `image` has to be changed to the new version in the same
+upgrade, or the daemons keep the old one.
+
 The orchestrator is one replica with the `Recreate` strategy: Kubernetes stops the old pod before it
 starts the new one, so the web UI and the daemon links are down for the length of the restart (a
 daemon reconnects by itself). This is deliberate. The orchestrator takes an exclusive lock on its
