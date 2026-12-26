@@ -85,3 +85,12 @@ Dialogs and menus moved to the kit; T067 and T070 done. T068 and T069 stay open:
 `LargeEditor` (composer's file) still uses Paper's `Dialog`, pending a coordinator answer. Gates run here: lint,
 typecheck, Jest (8 shards), Chromium e2e (two specs fail on main's source too: the 100 ms indicator limit and the
 terminal URL), dialog screenshots before and after. Firefox, WebKit and the Rust gate are left to CI.
+
+## M5.6 settings
+
+- Unit of T056-T059, tier full, branch task-c56538d3, no PR yet. State: `running`. Part 1 was cut off by a restart (WIP commit
+  095587ba9, unverified); part 2 continues it. Gates: client lint, typecheck, Jest, Chromium e2e with layout-parity,
+  `ui-review`, doc-set check. Excluded: the Rust gate (no Rust in the diff), Firefox and WebKit (not installed here, left to CI).
+- User decisions: 1B (full-width section cards, groups in columns, short sections side by side, index as tabs at every
+  width, no 960 px limit); `ChoiceGroup` selected uses `primaryContainer`; headings per R-CARD-1, groups are blocks with a
+  top divider and a `titleSmall` heading.
