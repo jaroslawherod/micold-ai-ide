@@ -677,7 +677,7 @@ impl PtySession {
             Reaper::Wrapper,
             scrollback_lines,
             initial_size,
-            colors.clone(),
+            *colors,
             seed,
         )
     }
@@ -710,7 +710,7 @@ impl PtySession {
             Reaper::Command,
             scrollback_lines,
             initial_size,
-            colors.clone(),
+            *colors,
             Seed::None,
         )
     }

@@ -18,16 +18,12 @@
 
 #[cfg(unix)]
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-#[cfg(unix)]
-use micold_core::platform::theme::ThemePreference;
-
 /// A stored document that is unmistakably the user's, not the defaults. Only the unix test, which
 /// can make a file unreadable, stores one.
 #[cfg(unix)]
 fn users_settings() -> Settings {
     Settings {
-        theme: ThemePreference::Dark,
-        scrollback_lines: 20_000,
+        worktree_guard_enabled: false,
         env_include_timeout_secs: 42,
         ..Settings::default()
     }
@@ -60,7 +56,7 @@ fn a_save_over_an_unreadable_file_is_refused_and_leaves_it_untouched() {
     // This is what every caller does today: take the settings from a load, change the fields it
     // owns, write the result back. The load cannot read the file, so it hands back defaults.
     let result = store.update(&mut |settings: &mut Settings| {
-        settings.scrollback_lines = 12_345;
+        settings.env_include_timeout_secs = 45;
     });
 
     make_readable(&path);
@@ -79,8 +75,7 @@ fn a_save_over_an_unreadable_file_is_refused_and_leaves_it_untouched() {
 
     // The user's settings are all still there, not the defaults the failed read handed back.
     let outcome = store.load();
-    assert_eq!(outcome.settings.theme, ThemePreference::Dark);
-    assert_eq!(outcome.settings.scrollback_lines, 20_000);
+    assert!(!outcome.settings.worktree_guard_enabled);
     assert_eq!(outcome.settings.env_include_timeout_secs, 42);
 }
 
@@ -93,10 +88,10 @@ fn a_first_run_save_is_allowed_because_no_stored_document_exists() {
     // `Missing` is not a failed read: there is nothing to lose, and defaults are the right base.
     // Refusing here would make the first save of a fresh install impossible.
     store
-        .update(&mut |settings: &mut Settings| settings.scrollback_lines = 12_345)
+        .update(&mut |settings: &mut Settings| settings.env_include_timeout_secs = 45)
         .expect("a first-run save has no stored document to protect and must be allowed");
 
-    assert_eq!(store.load().settings.scrollback_lines, 12_345);
+    assert_eq!(store.load().settings.env_include_timeout_secs, 45);
 }
 
 #[test]
@@ -114,8 +109,8 @@ fn a_save_after_a_corrupt_file_was_moved_aside_is_allowed() {
     );
 
     store
-        .update(&mut |settings: &mut Settings| settings.scrollback_lines = 12_345)
+        .update(&mut |settings: &mut Settings| settings.env_include_timeout_secs = 45)
         .expect("the corrupt file was already preserved as .bak; this save must be allowed");
 
-    assert_eq!(store.load().settings.scrollback_lines, 12_345);
+    assert_eq!(store.load().settings.env_include_timeout_secs, 45);
 }

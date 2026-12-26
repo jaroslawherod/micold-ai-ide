@@ -9,7 +9,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{AdoptParent, ConfirmOperation, DaemonMsg};
 use micold_core::sessions::session::SessionId;
@@ -262,21 +261,11 @@ async fn no_setting_skips_or_repeats_the_prompt() {
         "coordinator_write_repo",
         "agent_parent",
     ]);
-    for (access, rules) in [
-        (CrossSessionAccess::Auto, ""),
-        (CrossSessionAccess::ConfirmEachSend, ""),
-        (CrossSessionAccess::Off, ""),
-        (CrossSessionAccess::Auto, every_row.as_str()),
-    ] {
+    for rules in ["", every_row.as_str()] {
         let f = Fixture::configured(rules).await;
-        f.state.set_cross_session_access(access).unwrap();
         let mut a = fake_window(&f.state);
         let result = answered(&f, &mut a, asked(&f, "hand", "w"), true).await;
-        assert_eq!(
-            result["isError"],
-            json!(false),
-            "{access:?} {rules:?}: {result}"
-        );
+        assert_eq!(result["isError"], json!(false), "{rules:?}: {result}");
         no_confirmation_message(&mut a).await;
         assert_eq!(parent_of(&f.row("hand").await), (Some("w"), Some("known")));
     }

@@ -71,7 +71,6 @@ mod tests {
             available: true,
             worktrees: Vec::new(),
             sessions: Vec::new(),
-            pane_layout: None,
             github_repo: None,
             clone: None,
             area: None,

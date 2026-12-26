@@ -886,10 +886,9 @@ async fn restart_session_succeeds_when_the_folder_holds_another_session() {
     .await;
     assert!(
         d.state
-            .live_session(micold_core::sessions::session::SessionId(
+            .session_has_process(micold_core::sessions::session::SessionId(
                 uuid::Uuid::parse_str(&other).unwrap()
-            ))
-            .is_some(),
+            )),
         "the other session is untouched"
     );
 }
@@ -1157,17 +1156,15 @@ async fn restart_session_binds_a_session_started_with_the_tool_server_off() {
     let (port, _) = fake_upstream(UPSTREAM_KEY);
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon(&api, &s, false).await;
-    let _bindings = serve_tools_and_relay(&d).await;
-    d.state.set_tool_server_enabled(false).unwrap();
     stream_script(s.home.path(), "await-stdin\n");
     let mut ws = api.client().await;
     let one = project_of(&mut ws, "max-speed/max-speed").await;
     map_fake_upstream(&mut ws, "metrics", port).await;
     let created = structured_created(&mut ws, 5, &one, s.home.path()).await;
     let id = micold_core::sessions::session::SessionId(uuid::Uuid::parse_str(&created).unwrap());
+    let _bindings = serve_tools_and_relay(&d).await;
     let file = d.state.tool_server().unwrap().binding_file(id);
     assert!(!file.exists(), "started unbound");
-    d.state.set_tool_server_enabled(true).unwrap();
 
     let restarted = ws.ask(restart(6, &created)).await;
     assert_eq!(restarted["type"], "ok", "{restarted}");
@@ -1195,8 +1192,6 @@ async fn a_crash_respawn_keeps_a_session_started_unbound_unbound() {
     let (port, _) = fake_upstream(UPSTREAM_KEY);
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon(&api, &s, false).await;
-    let _bindings = serve_tools_and_relay(&d).await;
-    d.state.set_tool_server_enabled(false).unwrap();
     let mut ws = api.client().await;
     let one = project_of(&mut ws, "max-speed/max-speed").await;
     map_fake_upstream(&mut ws, "metrics", port).await;
@@ -1214,9 +1209,9 @@ async fn a_crash_respawn_keeps_a_session_started_unbound_unbound() {
         crate::structured::starts(s.home.path()) == 1
     })
     .await;
-    d.state.set_tool_server_enabled(true).unwrap();
+    let _bindings = serve_tools_and_relay(&d).await;
 
-    let pty = d.state.live_session(id).expect("a PTY session");
+    let pty = d.state.primary_pty(id).expect("a PTY session");
     pty.kill().unwrap();
     eventually("the CLI exits", || !pty.is_alive()).await;
     d.state.supervise_exited_sessions();

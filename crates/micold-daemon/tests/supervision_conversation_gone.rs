@@ -79,7 +79,7 @@ fn a_crash_of_a_session_whose_conversation_is_gone_is_reported_not_retried() {
     state
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .unwrap();
-    let handle = state.live_session(id).unwrap();
+    let handle = state.primary_pty(id).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while handle.is_alive() {
         assert!(Instant::now() < deadline, "child did not exit in time");
@@ -96,5 +96,5 @@ fn a_crash_of_a_session_whose_conversation_is_gone_is_reported_not_retried() {
         .flat_map(|p| p.sessions)
         .any(|s| s.id == id);
     assert!(!listed, "the session is removed from the catalog");
-    assert!(state.live_session(id).is_none(), "nothing is respawned");
+    assert!(state.primary_pty(id).is_none(), "nothing is respawned");
 }

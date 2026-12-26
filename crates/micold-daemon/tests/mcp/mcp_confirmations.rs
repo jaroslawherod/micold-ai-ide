@@ -27,9 +27,7 @@ use mcp_support::{sid, state_over};
 use micold_core::platform::mcp::errors::{ConfirmOutcomeKind, ConfirmationFailure, ErrorCategory};
 use micold_core::platform::mcp::tools::{Operation, SessionRef};
 use micold_core::platform::protocol::codec::Frame;
-use micold_core::platform::protocol::messages::{
-    ClientIdentity, ClientInstance, ClientMsg, ConfirmOperation, DaemonMsg,
-};
+use micold_core::platform::protocol::messages::{ClientMsg, ConfirmOperation, DaemonMsg};
 use micold_core::sessions::session::SessionId;
 use micold_daemon::platform::mcp::confirm::{
     Binding, CallKey, ConfirmOutcome, ConfirmRequest, ConfirmTarget, CONFIRM_TIMEOUT, RETAIN_PERIOD,
@@ -51,9 +49,7 @@ fn empty_state() -> (Arc<DaemonState>, tempfile::TempDir) {
 }
 
 fn window(state: &DaemonState) -> UnboundedReceiver<Frame<DaemonMsg>> {
-    state
-        .register(ClientIdentity::new("test", ClientInstance::current()))
-        .1
+    state.register().1
 }
 
 fn stop_request() -> ConfirmRequest {
@@ -110,7 +106,7 @@ fn ask(
 async fn next(rx: &mut UnboundedReceiver<Frame<DaemonMsg>>) -> DaemonMsg {
     match rx.recv().await.expect("window channel open") {
         Frame::Control(msg) => msg,
-        Frame::Grid(_) | Frame::Routed(_) => panic!("no grid or routed frame expected"),
+        Frame::Routed(_) => panic!("no grid or routed frame expected"),
     }
 }
 
@@ -447,7 +443,7 @@ async fn next_on_wire(client: &mut Client) -> DaemonMsg {
         match client.next().await.expect("stream open").unwrap() {
             Frame::Control(DaemonMsg::CatalogChanged { .. }) => continue,
             Frame::Control(msg) => return msg,
-            Frame::Grid(_) | Frame::Routed(_) => continue,
+            Frame::Routed(_) => continue,
         }
     }
 }

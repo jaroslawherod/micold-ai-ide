@@ -400,7 +400,8 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 130 → 131 for #2995's cut-off turn (`SessionSummary::{interrupted_at, state_since}`).
 /// 131 → 132 for #2811's session picks (`SessionCreate.effort`, `CoordinatorSessionStart` and
 /// `WorkspaceProvision` `{model, effort}`, `SessionSummary.reported_model`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 132;
+/// 132 → 133 for #2999, which removes the messages and settings only a desktop window used.
+const FEATURE_026_PROTOCOL_VERSION: u32 = 133;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -428,9 +429,8 @@ fn every_field_this_feature_added_is_present_in_one_protocol_source() {
         "SessionCreate {",
         // Outbound: the label a row reads (FR-016).
         "pub provider: AiCli,",
-        // The service-owned preference, in all three of its shapes.
+        // The agent the daemon reports as its default.
         "pub default_ai_cli: AiCli,",
-        "default_ai_cli: Option<AiCli>,",
     ] {
         assert!(
             messages.contains(anchor),
@@ -480,69 +480,27 @@ fn the_view_report_and_the_attention_sequence_are_in_the_hashed_source() {
 }
 
 // ---------------------------------------------------------------------------------------
-// Feature 040 — one bump for the merged-branch question and the pull request switch
+// Feature 040 — the pull request switch
 // ---------------------------------------------------------------------------------------
 
-/// U58 (feature 040, contracts/reading-and-wire.md §5). The merged-branch question and the pull
-/// request switch ship together, so they cost one version: 22, the next free number after
-/// feature 039 took 21. Both are read from the text `build.rs` hashes, as above, so that 22's
-/// hash is the hash of the message set that has all of it.
+/// U58 (feature 040, contracts/reading-and-wire.md §5), read from the text `build.rs` hashes, as
+/// above. The merged-branch question that came with it is gone (#2999).
 #[test]
-fn the_merged_branch_question_and_the_pull_request_switch_cost_one_bump_to_22() {
+fn the_pull_request_switch_is_in_the_hashed_source() {
     // The number itself is pinned once, by `FEATURE_026_PROTOCOL_VERSION` above: later features
     // take later numbers (039 took 23), so this test checks only what version 22 added.
     let (messages, _grid, _envelope, _routing) = read_protocol_source();
     let hashed = canonicalize(&messages);
     for anchor in [
-        "pub struct MergedBranchQuery {",
-        "pub enum BranchContainment {",
-        "checks: Vec<MergedBranchQuery>,",
-        "answers: Vec<BranchContainment>,",
         "pr_status_enabled: Option<bool>,",
         "pub pr_status_enabled: bool,",
     ] {
         assert!(
             hashed.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 22's hash does not cover all of \
-             feature 040's wire change"
+            "`{anchor}` is not in messages.rs, so version 22's hash does not cover \
+             the pull request switch"
         );
     }
-}
-
-#[test]
-fn the_claim_and_the_grant_are_in_the_hashed_source() {
-    // Feature 039, contract W1 (version 23). U13. Read from the text `build.rs` hashes, as above.
-    let (messages, _grid, _envelope, _routing) = read_protocol_source();
-    let messages = canonicalize(&messages);
-    for anchor in ["AttentionClaim {", "AttentionGranted {"] {
-        assert!(
-            messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 23's hash is not the hash of the \
-             message set that claims and grants attention events"
-        );
-    }
-}
-
-#[test]
-fn the_grants_kind_is_in_the_hashed_source() {
-    // Feature 613, wire W5.1 (version 32). Read from the text `build.rs` hashes, as above.
-    let (messages, _grid, _envelope, _routing) = read_protocol_source();
-    assert!(
-        canonicalize(&messages).contains("kind: NotificationKind,"),
-        "`kind: NotificationKind,` is not in messages.rs, so version 32's hash is not the hash of \
-         the message set whose grant carries the notification kind"
-    );
-}
-
-#[test]
-fn the_session_error_notice_is_in_the_hashed_source() {
-    // Feature 613, wire W5.2 (version 33). Read from the text `build.rs` hashes, as above.
-    let (messages, _grid, _envelope, _routing) = read_protocol_source();
-    assert!(
-        canonicalize(&messages).contains("SessionErrorNotice {"),
-        "`SessionErrorNotice {{` is not in messages.rs, so version 33's hash is not the hash of \
-         the message set that tells a window a session ended with an error"
-    );
 }
 
 #[test]
@@ -554,80 +512,6 @@ fn unread_is_in_the_hashed_source() {
         "`pub unread: bool,` is not in messages.rs, so the hash is not the hash of the message \
          set that carries unread state"
     );
-}
-
-#[test]
-fn the_reveal_and_its_forward_are_in_the_hashed_source() {
-    // Feature 039, contract W3 (version 25). U15. Read from the text `build.rs` hashes, as above.
-    let (messages, _grid, _envelope, _routing) = read_protocol_source();
-    let messages = canonicalize(&messages);
-    for anchor in ["SessionReveal {", "RevealSession {"] {
-        assert!(
-            messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so the hash is not the hash of the message set \
-             that asks for a session to be revealed and forwards the request"
-        );
-    }
-}
-
-#[test]
-fn the_activation_token_is_in_the_hashed_source_of_both_reveal_messages() {
-    // Feature 039, contract W3.4 (version 26). U16. Read from the text `build.rs` hashes.
-    let (messages, _grid, _envelope, _routing) = read_protocol_source();
-    let messages = canonicalize(&messages);
-    for message in ["SessionReveal {", "RevealSession {"] {
-        let body = &messages[messages
-            .find(message)
-            .expect("the message is in messages.rs")..];
-        let body = &body[..body.find('}').expect("the message body closes")];
-        assert!(
-            body.contains("activation: Option<String>"),
-            "`{message}` has no `activation: Option<String>`, so the hash is not the hash of the \
-             message set that carries the activation token"
-        );
-    }
-}
-
-#[test]
-fn the_desktop_notifications_setting_is_in_the_hashed_source() {
-    // Feature 039, contract W4. U17. Read from the text `build.rs` hashes, as above.
-    let (messages, _grid, _envelope, _routing) = read_protocol_source();
-    let messages = canonicalize(&messages);
-    for anchor in [
-        // Outbound: the value every window follows.
-        "pub desktop_notifications: bool,",
-        // Inbound: `None` leaves it unchanged.
-        "desktop_notifications: Option<bool>,",
-    ] {
-        assert!(
-            messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so the hash is not the hash of the message set \
-             that carries the Desktop notifications setting"
-        );
-    }
-}
-
-#[test]
-fn the_notification_kinds_and_the_threshold_are_in_the_hashed_source() {
-    // Feature 613, wire W5.3, W5.4, W5.6 (version 34). Read from the text `build.rs` hashes.
-    let (messages, _grid, _envelope, _routing) = read_protocol_source();
-    let messages = canonicalize(&messages);
-    for anchor in [
-        // Outbound: the values every window follows.
-        "pub notification_kinds: NotificationKinds,",
-        "pub long_task_threshold_secs: u64,",
-        // Inbound: `None` leaves each unchanged.
-        "notification_kinds: Option<NotificationKinds>,",
-        "long_task_threshold_secs: Option<u64>,",
-    ] {
-        assert!(
-            messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 34's hash is not the hash of the \
-             message set that carries the kind switches and the long-task threshold"
-        );
-    }
-    // The number itself is pinned once, by `FEATURE_026_PROTOCOL_VERSION` above: BUG-454 took 35
-    // after this, so this test checks only what version 34 added.
 }
 
 #[test]
@@ -687,51 +571,6 @@ fn the_area_restore_messages_are_in_the_hashed_source() {
             "`{anchor}` is not in messages.rs, so version 120's hash does not cover the area restore"
         );
     }
-}
-
-#[test]
-fn the_run_group_messages_are_in_the_hashed_source() {
-    // Feature 483 (version 36, contracts/run-group-wire.md). Read from the text `build.rs` hashes.
-    let (messages, _grid, _envelope, _routing) = read_protocol_source();
-    let messages = canonicalize(&messages);
-    for anchor in [
-        "RunGroupCreate {",
-        "providers: Vec<AiCli>,",
-        "RunGroupPick {",
-        "RunGroupDismiss {",
-        "RunGroupsChanged {",
-        "groups: Vec<RunGroup>,",
-        "RunGroupCreated {",
-        "RunPicked {",
-        "integration: Integration,",
-    ] {
-        assert!(
-            messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 36's hash does not cover the run groups"
-        );
-    }
-}
-
-#[test]
-fn the_pane_messages_are_in_the_hashed_source() {
-    // Feature 484 (version 37, contracts/wire.md). Read from the text `build.rs` hashes.
-    let (messages, grid, _envelope, _routing) = read_protocol_source();
-    let (messages, grid) = (canonicalize(&messages), canonicalize(&grid));
-    for anchor in [
-        "pub struct TerminalRef {",
-        "SetViewedTerminals {",
-        "terminals: Vec<TerminalRef>,",
-        "SetPaneLayout {",
-        "layout: Option<String>,",
-        "process: Option<SessionProcess>,",
-        "pub pane_layout: Option<String>,",
-    ] {
-        assert!(
-            messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 37's hash does not cover the panes"
-        );
-    }
-    assert!(grid.contains("pub process: SessionProcess,"));
 }
 
 #[test]

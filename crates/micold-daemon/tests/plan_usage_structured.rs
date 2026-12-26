@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::DaemonMsg;
 use micold_core::sessions::plan_usage::{LimitWindow, UsageReading};
@@ -27,7 +27,7 @@ mod history;
 mod mcp;
 #[path = "support/structured.rs"]
 mod structured;
-use conn::{answer, connect, settings_set, Client, SettingsPatch};
+use conn::{connect, Client};
 use history::{service, service_saving};
 use structured::{
     events_until, fake_stream_cli, fixture, stream_script, structured_session, viewer,
@@ -172,24 +172,6 @@ fn has_plan_limit_event(events: &[StructuredEvent]) -> bool {
     })
 }
 
-/// Turn **Show Claude plan usage** on or off as a window does (feature 490's setting).
-async fn switch(window: &mut Client, on: bool) {
-    window
-        .send(Frame::Control(settings_set(
-            1,
-            SettingsPatch {
-                plan_usage_enabled: Some(on),
-                ..Default::default()
-            },
-        )))
-        .await
-        .unwrap();
-    assert!(matches!(
-        answer(window, 1).await,
-        DaemonMsg::OperationOk { .. }
-    ));
-}
-
 // FR-010, SC-004, US4 s1 and s3: with the switch on, the event's windows reach every window within
 // 10 s, and the event stays in the session's history.
 #[tokio::test(flavor = "multi_thread")]
@@ -225,36 +207,6 @@ async fn with_the_switch_on_the_event_is_a_reading_every_window_gets_within_10_s
     assert!(has_plan_limit_event(
         &history_of(&state, &case, case.turn_lines()).await
     ));
-    state.stop_session(case.id());
-}
-
-// FR-011, US4 s3: with the switch off, no reading is taken, kept or shown; the event stays in the
-// history.
-#[tokio::test(flavor = "multi_thread")]
-async fn with_the_switch_off_no_reading_is_kept_or_shown() {
-    let case = Case::new();
-    let state = case.daemon();
-    let mut window = connect(&state).await;
-    switch(&mut window, false).await;
-    stream_script(case.dir(), &case.replay());
-    state
-        .start_session(case.id(), LaunchMode::Fresh)
-        .expect("starts");
-
-    let events = history_of(&state, &case, case.turn_lines()).await;
-    assert!(has_plan_limit_event(&events));
-    assert_eq!(
-        usage_changes(&mut window, 1, Duration::from_secs(2)).await,
-        [],
-        "nothing shown"
-    );
-    assert_eq!(state.welcome_plan_usage(), None, "nothing kept");
-    switch(&mut window, true).await;
-    assert_eq!(
-        state.welcome_plan_usage(),
-        None,
-        "nothing kept to show later"
-    );
     state.stop_session(case.id());
 }
 

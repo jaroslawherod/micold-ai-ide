@@ -105,29 +105,18 @@ async fn an_answered_request_is_not_reported_unknown() {
     );
 }
 
-/// US2 scenario 5: after the daemon links again the client re-attaches and the stream resumes from
-/// the daemon's current state.
+/// US2 scenario 5: after the daemon links again the client opens its stream again and is served.
 #[tokio::test]
-async fn the_client_reattaches_after_the_daemon_links_again() {
+async fn the_client_opens_again_after_the_daemon_links_again() {
     let orchestrator = Orchestrator::start().await;
     let daemon = Daemon::start(&orchestrator, "alpha").await;
     let state = std::sync::Arc::clone(&daemon.state);
     let mut client = Client::connect(&orchestrator).await;
     client.open("alpha", 1, "c").await;
-    let attach = ClientMsg::Attach {
-        project: "/proj".into(),
-        force: false,
-    };
-    client.send("alpha", 1, &attach).await;
-    assert!(matches!(
-        client.next_msg("alpha", 1).await,
-        DaemonMsg::Attached { .. }
-    ));
-
     daemon.drop_link();
 
-    // The abort only drops the virtual conns: their serve tasks see end-of-stream and release the
-    // attachment a moment later, so wait for the daemon to hold no client before relinking.
+    // The abort only drops the virtual conns: their serve tasks see end-of-stream a
+    // moment later, so wait for the daemon to hold no client before relinking.
     within("the daemon releases the dropped conn", async {
         while state.client_count() != 0 {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -143,10 +132,9 @@ async fn the_client_reattaches_after_the_daemon_links_again() {
         StreamEndReason::DaemonOffline
     );
     client.open("alpha", 2, "c").await;
-    client.send("alpha", 2, &attach).await;
-    // The first conn's attachment went with its connection, so the project is free again.
-    match client.next_msg("alpha", 2).await {
-        DaemonMsg::Attached { .. } => {}
-        other => panic!("expected Attached, got {other:?}"),
-    }
+    client.send("alpha", 2, &ClientMsg::Ping { nonce: 9 }).await;
+    assert!(matches!(
+        client.next_msg("alpha", 2).await,
+        DaemonMsg::Pong { nonce: 9 }
+    ));
 }

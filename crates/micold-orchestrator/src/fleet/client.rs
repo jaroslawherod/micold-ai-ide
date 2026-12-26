@@ -152,7 +152,7 @@ async fn handle(shared: &Arc<Shared>, client: ClientId, payload: &[u8]) -> io::R
     let (envelope, _) = EnvelopeHeader::parse(payload).map_err(invalid)?;
     match envelope.kind {
         Kind::Routed => {}
-        // A plain `Goodbye` ends the session; anything else plain or grid is not for us.
+        // A plain `Goodbye` ends the session; anything else plain is not for us.
         Kind::Control => {
             let body = &payload[HEADER_LEN..];
             return Ok(!matches!(
@@ -160,7 +160,8 @@ async fn handle(shared: &Arc<Shared>, client: ClientId, payload: &[u8]) -> io::R
                 Ok(ClientMsg::Goodbye)
             ));
         }
-        Kind::Grid => return Ok(true),
+        // Reserved since protocol 133.
+        Kind::Grid => return Ok(false),
     }
     let routed = decode_routed_payload(payload).map_err(invalid)?;
     match routed.header.target.clone() {

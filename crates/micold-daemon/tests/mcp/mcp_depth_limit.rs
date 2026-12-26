@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::sessions::session::{AiCli, Session, TerminalMode};
 use micold_core::workspaces::worktree_parent::ParentChoice;
 use micold_daemon::platform::config_watch::ConfigRuntime;
@@ -79,9 +78,6 @@ impl Fixture {
             vec![(project.path().to_path_buf(), true, sessions)],
             store.path(),
         );
-        state
-            .set_cross_session_access(CrossSessionAccess::Auto)
-            .unwrap();
         if let Some(max) = max {
             set_max_depth(&state, max);
         } else if pin_gate {

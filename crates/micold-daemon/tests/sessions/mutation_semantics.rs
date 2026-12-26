@@ -9,7 +9,7 @@ use crate::conn;
 
 use conn::{connect, Client};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use futures_util::{SinkExt, StreamExt};
@@ -24,7 +24,7 @@ use micold_core::sessions::session::{
 use micold_core::workspaces::project::{Availability, Project};
 use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
 use micold_core::workspaces::workspace::Workspace;
-use micold_core::workspaces::worktree::{parse_worktrees, CreateMode, CreateStage};
+use micold_core::workspaces::worktree::{CreateMode, CreateStage};
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
@@ -104,27 +104,13 @@ fn catalog_with_project(project_dir: &Path, store_dir: &Path, sessions: Vec<Sess
     )
 }
 
-/// Handshake, then attach `project`, draining the `Attached` + `CatalogChanged` the attach produces
-/// so later `next()`s see only the RPC reply.
-async fn connect_and_attach(state: &std::sync::Arc<DaemonState>, project: &Path) -> Client {
-    let mut client = connect(state).await;
-    client
-        .send(Frame::Control(ClientMsg::Attach {
-            project: project.to_path_buf(),
-            force: false,
-        }))
-        .await
-        .unwrap();
-    // Attach → `Attached`, then `refresh_worktrees_and_broadcast` → `CatalogChanged`.
-    expect_control(&mut client, |m| matches!(m, DaemonMsg::Attached { .. })).await;
-    expect_control(&mut client, |m| {
-        matches!(m, DaemonMsg::CatalogChanged { .. })
-    })
-    .await;
-    client
+/// Read control frames until one matches `pred`, returning it (grid frames are skipped).
+/// A connection to `state`, which has listed the worktrees of `project`.
+async fn listed(state: &std::sync::Arc<DaemonState>, project: &Path) -> Client {
+    state.refresh_worktrees(project);
+    connect(state).await
 }
 
-/// Read control frames until one matches `pred`, returning it (grid frames are skipped).
 async fn expect_control(client: &mut Client, pred: impl Fn(&DaemonMsg) -> bool) -> DaemonMsg {
     // Bounded, and naming what arrived instead: a refusal is a reply the predicate skips, and
     // unbounded, a test that expected success waited on it forever rather than failing.
@@ -134,7 +120,7 @@ async fn expect_control(client: &mut Client, pred: impl Fn(&DaemonMsg) -> bool) 
             match client.next().await.expect("stream open").unwrap() {
                 Frame::Control(m) if pred(&m) => return m,
                 Frame::Control(m) => skipped.push(format!("{m:?}")),
-                Frame::Grid(_) | Frame::Routed(_) => continue,
+                Frame::Routed(_) => continue,
             }
         }
     };
@@ -167,7 +153,7 @@ async fn worktree_create_on_a_taken_branch_with_new_branch_mode_is_refused_witho
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeCreate {
@@ -219,7 +205,7 @@ async fn worktree_create_git_failure_reports_stderr_and_leaves_no_dir() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     // `bad..branch` passes the duplicate-branch pre-flight (it does not exist) but git rejects it as
     // an invalid ref during `worktree add` → a genuine git failure whose stderr must ride along.
@@ -264,7 +250,7 @@ async fn worktree_create_succeeds_and_propagates() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeCreate {
@@ -357,7 +343,7 @@ async fn worktree_delete_blocked_by_an_unremovable_path_still_archives_and_repor
     std::fs::write(blocked.join("artifact.jar"), b"binary").unwrap();
     std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o555)).unwrap();
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::WorktreeDelete {
             req: 9,
@@ -411,7 +397,7 @@ async fn worktree_delete_blocked_by_an_unremovable_path_still_archives_and_repor
     // The whole point of FR-023c: the session is archived anyway, so it cannot be resurrected and
     // the row does not come back.
     assert!(
-        state.live_session(sid).is_none(),
+        state.primary_pty(sid).is_none(),
         "the worktree's session was stopped despite the leftover directory"
     );
     let (snapshot, _) = state.welcome_payload();
@@ -468,9 +454,9 @@ async fn worktree_delete_with_live_session_and_no_stop_is_refused() {
     state
         .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the worktree's shell session");
-    assert!(state.live_session(sid).is_some(), "session is live");
+    assert!(state.primary_pty(sid).is_some(), "session is live");
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::WorktreeDelete {
             req: 3,
@@ -497,7 +483,7 @@ async fn worktree_delete_with_live_session_and_no_stop_is_refused() {
         "worktree not removed on a refused delete"
     );
     assert!(
-        state.live_session(sid).is_some(),
+        state.primary_pty(sid).is_some(),
         "session left running on a refused delete"
     );
 }
@@ -541,7 +527,7 @@ async fn worktree_delete_with_stop_sessions_archives_and_removes() {
         .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the worktree's shell session");
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::WorktreeDelete {
             req: 4,
@@ -572,7 +558,7 @@ async fn worktree_delete_with_stop_sessions_archives_and_removes() {
         "the worktree directory was removed"
     );
     assert!(
-        state.live_session(sid).is_none(),
+        state.primary_pty(sid).is_none(),
         "the worktree's session was stopped"
     );
     // Archived, not resurrectable: the durable session is filtered out of the snapshot.
@@ -624,7 +610,7 @@ async fn worktree_delete_with_delete_branch_false_keeps_the_branch() {
         .success();
     assert!(ok, "git worktree add for the fixture failed");
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::WorktreeDelete {
             req: 7,
@@ -684,7 +670,7 @@ async fn project_add_makes_it_discoverable() {
     init_git_repo(project.path());
 
     let state = std::sync::Arc::new(DaemonState::new(empty_catalog(store.path())));
-    let mut client = connect(&state).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::ProjectAdd {
             req: 10,
@@ -711,153 +697,6 @@ async fn project_add_makes_it_discoverable() {
     );
 }
 
-/// Two known projects persisted to `store_dir`, `active` the last-active one.
-fn catalog_with_two_projects(a: &Path, b: &Path, active: &Path, store_dir: &Path) -> Catalog {
-    let workspace = Workspace {
-        projects: vec![
-            Project::new(a.to_path_buf(), true, Availability::Available),
-            Project::new(b.to_path_buf(), true, Availability::Available),
-        ],
-        active: Some(active.to_path_buf()),
-        ..Default::default()
-    };
-    let projects_path = store_dir.join("projects.json");
-    JsonFileStore::at(projects_path.clone())
-        .save(&workspace)
-        .unwrap();
-    Catalog::load(
-        Box::new(JsonFileStore::at(projects_path)),
-        Box::new(JsonFileSettingsStore::at(store_dir.join("settings.json"))),
-    )
-}
-
-/// What `projects.json` in `store_dir` names as the project to restore.
-fn persisted_last_active(store_dir: &Path) -> Option<std::path::PathBuf> {
-    JsonFileStore::at(store_dir.join("projects.json"))
-        .load()
-        .workspace
-        .active
-}
-
-/// 002 BUG-003: reopening a known project reaches the catalog, so the next launch restores the
-/// project the user was last working in rather than the one they last browsed to (FR-010/FR-011).
-#[tokio::test]
-async fn project_activate_records_the_last_active_project() {
-    let a = tempfile::tempdir().unwrap();
-    let b = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_two_projects(
-        a.path(),
-        b.path(),
-        b.path(),
-        store.path(),
-    )));
-    let mut client = connect(&state).await;
-
-    client
-        .send(Frame::Control(ClientMsg::ProjectActivate {
-            req: 12,
-            path: a.path().to_path_buf(),
-        }))
-        .await
-        .unwrap();
-    let reply = expect_control(&mut client, |m| {
-        matches!(
-            m,
-            DaemonMsg::OperationOk { req: 12, .. } | DaemonMsg::OperationError { req: 12, .. }
-        )
-    })
-    .await;
-
-    assert!(
-        matches!(
-            reply,
-            DaemonMsg::OperationOk {
-                result: OperationResult::Ack,
-                ..
-            }
-        ),
-        "got {reply:?}"
-    );
-    assert_eq!(
-        persisted_last_active(store.path()).as_deref(),
-        Some(a.path()),
-        "the project reopened from the list is the one the next launch restores"
-    );
-}
-
-/// …and never one whose folder is gone: the catalog does not come to name an unavailable project as
-/// last active (FR-023, 002 BUG-004).
-#[tokio::test]
-async fn project_activate_refuses_a_project_whose_folder_is_gone() {
-    let a = tempfile::tempdir().unwrap();
-    let b = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    let gone = a.path().join("gone");
-    std::fs::create_dir(&gone).unwrap();
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_two_projects(
-        &gone,
-        b.path(),
-        b.path(),
-        store.path(),
-    )));
-    std::fs::remove_dir(&gone).unwrap();
-    let mut client = connect(&state).await;
-
-    client
-        .send(Frame::Control(ClientMsg::ProjectActivate {
-            req: 13,
-            path: gone.clone(),
-        }))
-        .await
-        .unwrap();
-    let reply = expect_control(&mut client, |m| {
-        matches!(
-            m,
-            DaemonMsg::OperationOk { req: 13, .. } | DaemonMsg::OperationError { req: 13, .. }
-        )
-    })
-    .await;
-
-    match reply {
-        DaemonMsg::OperationError { kind, .. } => assert_eq!(kind, ErrorKind::NotFound),
-        other => panic!("expected the activation to be refused, got {other:?}"),
-    }
-    assert_eq!(
-        persisted_last_active(store.path()).as_deref(),
-        Some(b.path())
-    );
-}
-
-#[tokio::test]
-async fn project_rename_rejects_blank_name() {
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_project(
-        project.path(),
-        store.path(),
-        vec![],
-    )));
-    let mut client = connect(&state).await;
-    client
-        .send(Frame::Control(ClientMsg::ProjectRename {
-            req: 11,
-            path: project.path().to_path_buf(),
-            display_name: "   ".into(),
-        }))
-        .await
-        .unwrap();
-
-    let reply = expect_control(&mut client, |m| {
-        matches!(m, DaemonMsg::OperationError { req: 11, .. })
-    })
-    .await;
-    match reply {
-        DaemonMsg::OperationError { kind, .. } => assert_eq!(kind, ErrorKind::InvalidInput),
-        other => panic!("expected InvalidInput, got {other:?}"),
-    }
-}
-
 #[tokio::test]
 async fn session_delete_archives_and_stops() {
     let project = tempfile::tempdir().unwrap();
@@ -879,9 +718,9 @@ async fn session_delete_archives_and_stops() {
     state
         .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the shell session");
-    assert!(state.live_session(sid).is_some());
+    assert!(state.primary_pty(sid).is_some());
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::SessionDelete {
             req: 12,
@@ -901,7 +740,7 @@ async fn session_delete_archives_and_stops() {
             ..
         }
     ));
-    assert!(state.live_session(sid).is_none(), "the session was stopped");
+    assert!(state.primary_pty(sid).is_none(), "the session was stopped");
     let (snapshot, _) = state.welcome_payload();
     let still_listed = snapshot
         .projects
@@ -924,7 +763,7 @@ async fn session_delete_unknown_id_is_not_found() {
         store.path(),
         vec![],
     )));
-    let mut client = connect(&state).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::SessionDelete {
             req: 13,
@@ -965,7 +804,7 @@ async fn project_remove_forgets_and_stops_sessions() {
         .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the shell session");
 
-    let mut client = connect(&state).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::ProjectRemove {
             req: 14,
@@ -986,7 +825,7 @@ async fn project_remove_forgets_and_stops_sessions() {
         }
     ));
     assert!(
-        state.live_session(sid).is_none(),
+        state.primary_pty(sid).is_none(),
         "the project's session was stopped"
     );
     let (snapshot, _) = state.welcome_payload();
@@ -994,58 +833,6 @@ async fn project_remove_forgets_and_stops_sessions() {
         !has_project(&snapshot, project.path()),
         "the project was forgotten"
     );
-}
-
-#[tokio::test]
-async fn attach_prunes_empty_sessions_but_keeps_live_ones() {
-    use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider};
-
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-
-    // Two Default (shell) sessions: `live` will be started (excluded from pruning); `empty` stays
-    // idle with no recorded conversation → a prune candidate. Both are unnamed: a named session had
-    // a conversation and is never pruned (feature 029, FR-008).
-    let live = SessionId::from_uuid(Uuid::from_u128(0xA11E));
-    let empty = SessionId::from_uuid(Uuid::from_u128(0xE111));
-    let mk = |id| {
-        Session::restored(
-            id,
-            SessionLocation::Default,
-            SessionLabel::Pending,
-            TerminalMode::Regular,
-            AiCli::ClaudeCode,
-        )
-    };
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_project(
-        project.path(),
-        store.path(),
-        vec![mk(live), mk(empty)],
-    )));
-    state
-        .start_session(live, micold_core::sessions::terminal::LaunchMode::Resume)
-        .expect("start the live session");
-
-    // Attaching brings an observer → pruning runs (FR-007a).
-    let _client = connect_and_attach(&state, project.path()).await;
-
-    let (snapshot, _) = state.welcome_payload();
-    let listed: Vec<SessionId> = snapshot
-        .projects
-        .iter()
-        .find(|p| p.path == project.path())
-        .map(|p| p.sessions.iter().map(|s| s.id).collect())
-        .unwrap_or_default();
-
-    assert!(listed.contains(&live), "a live session is never pruned");
-    // The empty session is pruned only when the provider config dir is resolvable (it always is on
-    // the CI/dev Linux hosts); guard so the test never flakes if a home dir can't be found.
-    if ClaudeProvider.config_dir().is_some() {
-        assert!(
-            !listed.contains(&empty),
-            "an idle, no-conversation session is pruned once observed"
-        );
-    }
 }
 
 // =======================================================================================
@@ -1067,7 +854,7 @@ async fn worktree_create_can_reuse_an_existing_branch() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeCreate {
@@ -1112,7 +899,7 @@ async fn worktree_create_on_a_branch_held_by_the_project_checkout_is_refused() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     // The repository's own current branch.
     let current = Command::new("git")
@@ -1151,52 +938,6 @@ async fn worktree_create_on_a_branch_held_by_the_project_checkout_is_refused() {
     }
 }
 
-/// FR-001: pre-flight classifies over the wire and mutates nothing.
-#[tokio::test]
-async fn branch_preflight_reports_an_existing_branch_without_touching_anything() {
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    init_git_repo(project.path());
-    create_branch(project.path(), "feature/exists");
-
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_project(
-        project.path(),
-        store.path(),
-        vec![],
-    )));
-    let mut client = connect_and_attach(&state, project.path()).await;
-
-    client
-        .send(Frame::Control(ClientMsg::BranchPreflight {
-            req: 1,
-            project: project.path().to_path_buf(),
-            branch: "feature/exists".into(),
-            dir_name: "exists".into(),
-        }))
-        .await
-        .unwrap();
-
-    let reply = expect_control(&mut client, |m| {
-        matches!(m, DaemonMsg::OperationOk { req: 1, .. })
-    })
-    .await;
-    match reply {
-        DaemonMsg::OperationOk {
-            result: OperationResult::BranchPreflight { situation },
-            ..
-        } => assert_eq!(
-            situation,
-            micold_core::workspaces::worktree::BranchSituation::LocalAvailable {
-                branch: "feature/exists".into()
-            }
-        ),
-        other => panic!("expected a BranchPreflight result, got {other:?}"),
-    }
-
-    // Read-only: no worktree directory appeared.
-    assert!(!project.path().join(".claude/worktrees/exists").exists());
-}
-
 /// FR-011/FR-012: the picker's list arrives over the wire, with the held branch marked.
 #[tokio::test]
 async fn branch_list_returns_candidates_with_block_reasons() {
@@ -1210,7 +951,7 @@ async fn branch_list_returns_candidates_with_block_reasons() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::BranchList {
@@ -1259,7 +1000,7 @@ async fn worktree_create_streams_its_stages_before_the_terminal_reply() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeCreate {
@@ -1311,359 +1052,6 @@ async fn worktree_create_streams_its_stages_before_the_terminal_reply() {
 // idempotent (contract `branch-rpc.md` §3a, FR-028).
 // -----------------------------------------------------------------------------------------------
 
-/// Add a worktree at `path` on a new branch, using git directly — i.e. the way the worktrees this
-/// app does not manage come to exist in the first place.
-///
-/// Returns the path as git reports it, because that is the spelling a client holds when it asks to
-/// include one: the only offer to include comes from the daemon's own discovery
-/// (`BlockReason::CheckedOutOutsideApp`). The two spellings differ wherever the temp directory
-/// does — a Windows runner's `%TEMP%` is the 8.3 `C:\Users\RUNNER~1\...`, git's is the long name.
-fn add_worktree_outside(repo: &Path, path: &Path, branch: &str) -> PathBuf {
-    let ok = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["worktree", "add", "-b", branch])
-        .arg(path)
-        .output()
-        .expect("git runs")
-        .status
-        .success();
-    assert!(ok, "git worktree add {} failed", path.display());
-    let porcelain = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["worktree", "list", "--porcelain"])
-        .output()
-        .expect("git runs")
-        .stdout;
-    let added = std::fs::canonicalize(path).expect("the worktree git just added exists");
-    parse_worktrees(&String::from_utf8_lossy(&porcelain))
-        .into_iter()
-        .map(|rec| rec.path)
-        .find(|reported| std::fs::canonicalize(reported).is_ok_and(|p| p == added))
-        .expect("git lists the worktree it just added")
-}
-
-/// The paths the daemon reports for `project`.
-fn worktree_paths_for(snapshot: &CatalogSnapshot, project: &Path) -> Vec<std::path::PathBuf> {
-    snapshot
-        .projects
-        .iter()
-        .find(|p| p.path == project)
-        .map(|p| p.worktrees.iter().map(|w| w.path.clone()).collect())
-        .unwrap_or_default()
-}
-
-#[tokio::test]
-async fn including_a_worktree_lists_it_and_touches_nothing_on_disk() {
-    let project = tempfile::tempdir().unwrap();
-    let elsewhere = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    init_git_repo(project.path());
-
-    let outside = add_worktree_outside(project.path(), &elsewhere.path().join("olx"), "fix/olx");
-    let head_before = std::fs::read_to_string(project.path().join(".git/HEAD")).unwrap();
-
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_project(
-        project.path(),
-        store.path(),
-        vec![],
-    )));
-    let mut client = connect_and_attach(&state, project.path()).await;
-
-    // Not listed until asked for — that is the whole distinction inclusion draws.
-    let (before, _) = state.welcome_payload();
-    assert!(
-        !worktree_paths_for(&before, project.path()).contains(&outside),
-        "a worktree outside the app's own directory must not be listed until the user includes it"
-    );
-
-    client
-        .send(Frame::Control(ClientMsg::WorktreeInclude {
-            req: 1,
-            project: project.path().to_path_buf(),
-            path: outside.clone(),
-        }))
-        .await
-        .unwrap();
-
-    let reply = expect_control(&mut client, |m| {
-        matches!(m, DaemonMsg::OperationOk { req: 1, .. })
-    })
-    .await;
-    match reply {
-        DaemonMsg::OperationOk {
-            result: OperationResult::WorktreeIncluded { worktree },
-            ..
-        } => {
-            assert_eq!(worktree.path, outside);
-            assert_eq!(worktree.branch.as_deref(), Some("fix/olx"));
-            assert!(
-                worktree.included,
-                "the row must say it is included — the list shows these by location too (FR-029)"
-            );
-        }
-        other => panic!("expected WorktreeIncluded, got {other:?}"),
-    }
-
-    let (after, _) = state.welcome_payload();
-    assert!(
-        worktree_paths_for(&after, project.path()).contains(&outside),
-        "and the catalog now lists it, so every consumer sees it without a case of its own"
-    );
-
-    // FR-028: settings only. Nothing about the repository or the worktree changed.
-    assert!(outside.join(".git").exists(), "the worktree is still there");
-    assert_eq!(
-        std::fs::read_to_string(project.path().join(".git/HEAD")).unwrap(),
-        head_before,
-        "including a worktree ran no git command, so the repository is untouched"
-    );
-    assert!(
-        branch_exists(project.path(), "fix/olx"),
-        "and its branch is exactly as it was"
-    );
-}
-
-#[tokio::test]
-async fn including_a_path_the_repository_does_not_know_is_refused() {
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    init_git_repo(project.path());
-
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_project(
-        project.path(),
-        store.path(),
-        vec![],
-    )));
-    let mut client = connect_and_attach(&state, project.path()).await;
-
-    client
-        .send(Frame::Control(ClientMsg::WorktreeInclude {
-            req: 1,
-            project: project.path().to_path_buf(),
-            path: std::path::PathBuf::from("/nowhere/in/particular"),
-        }))
-        .await
-        .unwrap();
-
-    let reply = expect_control(&mut client, |m| {
-        matches!(m, DaemonMsg::OperationError { req: 1, .. })
-    })
-    .await;
-    match reply {
-        DaemonMsg::OperationError { kind, .. } => assert_eq!(
-            kind,
-            ErrorKind::NotFound,
-            "a location git does not report is not a worktree, and recording it would persist a \
-             wish that can never become a row"
-        ),
-        other => panic!("expected OperationError, got {other:?}"),
-    }
-}
-
-#[tokio::test]
-async fn including_and_excluding_are_both_idempotent_and_reversible() {
-    let project = tempfile::tempdir().unwrap();
-    let elsewhere = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    init_git_repo(project.path());
-
-    let outside = add_worktree_outside(project.path(), &elsewhere.path().join("olx"), "fix/olx");
-
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_project(
-        project.path(),
-        store.path(),
-        vec![],
-    )));
-    let mut client = connect_and_attach(&state, project.path()).await;
-
-    for req in [1u64, 2] {
-        client
-            .send(Frame::Control(ClientMsg::WorktreeInclude {
-                req,
-                project: project.path().to_path_buf(),
-                path: outside.clone(),
-            }))
-            .await
-            .unwrap();
-        expect_control(
-            &mut client,
-            |m| matches!(m, DaemonMsg::OperationOk { req: r, .. } if *r == req),
-        )
-        .await;
-    }
-
-    let (after, _) = state.welcome_payload();
-    assert_eq!(
-        worktree_paths_for(&after, project.path())
-            .iter()
-            .filter(|p| *p == &outside)
-            .count(),
-        1,
-        "including twice includes once — a second ask is the same ask, not a second row"
-    );
-
-    for req in [3u64, 4] {
-        client
-            .send(Frame::Control(ClientMsg::WorktreeExclude {
-                req,
-                project: project.path().to_path_buf(),
-                path: outside.clone(),
-            }))
-            .await
-            .unwrap();
-        expect_control(
-            &mut client,
-            |m| matches!(m, DaemonMsg::OperationOk { req: r, .. } if *r == req),
-        )
-        .await;
-    }
-
-    let (excluded, _) = state.welcome_payload();
-    assert!(
-        !worktree_paths_for(&excluded, project.path()).contains(&outside),
-        "and stopping is as reversible as starting (FR-030)"
-    );
-    assert!(
-        outside.join(".git").exists(),
-        "the worktree itself is untouched by either direction — only the app stopped showing it"
-    );
-}
-
-/// 016 BUG-004: a worktree named through a symlink is still that worktree. Git reports its
-/// canonical location, so a spelling through a linked directory — macOS's `/var`, which is
-/// `/private/var` — was refused as "not one of this repository's worktrees", and excluding by that
-/// spelling matched nothing.
-///
-/// Unix only: creating a symlink on Windows needs `SeCreateSymbolicLinkPrivilege` or Developer
-/// Mode, which neither a CI runner nor a standard user can be assumed to have.
-#[cfg(unix)]
-#[tokio::test]
-async fn a_worktree_named_through_a_symlink_is_included_and_excluded_as_itself() {
-    let project = tempfile::tempdir().unwrap();
-    let elsewhere = tempfile::tempdir().unwrap();
-    let links = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    init_git_repo(project.path());
-
-    let real = std::fs::canonicalize(elsewhere.path()).unwrap();
-    let outside = real.join("olx");
-    add_worktree_outside(project.path(), &outside, "fix/olx");
-    let link = links.path().join("elsewhere");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
-    let through_link = link.join("olx");
-
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_project(
-        project.path(),
-        store.path(),
-        vec![],
-    )));
-    let mut client = connect_and_attach(&state, project.path()).await;
-
-    client
-        .send(Frame::Control(ClientMsg::WorktreeInclude {
-            req: 1,
-            project: project.path().to_path_buf(),
-            path: through_link.clone(),
-        }))
-        .await
-        .unwrap();
-    let reply = expect_control(&mut client, |m| {
-        matches!(
-            m,
-            DaemonMsg::OperationOk { req: 1, .. } | DaemonMsg::OperationError { req: 1, .. }
-        )
-    })
-    .await;
-    match reply {
-        DaemonMsg::OperationOk {
-            result: OperationResult::WorktreeIncluded { worktree },
-            ..
-        } => assert_eq!(
-            worktree.path, outside,
-            "the row is the worktree as git reports it, not the spelling it was asked for by"
-        ),
-        other => panic!("expected WorktreeIncluded, got {other:?}"),
-    }
-    let (after, _) = state.welcome_payload();
-    assert!(
-        worktree_paths_for(&after, project.path()).contains(&outside),
-        "listed once, at its own location"
-    );
-
-    client
-        .send(Frame::Control(ClientMsg::WorktreeExclude {
-            req: 2,
-            project: project.path().to_path_buf(),
-            path: through_link,
-        }))
-        .await
-        .unwrap();
-    expect_control(&mut client, |m| {
-        matches!(m, DaemonMsg::OperationOk { req: 2, .. })
-    })
-    .await;
-    let (excluded, _) = state.welcome_payload();
-    assert!(
-        !worktree_paths_for(&excluded, project.path()).contains(&outside),
-        "and the same spelling stops showing it (FR-030)"
-    );
-}
-
-/// 016 BUG-004: matching by location must not strand a worktree that is no longer on disk — there is
-/// no location left to resolve, and its row (FR-031) is still the user's to stop showing.
-#[tokio::test]
-async fn an_included_worktree_removed_from_disk_is_still_excluded_by_its_rows_path() {
-    let project = tempfile::tempdir().unwrap();
-    let elsewhere = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    init_git_repo(project.path());
-
-    // Git's own spelling, as the client holds it. Canonicalizing first would hand git a `\\?\`
-    // path on Windows, which it refuses.
-    let outside = add_worktree_outside(project.path(), &elsewhere.path().join("olx"), "fix/olx");
-
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_project(
-        project.path(),
-        store.path(),
-        vec![],
-    )));
-    let mut client = connect_and_attach(&state, project.path()).await;
-
-    client
-        .send(Frame::Control(ClientMsg::WorktreeInclude {
-            req: 1,
-            project: project.path().to_path_buf(),
-            path: outside.clone(),
-        }))
-        .await
-        .unwrap();
-    expect_control(&mut client, |m| {
-        matches!(m, DaemonMsg::OperationOk { req: 1, .. })
-    })
-    .await;
-
-    std::fs::remove_dir_all(&outside).unwrap();
-    client
-        .send(Frame::Control(ClientMsg::WorktreeExclude {
-            req: 2,
-            project: project.path().to_path_buf(),
-            path: outside.clone(),
-        }))
-        .await
-        .unwrap();
-    expect_control(&mut client, |m| {
-        matches!(m, DaemonMsg::OperationOk { req: 2, .. })
-    })
-    .await;
-
-    assert!(
-        !state.included_worktrees(project.path()).contains(&outside),
-        "a worktree gone from disk is stopped by the path its row shows"
-    );
-}
-
 /// Feature 027, research R2 part 2: the daemon answers the open-project gate for a client that
 /// cannot see its filesystem at the same paths.
 ///
@@ -1683,7 +1071,7 @@ async fn repo_root_query_is_answered_for_both_a_repository_and_a_plain_directory
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     for (req, asked, expected) in [
         (1_u64, project.path().to_path_buf(), true),
@@ -1740,7 +1128,7 @@ async fn the_streamed_worktree_list_matches_local_git_discovery() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     // Two, so the comparison is not satisfied by an empty list on both sides.
     for (req, branch, dir) in [(1_u64, "feature/one", "one"), (2, "feature/two", "two")] {
@@ -1771,7 +1159,7 @@ async fn the_streamed_worktree_list_matches_local_git_discovery() {
             Frame::Control(DaemonMsg::OperationError {
                 message, detail, ..
             }) => panic!("a worktree create failed: {message} ({detail:?})"),
-            Frame::Control(_) | Frame::Grid(_) | Frame::Routed(_) => continue,
+            Frame::Control(_) | Frame::Routed(_) => continue,
         }
     };
 

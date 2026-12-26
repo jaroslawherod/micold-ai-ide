@@ -1231,8 +1231,7 @@ async fn an_ignored_interrupt_goes_overdue_and_may_be_asked_again() {
 }
 
 /// FR-016, FR-017, US3 AS3: an interrupt of an idle, a not-running or an unknown session, or
-/// naming a turn that is not the open one, writes nothing and answers nothing; `SessionInterrupt`
-/// on a structured primary is still refused.
+/// naming a turn that is not the open one, writes nothing and answers nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_interrupt_that_names_no_open_turn_writes_nothing() {
     let project = tempfile::tempdir().unwrap();
@@ -1268,14 +1267,6 @@ async fn an_interrupt_that_names_no_open_turn_writes_nothing() {
         window.answers
     );
     assert!(!window.last(id).unwrap().hold, "no queue, nothing held");
-
-    assert!(
-        state.refuses_terminal_request(id, None),
-        "SessionInterrupt on the structured primary is refused (FR-017)"
-    );
-    window
-        .send(ClientMsg::SessionInterrupt { session: id })
-        .await;
     state.stop_session(id);
     window
         .sees(id, "not running", |s| s.phase == TurnPhase::NotRunning)
@@ -1296,15 +1287,7 @@ async fn an_interrupt_asked_before_its_message_is_written_follows_it() {
     let (state, id) = started(dir, &honouring());
     let mut window = Window::connect(&state).await;
     window.sees(id, "idle", idle).await;
-    let (client, _rx) = state.register(
-        micold_core::platform::protocol::messages::ClientIdentity::new(
-            "test",
-            micold_core::platform::protocol::messages::ClientInstance {
-                pid: 0,
-                nonce: "test".into(),
-            },
-        ),
-    );
+    let (client, _rx) = state.register();
     let delivery = state
         .submit_user_message(
             client,
