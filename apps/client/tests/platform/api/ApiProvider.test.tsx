@@ -38,7 +38,7 @@ async function mountReal(locale: "en" | "pl") {
 describe("ApiProvider when the client cannot be created", () => {
   it("shows that the orchestrator is unavailable, renders no child and installs no mock hook", async () => {
     await mountReal("en");
-    expect(screen.getByRole("alert")).toHaveTextContent("The orchestrator connection is not available in this build.");
+    expect(screen.getByRole("alert")).toHaveTextContent("The orchestrator connection is not available in this build.", { exact: false }); // the banner's icon glyph precedes it
     expect(screen.queryByText("child")).toBeNull();
     expect((globalThis as { __micoldMock?: unknown }).__micoldMock).toBeUndefined();
   });
@@ -50,6 +50,6 @@ describe("ApiProvider when the client cannot be created", () => {
 
   it("says so in Polish", async () => {
     await mountReal("pl");
-    expect(screen.getByRole("alert")).toHaveTextContent("Połączenie z orkiestratorem nie jest dostępne w tej wersji.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Połączenie z orkiestratorem nie jest dostępne w tej wersji.", { exact: false }); // the banner's icon glyph precedes it
   });
 });
