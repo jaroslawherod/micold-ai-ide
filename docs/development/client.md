@@ -96,6 +96,13 @@ radii, colour roles and per-component rules. Read them before changing anything 
 The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
 `apps/client/src/ui/` and is imported from `src/ui`; see [Primitives kit](ui-design-rules.md#primitives-kit).
 
+### Dialogs and menus
+
+A dialog is an `AppDialog` with `title` and `actions` props and its content as direct children; a part that may be
+taller than the window goes in an `AppDialogScroll`. `ConfirmDialog` asks for a confirmation (`destructive` when it
+removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a value), never Paper's `Menu`. The
+composer's large editor is the one dialog still built on Paper's `Dialog` (`tests/lint/kitOnly.test.ts`).
+
 ### Shell chrome
 
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then

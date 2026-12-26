@@ -122,6 +122,8 @@ full|coordinator|queue::an_orchestrator_restart_keeps_the_queue_and_starts_nothi
 pr|coordinator|tools::a_coordinator_works_in_its_selection_and_the_next_call_follows_a_change
 full|coordinator|tools::another_coordinators_unit_is_not_found|crates/micold-orchestrator/tests/orchestrator/coordinator_calls.rs::a_ref_of_nothing_or_of_another_coordinator_is_not_found_and_a_missing_ref_is_invalid|another coordinator's unit is not checked|the call answers with the other coordinator's session
 
+pr|policy|daemons::d1_a_daemon_pod_opens_only_443_of_a_public_address_and_nobody_opens_it
+pr|policy|daemons::d2_the_check_passes_and_says_so_once_the_policy_is_gone
 pr|policy|egress::the_orchestrator_reaches_the_database_dns_and_an_external_443_and_nothing_else
 pr|policy|ingress::only_the_gateway_namespace_reaches_api_and_web_and_only_monitoring_reaches_ops
 
@@ -220,6 +222,7 @@ pr|e2e-kind-local.sh|L23
 pr|e2e-kind-local.sh|L24
 pr|e2e-kind-local.sh|L25
 pr|e2e-kind-local.sh|L26
+pr|e2e-kind-local.sh|L27
 
 # #2915: a pod for each worker. All of it is in the full set: its twins drive the real orchestrator and real daemons, and only the
 # scheduler, the quota and the volumes are the cluster's.
@@ -232,3 +235,6 @@ full|workers|rows::w6_a_worker_whose_volume_is_deleted_is_lost_told_once_and_lea
 full|workers|rows::w7_a_worker_that_fills_its_memory_interrupts_only_itself|crates/micold-orchestrator/tests/listener_reconcile.rs::a_worker_gets_a_pod_with_the_worker_limits_and_leaves_nothing|the coordinator's limits are used for a worker|the pod is limited to 268435456 bytes, expected 134217728
 full|workers|rows::w8_a_new_image_and_a_lost_coordinator_leave_the_worker_its_work|crates/micold-orchestrator/tests/orchestrator/worker_pods/away.rs::a_lost_coordinator_is_briefed_on_the_workers_that_go_on crates/micold-orchestrator/tests/orchestrator/worker_pods/away.rs::a_pod_that_is_held_back_is_unreachable_once_and_back_once|the briefing lists no running unit; `onUnlinked: replace` is applied to workers|the briefing has no paragraph of running units
 full|workers|rows::w9_a_worker_that_a_restart_cuts_off_in_its_turn_is_shown_and_told_once|crates/micold-orchestrator/tests/orchestrator/worker_pods/away.rs::a_worker_cut_off_in_its_turn_is_marked_and_told_once|a session whose process was replaced in its turn is not marked|the worker is never shown as interrupted
+full|workers|reach::r1_daemon_pods_open_what_the_policy_names_and_nothing_else|scripts/tests/chart-policy.test.sh::dplink|the fixed range 100.64.0.0/10 is left out of the blocked ones|the five fixed ranges are blocked: the `except` of the rule for 443 has four
+full|workers|reach::r2_off_on_and_an_exception_more_reach_running_pods_and_restart_none|scripts/tests/chart-policy.test.sh::swon|a label of the DaemonTemplate follows the switch|on and off differ in DaemonTemplate/default besides the policy object
+full|workers|reach::r3_the_check_tells_enforced_deleted_not_enforced_and_a_dead_target_apart|scripts/tests/chart-policy.test.sh::dpon|the check passes after one failed try|one or two failed tries are not a block: exit 0, expected 1

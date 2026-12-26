@@ -14,21 +14,14 @@ pub fn main() {
             &file,
         )));
     }
-    // `remote bridge | prune`: the helper the client runs over `ssh` (feature 489). Same reasons as
-    // `status-line`: no runtime, log or singleton, and stdout carries only relayed bytes.
-    let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() == Some(std::ffi::OsStr::new("remote")) {
-        let rest: Vec<std::ffi::OsString> = args.collect();
-        std::process::exit(crate::fleet::remote::main(&rest));
-    }
     // `relay --listen <addr> --to <loopback addr>`: the local stack's relay to the API (BUG-2925).
-    // Same reasons as `remote`: it hosts no session.
+    // Same reasons as `status-line`: it hosts no session.
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() == Some(std::ffi::OsStr::new("relay")) {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(crate::fleet::relay::main(&rest));
     }
-    // `git-credential <get|store|erase>`: git's credential helper inside a sandbox (feature 1002).
+    // `git-credential <get|store|erase>`: git's credential helper inside a session (feature 1002).
     // Same reasons as `status-line`: no runtime, log or singleton, and stdout is git's answer.
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() == Some(std::ffi::OsStr::new("git-credential")) {

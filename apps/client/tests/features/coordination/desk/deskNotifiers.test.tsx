@@ -9,6 +9,10 @@ import { openDesk, press, run, withCoordinators } from "./support";
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
 
+// The real one loads the router with `import()`, which Jest cannot run; `desk.spec.ts` presses a real one.
+const mockOpened = jest.fn();
+jest.mock("../../../../src/features/coordination/desk/address", () => ({ ...jest.requireActual("../../../../src/features/coordination/desk/address"), openCoordinator: (id: string) => mockOpened(id) }));
+
 class FakeNotification {
   static permission: NotificationPermission = "granted";
   static shown: FakeNotification[] = [];
@@ -50,6 +54,18 @@ it("notifies of a session that needs the user, and a press opens it; the coordin
   expect(titles()).toEqual(["A session needs you"]);
   await act(async () => FakeNotification.shown[0]!.onclick?.());
   expect(routerCalls.push).toHaveBeenLastCalledWith({ pathname: "/sessions", params: { session: other.id } });
+});
+
+it("a press on another coordinator's own session opens its desk", async () => {
+  const { mock, ids } = await withCoordinators("alpha", "beta");
+  await openDesk(mock, { id: ids.alpha! });
+  await run(mock, ids.alpha!, 0);
+  const theirs = await run(mock, ids.beta!, 1);
+  const session = (await mock.api.orchestrator.getSnapshot()).sessions.find((s) => s.id === theirs)!;
+  await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...session, attention: true } } }));
+  expect(titles()).toEqual(["A session needs you"]);
+  await act(async () => FakeNotification.shown[0]!.onclick?.());
+  expect(mockOpened).toHaveBeenLastCalledWith(ids.beta);
 });
 
 it("notifies of a setup run that fails, and a press opens the project's Setup", async () => {

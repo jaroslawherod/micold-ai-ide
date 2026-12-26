@@ -938,6 +938,62 @@
               "maximum": 65535
             }
           }
+        },
+        "daemons": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The NetworkPolicy of the daemon pods (#3015). Independent of networkPolicy.enabled.",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "exceptions": {
+              "type": "array",
+              "description": "Destinations daemon pods may reach besides DNS, the orchestrator and public addresses on 443.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "An address range (cidr) or pods by their labels (podLabels, namespace), and ports. The template refuses the rest with the place of the entry (_daemon-policy.tpl).",
+                "properties": {
+                  "cidr": {
+                    "type": "string"
+                  },
+                  "podLabels": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "namespace": {
+                    "type": "string",
+                    "description": "Empty: the namespace of the daemon pods."
+                  },
+                  "ports": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "integer",
+                        "object"
+                      ],
+                      "description": "A TCP port, or {port, endPort, protocol}.",
+                      "additionalProperties": false,
+                      "properties": {
+                        "port": {
+                          "type": "integer"
+                        },
+                        "endPort": {
+                          "type": "integer"
+                        },
+                        "protocol": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "required": [

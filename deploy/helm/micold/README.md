@@ -28,6 +28,8 @@ else podman; `MICOLD_CONTAINER_RUNTIME` picks one (`scripts/lib/container-runtim
 | `orchestrator.ca.secret` | the `ca-seed` init container |
 | `web.enabled=true` | also a web `Deployment` and `Service` (needs `web.image.repository`) |
 | `networkPolicy.enabled=true` | a `NetworkPolicy` for the orchestrator pod and one for the web pod (see *Network policy*) |
+| `networkPolicy.daemons.enabled=true` | a `NetworkPolicy` `<release>-daemons` for the daemon pods, in their namespace (see *Network policy*) |
+| always, as test hooks | a target `Deployment` and `Service` and three `Pod`s that try the policy of the daemon pods; they exist only while the check runs |
 | `serviceMonitor.enabled=true` | a Prometheus Operator `ServiceMonitor` on the ops Service (needs `monitoring.coreos.com/v1`) |
 | `cloudnativepg.enabled=true` | a CloudNativePG `Cluster` `<release>-db` whose app Secret feeds the database URL (needs `postgresql.cnpg.io/v1`) |
 
@@ -68,6 +70,8 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `networkPolicy.clusterCIDRs` | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | the `except` of the port 443 egress rule; see the caveat below |
 | `networkPolicy.dns` | kube-dns in `kube-system` | `namespaceSelector` and `podSelector` of the DNS pods |
 | `networkPolicy.gateway` / `monitoring` | `{}` | `namespaceSelector` and `podSelector` of the gateway or ingress controller (API and web ports) and of Prometheus (ops port); required while their port is in use |
+| `networkPolicy.daemons.enabled` | `false` | the policy of the daemon pods; independent of `networkPolicy.enabled`. While it is off and the provisioner is on, the notes warn |
+| `networkPolicy.daemons.exceptions` | `[]` | what daemon pods may reach besides: entries of `cidr`, or `podLabels` with an optional `namespace`, and `ports` (a number, or `{port, endPort, protocol}`; TCP unless it says `UDP`), the pods' own ports |
 | `networkPolicy.database` | `{}` | `cidr` or `podSelector`, and `port` (5432), for `database.existingSecret`; required with it |
 | `networkPolicy.apiServer` | `cidr: ""`, `port: 6443` | egress to the Kubernetes API server, rendered with `provisioner.enabled` or `orchestrator.edgeController.enabled`; an empty `cidr` allows the port to any destination |
 | `postgres.enabled` / `image` / `size` / `storageClass` | `false` / pinned `postgres:18.7-alpine3.24` / `1Gi` / `""` | a single-instance Postgres for `state.mode=postgres` |
@@ -155,8 +159,7 @@ failure, says which CRD versions it looked for.
 
 ## Network policy, monitoring and the database
 
-`networkPolicy.enabled` renders two policies; the cluster's CNI must enforce them (kind's default
-does not). The orchestrator may reach DNS, the database (the chart's Postgres, the CloudNativePG
+`networkPolicy.enabled` renders two policies; the cluster's CNI must enforce them (Calico, Cilium and kind's own do). The orchestrator may reach DNS, the database (the chart's Postgres, the CloudNativePG
 pods, or `networkPolicy.database` with `database.existingSecret`) and TCP 443 outside
 `networkPolicy.clusterCIDRs`, and nothing else. It accepts the API port from `networkPolicy.gateway`,
 the link and enroll ports from anywhere, and the ops port from `networkPolicy.monitoring`; kubelet
@@ -172,7 +175,23 @@ orchestrator out of the cluster if the ranges are the cluster's real pod and ser
 defaults are the three private ranges, which cover most clusters; a cluster that uses other ranges
 (for example `100.64.0.0/10`) must set them, or pods there stay reachable on 443.
 
-The `Cluster` carries `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it and its data; delete it yourself. Provisioned daemon pods are not selected by these policies, and the 443 rule is IPv4 (`0.0.0.0/0`).
+The `Cluster` carries `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it and its data; delete it yourself. The two policies above do not select daemon pods, and the 443 rule is IPv4 (`0.0.0.0/0`).
+
+**The daemon pods.** `networkPolicy.daemons.enabled` renders one policy more, for every pod with the label `micold.dev/daemon`. Such a pod
+may open connections to `networkPolicy.dns` on 53, to the orchestrator's link port and enrollment port, to public IPv4 addresses on
+TCP 443, and to what `networkPolicy.daemons.exceptions` names; nobody may open one to it. `10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16` and the ranges of `clusterCIDRs` stay closed on 443 too. It goes with node ports and without
+`networkPolicy.enabled`, and changing it restarts no pod. The values of an older release render as off (`--reuse-values`). It does not stop data
+sent to a public site on 443 or in DNS lookups, and it filters addresses, not names;
+[the guide](../../../docs/user-guide/kubernetes-install.md#limit-coordinator-and-worker-pods) has the whole list, the exceptions that
+some clusters need and how to read the check. This tells whether the cluster really enforces it (Helm 3.18 or newer; release and namespace `micold`):
+
+```sh
+out=$(helm test micold -n micold --timeout 1m 2>&1); rc=$?; printf '%s\n' "$out"; [ $rc = 0 ] || case $out in *"NOT RESTRICTED"": a daemon pod"*) ;; *) echo "THE TEST DID NOT WORK";; esac; (exit $rc)
+```
+
+Only a line `NOT RESTRICTED: a daemon pod …` says that daemon pods are not restricted; any other failure ends with `THE TEST DID NOT WORK`. The
+check connects to a pod on port 8080, so an exception that opens that port makes it say `NOT RESTRICTED`.
 
 `serviceMonitor.enabled` scrapes the ops port's `/metrics`; the endpoint itself is #1742, so the target stays down until it merges. Both it
 and `cloudnativepg.enabled` fail the render with the CRD named when the CRD is missing

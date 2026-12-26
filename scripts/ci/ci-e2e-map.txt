@@ -5,7 +5,7 @@
 #   kube-e2e shards  core provisioning, the two a pull request needs (#2852), and of the full set auth2 tokens2 listener
 #                    listener2 coordinator workers
 #                    (the matrix of the `kube-e2e` job; scripts/tests/e2e-images.test.sh checks the names)
-#   other jobs       prod policy compose local sandbox
+#   other jobs       prod policy compose local
 #   breakage         no job: the `core` shard also runs the seeded chart breakages (#2852), for the chart, what breaks it and what
 #                    catches it
 # A path no line matches gets a floor from its attributes: a daemon-runtime path selects `core`; a kube path (chart, image,
@@ -38,6 +38,10 @@ crates/micold-e2e/src/*|core
 # What the auth, tokens, coordinator and access tests are made of.
 crates/micold-e2e/src/fleet/daemons.rs|core,tokens2,workers
 crates/micold-e2e/src/platform/mcp_tools.rs|core,tokens2,workers
+# What the tests of the daemon pods' network policy are made of (#3015).
+crates/micold-e2e/src/fleet/network_policy.rs|policy,workers
+crates/micold-e2e/src/fleet/outside.rs|policy,workers
+crates/micold-e2e/src/fleet/probe.rs|policy,workers
 crates/micold-e2e/src/platform/ws.rs|core,auth2,tokens2
 crates/micold-e2e/src/fleet/cluster.rs|core,auth2,tokens2
 crates/micold-e2e/src/platform/env.rs|core,auth2,tokens2
@@ -77,8 +81,6 @@ crates/micold-core/src/access/worker_access*|core
 crates/micold-core/src/trackers/github*|core
 crates/micold-core/src/platform/tokens/*|core
 crates/micold-core/src/fleet/daemon_instance/*|provisioning
-crates/micold-core/src/fleet/provision/*|provisioning
-crates/micold-core/src/fleet/kube/*|provisioning
 crates/micold-orchestrator/src/fleet/listener/*|provisioning
 crates/micold-orchestrator/src/fleet/provisioning/*|provisioning
 crates/micold-orchestrator/src/coordination/coordinator_pods.rs|provisioning
@@ -99,14 +101,11 @@ crates/micold-daemon/src/access/git_*|core
 crates/micold-daemon/src/access/task_tokens.rs|core
 crates/micold-daemon/src/fleet/stateless.rs|core
 crates/micold-daemon/src/sessions/session_records.rs|core
-crates/micold-core/src/fleet/sandbox/*|sandbox
-crates/micold-core/tests/sandbox_real*|sandbox
-packaging/sandbox/*|sandbox
-packaging/basic/*|sandbox
-scripts/basic-image-hash.sh|sandbox
 # The chart, the images and the kind harness.
 deploy/helm/*|core,breakage,provisioning,prod,policy,local
 deploy/examples/*|compose
+# Run by `kube-chart` alone; a line needs a target, so it takes the smallest one, not every kind job.
+scripts/checks/check-guide-own-image.sh|core
 deploy/e2e/gateway/*|prod
 # What installs all of it into kind (#2913), and its hooks: each hook has its own users.
 deploy/helmfile.yaml.gotmpl|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,workers,prod,policy,local
@@ -126,6 +125,7 @@ scripts/e2e/e2e-bindrule-release.sh|core
 scripts/e2e/e2e-kind-daemons.sh|core,tokens2
 scripts/e2e/e2e-kind-prod.sh|prod
 scripts/e2e/e2e-kind-policy.sh|policy
+scripts/e2e/e2e-kind-outside.sh|policy,workers
 scripts/e2e/e2e-kind-listener.sh|provisioning,listener,listener2
 scripts/e2e/e2e-kind-coordinator.sh|provisioning,coordinator
 scripts/e2e/e2e-kind-coordinator-area.sh|provisioning

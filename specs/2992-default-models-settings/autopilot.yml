@@ -11,16 +11,22 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-80lu43
 started: 2026-12-25
-phase: milestones
-next_step: M1 round 2 of conformance review B (prompt in /tmp/scratch-2992/review-b2.md), then the PR
+phase: done
+next_step: handoff
 prs:
-  - 3035
+  - pr: 3035
+    purpose: M1, design and code
+    state: merged
+    sha: 1535de499dfd6965d7059d4ab211d8e469919738
+  - pr: 3038
+    purpose: close-out
+    state: open
 milestones:
   - id: M1
     tasks: T001-T032
     tier: full
     deliverable: default models of coordinators and workers chosen in Settings, used by later starts and named in the coordinator view
-    state: running
+    state: merged
 tasks:
   - id: T
     unit: tasks unit
@@ -70,7 +76,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: merged
     gates:
       - gate: scoped-gate
         status: run
@@ -108,6 +114,31 @@ tasks:
       - gate: full-gate-and-three-engines
         status: excluded
         reason: CI runs it; the container has only Chromium and little disk
+  - id: T033-T034
+    unit: Close 2992
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: tdd-verify
+        status: run
+        result: "PASS_WITH_GAPS: 47 behaviors, 8 of 8 deliberate mutants caught; findings 1 and 2 fixed, 3 left"
+      - gate: plan-drift
+        status: run
+        result: no drift for M1
+      - gate: targeted-tests
+        status: run
+        result: "orchestrator default_models of --lib 4 green; Jest 31 green; Playwright Chromium default-models 8 green; fmt, clippy of the orchestrator's lib tests and client lint and typecheck green"
+      - gate: doc-set-complete
+        status: run
+        result: complete
+      - gate: converge
+        status: excluded
+        reason: conformance review B of the only milestone is CLEAN
+      - gate: full-gate-and-three-engines
+        status: excluded
+        reason: CI runs it
 decisions:
   - id: D1
     phase: spec
@@ -260,8 +291,20 @@ reviews:
     snapshot: "9368ea4007ad3cd19c6ff691cbe67033a578534d:cbf80c3dab81b8778ca8b7cbaf9192ffdbec29dd"
     head: cbf80c3dab81b8778ca8b7cbaf9192ffdbec29dd
     verdict: CLEAN
+  - review: Close review
+    round: 1
+    scope: design
+    snapshot: "7126c583387e9b3b896d85fa570fef240b002866:4850fc13ce489b6e8112781ef040e5dd42deb0a1"
+    head: 4850fc13ce489b6e8112781ef040e5dd42deb0a1
+    verdict: "CHANGES (1 MAJOR, 3 MINOR, all fixed)"
+  - review: Close review
+    round: 2
+    scope: design
+    snapshot: "7126c583387e9b3b896d85fa570fef240b002866:5dc20efd19930dcbedaf191bb8d6f1c86469af73"
+    head: 5dc20efd19930dcbedaf191bb8d6f1c86469af73
+    verdict: CLEAN
 declined: []
-handover: "M1 is PR 3035 (design plus code). Next: merge when ci complete is green (API merge needs a card per PR), then the close unit (tasks/close.md) with its own PR."
+handover: None.
 escalation: None.
 followups:
   - "UI review: ChoiceChip is under the 40 px touch target at every place that uses it (shared primitive, not of this diff)."

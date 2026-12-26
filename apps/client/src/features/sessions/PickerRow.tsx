@@ -64,7 +64,7 @@ export function PickerRow({ title, branch, project, count, status, problem, sele
   useEffect(() => {
     if (selected) reveal(ref.current);
   }, [selected]);
-  const ink = selected ? theme.colors.onSecondaryContainer : theme.colors.onSurface;
+  const ink = selected ? theme.colors.onPrimaryContainer : theme.colors.onSurface;
   return (
     <Pressable
       ref={ref as React.Ref<never>}
@@ -88,7 +88,7 @@ export function PickerRow({ title, branch, project, count, status, problem, sele
           paddingHorizontal: spacing.md,
           paddingVertical: spacing.xs,
           borderRadius: shape.medium,
-          backgroundColor: selected ? theme.colors.secondaryContainer : "transparent",
+          backgroundColor: selected ? theme.colors.primaryContainer : "transparent",
           opacity: selectable ? 1 : 0.6,
         },
         ring.style,

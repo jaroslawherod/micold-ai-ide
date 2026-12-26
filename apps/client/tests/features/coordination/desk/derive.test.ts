@@ -94,7 +94,6 @@ describe("workers", () => {
   it("titles a worker by its task, else by its project", () => {
     const projects = [{ id: "p", name: "App", identity: PROJECT }] as unknown as Project[];
     expect(workerTitle(child("w"), [task("t", { unit: "w", title: "Fix it" })], projects)).toBe("Fix it");
-    expect(workerTitle(child("x"), [task("t", { unit: "w" })], projects)).not.toBe("");
-    expect(workerTitle(child("x"), [task("t", { unit: "w" })], projects)).not.toBe("Task t");
+    expect(workerTitle(child("x"), [task("t", { unit: "w" })], projects)).toBe("App");
   });
 });

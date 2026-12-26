@@ -152,7 +152,7 @@ async fn us1_2_an_announced_id_other_than_the_certificates_is_refused_naming_bot
     not_listed(&rig.orchestrator, "alpha").await;
 }
 
-/// The daemon's status for a server certificate that fails, and its `remote status` reason.
+/// The daemon's status for a server certificate that fails, and the reason its report carries.
 async fn server_failure(rig: &Setup, ca: &std::path::Path) -> (LinkStatus, Option<String>) {
     let pair = rig.pki.daemon("alpha", "alpha");
     let daemon = TlsDaemon::start(&daemon_config("alpha", rig.port, ca, &pair));

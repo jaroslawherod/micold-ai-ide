@@ -67,10 +67,18 @@ it("shows the worker its address names; a pick drops it, and another coordinator
   expect(screen.getByTestId("child-transcript")).toBeTruthy();
   await act(async () => void fireEvent.press(screen.getByTestId("child-back")));
   expect(routerCalls.replace).toHaveBeenLastCalledWith({ pathname: "/coordinator", params: { id } });
-  await push(mock, { type: "child", value: childRow(ids.beta!, "u1") });
+  await press("desk-worker-u1");
+  expect(screen.getByTestId("child-transcript")).toBeTruthy();
   await press("coordinator-row-beta");
   expect(routerCalls.push).toHaveBeenLastCalledWith({ pathname: "/coordinator", params: { id: ids.beta } });
   expect(screen.queryByTestId("child-transcript")).toBeNull();
+});
+
+it("ignores a worker of another coordinator that the address names", async () => {
+  const { mock, ids } = await desk({ worker: "u1" });
+  await push(mock, { type: "child", value: childRow(ids.beta!, "u1") });
+  expect(screen.queryByTestId("child-transcript")).toBeNull();
+  expect(screen.getByTestId("coordinator-chat")).toBeTruthy();
 });
 
 it("cuts a long title and gives its full text", async () => {

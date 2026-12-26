@@ -136,13 +136,3 @@ opt-level = 1
 opt-level = 1
 [profile.dev.package.alacritty_terminal]
 opt-level = 2
-
-# #2623: the build the real-runtime CI job (`sandbox-runtime`) runs its `sandbox-real-runtime`
-# tests from, archived once by `real-runtime-build`. Release-like, with dependencies at full
-# optimisation; the workspace's own crates, which rust-cache never caches and so rebuild on every
-# run, are optimised at level 1.
-[profile.real-runtime]
-inherits = "release"
-opt-level = 1
-[profile.real-runtime.package."*"]
-opt-level = 3

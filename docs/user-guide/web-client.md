@@ -22,7 +22,7 @@ installs the last four at the versions the project uses). It creates a kind clus
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
-orchestrator**, then open **Settings > Daemons** and choose **Add daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
+orchestrator**, then open **Settings > Daemons** and choose **Add provisioned daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
 to the orchestrator. The stack runs no fixed daemons (#2838).
 
 Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
@@ -84,6 +84,41 @@ a message to delete it first.
   volumes inside its node. `local-stack-down` copies them into the data directory the cluster mounts (not another one that
   `MICOLD_LOCAL_DATA_DIR` names by then) first, and refuses, deleting nothing, when it
   cannot; delete such a cluster in another way and they are lost.
+
+### What daemon pods can reach
+
+The pods that agents work in are limited on the network from the first start: they reach DNS, the orchestrator and public addresses on port 443, and not your
+home network, the database or each other. [Limit coordinator and worker
+pods](kubernetes-install.md#limit-coordinator-and-worker-pods) has the rules and what they do not stop. To let them reach a service in your
+network, or to turn the limit off, write a file `network-policy.yaml` into the data directory, also before the first start:
+
+```yaml
+enabled: true          # false turns the limit off
+exceptions:
+  - cidr: 192.168.1.20/32
+    ports: [443]
+```
+
+Leave out what you do not want to change. The entries of `exceptions` are the ones of the guide above. Run `mise run local-stack` to apply
+the file; it is read at every start and never changed. A file that is not valid stops the start with a message, and a running stack goes on as
+it was. `mise run local-stack-reset` deletes the file with the rest of the data directory.
+
+Each start tries whether the limit works and prints one of these lines after the addresses. A warning does not stop the start.
+
+| Line | It means |
+|---|---|
+| `network       daemon pods are restricted (checked)` | the limit works |
+| `network       daemon pods are not restricted: turned off in <file>` | your file turned it off; nothing was tried |
+| `WARNING: daemon pods are not restricted: …` | a pod with the daemons' label reached another pod: the policy was deleted (start the stack again), or your file opens port 8080 of the pods |
+| `WARNING: the network check did not work, so it is not known whether daemon pods are restricted: …` | the check itself failed, for example because its image could not be fetched; try again |
+
+To try it at any time:
+
+```sh
+mise run local-stack-policy   # exit status 1 with either warning
+```
+
+### Remove the local stack
 
 Remove the cluster, or the cluster and its data, with:
 
@@ -1013,18 +1048,9 @@ save.
   this start's run went: ran, skipped, or failed with the reason (exit status, signal, timeout, could
   not start, file unreadable) and the time. For a run that failed, the end of its output is shown;
   for one that went well, none is. **Refresh start script** reads it again. A note says when the
-  daemon's configuration changed since it started, so it needs a restart. **Edit start script**
-  opens a form: the script written here (the daemon keeps it as `web-startup.sh` beside its
-  configuration file, readable only by its user) or the absolute path of a script on the daemon's
-  machine; the shell (empty for the daemon's default); a timeout from 1 to 3600 seconds (empty for
-  the default, 300); whether a failure refuses the start or only warns; whether it runs on every start or once
-  until what it reads changes; and whether the variables it exports reach the daemon and its
-  sessions. **Save** has the daemon write the `[startup]` table of its configuration file, keeping
-  everything else in it, including the secrets file (`env_file`), which only the machine's owner
-  sets. **Remove start script** removes the table; while a secrets file is set it is refused,
-  since the owner set that file on the machine. The script runs at the daemon's next start, not
-  on save; the restart note then shows. A container or pod daemon, and a daemon started without a
-  configuration file, cannot be changed here: its script is set where it is provisioned.
+  daemon's configuration changed since it started, so it needs a restart. The script
+  cannot be changed here: it is set where the pod is provisioned
+  ([A start script for a pod](kubernetes-daemons.md#a-start-script-for-a-pod)).
 - **Daemons.** The **Connections** card at the top of the section lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered, as a relative time ("Last seen 3 hours
   ago"); point at it or reach it with Tab for the full date and time. An entry whose kind was removed
@@ -1141,7 +1167,7 @@ warning under that daemon's name: `Memory is nearly full on <daemon>: <percent>%
 use.` Free memory by stopping sessions or builds you do not need; the warning goes away once use
 falls to 85% or below. The figure is read from the orchestrator every 30 seconds.
 
-A daemon that has no cgroup memory figures (macOS, or a host without cgroup files) shows no
+A daemon that has no cgroup memory figures shows no
 warning and no error.
 
 ### Sessions after a daemon restart
