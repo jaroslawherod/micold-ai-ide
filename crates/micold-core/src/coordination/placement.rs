@@ -70,10 +70,7 @@ pub fn room(facts: Option<&DaemonFacts>, recorded: u64, held: u32) -> Room {
         };
     };
     let workers = f.live_workers.max(recorded) + u64::from(held);
-    let used = workers * WORKER_HALVES + f.live_coordinators * COORDINATOR_HALVES;
-    let by_cap = f
-        .capacity_halves()
-        .map_or(u64::MAX, |total| total.saturating_sub(used) / WORKER_HALVES);
+    let by_cap = cap_places(f, workers);
     let by_memory = match (f.memory, f.memory_floor_mib) {
         (Some(m), Some(floor)) => m.available_mib >= floor,
         _ => true,
@@ -87,6 +84,13 @@ pub fn room(facts: Option<&DaemonFacts>, recorded: u64, held: u32) -> Room {
     }
 }
 
+/// How many more workers the session limit of `f` takes beside `workers` and its coordinators.
+fn cap_places(f: &DaemonFacts, workers: u64) -> u64 {
+    let used = workers * WORKER_HALVES + f.live_coordinators * COORDINATOR_HALVES;
+    f.capacity_halves()
+        .map_or(u64::MAX, |total| total.saturating_sub(used) / WORKER_HALVES)
+}
+
 /// What the hosts that could take one more worker hold, to say why none does (#2937). Names no
 /// host (FR-013).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -95,6 +99,10 @@ pub struct HostSessions {
     pub taken: u64,
     /// Their limit together; 0 when no host says one.
     pub limit: u64,
+    /// Coordinator sessions on those hosts; each counts half a worker.
+    pub coordinators: u64,
+    /// A host's sessions leave no place under its limit.
+    pub cap_hit: bool,
     /// A host's available memory is below its floor.
     pub memory_low: bool,
     /// A host's load is above its limit.
@@ -106,8 +114,11 @@ impl HostSessions {
     pub fn add(&mut self, facts: Option<&DaemonFacts>, recorded: u64, held: u32) {
         let Some(f) = facts else { return };
         if let Some(cap) = f.worker_cap {
+            let workers = f.live_workers.max(recorded) + u64::from(held);
             self.limit += cap;
-            self.taken += f.live_workers.max(recorded) + u64::from(held);
+            self.taken += workers;
+            self.coordinators += f.live_coordinators;
+            self.cap_hit |= cap_places(f, workers) == 0;
         }
         if let (Some(m), Some(floor)) = (f.memory, f.memory_floor_mib) {
             self.memory_low |= m.available_mib < floor;
@@ -119,9 +130,14 @@ impl HostSessions {
     #[must_use]
     pub fn why(&self) -> Option<String> {
         let mut hit = Vec::new();
-        if self.limit > 0 && self.taken >= self.limit {
+        if self.cap_hit {
+            let beside = match self.coordinators {
+                0 => String::new(),
+                n => format!(" and {n} coordinator sessions, which count half,"),
+            };
             hit.push(format!(
-                "{} of {} worker sessions run (a host holds (memory - reserve_mib) / per_unit_mib)",
+                "{} of {} worker sessions run{beside} (a host holds (memory - reserve_mib) / \
+                 per_unit_mib)",
                 self.taken, self.limit
             ));
         }
@@ -312,6 +328,17 @@ mod tests {
         assert!(why.contains("min_available_mib"), "{why}");
         assert!(why.contains("max_load"), "{why}");
         assert!(!why.contains("worker sessions run"), "{why}");
+    }
+
+    #[test]
+    fn a_host_filled_by_coordinator_sessions_names_its_session_limit() {
+        // A cap of 3 workers: 2 workers and 2 coordinators leave no whole place.
+        assert_eq!(room(Some(&facts(2, 2, 3)), 0, 0).places, 0);
+        let mut hosts = HostSessions::default();
+        hosts.add(Some(&facts(2, 2, 3)), 0, 0);
+        let why = hosts.why().expect("the session limit is hit");
+        let named = "2 of 3 worker sessions run and 2 coordinator sessions";
+        assert!(why.starts_with(named), "{why}");
     }
 
     #[test]

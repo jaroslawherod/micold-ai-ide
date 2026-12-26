@@ -475,15 +475,6 @@ pub(super) fn fresh_facts(
         .collect()
 }
 
-/// Whether some online daemon of the current protocol has room for one more worker: the start gate
-/// `start_task` meets (FR-062). `capacity_free` goes out only then. **Blocking.**
-pub(crate) fn slot_free(
-    shared: &crate::platform::runtime::Shared,
-    tokens: &crate::trackers::tokens::TokenService,
-) -> bool {
-    room_on(shared, tokens, None)
-}
-
 /// The daemons that answer and speak the current protocol.
 pub(super) fn online_daemons(shared: &crate::platform::runtime::Shared) -> Vec<String> {
     use micold_core::fleet::record::Health;
@@ -495,7 +486,8 @@ pub(super) fn online_daemons(shared: &crate::platform::runtime::Shared) -> Vec<S
         .collect()
 }
 
-/// [`slot_free`] of the daemon `only` (#2814 FR-031), or of any with `None`. **Blocking.**
+/// Whether the daemon `only` (#2814 FR-031), or with `None` some online daemon of the current
+/// protocol, has room for one more worker: the start gate `start_task` meets (FR-062). **Blocking.**
 pub(crate) fn room_on(
     shared: &crate::platform::runtime::Shared,
     tokens: &crate::trackers::tokens::TokenService,

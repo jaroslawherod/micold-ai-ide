@@ -396,6 +396,22 @@ async fn a_start_refused_by_a_full_host_names_the_limit_and_is_told_when_it_free
     let room = asked.unwrap();
     assert_eq!(room["sessions"], json!({"limit": 1, "taken": 1}), "{room}");
 
+    // A host that cannot take the project gets room: the refused coordinator is not told, since its
+    // start would be refused again.
+    let mut roomy = one_worker();
+    (roomy.limit_mib, roomy.available_mib) = (100_000, 100_000);
+    crew.d1.state.memory().replace(&Some(roomy));
+    // The change of memory goes with the daemon's next report.
+    tokio::time::sleep(micold_core::fleet::facts::FACTS_INTERVAL).await;
+    for _ in 0..4 {
+        crew.passes(3).await;
+        let told = crew.events().await;
+        assert!(
+            !told.iter().any(|e| e["type"] == "capacity_free"),
+            "{told:?}"
+        );
+    }
+
     let listed = crew.call("list_queue", json!({})).await.unwrap();
     let mut tasks = listed["tasks"].as_array().unwrap().iter();
     let unit = tasks.find(|t| t["id"] == first.as_str()).unwrap()["unit"].clone();

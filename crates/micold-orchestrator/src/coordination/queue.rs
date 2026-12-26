@@ -780,25 +780,38 @@ pub fn emit_capacity_free(
         .filter(|c| refused.contains(c))
         .cloned()
         .collect();
+    let units = env.units.units().map_err(internal)?;
     let mut pointers = Vec::new();
     for (coordinator, list) in capacity_free_for(&waiting, &loaded.board, &tasks) {
-        let undelivered = env
+        // Room on a host that cannot take the project is none: the start would be refused again, and
+        // two such coordinators would wake each other without end (#2937).
+        let room = |t: &micold_core::coordination::queue::TaskSummary| {
+            env.queue.host_room_for(&t.project, &units).unwrap_or(true)
+        };
+        if !list.iter().any(room) {
+            continue;
+        }
+        let version = capacity.of(&coordinator);
+        let key = format!("{CAPACITY_FREE_EVENT}:{coordinator}:v{version}");
+        // Not told: one is still unread, or this version was used, and it stays marked.
+        let untold = env
             .messages
             .list(&coordinator)
             .map_err(internal)?
             .iter()
             .any(|(m, s)| {
-                m.message.event_type.as_deref() == Some(CAPACITY_FREE_EVENT) && s.acked_at.is_none()
+                m.message.request_id == key
+                    || m.message.event_type.as_deref() == Some(CAPACITY_FREE_EVENT)
+                        && s.acked_at.is_none()
             });
-        if undelivered {
+        if untold {
             continue;
         }
         let body = json!({ "tasks": list }).to_string();
-        let version = capacity.of(&coordinator);
         pointers.extend(store_event(
             &env.message_env(),
             &coordinator,
-            &format!("{CAPACITY_FREE_EVENT}:{coordinator}:v{version}"),
+            &key,
             CAPACITY_FREE_EVENT,
             "capacity free: you can start a queued task",
             &body,
