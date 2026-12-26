@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Reviews A (opus) and B (sonnet) of M8, round 1. Then M9 (T065-T073): dispatch an autopilot-unit on opus. See handover."
+next_step: "Review A of M8, round 2 (sonnet, on the fix diff 630d9df6). Then M9 (T065-T073): dispatch an autopilot-unit on opus. See handover."
 prs:
   - pr: 2997
     purpose: Design
@@ -1064,6 +1064,18 @@ reviews:
     snapshot: "f1e1449b2a25e5d19c6097ba738a6b30449b3780:73572dd4283dd8273d59c12ee306fc0a3695bb51"
     head: 73572dd4283dd8273d59c12ee306fc0a3695bb51
     verdict: "CLEAN: round 2 by one sonnet reviewer for A and B"
+  - review: Review A M8
+    round: 1
+    scope: M8
+    snapshot: "107d7a5812fb7f0b808662337a3702452c0f7068:2c799564e3e56a7199436143f926055ba20943d6"
+    head: 2c799564e3e56a7199436143f926055ba20943d6
+    verdict: "CHANGES: 3 MAJOR (A1: a held daemon is not released while its worker starts or is over; A2: input typed as a hold ends drops the held input; A3: a submission to a terminal bypasses the hold), 3 MINOR (A4 to A6); all hold and are fixed in 630d9df6 with tests, round 2 on the fix diff is due"
+  - review: Review B M8
+    round: 1
+    scope: M8
+    snapshot: "107d7a5812fb7f0b808662337a3702452c0f7068:2c799564e3e56a7199436143f926055ba20943d6"
+    head: 2c799564e3e56a7199436143f926055ba20943d6
+    verdict: "MINOR-ONLY: 3 MINOR (B1 to B3: two missing tests, and a wait for room that another failure did not end); all fixed in 630d9df6, no new round needed"
 declined: []
 tokens:
   - phase: M1
@@ -1471,7 +1483,22 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M7 with their reviews; M8 implemented and pushed, its reviews A and B are due. Next: M9 and M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
+  - phase: M8
+    kind: unit
+    unit: "Milestone M8 2996 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 380725
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M7 with their reviews; M8 implemented and pushed, its reviews A and B done once and their findings fixed in 630d9df6; round 2 of A is due. Next: M9 and M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
 followups:
   - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn (micold-daemon) fails while the machine's load is above 4. Not touched by #2996."
@@ -1479,5 +1506,5 @@ followups:
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
   - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42); M10 (D21) connects the notices; until then worker_failed and the notices of #2995 are not matched with each other."
   - "M9: the user guide's agent-tools.md has worker_waiting_for_room and the state waiting_for_room since M8; it still needs the two tools, `worker_failed` and, in its table of refusals, that `worker_queue` is also the refusal of a worker that calls them."
-  - "Delivery 1: a daemon without worker-hold/1 (D74) has no test, nor has input typed into a terminal session while the daemon holds."
+  - "Delivery 1: a daemon without worker-hold/1 (D74) has no test."
   - "M9: until ProposalBody is there, the client shows a proposal as a question whose two options are refused use_the_proposal. A replaced or withdrawn one has the status dismissed and proposal.state says which."
