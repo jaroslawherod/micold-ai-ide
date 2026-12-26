@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "M6 (T044-T048): dispatch an autopilot-unit on opus, then reviews A (opus) and B (sonnet). See handover."
+next_step: "Reviews A (opus) and B (sonnet) of M6 on 281d2c15..HEAD; then M7 (T049-T057)."
 prs:
   - pr: 2997
     purpose: Design
@@ -53,7 +53,7 @@ milestones:
     tasks: T044-T048
     tier: full
     deliverable: "a confirmed proposal is in the custom resource, listed once, and the next worker pod has it."
-    state: queued
+    state: in-review
   - id: M7
     tasks: T049-T057
     tier: full
@@ -264,6 +264,28 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "no kind here, and M5 has no kind test: T043 is a real orchestrator and a real daemon over sockets. The PR needs the label run-e2e for M1 and M2"
+  - id: M6
+    unit: Milestone M6 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: core-tests
+        status: run
+        result: "green: the whole crate but the 4 that fail here only as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers x2)"
+      - gate: orchestrator-tests
+        status: run
+        result: "green: --lib (361), --test main (55), --test orchestrator on SQLite (983 without store_, then store_ with PostgreSQL 16: 279 pass, store_slow needs a password in the URL that the local one has not). The other test targets are left to CI"
+      - gate: clippy
+        status: run
+        result: "green: the workspace, all targets; fmt"
+      - gate: client
+        status: run
+        result: "green: typecheck of @micold/protocol after the types were generated anew. Nothing visible changed: the card is M9"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here; T048 is a real orchestrator and a real daemon over sockets, with a fake cluster"
 decisions:
   - id: D1
     phase: spec
@@ -601,6 +623,36 @@ decisions:
     answer: "The lock of the board, as for the start of a worker: propose takes it and reads the registry, the selection and the coordinator's state in its transaction; every path that deletes a project takes it first; withdraw_lost lists the open proposals under it. A project that is gone is refused not_found, a coordinator that is being removed `removed`."
     by: agent-resolved
     evidence: "worker_proposals_store.rs barred_in, open_of; projects_store.rs lock_deletion_in; review A of M5, A2"
+  - id: D57
+    phase: milestones
+    question: "What does settling a write store as its change after a crash? The table of the writes had neither the value before nor the limit."
+    answer: "Migration 0040, which is not shipped, gets by_name, old_value, old_above_limit, new_value and new_above_limit in worker_settings_writes. They are the record of the change only; no value in force is read from them (FR-026)."
+    by: agent-resolved
+    evidence: "migrations/*/0040_worker_tuning.sql; data-model.md worker_settings_writes; worker_settings_store.rs"
+  - id: D58
+    phase: milestones
+    question: "What does a second answer get while a confirmation is being stored?"
+    answer: "A confirmation waits for the one before it (one lock per orchestrator over the write and its settling), so it is told who was first. When the write is unclear, and for a decline at any time of it, the outcome is `settling`: neither is taken."
+    by: agent-resolved
+    evidence: "contracts/client-api.md; worker_proposals.rs confirm; WorkerPods::writes"
+  - id: D59
+    phase: milestones
+    question: "Which failed writes are known not to have landed?"
+    answer: "A 409, a 404 and every other 4xx but 408 and 429. All others, a timeout of 3 seconds too, are unclear and are settled by spec.changes and the fence. A changed object is judged again, up to 5 times."
+    by: agent-resolved
+    evidence: "fleet/provisioning/worker_settings.rs settings_error, write_change, settle_change"
+  - id: D60
+    phase: milestones
+    question: "Where does a proposal keep why it is outdated, and does a confirmation take a note?"
+    answer: "In note, which the client gets with it. A confirmation takes none and one beside it is refused invalid_answer, so that no note is dropped in silence (FR-015 has a note only for a decline)."
+    by: agent-resolved
+    evidence: "worker_proposals_store.rs End::Outdated; contracts/client-api.md"
+  - id: D61
+    phase: milestones
+    question: "What of a write that lands after its project was deleted?"
+    answer: "Its end finds no row, and the project is put into GoneProjects again, so its object is deleted, unless a user confirmed a change for a project added since. A project with a change or a write under way does not go by itself."
+    by: agent-resolved
+    evidence: "coordination/worker_settings.rs drop_orphan; projects_store.rs EMPTY"
 reviews:
   - review: Spec review
     round: 1
@@ -1207,15 +1259,15 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M5 with their reviews. Next: M6-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
+handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M5 with their reviews; M6 implemented and pushed, its reviews A and B are due. Next: M7-M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
 escalation: None.
 followups:
+  - "M7 (T050, T051): a revert uses WorkerPods::store_change with a Write that has `reverts` and no proposal. SqlWorkerSettingsStore::begin is for proposals only (it needs an open one); TokenService::finish_write gives a write without a proposal an empty reason, no message and no audit entry: the revert has to fill these, also when a pass settles it."
+  - "M7 (T052): recheck in worker_tuning/proposal.rs and TokenService::end_outdated do what is needed once a change, a limit or the template is seen; today only a confirmation calls them."
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
   - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42); M10 (D21) connects the notices; until then worker_failed and the notices of #2995 are not matched with each other."
-  - "M6 writes worker_changes: the newest change of a setting is the last by `at`, then by id. Two changes of one setting within a second need a rising `at`, else the diagnostics can say `cluster` for a value of the runtime."
   - "M7 (T053, T054): once a start takes the project's model or effort, the diagnostics have to say `project` for it; until then they say `chosen_at_start` or `default` (D43)."
   - "M9: the user guide's agent-tools.md needs the two tools, `worker_failed` and, in its table of refusals, that `worker_queue` is also the refusal of a worker that calls them."
-  - "M6: ProposalAnswer has decline only; confirm, its outcomes and the option of worker_tuning/proposal.rs applied() (which writes a value with its change) are there to be used. A confirmation checks again with the copy of the evidence; answered_at of a confirmed proposal is not a decline. Its project must not be in GoneProjects (D27). A confirmation has to take the lock of the board and look at `barred` as propose does (D56)."
   - "M8: ProposalAffects.restarts counts the workers whose last failure is a kill for want of memory under less than the new value; keep it equal to what the resize starts again."
   - "M9: until ProposalBody is there, the client shows a proposal as a question whose two options are refused use_the_proposal. A replaced or withdrawn one has the status dismissed and proposal.state says which."
