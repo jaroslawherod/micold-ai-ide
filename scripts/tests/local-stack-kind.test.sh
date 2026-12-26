@@ -20,6 +20,9 @@ tmp="$(mktemp -d)"
 chmod g-s "$tmp"
 trap 'pkill -f "$tmp/bin" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
+# What `helm get values -a` and the notes of the release hold (#3015); `enabled` is a key of other values too.
+printf 'listener:\n  enabled: true\nnetworkPolicy:\n  clusterCIDRs: []\n  daemons:\n    enabled: true\n    exceptions: []\n  enabled: false\nprovisioner:\n  enabled: true\n' >"$tmp/values"
+grep -F 'NOT RESTRICTED' "$ROOT/deploy/helm/micold/templates/NOTES.txt" >"$tmp/notes"
 for tool in docker kind kubectl helm helmfile node; do
   cat >"$tmp/bin/$tool" <<STUB
 #!/usr/bin/env bash
@@ -36,6 +39,11 @@ case "$tool \$*" in
   "kubectl"*"create secret"*) echo "kind: Secret" ;;
   "node "*) echo '{"kind":"Secret"}' ;;
   kubectl*"exec deployment/micold-orchestrator -c orchestrator -- /micold-daemon orchestrator auth local-link"*) echo stub-link-token ;;
+  # The look at the owner's network-policy.yaml before anything is changed (#3015).
+  "helmfile "*" template "*) [ -z "\${STUB_POLICY_BAD:-}" ] || { echo 'networkPolicy.daemons.exceptions[0]: no destination' >&2; exit 1; } ;;
+  "helm get values"*) [ -z "\${STUB_NO_RELEASE:-}" ] || { echo "Error: release: not found" >&2; exit 1; }; printf '%b' "\${STUB_VALUES-\$(cat "$tmp/values")}" ;;
+  # Helm prints the notes after the pods' lines, and the notes hold the command of the check.
+  "helm test"*) printf '%s\n' "\${STUB_CHECK:-ok: a daemon pod cannot reach 10.0.0.1:8080}"; cat "$tmp/notes"; exit "\${STUB_CHECK_RC:-0}" ;;
   "helmfile "*tier=app*) [ -z "\${STUB_HELM_FAIL:-}" ] || exit 1 ;;
   "docker inspect -f {{.State.Running}}"*) printf '%s\n' "\${STUB_RUNNING:-true}" ;;
   "docker start "*) [ -z "\${STUB_START_FAIL:-}" ] || exit 1 ;;
@@ -178,7 +186,7 @@ all "the listener's claims go to <data>/instance-pvc through a link in the node,
 all "the operator and the fakes are installed before the release, all by the helmfile (#2913)" \
   'has "$l" "$HELMFILE -l tier!=app --state-values-set secretsDir=$data/secrets"' \
   '[ "$(grep -n "tier!=app" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "tier=app" "$l" | head -1 | cut -d: -f1)" ]' \
-  '! grep -qE "^helm |^kubectl .* apply " "$l"'
+  '! grep -E "^helm |^kubectl .* apply " "$l" | grep -vqE "^helm (get values|test) "'
 # Install, one step on a new cluster with no dump, the values sources of FR-002.
 [ "$(grep -c '^helmfile .*tier=app' "$l")" = 1 ] && pass "a new cluster installs in one step" || fail "installs: $(grep helmfile "$l")"
 all "the release is told where the generated Secrets are and nothing it was not asked for" \
@@ -209,6 +217,14 @@ grep -qF "local-stack: kept cluster micold-local (mise run local-stack-down remo
 # #2838: no fixed daemons, so no per-daemon sign-in line.
 ! grep -q '^local-stack: sign in' "$l.out" && pass "no daemon sign-in line" || fail "a daemon sign-in line: $(cat "$l.out")"
 ca1="$(cat "$data/secrets/ca.crt")"; link1="$(cat "$data/secrets/link.crt")"
+
+# #3015 (FR-015): the start tells whether daemon pods are restricted, once the listener is there and after the addresses.
+RESTRICTED="local-stack: network       daemon pods are restricted (checked)"
+line_of() { grep -nF -- "$2" "$1" | tail -1 | cut -d: -f1; }
+all "the start checks the daemon pods' policy after the listener and says the result after the addresses" 'grep -qxF "$RESTRICTED" "$l.out"' \
+  'grep -qxF "helm test micold -n micold --kube-context kind-micold-local --timeout 1m" "$l"' \
+  '[ "$(line_of "$l" "rollout status deployment/micold-listener")" -lt "$(line_of "$l" "helm test")" ]' \
+  '[ "$(line_of "$l.out" "local-stack: web client")" -lt "$(line_of "$l.out" "$RESTRICTED")" ]'
 
 # A rerun on the same data keeps the CA and the link certificate (FR-004); a kept cluster is reused.
 run_stack "$tmp/reuse" STUB_CLUSTERS=micold-local MICOLD_LOCAL_KEEP=0 STUB_MOUNTS="/var/micold-local=$data"
@@ -422,6 +438,10 @@ sub down-foreign down STUB_CLUSTERS=micold-local MICOLD_LOCAL_DATA_DIR="$tmp/for
 rc=$?
 all "down with a foreign data directory refuses, writes nothing there and deletes nothing" '[ "$rc" = 1 ]' '! has "$tmp/down-foreign" "kind delete"' \
   '[ ! -e "$tmp/foreign-down/dumps" ]' '[ ! -e "$tmp/foreign-down/layout" ]' 'grep -qF "$tmp/foreign-down is not a local-stack data directory" "$tmp/down-foreign.out"'
+mkdir "$tmp/own-down"; echo 'enabled: true' >"$tmp/own-down/network-policy.yaml"
+sub down-own down STUB_CLUSTERS=micold-local MICOLD_LOCAL_DATA_DIR="$tmp/own-down"
+rc=$?
+all "down with a data directory that holds only the owner's network-policy.yaml dumps into it (#3015)" '[ "$rc" = 0 ]' '[ -n "$(ls "$tmp/own-down"/dumps/app-*-host.dump 2>/dev/null)" ]'
 run_stack "$tmp/eph-claims" MICOLD_LOCAL_EPHEMERAL=1 STUB_PVCS="$pvcs" STUB_COPY_FAIL=1
 all "an ephemeral stop that cannot copy a volume keeps the cluster" '! has "$tmp/eph-claims" "kind delete"' 'grep -qF "could not copy the volume of micold-d1-data" "$tmp/eph-claims.out"'
 rm -f "$data"/dumps/app-*.dump "$data/dumps/LAST_DOWN"
@@ -472,6 +492,59 @@ rc=$?
 all "a foreign directory is refused naming what it found, no file changed" '[ "$rc" = 1 ]' \
   'grep -qxF "local-stack: $d is not a local-stack data directory (found: notes.txt); choose another MICOLD_LOCAL_DATA_DIR." "$tmp/foreign.log.out"' \
   '[ "$(snapshot "$d")" = "$before" ]' 'only_probe "$tmp/foreign.log"'
+
+# #3015 (FR-016): the owner's network-policy.yaml may be there before the first start; it is read, never written, and its path passed on.
+own="$tmp/own"; mkdir "$own"; printf 'exceptions:\n  - cidr: 192.168.1.20/32\n    ports: [443]\n' >"$own/network-policy.yaml"
+cp -p "$own/network-policy.yaml" "$tmp/own.before"
+run_stack "$tmp/own.log" MICOLD_LOCAL_DATA_DIR="$own"
+l="$tmp/own.log"
+all "the owner's network-policy.yaml before the first start is accepted, unchanged, and told to every helmfile call" '[ "$stack_rc" = 0 ]' \
+  '[ "$(cat "$own/layout")" = pods-v1 ]' 'cmp "$own/network-policy.yaml" "$tmp/own.before"' '[ "$(stat -c "%a %Y" "$own/network-policy.yaml")" = "$(stat -c "%a %Y" "$tmp/own.before")" ]' \
+  '[ "$(grep -c "^helmfile " "$l")" = 3 ]' '[ "$(grep -c "^helmfile .*networkPolicyFile=$own/network-policy.yaml" "$l")" = 3 ]' '! has "$tmp/fresh" networkPolicyFile'
+all "it is looked at before the cluster is made" '[ "$(line_of "$l" " template ")" -lt "$(line_of "$l" "kind create cluster")" ]'
+for clusters in "" micold-local; do
+  run_fg "$tmp/own-bad" MICOLD_LOCAL_DATA_DIR="$own" STUB_POLICY_BAD=1 STUB_CLUSTERS="$clusters" STUB_MOUNTS="/var/micold-local=$own"
+  rc=$?
+  all "a network-policy.yaml that is not valid stops the start with the chart's message, nothing changed (cluster: ${clusters:-none})" '[ "$rc" = 1 ]' \
+    'has "$tmp/own-bad.out" "networkPolicy.daemons.exceptions[0]: no destination"' 'has "$tmp/own-bad.out" "local-stack: $own/network-policy.yaml is not valid"' \
+    '! grep -qE "^(docker (build|start|exec|run)|kind (create|delete|load)|kubectl|helmfile .* sync )" "$tmp/own-bad"'
+done
+echo hi >"$tmp/foreign/network-policy.yaml"
+run_fg "$tmp/foreign2.log" MICOLD_LOCAL_DATA_DIR="$tmp/foreign"
+rc=$?
+all "a foreign directory with a network-policy.yaml stays refused" '[ "$rc" = 1 ]' 'has "$tmp/foreign2.log.out" "(found: notes.txt)"' 'only_probe "$tmp/foreign2.log"'
+
+# The check's four answers (specs/3015-pod-network-policy/contracts/local-stack.md), from the script and from the start.
+off='networkPolicy:\n  daemons:\n    enabled: false\nprovisioner:\n  enabled: true\n'
+UNCHECKED="WARNING: the network check did not work, so it is not known whether daemon pods are restricted:"
+OPEN="WARNING: daemon pods are not restricted:"
+# policy <env...>: the script alone; its status in $rc, its output in $tmp/policy.out, the calls in $tmp/policy.
+policy() {
+  : >"$tmp/policy"
+  env -i PATH="$tmp/bin:$base" HOME="$tmp" STUB_LOG="$tmp/policy" "$@" "$ROOT/scripts/local-stack/local-stack-policy.sh" >"$tmp/policy.out" 2>&1
+  rc=$?
+}
+last() { tail -n 1 "$tmp/policy.out"; }
+policy
+all "the check: restricted" '[ "$rc" = 0 ]' '[ "$(last)" = "$RESTRICTED" ]'
+policy STUB_CHECK_RC=1 STUB_CHECK="NOT RESTRICTED: a daemon pod reached 10.0.0.1:8080"
+all "the check: not restricted is a warning and exit 1" '[ "$rc" = 1 ]' 'last | grep -qF "local-stack: $OPEN"' '! has "$tmp/policy.out" "$UNCHECKED"'
+for case in "STUB_CHECK_RC=1 STUB_CHECK=no-pod-line" "STUB_CHECK_RC=1 STUB_CHECK=THE_TEST_DID_NOT_WORK" "STUB_NO_RELEASE=1" "STUB_VALUES=networkPolicy:\\n__clusterCIDRs:_[]\\n"; do
+  policy $case
+  all "the check: any other failure says it is not known, although the notes hold the command ($case)" '[ "$rc" = 1 ]' 'last | grep -qF "local-stack: $UNCHECKED"' '! has "$tmp/policy.out" "$OPEN"'
+done
+policy STUB_NO_RELEASE=1
+all "the check that cannot ask the release says why" 'last | grep -qF "release: not found"' '! has "$tmp/policy" "helm test"'
+policy STUB_VALUES="$off" MICOLD_LOCAL_DATA_DIR="$own"
+all "the check: turned off names the file, exits 0 and tries nothing" '[ "$rc" = 0 ]' \
+  '[ "$(last)" = "local-stack: network       daemon pods are not restricted: turned off in $own/network-policy.yaml" ]' '! has "$tmp/policy" "helm test"'
+policy STUB_VALUES="$off"
+all "the check without MICOLD_LOCAL_DATA_DIR names the default directory" 'last | grep -qF "turned off in $data/network-policy.yaml"'
+for case in STUB_CHECK_RC=1 STUB_NO_RELEASE=1 STUB_VALUES="$off"; do
+  run_stack "$tmp/check-start" MICOLD_LOCAL_DATA_DIR="$own" "$case"
+  all "a start does not fail on the check and says its result after the addresses ($case)" '[ "$stack_rc" = 0 ]' '! has "$tmp/check-start.out" "$RESTRICTED"' \
+    '[ "$(line_of "$tmp/check-start.out" "local-stack: web client")" -lt "$(line_of "$tmp/check-start.out" "restricted:")" ]'
+done
 
 # MICOLD_LOCAL_DATA_DIR through a symlink: created and resolved; EPHEMERAL dumps then deletes the cluster.
 ln -s "$tmp/real" "$tmp/link"
