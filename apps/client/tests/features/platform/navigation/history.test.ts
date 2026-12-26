@@ -266,4 +266,14 @@ describe("useSessionHistory", () => {
       expect(routerCalls.push).toHaveBeenLastCalledWith({ pathname: "/", params: { session: "a" } });
     });
   });
+
+  it("the session behind Changes can be switched or end without closing them (#2381 M5.5)", () => {
+    const { result } = renderHook();
+    act(() => result.current.go(a));
+    act(() => result.current.openChanges(loc));
+    act(() => result.current.switchSession(a));
+    expect(result.current).toMatchObject({ open: a, changes: loc });
+    act(() => result.current.leaveSession());
+    expect(result.current).toMatchObject({ open: undefined, changes: loc });
+  });
 });

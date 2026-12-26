@@ -196,3 +196,20 @@ test("a saved address of a session with its changes opens both, and Back closes 
   await expect(page.getByTestId("changes-panel")).toHaveCount(0);
   await expect(page.getByTestId("session-title")).toBeVisible();
 });
+
+test("the session's Back goes to the list past the drawer, and a resize keeps a comment being typed", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  await page.getByTestId("breadcrumb-worktree").click();
+  await rows(page).first().click();
+  await page.getByRole("button", { name: "Comment on new line 1" }).click();
+  await page.getByRole("textbox", { name: "Comment" }).fill("kept");
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(page.getByTestId("changes-panel")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Comment" })).toHaveValue("kept");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByRole("textbox", { name: "Comment" })).toHaveValue("kept");
+  await page.getByTestId("session-back").click();
+  await expect(page).not.toHaveURL(/session=|changes=/);
+});

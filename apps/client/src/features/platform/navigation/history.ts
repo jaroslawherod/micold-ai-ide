@@ -33,6 +33,10 @@ export interface SessionHistory {
   /** Like `go`, but replaces the current entry: for a session that ended, so Back skips it. */
   replace(id: SessionId | undefined): void;
   openChanges(id: LocationId): void;
+  /** Another session in place of the one behind an open Changes view, which stays (the current entry is replaced). */
+  switchSession(id: SessionId): void;
+  /** The session behind the view is gone: its entry is replaced, and an open Changes view stays. */
+  leaveSession(): void;
   openRuns(id: LocationId): void;
   /** A narrow Changes view's file level (pushed), or back to its list (`undefined`). */
   openFile(path: string | undefined): void;
@@ -181,6 +185,13 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
   }, []);
   const openChanges = useCallback((id: LocationId) => open({ ...behind(), changes: id }), [open, behind]);
   const openRuns = useCallback((id: LocationId) => open({ runs: id }), [open]);
+  /** The Changes view shown, with its file. */
+  const over = useCallback((): HomeView => {
+    const { changes, file } = seen.current?.view ?? {};
+    return changes ? { changes, ...(file !== undefined ? { file } : {}) } : {};
+  }, []);
+  const switchSession = useCallback((id: SessionId) => navigate({ ...over(), session: id }, "replace"), [navigate, over]);
+  const leaveSession = useCallback(() => navigate(over(), "replace"), [navigate, over]);
   const up = useCallback(() => {
     const current = seen.current?.view ?? {};
     if (trail.pending) return;
@@ -223,6 +234,8 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
     go,
     replace,
     openChanges,
+    switchSession,
+    leaveSession,
     openRuns,
     openFile,
     up,

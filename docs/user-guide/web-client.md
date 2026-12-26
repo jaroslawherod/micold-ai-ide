@@ -644,8 +644,8 @@ page opened is tagged but not notified.
 The **Changes** icon button on a worktree's row in the sidebar, and on the project's root row
 ("Default"), opens that location's changes. There is no separate "Changes" line under the row.
 Where there is room (the page beside the navigation drawer is 760 px or wider), they open in a panel
-on the right, beside the Overview or the open session, which stays as it was; the **✕** at the start
-of the panel's header closes it. In a narrower window they fill the page, and the back arrow gets you
+on the right, beside the Overview or the open session, which stays in view; the panel's header says
+how many files changed, and the **✕** at its end closes it. In a narrower window they fill the page, and the back arrow gets you
 back to where you were. The view has its own address (`?changes=…`, after `?session=…` when a session
 is beside it), so the browser's Back closes it too.
 

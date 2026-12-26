@@ -150,11 +150,12 @@ const Lines = React.memo(function Lines({ hunk, start, eager, index, tools, edit
 /** `before`: the lines of the hunks above this one. */
 function HunkView({ hunk, before, index, tools, control, latest }: { hunk: Hunk; before: number; index: Comments; tools?: CommentTools; control: EditorControl; latest: React.RefObject<Editing | undefined> }) {
   const t = useT();
+  const theme = useTheme<AppTheme>();
   const header = `@@ -${hunk.oldStart},${hunk.oldLen} +${hunk.newStart},${hunk.newLen} @@${hunk.section ? ` ${hunk.section}` : ""}`;
   const starts = Array.from({ length: Math.ceil(hunk.lines.length / CHUNK_LINES) }, (_, i) => i * CHUNK_LINES);
   return (
     <View testID="diff-hunk" accessibilityLabel={t("changes.diff.hunk", { header })} style={{ gap: 0 }}>
-      <View style={{ paddingVertical: spacing.xs }}>
+      <View style={{ paddingVertical: spacing.xs, backgroundColor: theme.extraColors.surfaceContainer }}>
         <AppText testID="diff-hunk-header" role="code" tone="muted">
           {header}
         </AppText>

@@ -12,7 +12,6 @@ import { useChangingState } from "../../src/platform/api/useMayChange";
 import { WhenMayChange } from "../../src/ui/WhenMayChange";
 import { useSessionHistory } from "../../src/features/platform/navigation/history";
 import { StatusBar } from "../../src/features/platform/navigation/StatusBar";
-import { ChangesView } from "../../src/features/review/ChangesView";
 import { CHANGES_PANEL_WIDTH, ChangesPanel, fitsBeside } from "../../src/features/review/ChangesPanel";
 import { RunsView } from "../../src/features/coordination/runs/RunsView";
 import { AddProjectDialog } from "../../src/features/workspaces/AddProjectDialog";
@@ -103,8 +102,8 @@ function Home() {
   useEffect(() => {
     if (!gone) return;
     setEndedNotice(true);
-    history.replace(undefined);
-  }, [gone, history.replace]);
+    history.leaveSession();
+  }, [gone, history.leaveSession]);
   // The session pane's height as laid out, for its least height below.
   const [paneHeight, setPaneHeight] = useState(0);
   // Add project from the Overview's empty state (2174 T007).
@@ -148,16 +147,20 @@ function Home() {
       const y = e.nativeEvent.contentOffset.y;
       setScrolled(y > 0);
       if (!onList) return;
-      if (restore.current === undefined) listMemory.offset = y;
+      if (restore.current === undefined) {
+        listMemory.offset = y;
+        // The list is beside the Changes panel: closing that mounts the screen afresh, at this offset.
+        if (beside) listMemory.saved = y;
+      }
       else if (Math.abs(y - restore.current) < 1) {
         // Restored once: a later return to the list by another path starts at its top. Cleared only
         // when the list is there, not when the effect starts: a level shown and dropped before it is
         // (a transient render or a remount) would otherwise take the offset with it.
         restore.current = undefined;
-        listMemory.saved = 0;
+        if (!beside) listMemory.saved = 0;
       }
     },
-    [onList],
+    [onList, beside],
   );
   // A new level starts at its top; the list at the offset it was left at.
   useEffect(() => {
@@ -205,20 +208,9 @@ function Home() {
   const estimatedWidth = width - (beside ? CHANGES_PANEL_WIDTH : 0) - 2 * pad;
   // A file's level closes to what is behind the view, as the view itself does.
   const closeChanges = () => (history.file === undefined ? history.up() : history.replace(open));
-  const content = runsOf ? (
+  const content = runsOf && !full ? (
     <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
       <RunsView project={runsOf.project} location={runsOf.location} onBack={history.up} onOpenSession={openSession} />
-    </View>
-  ) : full ? (
-    <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
-      <ChangesView
-        project={full.project}
-        location={full.location}
-        width={estimatedWidth}
-        onClose={closeChanges}
-        {...(history.file !== undefined ? { file: history.file } : {})}
-        onFile={history.openFile}
-      />
     </View>
   ) : open ? (
     // An open session fills the pane and scrolls inside it, its composer pinned below (2174 FR-027);
@@ -226,12 +218,14 @@ function Home() {
     <View testID="overview-pane" style={{ flex: 1, minWidth: 0, minHeight: 0, paddingHorizontal: pad, paddingVertical: spacing.sm }}>
       <SessionContent
         sessionId={open}
-        wide={wide}
+        // Two sessions side by side need the room the panel takes.
+        wide={wide && (!beside || fitsBeside(width - CHANGES_PANEL_WIDTH))}
         focus={!history.fromHistory && !changesOf}
-        onBack={history.up}
+        // Back is up to the list, also past a Changes panel.
+        onBack={history.changes ? () => history.go(undefined) : history.up}
         onOpenChanges={(location) => history.openChanges(location)}
-        onEnded={() => history.replace(undefined)}
-        onOpenSession={openSession}
+        onEnded={history.leaveSession}
+        onOpenSession={history.changes ? history.switchSession : openSession}
       />
     </View>
   ) : (
@@ -253,8 +247,9 @@ function Home() {
       <QuestionNotifier />
       <AppShell {...shell} scrolled={scrolled} drawer={drawer}>
         <View testID="home-body" style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+          {full ? null : (
           <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          {open && !full ? (
+          {open ? (
             // Below MIN_SESSION_HEIGHT (a short window) the session pane scrolls as a whole, so a
             // terminal's minimum height or the composer is never cut off (Review A M1b F3).
             <ScrollView
@@ -273,7 +268,7 @@ function Home() {
             <ScrollView
               key={level}
               ref={onList ? listScroll : undefined}
-              testID={onList ? "home-scroll" : runsOf && !full ? "runs-scroll" : "changes-scroll"}
+              testID={onList ? "home-scroll" : "runs-scroll"}
               focusable
               accessibilityLabel={onList ? t("overview.title") : undefined}
               style={{ flex: 1 }}
@@ -287,7 +282,17 @@ function Home() {
           {/* The phone's list level has the floating FAB (FR-038); a detail level has none. */}
           {!wide && onList ? <WhenMayChange>{fab("floating")}</WhenMayChange> : null}
           </View>
-          {beside && changesOf ? <ChangesPanel key={changesOf.location.id} project={changesOf.project} location={changesOf.location} onClose={closeChanges} /> : null}
+          )}
+          {/* One place in the tree whether it fills the pane or sits beside, so a resize keeps what is typed. */}
+          {changesOf ? (
+            <ChangesPanel
+              key={changesOf.location.id}
+              project={changesOf.project}
+              location={changesOf.location}
+              onClose={closeChanges}
+              {...(full ? { full: { width: estimatedWidth, padding: pad, file: history.file, onFile: history.openFile, onScroll } } : {})}
+            />
+          ) : null}
         </View>
         <StatusBar open={open} onOpenSession={openSession} />
       </AppShell>
