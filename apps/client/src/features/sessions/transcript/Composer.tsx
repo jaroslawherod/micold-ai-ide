@@ -378,8 +378,9 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
           ) : null}
         </ScrollView>
       ) : null}
-      {/* Only a window too low for the box itself, or for it and one notice, scrolls it: to its row of controls. */}
-      <ScrollView ref={scroll} testID="composer-scroll" onLayout={() => scroll.current?.scrollToEnd({ animated: false })} style={{ flexGrow: 0, flexShrink: 1 }}>
+      {/* Only a window too low for the box itself, or for it and one notice, scrolls it: to its row of controls, but not away from the field
+          while one types there. */}
+      <ScrollView ref={scroll} testID="composer-scroll" onLayout={() => (focused ? undefined : scroll.current?.scrollToEnd({ animated: false }))} style={{ flexGrow: 0, flexShrink: 1 }}>
         <View
           testID="composer-box"
           onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}

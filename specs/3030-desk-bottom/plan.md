@@ -119,7 +119,8 @@ All in `features/sessions/transcript/` unless named.
     height is 0 too.
   - *Very low view* (added in M1's review round 1; numbers in R3): below `SESSION_LOW_HEIGHT` (244) an agent session on the desk has no
     `session-header`, and one whole notice (`COMPOSER_NOTICE_MIN`, 64) or command (`COMPOSER_COMMAND_MIN`, 48) stays in view even where
-    the box leaves less: the box then scrolls behind its row of controls.
+    the box leaves less: the box then scrolls behind its row of controls, or stays at the field while it has the
+    focus. Below `DESK_WORKERS_MIN_HEIGHT` (272) of the desk's centre its row of workers is not drawn (review round 2).
   The jump button is not drawn while the
   transcript is lower than it, so that it covers neither banner nor header. `Composer` tells `TranscriptView` through `onNotes(shown)`.
 - **What is in view in the notes**: a notice, picture or refusal that appears is scrolled into view, and `CommandPalette` keeps its
@@ -231,8 +232,9 @@ E1 to E3 run at 1440x900 and 390x844.
   (`refuseNextPrompt`), then the connection dropped, which adds the app-wide `connection-banner` above the desk; `composer-box` is
   wholly in view (`toBeInViewport({ ratio: 1 })`) at each step; also with the connection only dropped, no send refused. Lower
   than what these parts need (R3) the box scrolls in its own area: that is the stated limit
-  "In a window as low as a phone on its side" at 844x390, 667x375 and 1024x420, nothing waiting: the box whole at rest, then a refused
-  send, a refused file and the first and last command each whole in view, with Send whole too.
+  "In a window as low as a phone on its side" at 844x390, 667x375 and 1024x420, one worker running and nothing waiting:
+  no row of workers, the box whole at rest, then a refused send and a refused file each whole in view with Send, and the first and last
+  command each whole in view with the field.
 - **E15** "Commands opened from its chip leaves neither its tip nor its focus ring": by keyboard at 1440x900, the chip is off then.
 
 Extended: `rtl.spec.ts` "the coordinator desk mirrors and passes axe" (box, status, rail mark), `pseudo.spec.ts` "…the coordinator

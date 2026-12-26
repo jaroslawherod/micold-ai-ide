@@ -5,6 +5,7 @@ import { StyleSheet } from "react-native";
 import en from "../../../../src/i18n/en.json";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { preferences } from "../../../../src/platform/preferences";
+import { DESK_WORKERS_MIN_HEIGHT } from "../../../../src/theme/layout";
 import { back, routerCalls } from "../../../support/mockRouter";
 import { childRow, openDesk, press, push, questionRow, run, taskRow, withCoordinators, type Mock } from "./support";
 
@@ -117,6 +118,23 @@ it("sums the workers up in one row, and shows none without a worker", async () =
     { type: "child", value: childRow(id, "u4", { state: "done" }) },
   );
   expect(screen.getByTestId("desk-workers-summary").props.accessibilityLabel).toBe("3 workers, 1 waiting for you, 1 ready for review, 1 working");
+});
+
+it.each([
+  [390, "menu:desk-open-workers"],
+  [800, "coordinator-tab-children"],
+])("at %i in very little height the workers' row gives its room to the chat, and %s still opens them", async (width, way) => {
+  const { mock, id } = await desk(width);
+  await push(mock, { type: "child", value: childRow(id, "u1") });
+  const height = (h: number) => act(async () => void fireEvent(screen.getByTestId("desk-centre"), "layout", { nativeEvent: { layout: { height: h } } }));
+  await height(DESK_WORKERS_MIN_HEIGHT);
+  expect(has("desk-workers-summary")).toBe(true);
+  await height(DESK_WORKERS_MIN_HEIGHT - 1);
+  expect(has("desk-workers-summary")).toBe(false);
+  const menu = way.startsWith("menu:");
+  if (menu) await press("desk-menu");
+  await press(menu ? way.slice(5) : way);
+  expect(has("coordinator-children")).toBe(true);
 });
 
 it.each([

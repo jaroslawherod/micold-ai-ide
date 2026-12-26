@@ -23,3 +23,12 @@ Browser red: the reviewed build (`0d8232d0f`), Chromium. Jest red: the new tests
 | A-F3: a tip too high for the window | `IconAction` (`tipPlace`): failed | passed |
 | B-F2: pickers off while saving | none: it held before; the assertion was missing | `coordinatorChoices` |
 | B-F1: E10 measured a moving drawer | 4 of 16 failed with `--repeat-each 8` (reviewer's run) | `--repeat-each 8`: all passed |
+
+## Review round 2 fixes
+
+Browser red: the reviewed build (`5c4720987`), for A-F1 the same with UI-F1's fix. Chromium.
+
+| Finding | Red | Green |
+|---|---|---|
+| UI-F1: a worker's row in a very low window | E14 at the three sizes: `desk-workers-summary` count 1 | E14; `deskNarrow` "in very little height…", written with the fix |
+| A-F1: the box scrolled away from the field while typing | E14: the field 0.68 and 0.10 in view with the command list open | E14 |

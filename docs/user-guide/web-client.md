@@ -528,7 +528,9 @@ report their own session.
   back to reopen it.
 - **End**: choose **End session** in the session header's ⋮ menu (**More session actions**) and confirm. The process stops on the
   daemon and the session leaves the list; **Cancel** keeps it running. An ended session takes no more
-  input and shows its exit status.
+  input and shows its exit status. In a very low window the chat of the
+  [coordinator desk](coordinators.md#in-the-web-client) has no session header: open the session from **All sessions** for
+  **Rename worktree**, **Restart and refresh configuration** and **End session**.
 - **Refusals**: when the daemon refuses a request (for example you may not use that daemon, or the
   session has already ended), the client shows why, in your language.
 - **Daemons that need an update**: a daemon older than the orchestrator is listed as **Needs update**.

@@ -185,7 +185,9 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   **Workers**; each coordinator keeps the tab you chose. The **⋮** menu holds **Start** (never started) or **Start
   again** (after a failure), **Edit projects and models** and **Remove**.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
-  conversation is not restored.
+  conversation is not restored. In a very low window, such as a phone on its side, the chat has no session header and no row of
+  workers, so that the message box fits: open the session from **All sessions** to rename, restart or end it, and the workers
+  from the **Workers** tab or the **⋮** menu.
 - **The right column** shows [**Needs you**](#needs-you), the workers in short and the queue: the tasks still in **To do**, in the
   order they are to be taken, marked when they are first, on hold or blocked.
 - **All sessions**, at the foot of the list, says how many sessions there are and how many wait for you, and opens

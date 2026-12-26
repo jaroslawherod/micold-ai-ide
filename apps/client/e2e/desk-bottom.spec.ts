@@ -535,6 +535,10 @@ for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { 
     await page.setViewportSize(size);
     await desk(page);
     const send = page.getByTestId("composer-send");
+    // A running worker: its row above the chat gives its room up, and the tab still opens the list.
+    await worker(page, "u1");
+    await expect(page.getByTestId("coordinator-tab-children")).toBeVisible();
+    await expect(page.getByTestId("desk-workers-summary")).toHaveCount(0);
     // At rest.
     await whole(page.getByTestId("composer-box"));
     await mock(page, "refuseNextPrompt");
@@ -555,9 +559,13 @@ for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { 
     const rows = page.getByTestId("command-palette").getByRole("menuitem");
     await expect(rows.first()).toBeVisible();
     await field(page).press("ArrowUp");
-    await shows(rows.last());
+    // While one types, the box shows the field (but for a part of its padding below the line): Send is one scroll away.
+    const line = () => expect(field(page)).toBeInViewport({ ratio: 0.8 });
+    await whole(rows.last());
+    await line();
     await field(page).press("ArrowDown");
-    await shows(rows.first());
+    await whole(rows.first());
+    await line();
   });
 
 test("E15 Commands opened from its chip leaves neither its tip nor its focus ring, as the chip is off then", async ({ page }) => {

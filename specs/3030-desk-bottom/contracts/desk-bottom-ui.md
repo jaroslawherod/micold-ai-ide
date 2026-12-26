@@ -36,8 +36,9 @@ The area scrolls. It is never lower than its content, 96 px or what the box leav
 appears, and the highlighted command, is scrolled into view. While it holds more than the status line, or `transcript-banner` shows, the
 transcript has no least height. In a low view (`TRANSCRIPT_LOW_HEIGHT`), also at rest, the transcript has none, `transcript-header` is not
 drawn, and `transcript-banner` is not drawn while `connection-banner` says that the connection is lost. `composer-box` stays wholly in
-view down to the height of research.md R3; in a lower view it scrolls in its own area, to its row of controls, and one whole notice or
-command stays in view above it. On the desk `session-header` is not drawn while `session-content` is lower than `SESSION_LOW_HEIGHT`.
+view down to the height of research.md R3; in a lower view it scrolls in its own area, to its row of controls (not while the field has the focus), and one whole notice or
+command stays in view above it. On the desk `session-header` is not drawn while `session-content` is lower than `SESSION_LOW_HEIGHT`, nor
+`desk-workers-summary` while `desk-centre` is lower than `DESK_WORKERS_MIN_HEIGHT`.
 
 ## Status in the list (`desk-status`, `role="group"`, named `status.label`)
 

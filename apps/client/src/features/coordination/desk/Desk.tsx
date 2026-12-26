@@ -10,7 +10,7 @@ import type { MessageId } from "../../../i18n/catalog";
 import { useT } from "../../../i18n/IntlProvider";
 import { useChangingState, useMayChange } from "../../../platform/api/useMayChange";
 import { usePreferences } from "../../../platform/preferences";
-import { DESK_MIN_PANE, DESK_SIDE_MIN_PANE, DESK_SIDE_WIDTH, useLayout } from "../../../theme/layout";
+import { DESK_MIN_PANE, DESK_SIDE_MIN_PANE, DESK_SIDE_WIDTH, DESK_WORKERS_MIN_HEIGHT, useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { EmptyState } from "../../../ui";
 import { AppShell } from "../../platform/shell/AppShell";
@@ -151,6 +151,9 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const [tab, setTab] = useCoordinatorTab(c.id);
   // The question to bring into view: beside the chat by a press here, in the view "needs" by the address.
   const [pressed, setPressed] = useState<QuestionFocus>();
+  // By the height the centre gets from its parent, so that the row's own height cannot flip it.
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  const low = height !== undefined && height < DESK_WORKERS_MIN_HEIGHT;
   const { question } = address;
   const addressed = useMemo(() => (question ? { question } : undefined), [question]);
   const actions = useCoordinatorActions(c);
@@ -186,7 +189,8 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
       {full ? null : (
         <>
           <ItemArea coordinator={c.id} onOpenAll={() => openView("needs")} onOpenBoard={openBoard} />
-          <WorkersSummary coordinator={c.id} onOpen={() => (phone ? openView("workers") : openTab("children"))} />
+          {/* In very little height its room goes to the message box; the tab, or the phone's menu, opens the same list. */}
+          {low ? null : <WorkersSummary coordinator={c.id} onOpen={() => (phone ? openView("workers") : openTab("children"))} />}
         </>
       )}
       <DeskChat coordinator={c} tight={!full} actions={actions} />
@@ -209,7 +213,9 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
         failure={chat && !composerState(c.runtime).enabled ? null : actions.failure}
       />
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
-        <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>{centre}</View>
+        <View testID="desk-centre" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          {centre}
+        </View>
         {full ? (
           <ScrollView
             testID="desk-side"

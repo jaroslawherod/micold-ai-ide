@@ -14,7 +14,7 @@
 
 ## Phase 2: End to end, first
 
-- [x] T011 [US1] [US2] [US3] New `e2e/desk-bottom.spec.ts` with E1 to E15 of plan.md (three engines), committed and seen failing before T005 to T010; T012's row L26 assertions too. **Not met for row L26**: its new assertions were written after the code and have never run (no Docker or kind here); CI runs them first
+- [x] T011 [US1] [US2] [US3] New `e2e/desk-bottom.spec.ts` with E1 to E15 of plan.md (three engines), committed and seen failing before T005 to T010 (E15 and E14's low windows came with review round 1, the worker in them with round 2; their red runs are in the cycle log); T012's row L26 assertions too. **Not met for row L26**: its new assertions were written after the code and have never run (no Docker or kind here); CI runs them first
 
 ## Phase 3: US1 - one message box (P1)
 

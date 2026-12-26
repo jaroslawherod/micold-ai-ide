@@ -51,6 +51,9 @@ export const TRANSCRIPT_LOW_HEIGHT = 380;
 /** Below this height an agent session on the desk has no header of its own, so that the message box and a notice fit
  * under the desk's: that header and its gap (53), the box (117), the gaps (10) and COMPOSER_NOTICE_MIN. */
 export const SESSION_LOW_HEIGHT = 244;
+/** Below this height the desk's centre has no row of workers above the chat, so that the message box and a notice fit:
+ * that row (64), the chat's padding (16), the box (117), the gaps (10) and COMPOSER_NOTICE_MIN. */
+export const DESK_WORKERS_MIN_HEIGHT = 272;
 
 /** The plan usage under the coordinator list (#3030): its most height, and its most share of the window's, before
  * it scrolls. */
