@@ -73,3 +73,45 @@ Append-only, written at each phase end and at the handoff by `scripts/autopilot-
 | spec | total | run | - | - | - | 456 | 13857924 | 922789 | 150372 | 3404808 | 690651 | 217 | 5 | 2 |
 | spec | model | model:opus-5-5 | opus-5-5 | - | - | 14 | 213371 | 46737 | 5396 | 106752 | 56 | 10 | 0 | - |
 | spec | model | model:sonnet-5-5 | sonnet-5-5 | - | - | 442 | 13644553 | 876052 | 144976 | 3298056 | 690595 | 207 | 5 | - |
+
+## M5.9 dialogs and menus
+
+- Unit of T067-T070, tier full, branch task-0722b2b5, no PR yet. State: `running`. Gates: client lint, typecheck, Jest, Chromium e2e,
+  `ui-review`, doc-set check. Excluded: the Rust gate (no Rust in the diff), Firefox and WebKit (left to CI).
+
+### M5.9 handover
+
+Done: survey, "before" screenshots (60), a working local Chromium, new entries in `e2e/visual/screens.ts` (and its quick-switcher
+entry repaired: it waited for a `dialog` role that does not exist). No product code is changed yet. Next: T067 (failing tests), then T068.
+
+**Tools.** `. /tmp/claude-65532/m59/env.sh` in every Bash call: it sets PATH, the browser libraries, `$S` and enters `apps/client`. `pnpm` is
+`corepack pnpm`. Build the mock with `env -u LD_LIBRARY_PATH corepack pnpm web:export:mock` (about 95 s). Capture: copy
+`$S/m59-capture.spec.ts` to `e2e/` (never commit it), then `OUT_DIR=$S/after npx playwright test --project=chromium m59-capture` (3 min).
+Contact sheet: `cd $S; node sheet.mjs before out.png <name>-<wide|narrow>-<light|dark> ...`. "Before" is in `$S/before`.
+Never write `../..` paths in Bash: a hook refuses them.
+
+**Kit design.**
+- `AppDialog`: drop `style`; add `size` `default` 400, `large` 560, `wide` 640 (quick switcher), `editor` 900 (large editor), so that the two
+  screens of other workers keep their widths with a one-line edit; `ShortcutSheet` gets `size="large"`. Keep Paper's `Dialog` as the shell, with all
+  children in one padded `View`: padding `lg`, gap `md`, `flexShrink: 1`, title as `AppText role="title"`, actions as a plain right-aligned
+  row with gap `sm` (Paper's `Dialog.Title` and `Dialog.Actions` go). `surfaceContainerLow` fill (the mockup's surface), 1 px `outlineVariant`,
+  the level 3 token shadow. Height is at most the window less 2 x `lg`, and on a phone a gutter at each side (today a dialog runs edge
+  to edge, and Add daemon runs off the screen with its buttons out of reach). Drop the then doubled `paddingBottom` in the switcher and the sheet.
+- A dialog scroll area in the kit: `flexGrow: 0`, `flexShrink: 1`, optional `maxHeight`, `testID`, and an opt-in tab stop
+  (`tabIndex={0}` only where it is today: ConfirmDialog, RunFirst, ConfirmationHost, the plan dialog).
+- `AppTextField`: add `autoCapitalize`, `autoCorrect`, `keyboardType`, `numberOfLines`, `noteTestID` (to keep `decision-note-hint`, `<id>-problem`,
+  `add-daemon-error-*`), and role `alert` on an error note. `autoFocus`, `onKeyPress` and `onSubmitEditing` are on main already.
+- `ConfirmDialog`: primary confirm; optional `destructive`. Callers: Users, WorkerPod, ProvisionedDaemons, ProjectKanbanGroup, ProjectRepositories,
+  useCoordinatorActions.
+- A shared menu look for `OverflowMenu` and `SelectField` (Paper `Menu` `contentStyle` and `Menu.Item`): `shape.medium`, 1 px `outlineVariant`,
+  `surfaceContainerLow`, level 2 token shadow, `bodyMedium`, 40 px items, 20 px icons (`leadingIcon` as a function with `AppIcon`). `SelectField` field:
+  `shape.small`, `AppText`, a chevron `AppIcon`. `useMenuOverlay` needs no change.
+
+**Dialogs.** Failures: `AppText role="caption" tone="danger" accessibilityRole="alert"`, same testIDs. Cancel is `text`, confirm is `primary`;
+`destructive` for End session, Forget, Reject and the delete and stop confirmations of ConfirmationHost. Keep the button order. `size="large"`: New worktree,
+Project setup, Add daemon. The picker's `Searchbar` becomes `AppTextField` with placeholder and a clear button (`sidebar.filterClear`). `PickerRow`:
+selected fill `primaryContainer`. Decision's PR lines: `AppSpan link`. A dialog renders in a portal outside the providers: pass `t` down.
+The composer's `LargeEditor` keeps `Dialog.Title`, `Dialog.Content` and `Dialog.Actions` as children: check that it still looks right.
+
+**Before the PR.** Merge `origin/main` (#3036 touches `AppButton`, `AppText`, `kit.test.tsx`), prune suppressions, docs, `ui-review`, reviews A and B.
+Follow-ups seen, not filed: `SegmentedChoice`, `ListingPicker`, `Choice` and `ModelNameDialog`'s siblings are not on the kit's roles.
