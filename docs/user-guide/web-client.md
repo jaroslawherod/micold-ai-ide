@@ -422,6 +422,12 @@ the card's count, right after the card itself.
 
 Rows move between the groups as soon as a session changes state, without a reload.
 
+## The sidebar tree
+
+The sidebar lists each daemon, its projects, their worktrees and the sessions in each. A **D**, **P** or
+**W** badge marks a daemon, a project or a worktree, and the line under the tree says so; the rows
+under a worktree are its sessions.
+
 ## Sessions that need you
 
 A session needs you when it is waiting for you (a permission prompt, a question, a finished turn) or
@@ -935,7 +941,7 @@ for example `/settings?section=tokens`), so you can bookmark a section; opening 
 section.
 
 The page is one scrolling column of cards. Each of its sections (Account, Appearance, Projects,
-Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
+Coordinators, Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
 of its own with a title and an outline, so you see where one ends and the next starts. A screen
 reader lists every card as a named region, and Tab moves through them in the order you see them.
 The section index stays in place while the cards scroll: on a wide window it is a column beside

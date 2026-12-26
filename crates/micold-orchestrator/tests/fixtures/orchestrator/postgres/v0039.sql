@@ -1,4 +1,4 @@
--- Schema version 39 seed (#2996): version 38's rows, and one row in each table of the workers' values.
+-- Schema version 39 seed (#2992): version 38's rows, both default models.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -62,9 +62,4 @@ INSERT INTO worker_pods (tenant_id, unit_id, coordinator, project, branch, workt
 INSERT INTO room_backoff (tenant_id, step, quiet_until) VALUES ('default', 1, 400);
 UPDATE queue_tasks SET holds_slot = 0, on_hold_at = 134, on_hold_by = '{"user":"u1","name":"ann"}', orders = 1;
 UPDATE coordinators SET model = 'opus', effort = 'high', worker_model = 'sonnet' WHERE id = 'c1';
-UPDATE worker_pods SET resize = 'holding', resize_memory = '8Gi', failure = '{"kind":"out_of_memory"}', memory_peak = 4000, memory_peak_at = 136;
-UPDATE coordinators SET last_user_prompt_at = 137;
-INSERT INTO worker_evidence VALUES ('default','e1','remote:github.com/acme-org/tool','c1','unit-pod','task-pod','out_of_memory','killed at 4Gi','4Gi',137,2,136,138,'end:2026-12-25T10:00:00Z');
-INSERT INTO worker_proposals VALUES ('default','q1','remote:github.com/acme-org/tool','memory',NULL,'8Gi','its build was killed','[]',0,NULL,NULL,'c1',NULL,'applying',NULL,NULL,NULL,139);
-INSERT INTO worker_changes VALUES ('default','h1','remote:github.com/acme-org/tool','cpu',NULL,NULL,'2',NULL,NULL,NULL,'c1','u1','slow builds',140);
-INSERT INTO worker_settings_writes VALUES ('default','remote:github.com/acme-org/tool','memory','h2','q1',NULL,'u1',141);
+INSERT INTO default_models VALUES ('default', 'coordinator', 'opus'), ('default', 'worker', NULL);

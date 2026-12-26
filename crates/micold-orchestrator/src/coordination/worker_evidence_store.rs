@@ -1,5 +1,5 @@
 //! The evidence of the workers and what a worker's row keeps of its size and failures (#2996,
-//! migration 0039), over the SQL store. One transaction stores what one look at a worker found:
+//! migration 0040), over the SQL store. One transaction stores what one look at a worker found:
 //! the records, the row's columns and the message to its coordinator.
 
 use std::collections::BTreeMap;

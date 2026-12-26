@@ -15,6 +15,7 @@ use micold_core::coordination::unit::{
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::mcp::peer::split_project_ref;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::sessions::structured::model::ModelChoice;
 
 use super::start_flow::{start_unit, StartOps, StartRefusal, INTERNAL_CAUSE};
 use crate::access::project_access;
@@ -183,6 +184,8 @@ pub struct CallEnv<'a> {
     pub access: &'a dyn Fn(&str) -> Result<ProjectAccess, CoordinatorCallError>,
     /// Where a workspace's warnings are recorded (FR-095); none records nothing.
     pub warnings: Option<&'a crate::workspaces::workspace_warnings::WorkspaceWarnings>,
+    /// The workers' default model of Settings (#2992).
+    pub worker_model: ModelChoice,
     pub now: i64,
 }
 
@@ -219,16 +222,17 @@ pub fn create_worktree(
 }
 
 /// How the worker of a call with `args` starts (#2811 FR-004): what it names, else the workers'
-/// default of `record`. A value outside the tool's schema is `invalid_argument`.
+/// default of `record`, else the model `default` of Settings (#2992 FR-005). A value outside the tool's schema is `invalid_argument`.
 fn worker_session(
     args: &serde_json::Value,
     record: &CoordinatorRecord,
+    default: &ModelChoice,
 ) -> Result<WorkerSession, CoordinatorCallError> {
     let (named, structured) = named_picks(args)?;
     Ok(WorkerSession::resolve(
         named,
         structured,
-        &record.choices.workers,
+        &record.choices.workers.clone().or_model(default),
     ))
 }
 
@@ -275,7 +279,8 @@ fn create_worktree_unit(
         name: called.to_owned(),
     });
     let record = authorize_create(env.coordinators, caller, &key)?;
-    env.ops.prepare_session(&worker_session(&args, &record)?);
+    env.ops
+        .prepare_session(&worker_session(&args, &record, &env.worker_model)?);
     let repositories = (env.repositories)(called);
     if repositories.is_empty() {
         return Err(CallRefusal::NotFound.into());
@@ -747,7 +752,8 @@ async fn start_own_worktree(
         );
         let record = authorize_create(&*store.coordinators, &caller, &key)?;
         let row = row.ok_or(CallRefusal::NotFound)?;
-        let session = worker_session(&args, &record)?;
+        let default = store.default_models_for_start().worker;
+        let session = worker_session(&args, &record, &default)?;
         let coordinator = record.id.as_str().to_owned();
         judge(&shared, &store, &rows, row, &coordinator, template, until)?;
         let start = Start {
@@ -1073,6 +1079,7 @@ async fn start_worktree(
             harness: &harness,
             access: &access,
             warnings: Some(&warnings),
+            worker_model: tokens.default_models_for_start().worker,
             now,
         };
         create_worktree_unit(&env, &caller, &args)
@@ -1183,7 +1190,10 @@ async fn serve_queue(
                 super::worker_calls::untold(&tokens, &task)?;
             }
             tokens.messages_changed();
-            return claimed.map(|t| (None, Some((t, checked, record.choices.workers))));
+            // The default as it is now, not as it was when the task was queued (US3.3).
+            let default = tokens.default_models_for_start().worker;
+            let workers = record.choices.workers.or_model(&default);
+            return claimed.map(|t| (None, Some((t, checked, workers))));
         }
         let served = serve(
             &env,
@@ -1229,7 +1239,6 @@ async fn serve_queue(
             project,
             branch,
             task: Some(id.clone()),
-            // The default as it is now, not as it was when the task was queued (US3.3).
             session: WorkerSession::resolve(NamedPicks::default(), None, &workers),
             until,
         };

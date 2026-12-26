@@ -468,9 +468,9 @@ decisions:
   - id: D39
     phase: milestones
     question: "Which names of the data model changed?"
-    answer: "The column user is by_user, since user is a reserved word of PostgreSQL. The migration is 0039, since main took 0037 and 0038; delivery 2 has 0040."
+    answer: "The column user is by_user, since user is a reserved word of PostgreSQL. The migration is 0040, since main took 0037 to 0039; delivery 2 has 0041."
     by: agent-resolved
-    evidence: "migrations/postgres/0039_worker_tuning.sql"
+    evidence: "migrations/postgres/0040_worker_tuning.sql"
   - id: D40
     phase: milestones
     question: "Which kinds of evidence does nothing produce yet?"

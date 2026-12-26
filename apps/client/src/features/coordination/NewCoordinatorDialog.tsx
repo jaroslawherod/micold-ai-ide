@@ -19,6 +19,7 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
+import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 
 const CHOICES = ["model", "effort", "worker_model", "worker_effort"] as const;
 
@@ -36,6 +37,7 @@ export function NewCoordinatorDialog({
 }: NewCoordinatorDialogProps) {
   const t = useT();
   const { orchestrator } = useApi();
+  const defaults = useSnapshot((s) => s.snapshot?.defaultModels);
   const [projects, setProjects] = useState<
     RegistryProjectEntry[] | undefined
   >();
@@ -105,6 +107,7 @@ export function NewCoordinatorDialog({
       testID={testID}
       model={choices[model]}
       effort={choices[effort]}
+      named={model === "model" ? defaults?.coordinator : defaults?.worker}
       onModel={(v) => setChoices((old) => ({ ...old, [model]: v }))}
       onEffort={(v) => setChoices((old) => ({ ...old, [effort]: v }))}
       disabled={busy}
