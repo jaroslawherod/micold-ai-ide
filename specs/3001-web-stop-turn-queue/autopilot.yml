@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
 phase: milestones
-next_step: "M1: dispatch reviews A and B (prompts in /tmp/scratch-3001), fix, set PR 3028 title and body, mark ready"
+next_step: "M1: re-review round 2 (one reviewer for the fixes of A and B, /tmp/scratch-3001/review2-prompt.txt), then PR 3028 title and body, mark ready; tick T046 when Firefox and WebKit are green"
 prs: []
 milestones:
   - id: M1
@@ -70,7 +70,16 @@ tasks:
         result: "fmt, workspace clippy, structured_input, ws_turn_queue, api-types green; core tests green but 2 settings tests that fail only as root; workspace tests left to CI"
       - gate: jest-and-playwright-mock
         status: run
-        result: "Jest client and protocol green; Chromium turn-queue, desk, geometry, composer, transcript-state, coordinator-approval green"
+        result: "after the round 1 fixes and the merge of main: Jest 2998 passed; Chromium turn-queue, desk, geometry, composer, transcript-state, coordinator-approval 143 passed; red runs in tdd/cycle-log.md"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: the cloud container has only Chromium; CI runs the changed specs in all three engines once the PR is ready (or with run-e2e), T046 stays open until then
+      - gate: visual-pass
+        status: run
+        result: "quickstart B on the mock in Chromium at 1280 and 390 px, light and dark; the folded card's reason of round 1 looked at on the desk at 390x844, light"
+      - gate: ui-review
+        status: run
+        result: "inline, the unit has no Agent tool: 2 found, 2 fixed (Save and Cancel out of view, full input two lines high)"
       - gate: macos-cross-check
         status: excluded
         reason: no target_os arm changes
@@ -120,6 +129,12 @@ decisions:
     answer: "One PR: #3028 carries both; it went green on the design alone and is back in draft while M1 is built"
     by: agent-resolved
     evidence: "owner 2026-12-20: fewer, larger PRs to cut CI round trips"
+  - id: D8
+    phase: M1
+    question: "Offer Stop the session in a coordinator's own session (FR-005)?"
+    answer: "No, only Stop again, and the orchestrator refuses it (coordinator_session): the supervisor would start a new session, and the conversation and the queue would be lost"
+    by: agent-resolved
+    evidence: "review A4 round 1; crates/micold-core/src/coordination/coordinator_pod.rs running"
 reviews:
   - review: Review spec
     round: 1
@@ -163,6 +178,18 @@ reviews:
     snapshot: "668a81a97a37d044af9a48e50b7fb3e1b09adf8d:9b08ff6ea8f562d68fcf71b2884d03685a14d4b0"
     head: 9b08ff6ea8f562d68fcf71b2884d03685a14d4b0
     verdict: "CHANGES, all fixed, not re-reviewed"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "29e68e62e85ecf29e9f1e5343b04b442e4c6df99:b926578e75e2a4997e2e3296ee8bef6609e0ea61"
+    head: dbfefc53ead3a2f8654f8015e625cb87f15435b3
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR, all seven fixed"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "29e68e62e85ecf29e9f1e5343b04b442e4c6df99:b926578e75e2a4997e2e3296ee8bef6609e0ea61"
+    head: dbfefc53ead3a2f8654f8015e625cb87f15435b3
+    verdict: "CHANGES: 4 MAJOR, 2 MINOR, all six fixed"
 declined: []
 handover: None.
 escalation: None.
