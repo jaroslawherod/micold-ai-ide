@@ -267,6 +267,24 @@ reviews:
     snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
     head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
     verdict: CLEAN
+  - review: Review A
+    round: 4
+    scope: M1
+    snapshot: "b2e54a433305e3417d4930f7f746e23dbbb55b92:ec02bcccf8052b5f42b33b2bfe046daa1e3744f0"
+    head: ec02bcccf8052b5f42b33b2bfe046daa1e3744f0
+    verdict: "CLEAN (close review: 2 MINOR in docs; since 0e7d7d406 only a merge of main and close docs and one unit test, no client source change)"
+  - review: Review B
+    round: 4
+    scope: M1
+    snapshot: "b2e54a433305e3417d4930f7f746e23dbbb55b92:ec02bcccf8052b5f42b33b2bfe046daa1e3744f0"
+    head: ec02bcccf8052b5f42b33b2bfe046daa1e3744f0
+    verdict: "CLEAN (close review: 2 MINOR in docs; since 0e7d7d406 only a merge of main and close docs and one unit test, no client source change)"
+  - review: ui-review
+    round: 4
+    scope: M1
+    snapshot: "b2e54a433305e3417d4930f7f746e23dbbb55b92:ec02bcccf8052b5f42b33b2bfe046daa1e3744f0"
+    head: ec02bcccf8052b5f42b33b2bfe046daa1e3744f0
+    verdict: "CLEAN (close review: 2 MINOR in docs; since 0e7d7d406 only a merge of main and close docs and one unit test, no client source change)"
 declined: []
 handover: None.
 escalation: None.
