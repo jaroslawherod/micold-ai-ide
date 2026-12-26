@@ -3,7 +3,7 @@
 // coordinator's view and dialog, and never shown for a session that was started before the change.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, menuHasFocus, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk, startInLocale } from "./helpers";
+import { createCoordinator, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk, startInLocale } from "./helpers";
 
 const coordinators = (page: Page) => page.getByTestId("default-model-coordinator");
 const workers = (page: Page) => page.getByTestId("default-model-worker");
@@ -118,19 +118,19 @@ test("a viewer has no pickers and sees which default applies", async ({ page }) 
   await expect(coordinators(page)).toHaveCount(0);
 });
 
-test("a default is picked by keyboard alone and the focus comes back", async ({ page }) => {
+test("a default is picked by keyboard from its chip and the focus comes back", async ({ page }) => {
   await signInToDesk(page);
   await openSettings(page, "coordinators");
   const chip = page.getByRole("button", { name: "Coordinators: Default" });
   await chip.focus();
   await page.keyboard.press("Enter");
-  const opus = page.getByRole("menuitem", { name: "Opus" });
-  await expect(opus).toBeVisible();
-  await menuHasFocus(opus);
-  await opus.focus();
+  await expect(page.getByRole("menuitem", { name: "Default" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("menuitem", { name: "Opus" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Coordinators: Opus" })).toBeVisible();
   await expect(page.getByRole("menuitem")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Coordinators: Opus" })).toBeFocused();
 });
 
 for (const { name, locale, dir, text } of [

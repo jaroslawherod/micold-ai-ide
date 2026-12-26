@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-25
 
-**Status**: Draft
+**Status**: Closed 2026-12-26 — shipped in PR #3035 (design and code) and the close PR (tests of the
+replacement wiring and of the keyboard path; see [tdd/verification.md](tdd/verification.md))
 
 **Input**: User description: "at settings it should be allowed to select default model for coordinator
 and worker and that should be allowed to change at runtime" (issue #2992: Choose default models for
