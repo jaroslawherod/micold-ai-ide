@@ -5,6 +5,7 @@
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,6 +36,8 @@ struct Crew {
     session: String,
     /// The project's folder on `d2`.
     repo: PathBuf,
+    /// The test dropped the link of `d2`.
+    d2_gone: AtomicBool,
     _dir: tempfile::TempDir,
 }
 
@@ -122,6 +125,7 @@ impl Crew {
             area,
             session,
             repo,
+            d2_gone: AtomicBool::new(false),
             _dir: dir,
         }
     }
@@ -148,14 +152,17 @@ impl Crew {
         }
     }
 
-    /// Whether every online daemon was heard within the last `seconds`.
+    /// Whether every daemon that is still linked is online and was heard within the last `seconds`.
     async fn heard(&self, seconds: i64) -> bool {
         let orchestrator = &self.api.orchestrator;
         use micold_orchestrator::platform::runtime::Clock as _;
         let now = i64::try_from(orchestrator.clock.wall_secs()).unwrap();
         let daemons = orchestrator.daemons().await;
-        let mut online = daemons.iter().filter(|d| d["health"] == "online");
-        online.all(|d| d["last_seen"].as_i64().unwrap() >= now - seconds)
+        // One taken for offline is waited for too: going on would leave it there, and its workers
+        // would be told as unreachable.
+        let gone = self.d2_gone.load(Ordering::Relaxed);
+        let mut linked = daemons.iter().filter(|d| !(gone && d["id"] == "d2"));
+        linked.all(|d| d["health"] == "online" && d["last_seen"].as_i64().unwrap() >= now - seconds)
     }
 
     /// A new task whose worker is in its turn: the task, the worker's session and its folder.
@@ -336,6 +343,7 @@ async fn workers_that_cannot_be_reached_are_told_beside_a_state_area_that_was_le
     .unwrap();
 
     crew.d2.drop_link();
+    crew.d2_gone.store(true, Ordering::Relaxed);
     offline_after_drop(&crew.api.orchestrator, "d2").await;
     until("it is told", async || {
         crew.passes(30).await;
