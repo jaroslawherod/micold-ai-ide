@@ -9,7 +9,7 @@
 #
 # .github/actions/peak-memory runs `start` as its step and `report` as its post step, so a job needs
 # one `uses:` line. `ci complete` reads the annotations back (scripts/ci/ci-run-report.sh). The VM's
-# whole memory is measured, containers (kind, the sandbox runtime) included. Never fails the job.
+# whole memory is measured, containers (kind) included. Never fails the job.
 #
 # Env (all optional): CI_MEMINFO (/proc/meminfo), CI_PEAK_FILE ($RUNNER_TEMP/micold-peak-memory; the
 # peak in kB, and `<file>.pid` for the sampler), CI_PEAK_INTERVAL (seconds, 2).

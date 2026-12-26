@@ -21,7 +21,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LABEL=ci-plan-miss
 TITLE="CI plan skipped a job that failed on the nightly run"
 
-# need <job name>: rust | client | shell | kube | sandbox | always | unknown.
+# need <job name>: rust | client | shell | kube | always | unknown.
 need() {
   case "$1" in
     "fmt + clippy" | "build + test ("* \
@@ -29,8 +29,6 @@ need() {
     "web client" | "web client e2e ("*) echo client ;;
     "shell suites") echo shell ;;
     "helm chart and orchestrator image (linux)" | "orchestrator end to end on kind (linux)" | "orchestrator end to end on kind ("*  | "local stack on kind (linux)" | "production path end to end on kind (linux)" | "production path end to end on kind (linux) ("* | "network policy end to end on kind with Calico (linux)" | "compose example end to end (linux)" | "e2e images, built once (linux)") echo kube ;;
-    "sandbox against a real runtime (linux)") echo sandbox ;;
-    "build the real-runtime test archive") echo sandbox ;;
     "classify change" | "assertion freeze" | "docs check" | "ci complete" | "draft checks" | "cancel the run on a red cheap check" | "mutants tracking issue") echo always ;;
     *) echo unknown ;;
   esac
@@ -43,7 +41,6 @@ plan_needs() {
     shell) "$here/ci-plan-select.sh" shell-needed ;;
     # #2826: the e2e jobs are planned by path (the plan's `e2e` object); a doubt is a yes.
     kube) "$here/ci-plan-select.sh" e2e-job images ;;
-    sandbox) "$here/ci-plan-select.sh" e2e-job sandbox ;;
     *) return 0 ;;
   esac
 }
