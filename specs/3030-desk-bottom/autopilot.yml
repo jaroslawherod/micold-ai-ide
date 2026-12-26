@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
 phase: milestones
-next_step: "Run round 2 of the diff reviews of M1 (A, B, ui-review; sonnet, the fix diff only; prompts /tmp/scratch-3030/m1-review2-*.txt), then open the one PR from /tmp/scratch-3030/pr-title and pr-body"
+next_step: "Run round 3 of the diff reviews of M1 (the last; one sonnet reviewer, the fix diff only; prompt /tmp/scratch-3030/m1-review3.txt), record it on the three pending rows, then open the one PR from /tmp/scratch-3030/pr-title and pr-body"
 prs: []
 milestones:
   - id: M1
@@ -58,10 +58,10 @@ tasks:
     gates:
       - gate: "client: tsc, eslint, Jest"
         status: run
-        result: "clean; 280 suites, 2963 tests, after the fixes of review round 1"
+        result: "clean; 280 suites, 2963 tests, after the fixes of review round 1; after round 2's tsc, eslint on the changed directories, and 97 suites, 1191 tests (coordination, sessions, theme), 2 new"
       - gate: "Playwright, Chromium, the whole suite"
         status: run
-        result: "482 tests passed after the fixes of review round 1; E7, E10, E14 and E15 also with --repeat-each 8; desk-bottom.spec.ts on the old build: 22 failed, 3 passed (E8, which held before); red runs in tdd/cycle-log.md"
+        result: "482 tests passed after the fixes of review round 1; after round 2's desk-bottom.spec.ts only, 29 passed; E14 with --repeat-each 4; E7, E10, E14 and E15 also with --repeat-each 8; desk-bottom.spec.ts on the old build: 22 failed, 3 passed (E8, which held before); red runs in tdd/cycle-log.md"
       - gate: "quickstart.md §B visual pass"
         status: run
         result: "19 screens and the coordinator dialogs, light, dark, Polish, right to left, 320 px, 1024x420; no change needed"
@@ -153,6 +153,12 @@ decisions:
     answer: "A short tdd/cycle-log.md from the commits and runs; the full audit is speckit-tdd-verify's at close"
     by: agent-resolved
     evidence: "Review B round 1, F4"
+  - id: D13
+    phase: milestones
+    question: What gives way when a worker runs in such a low window
+    answer: "The desk's row of workers, below 272 px of the desk's centre; the Workers tab and the phone's menu open the same list. While the field has the focus the box stays at the field, not at Send"
+    by: agent-resolved
+    evidence: "ui-review round 2; Review A round 2; research.md R3, Lower still"
 reviews:
   - review: Review spec
     round: 1
@@ -201,23 +207,41 @@ reviews:
     scope: M1
     snapshot: "c1f720c9de41ae1e9bf8a544bb216a133f947df7:5c4720987b88988c9185483905ad08320c5e0a35"
     head: 5c4720987b88988c9185483905ad08320c5e0a35
-    verdict: pending
+    verdict: "CLEAN (1 MINOR: the box scrolled away from the field while typing; fixed)"
   - review: Review B
     round: 2
     scope: M1
     snapshot: "c1f720c9de41ae1e9bf8a544bb216a133f947df7:5c4720987b88988c9185483905ad08320c5e0a35"
     head: 5c4720987b88988c9185483905ad08320c5e0a35
-    verdict: pending
+    verdict: "CHANGES (1 MAJOR: the user guide did not say that the desk's chat has no session header in a very low window; MINORs: T011's note on E14 and E15, research.md on Send; all fixed, none declined)"
   - review: ui-review
     round: 2
     scope: M1
     snapshot: "c1f720c9de41ae1e9bf8a544bb216a133f947df7:5c4720987b88988c9185483905ad08320c5e0a35"
     head: 5c4720987b88988c9185483905ad08320c5e0a35
+    verdict: "CHANGES (1 MAJOR: at 667x375 with one running worker a refused send showed 20 of its 62 px; fixed: the row of workers goes in a very low window; none declined)"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
+    head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
+    verdict: pending
+  - review: Review B
+    round: 3
+    scope: M1
+    snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
+    head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
+    verdict: pending
+  - review: ui-review
+    round: 3
+    scope: M1
+    snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
+    head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
     verdict: pending
 declined: []
 handover: None.
 escalation: None.
 followups:
-  - "In a window about 390 px high and at least 600 wide, a waiting item, the workers' row and the desk's header leave 20 to 39 px for the chat, so the message box is out of view until the item is answered. It did before #3030 too."
+  - "In a window lower than about 420 px and at least 600 wide, a waiting item leaves 5 to 68 px for the chat (667x375, 844x390, 1024x420), so the message box is cut or out of view until the item is answered. It did before #3030 too, with less room."
   - "The top bar at 320 px in Polish: the logo and the quick switcher's button overlap. It did before #3030 too."
   - "ChoiceChip's menu does not say which option is current to a screen reader on the web: React Native Web drops accessibilityState. It did before #3030 too; the + menu's choices use aria props."
