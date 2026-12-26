@@ -69,7 +69,7 @@ open ──▶ declined | withdrawn | outdated | replaced      (all final; so is
 - A newer proposal in the same transaction sets the old one to `replaced`, closes its question and inserts its own. While the old one is `applying`, the call waits up to 10 seconds for the outcome and then checks itself
   against the new value; after that it is refused with "a confirmation is being stored, try again".
 - `applying` exists exactly while the proposal has its row in `worker_settings_writes`.
-- `outdated`: at a confirmation, and when a change, a revert, or a new limit or template value is seen (FR-016).
+- `outdated` (its `note` says why): at a confirmation, and when a change, a revert, or a new limit or template value is seen (FR-016).
 
 ### `worker_changes`
 
@@ -79,7 +79,8 @@ and the revert of a first value removes it. Else the answer is `not_in_force`.
 
 ### `worker_settings_writes`
 
-The write that is under way (R8), of a confirmation or a revert: `project`, `setting`, `change_id`, `proposal?`, `reverts?`, `by_user`, `at`. Primary key `(tenant_id, project, setting)`: a second one is refused with
+The write that is under way (R8), of a confirmation or a revert: `project`, `setting`, `change_id`, `proposal?`, `reverts?`, `by_user`, `by_name`, `at`, `old_value?`, `old_above_limit?`, `new_value?`, `new_above_limit?`: all that the row of
+`worker_changes` gets, because after a crash the cluster no longer has the value before. `by_user` is the id for the audit; `by_user` of `worker_changes` and `answered_by` of a proposal are the name. Primary key `(tenant_id, project, setting)`: a second one is refused with
 `settling`. The row goes in the transaction that stores the change, or that gives the write up.
 
 ### Columns

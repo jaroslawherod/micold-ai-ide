@@ -261,6 +261,8 @@ pub struct TokenService {
     /// What coordinators propose to change of their workers (#2996, migration 0040).
     pub(crate) worker_proposals:
         crate::coordination::worker_proposals_store::SqlWorkerProposalStore,
+    /// What users confirmed of it, and the writes to the cluster under way (#2996).
+    pub(crate) worker_changes: crate::coordination::worker_settings_store::SqlWorkerSettingsStore,
     /// What makes them, where the backend does.
     worker_service: std::sync::OnceLock<Arc<crate::coordination::worker_pods::WorkerPods>>,
     /// The coordinators' task queues (#2778 M5, migration 0024), on the same store.
@@ -350,6 +352,10 @@ impl TokenService {
                     Arc::clone(&db),
                     tenant.clone(),
                 ),
+            worker_changes: crate::coordination::worker_settings_store::SqlWorkerSettingsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             worker_service: std::sync::OnceLock::new(),
             queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
                 Arc::clone(&db),

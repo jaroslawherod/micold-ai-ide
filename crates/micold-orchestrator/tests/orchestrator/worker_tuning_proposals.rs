@@ -17,24 +17,24 @@ pub(super) fn roomy() -> DaemonTemplateSpec {
 }
 
 /// A proposal of `value` for the memory of the workers of [`A`].
-fn memory(value: &str, evidence: &[&str]) -> Value {
+pub(super) fn memory(value: &str, evidence: &[&str]) -> Value {
     json!({"project": A, "setting": "memory", "value": value, "reason": "its tests ran out",
         "evidence": evidence})
 }
 
 impl Stand {
-    async fn proposing() -> (Self, Office) {
+    pub(super) async fn proposing() -> (Self, Office) {
         let (stand, office) = Stand::with_clean_office(Turns::End).await;
         stand.templates.put(TEMPLATE, roomy());
         (stand, office)
     }
 
-    async fn run(&self, sql: String) {
+    pub(super) async fn run(&self, sql: String) {
         self.sql(Box::leak(sql.into_boxed_str())).await;
     }
 
     /// The project has the evidence `id`: a worker ran out of memory under 6Gi, last at `at`.
-    async fn ran_out(&self, id: &str, at: i64) {
+    pub(super) async fn ran_out(&self, id: &str, at: i64) {
         self.run(format!(
             "INSERT INTO worker_evidence (tenant_id, id, project, coordinator, unit, task, kind, \
              measured, value_in_force, exit_code, count, first_at, last_at, last_source) VALUES \
@@ -49,14 +49,14 @@ impl Stand {
     }
 
     /// The proposal for `args`, which is open.
-    async fn proposed(&self, office: &Office, args: Value) -> String {
+    pub(super) async fn proposed(&self, office: &Office, args: Value) -> String {
         let answer = self.propose(office, args).await.unwrap();
         assert_eq!(answer["state"], "open", "{answer}");
         answer["proposal"].as_str().unwrap().to_owned()
     }
 
     /// What became of the proposals, as `office` was told.
-    async fn answered(&self, office: &Office) -> Vec<Value> {
+    pub(super) async fn answered(&self, office: &Office) -> Vec<Value> {
         let all = self.told(office).await.into_iter();
         all.filter(|(event, _)| event == "worker_proposal_answered")
             .map(|(_, body)| body)
@@ -68,7 +68,7 @@ impl Stand {
         assert_eq!(self.listener.settings.names(), Vec::<String>::new());
     }
 
-    async fn audited_settings(&self) -> Vec<(String, String)> {
+    pub(super) async fn audited_settings(&self) -> Vec<(String, String)> {
         read(self.dir(), move |db| {
             let rows = db.block_on(async {
                 sqlx::query_as::<_, (String, String)>(
@@ -85,7 +85,7 @@ impl Stand {
 }
 
 /// The question of the proposal `id`, as a client lists it.
-async fn question(ws: &mut Ws, id: &str) -> Value {
+pub(super) async fn question(ws: &mut Ws, id: &str) -> Value {
     let listed = ws.ask(json!({"id": 90, "type": "list_questions"})).await;
     let all = listed["questions"].as_array().unwrap();
     let its = all.iter().find(|q| q["request_id"] == id);

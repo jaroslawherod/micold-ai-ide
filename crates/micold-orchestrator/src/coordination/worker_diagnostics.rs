@@ -30,6 +30,7 @@ use super::worker_evidence::absence_from;
 use super::worker_evidence_store::LastChanges;
 use super::worker_pods::{cause_text, WorkerPods};
 use crate::fleet::directory::LinkDirectory;
+use crate::fleet::provisioning::worker_settings::SettingsView;
 use crate::platform::runtime::Shared;
 use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::ProjectRow;
@@ -87,7 +88,7 @@ pub(super) async fn blocking<T: Send + 'static>(
 /// What the cluster says of a project's sizes; `None` for what could not be read.
 pub(super) struct Cluster {
     pub(super) template: Option<DaemonTemplateSpec>,
-    pub(super) values: Option<Option<WorkerSettingsSpec>>,
+    pub(super) values: Option<Option<SettingsView>>,
 }
 
 impl Cluster {
@@ -107,8 +108,13 @@ impl Cluster {
         Self {
             // One that is refused makes no pods, so its sizes are in force nowhere.
             template: spec.flatten().filter(|spec| spec.refusal().is_none()),
-            values: values.map(|view| view.map(|view| view.spec)),
+            values,
         }
+    }
+
+    /// The project's values; `None` when it has none or they were not read.
+    fn spec(&self) -> Option<&WorkerSettingsSpec> {
+        self.values.as_ref()?.as_ref().map(|view| &view.spec)
     }
 
     /// The setting `which`, a size, for a pod that has `running`; `not_read` stands for a value
@@ -120,19 +126,19 @@ impl Cluster {
         changes: &LastChanges,
         not_read: &str,
     ) -> SettingView {
-        let (Some(template), Some(values)) = (&self.template, &self.values) else {
+        let (Some(template), Some(_)) = (&self.template, &self.values) else {
             return untold(which, running.unwrap_or(not_read));
         };
         let worker = &template.roles.worker;
         let limits = template.limits();
         let (now, of_template, allowed) = match which {
             Setting::Memory => (
-                effective_memory(values.as_ref(), template),
+                effective_memory(self.spec(), template),
                 worker.memory_bytes(),
                 limits.memory,
             ),
             _ => (
-                effective_cpu(values.as_ref(), template),
+                effective_cpu(self.spec(), template),
                 worker.cpu_milli().map(u64::from),
                 limits.cpu,
             ),
@@ -146,7 +152,7 @@ impl Cluster {
 
     fn project<'a>(&'a self, changes: &'a LastChanges, which: Setting) -> Project<'a> {
         Project {
-            spec: self.values.as_ref().and_then(Option::as_ref),
+            spec: self.spec(),
             last: changes.get(which.as_str()),
         }
     }

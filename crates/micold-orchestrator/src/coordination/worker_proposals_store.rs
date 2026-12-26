@@ -43,6 +43,11 @@ pub enum End {
     },
     /// Its coordinator took it back, was removed, or lost the project.
     Withdrawn,
+    /// What it was made for no longer holds.
+    Outdated {
+        /// What is different; it is kept in the place of the user's note.
+        why: String,
+    },
 }
 
 /// Why a coordinator can propose nothing for a project.
@@ -173,7 +178,16 @@ impl SqlWorkerProposalStore {
                 return Ok(None);
             }
             if let Some(old) = &new.replaces {
-                if !end_in(&mut tx, &tenant, old, ProposalState::Replaced, None, now).await? {
+                if !end_in(
+                    &mut tx,
+                    &tenant,
+                    old,
+                    ProposalState::Replaced,
+                    (None, None),
+                    now,
+                )
+                .await?
+                {
                     return Ok(None);
                 }
                 close_in(&mut tx, &tenant, old, now).await?;
@@ -217,8 +231,13 @@ impl SqlWorkerProposalStore {
             let (state, answer) = match end {
                 End::Declined { by, note } => (ProposalState::Declined, Some((by, note.as_ref()))),
                 End::Withdrawn => (ProposalState::Withdrawn, None),
+                End::Outdated { .. } => (ProposalState::Outdated, None),
             };
-            if !end_in(&mut tx, &tenant, id, state, answer, now).await? {
+            let end = match end {
+                End::Outdated { why } => (None, Some(why)),
+                _ => (answer.map(|(by, _)| by), answer.and_then(|(_, note)| note)),
+            };
+            if !end_in(&mut tx, &tenant, id, state, end, now).await? {
                 return Ok(None);
             }
             match answer {
@@ -262,7 +281,7 @@ impl SqlWorkerProposalStore {
 }
 
 /// [`SqlWorkerProposalStore::barred`] on `conn`.
-async fn barred_in(
+pub(super) async fn barred_in(
     conn: &mut AnyConnection,
     tenant: &str,
     coordinator: &str,
@@ -317,12 +336,14 @@ pub fn standing(all: &[Proposal], setting: Setting) -> (Option<&Proposal>, Vec<D
     (open, declines.collect())
 }
 
-/// Delete the proposals for `project`, which goes, and close their questions.
+/// Delete the proposals for `project`, which goes, and close their questions; and what users
+/// confirmed of them.
 pub(crate) async fn delete_of_project_in(
     conn: &mut AnyConnection,
     tenant: &str,
     project: &str,
 ) -> Result<(), sqlx::Error> {
+    super::worker_settings_store::delete_of_project_in(&mut *conn, tenant, project).await?;
     // The time is that of the question itself: nothing reads more than that there is one.
     sqlx::query(
         "UPDATE message_state SET dismissed_at = (SELECT m.created_at FROM messages m \
@@ -382,14 +403,14 @@ async fn insert_in(
     Ok(done.rows_affected() == 1)
 }
 
-/// Move the open proposal `id` to the final `state`, with the user and the note of an `answer`:
-/// whether it was open.
+/// Move the open proposal `id` to the final `state`, with the user who answered it, if one did, and
+/// the note: whether it was open.
 async fn end_in(
     conn: &mut AnyConnection,
     tenant: &str,
     id: &str,
     state: ProposalState,
-    answer: Option<(&String, Option<&String>)>,
+    (by, note): (Option<&String>, Option<&String>),
     now: i64,
 ) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
@@ -399,12 +420,33 @@ async fn end_in(
     .bind(tenant.to_owned())
     .bind(id.to_owned())
     .bind(state.as_str())
-    .bind(answer.map(|(by, _)| by.clone()))
-    .bind(answer.and_then(|(_, note)| note.cloned()))
+    .bind(by.cloned())
+    .bind(note.cloned())
     .bind(now)
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// The user `by` confirmed the proposal `id`, and its value is in the cluster.
+pub(super) async fn confirm_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    id: &str,
+    by: &str,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE worker_proposals SET state = 'confirmed', answered_by = $3, answered_at = $4 \
+         WHERE tenant_id = $1 AND id = $2 AND state = 'applying'",
+    )
+    .bind(tenant.to_owned())
+    .bind(id.to_owned())
+    .bind(by.to_owned())
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+    answer_in(conn, tenant, id, by).await
 }
 
 /// The question of the proposal `$2`.
@@ -447,7 +489,7 @@ async fn answer_in(
     .map(|_| ())
 }
 
-async fn with_in(
+pub(super) async fn with_in(
     conn: &mut AnyConnection,
     tenant: &str,
     with: &With,

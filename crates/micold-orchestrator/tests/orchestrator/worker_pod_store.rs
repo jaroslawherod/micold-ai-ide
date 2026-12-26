@@ -862,14 +862,14 @@ mod proposals {
     }
 
     impl Rig {
-        fn selects(&self, projects: &[&str]) {
+        pub(super) fn selects(&self, projects: &[&str]) {
             let all = projects.iter().map(|project| (*project).to_owned());
             SqlCoordinatorStore::new(Arc::clone(&self.db), TenantId::default())
                 .set_projects(&CoordinatorId::new(&self.coordinator), all.collect())
                 .unwrap();
         }
 
-        fn run(&self, sql: &str) {
+        pub(super) fn run(&self, sql: &str) {
             let done = self
                 .db
                 .block_on(async { sqlx::query(sql).execute(self.db.pool()).await });
@@ -878,7 +878,7 @@ mod proposals {
 
         /// What `call` came to, when it began while a transaction with the lock of the board, which
         /// had done the statements of `sql` already, was not committed.
-        fn during<T: Send>(&self, sql: &str, call: impl FnOnce() -> T + Send) -> T {
+        pub(super) fn during<T: Send>(&self, sql: &str, call: impl FnOnce() -> T + Send) -> T {
             std::thread::scope(|scope| {
                 let (locked, begin) = std::sync::mpsc::channel();
                 let other = scope.spawn(move || {
@@ -903,11 +903,16 @@ mod proposals {
             })
         }
 
-        fn proposals(&self) -> SqlWorkerProposalStore {
+        pub(super) fn proposals(&self) -> SqlWorkerProposalStore {
             SqlWorkerProposalStore::new(Arc::clone(&self.db), TenantId::default())
         }
 
-        fn proposal(&self, id: &str, setting: Setting, replaces: Option<&str>) -> Proposal {
+        pub(super) fn proposal(
+            &self,
+            id: &str,
+            setting: Setting,
+            replaces: Option<&str>,
+        ) -> Proposal {
             Proposal {
                 id: id.into(),
                 project: PROJECT.into(),
@@ -949,7 +954,7 @@ mod proposals {
         }
 
         /// Whether `new` was stored, with a message and an audit entry of its own.
-        fn propose(&self, new: &Proposal) -> bool {
+        pub(super) fn propose(&self, new: &Proposal) -> bool {
             let question = self.said(MessageKind::Question, &new.id);
             let stored = self
                 .proposals()
@@ -957,7 +962,7 @@ mod proposals {
             stored.unwrap().is_some()
         }
 
-        fn with(&self, about: &str) -> With {
+        pub(super) fn with(&self, about: &str) -> With {
             With {
                 tell: vec![self.said(MessageKind::Event, &format!("told:{about}"))],
                 audits: vec![NewAuditEntry::new(1, "a", "worker_setting", PROJECT, about).unwrap()],
@@ -965,7 +970,7 @@ mod proposals {
             }
         }
 
-        fn question(&self, id: &str) -> MessageState {
+        pub(super) fn question(&self, id: &str) -> MessageState {
             let all = SqlMessageStore::new(Arc::clone(&self.db), TenantId::default())
                 .list(&self.coordinator)
                 .unwrap();
@@ -975,12 +980,12 @@ mod proposals {
             its.next().unwrap().1
         }
 
-        fn states(&self) -> Vec<(String, ProposalState)> {
+        pub(super) fn states(&self) -> Vec<(String, ProposalState)> {
             let all = self.proposals().of_project(PROJECT).unwrap();
             all.into_iter().map(|p| (p.id, p.state)).collect()
         }
 
-        fn audited(&self) -> usize {
+        pub(super) fn audited(&self) -> usize {
             let audit = SqlAuditStore::new(Arc::clone(&self.db), TenantId::default());
             let all = audit.recent(50, None).unwrap();
             all.iter().filter(|e| e.action == "worker_setting").count()
@@ -1277,6 +1282,240 @@ mod proposals {
                 assert_eq!(last.as_deref(), Some("p3"), "{id}");
             }
             assert_eq!(rig.proposals().successor("p3").unwrap(), None);
+        });
+    }
+}
+
+mod changes {
+    //! #2996 T044, T046: the writes to the cluster that are under way, and the changes they end as.
+
+    use micold_core::coordination::message::{question_status, QuestionStatus};
+    use micold_core::coordination::worker_settings_view::Setting;
+    use micold_core::coordination::worker_tuning::proposal::ProposalState;
+    use micold_orchestrator::coordination::worker_evidence_store::SqlWorkerEvidenceStore;
+    use micold_orchestrator::coordination::worker_proposals_store::{Barred, End};
+    use micold_orchestrator::coordination::worker_settings_store::{
+        Begun, SqlWorkerSettingsStore, Value, Write,
+    };
+
+    use super::*;
+
+    fn each(check: impl Fn(&Rig)) {
+        super::each(|rig| {
+            rig.selects(&[PROJECT]);
+            assert!(rig.propose(&rig.proposal("p1", Setting::Memory, None)));
+            check(rig);
+        });
+    }
+
+    fn write(change: &str, setting: Setting, proposal: &str) -> Write {
+        Write {
+            change: change.into(),
+            project: PROJECT.into(),
+            setting,
+            proposal: Some(proposal.into()),
+            reverts: None,
+            by: ("u-1".into(), "jo".into()),
+            old: Value::default(),
+            new: Value {
+                value: Some("12Gi".into()),
+                above_limit: Some("8Gi".into()),
+            },
+            at: 200,
+        }
+    }
+
+    impl Rig {
+        fn changes(&self) -> SqlWorkerSettingsStore {
+            SqlWorkerSettingsStore::new(Arc::clone(&self.db), TenantId::default())
+        }
+
+        fn begin(&self, write: &Write) -> Begun {
+            let begun = self.changes().begin(write, &self.coordinator, "web");
+            begun.unwrap()
+        }
+
+        fn finish(&self, change: &str) -> bool {
+            let of = ("it ran out", Some(self.coordinator.as_str()));
+            let done = self.changes().finish(change, of, &self.with(change), 210);
+            done.unwrap().is_some()
+        }
+
+        fn count(&self, table: &str) -> i64 {
+            let count = self.db.block_on(async {
+                sqlx::query_scalar::<_, i64>(&format!("SELECT count(*) FROM {table}"))
+                    .fetch_one(self.db.pool())
+                    .await
+            });
+            count.unwrap().unwrap()
+        }
+
+        fn last(&self, setting: Setting) -> (String, Option<String>, Option<String>) {
+            let store = SqlWorkerEvidenceStore::new(Arc::clone(&self.db), TenantId::default());
+            let last = store.last_changes(PROJECT).unwrap();
+            let last = last.get(setting.as_str()).unwrap().clone();
+            (last.id, last.value, last.above_limit)
+        }
+    }
+
+    /// A write is under way exactly while its proposal is `applying`, and ends as one change.
+    #[test]
+    fn a_write_ends_as_a_change_with_its_proposal() {
+        each(|rig| {
+            let new = write("w1", Setting::Memory, "p1");
+            assert_eq!(rig.begin(&new), Begun::Yes);
+            assert_eq!(rig.changes().under_way().unwrap(), [new]);
+            assert_eq!(rig.states(), [("p1".into(), ProposalState::Applying)]);
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Pending
+            );
+            let audited = rig.audited();
+            assert!(rig.finish("w1"));
+            assert_eq!(rig.changes().under_way().unwrap(), []);
+            assert_eq!(rig.audited() - audited, 1);
+            let stored = rig.proposals().get("p1").unwrap().unwrap();
+            assert_eq!(stored.state, ProposalState::Confirmed);
+            assert_eq!(
+                (stored.answered_by.as_deref(), stored.answered_at),
+                (Some("jo"), Some(210))
+            );
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Answered
+            );
+            let value = Some("12Gi".to_owned());
+            assert_eq!(
+                rig.last(Setting::Memory),
+                ("w1".into(), value, Some("8Gi".into()))
+            );
+            assert!(!rig.finish("w1"), "once");
+            assert!(!rig.changes().give_up("w1").unwrap());
+            assert_eq!(rig.count("worker_changes"), 1);
+            assert_eq!(rig.audited() - audited, 1);
+        });
+    }
+
+    /// One write of a setting at a time, of the first who confirms; what is not open has none.
+    #[test]
+    fn a_setting_has_one_write_at_a_time() {
+        each(|rig| {
+            assert_eq!(rig.begin(&write("w1", Setting::Memory, "p1")), Begun::Yes);
+            assert_eq!(
+                rig.begin(&write("w2", Setting::Memory, "p1")),
+                Begun::NotOpen
+            );
+            // A revert under way has no proposal, but the setting.
+            assert!(rig.changes().give_up("w1").unwrap());
+            rig.run(&format!(
+                "INSERT INTO worker_settings_writes (tenant_id, project, setting, change_id, \
+                 reverts, by_user, at) VALUES ('default', '{PROJECT}', 'memory', 'r1', 'w0', 'u', 1)"
+            ));
+            assert_eq!(
+                rig.begin(&write("w3", Setting::Memory, "p1")),
+                Begun::Settling
+            );
+            assert_eq!(rig.states(), [("p1".into(), ProposalState::Open)]);
+            assert!(rig.propose(&rig.proposal("p2", Setting::Cpu, None)));
+            assert_eq!(
+                rig.begin(&write("w4", Setting::Cpu, "p2")),
+                Begun::Yes,
+                "another setting"
+            );
+        });
+    }
+
+    /// A write that did not land leaves an open proposal, which is answered as before; one that is
+    /// `applying` takes no other end.
+    #[test]
+    fn a_write_that_is_given_up_leaves_the_proposal_open() {
+        each(|rig| {
+            assert_eq!(rig.begin(&write("w1", Setting::Memory, "p1")), Begun::Yes);
+            let end = |end| {
+                let ended = rig.proposals().end("p1", &end, &rig.with("end"), 220);
+                ended.unwrap().is_some()
+            };
+            assert!(!end(End::Withdrawn));
+            assert!(rig.changes().give_up("w1").unwrap());
+            assert_eq!(rig.count("worker_changes"), 0);
+            let stored = rig.proposals().get("p1").unwrap().unwrap();
+            assert_eq!(stored, rig.proposal("p1", Setting::Memory, None));
+            assert!(!rig.finish("w1"), "it is over");
+            assert!(end(End::Outdated {
+                why: "it is 5Gi now".into()
+            }));
+            let stored = rig.proposals().get("p1").unwrap().unwrap();
+            assert_eq!(stored.state, ProposalState::Outdated);
+            assert_eq!(stored.note.as_deref(), Some("it is 5Gi now"));
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Dismissed
+            );
+        });
+    }
+
+    /// D56: a confirmation looks, under the lock of the board, whether the coordinator still has the
+    /// project.
+    #[test]
+    fn nothing_is_confirmed_for_a_coordinator_that_lost_the_project() {
+        each(|rig| {
+            let new = write("w1", Setting::Memory, "p1");
+            rig.selects(&["github.com/acme/other"]);
+            assert_eq!(rig.begin(&new), Begun::Barred(Barred::NotSelected));
+            rig.selects(&[PROJECT]);
+            rig.coordinator_is(PodState::Removing, Some("prov-c"));
+            assert_eq!(rig.begin(&new), Begun::Barred(Barred::Removed));
+            rig.coordinator_is(PodState::Running, Some("prov-c"));
+            assert_eq!(rig.changes().under_way().unwrap(), []);
+            assert_eq!(rig.states(), [("p1".into(), ProposalState::Open)]);
+            let begun = rig.during("DELETE FROM coordinator_projects", || rig.begin(&new));
+            assert_eq!(begun, Begun::Barred(Barred::NotSelected));
+        });
+    }
+
+    /// The newest change of a setting is the last one, also of two in one second.
+    #[test]
+    fn a_later_change_is_the_newest_also_within_a_second() {
+        each(|rig| {
+            for (change, proposal) in [("z", "p1"), ("a", "p2"), ("m", "p3")] {
+                if proposal != "p1" {
+                    assert!(rig.propose(&rig.proposal(proposal, Setting::Memory, None)));
+                }
+                assert_eq!(
+                    rig.begin(&write(change, Setting::Memory, proposal)),
+                    Begun::Yes
+                );
+                assert!(rig.finish(change));
+                assert_eq!(rig.last(Setting::Memory).0, change);
+            }
+        });
+    }
+
+    /// Spec, *Edge Cases*: a project with confirmed changes stays when its coordinator and its last
+    /// placement go; one that a user deletes takes them along, and a write that is under way.
+    #[test]
+    fn a_project_with_changes_stays_until_it_is_deleted() {
+        each(|rig| {
+            let memory = write("w1", Setting::Memory, "p1");
+            assert_eq!(rig.begin(&memory), Begun::Yes);
+            rig.selects(&[]);
+            assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            assert!(rig.finish("w1"));
+            assert_eq!(rig.projects.prune_empty_unplaced().unwrap(), 0);
+            rig.selects(&[PROJECT]);
+            assert!(rig.propose(&rig.proposal("p2", Setting::Cpu, None)));
+            assert_eq!(rig.begin(&write("w2", Setting::Cpu, "p2")), Begun::Yes);
+            rig.selects(&[]);
+
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            for table in [
+                "worker_changes",
+                "worker_settings_writes",
+                "worker_proposals",
+            ] {
+                assert_eq!(rig.count(table), 0, "{table}");
+            }
+            assert!(!rig.finish("w2"), "it went with the project");
         });
     }
 }

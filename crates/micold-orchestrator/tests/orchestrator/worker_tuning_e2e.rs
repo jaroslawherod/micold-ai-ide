@@ -122,37 +122,57 @@ async fn a_coordinator_reads_what_the_workers_daemon_measured() {
     assert_eq!(project["evidence"][0]["unit"], *row.unit);
 }
 
+impl Stand {
+    /// A worker with 4Gi whose daemon counted a kill, which is evidence; its cgroup has to stay.
+    async fn with_a_kill() -> (Self, Office, tempfile::TempDir) {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        let mut template = template(4);
+        template.roles.worker.memory = serde_json::from_value(json!({"requests": "4Gi"})).unwrap();
+        stand.templates.put(TEMPLATE, template);
+        let (row, _) = stand.briefed(&office).await;
+        let cgroup = tempfile::tempdir().unwrap();
+        let write =
+            |name: &str, text: &str| std::fs::write(cgroup.path().join(name), text).unwrap();
+        write("memory.max", "4294967296\n");
+        write("memory.current", "1073741824\n");
+        write("memory.stat", "inactive_file 0\n");
+        write("memory.events", "oom 0\noom_kill 0\n");
+        let state = stand.state_of(row.instance.as_ref().unwrap());
+        let mut sampler = Sampler::new(Box::new(CgroupSource::new(cgroup.path())), state, None);
+        sampler.tick();
+        write("memory.events", "oom 1\noom_kill 1\n");
+        sampler.tick();
+        until("its failure is evidence", async || {
+            stand.project_settings(&office).await["evidence"][0]["kind"] == "out_of_memory"
+        })
+        .await;
+        (stand, office, cgroup)
+    }
+
+    /// The open proposal of 8Gi for its project, by that evidence.
+    async fn more_is_proposed(&self, office: &Office) -> Value {
+        let project = self.project_settings(office).await;
+        let propose = json!({"project": A, "setting": "memory", "value": "8Gi",
+            "reason": "its tests were killed", "evidence": [project["evidence"][0]["id"]]});
+        let made = self.call(office, "propose_worker_setting", propose).await;
+        made.unwrap()["proposal"].clone()
+    }
+
+    async fn project_settings(&self, office: &Office) -> Value {
+        let read = self
+            .call(office, "list_worker_settings", json!({ "project": A }))
+            .await;
+        read.unwrap()
+    }
+}
+
 /// T043, FR-007, FR-008, SC-003: the worker's daemon counts a kill, the coordinator proposes more
 /// memory over its own daemon's link, the user declines it over the client's socket: the coordinator
 /// has one answer, and nothing has changed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_proposal_that_the_user_declines_changes_nothing() {
-    let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let mut template = template(4);
-    template.roles.worker.memory = serde_json::from_value(json!({"requests": "4Gi"})).unwrap();
-    stand.templates.put(TEMPLATE, template);
-    let (row, _) = stand.briefed(&office).await;
-    let cgroup = tempfile::tempdir().unwrap();
-    let write = |name: &str, text: &str| std::fs::write(cgroup.path().join(name), text).unwrap();
-    write("memory.max", "4294967296\n");
-    write("memory.current", "1073741824\n");
-    write("memory.stat", "inactive_file 0\n");
-    write("memory.events", "oom 0\noom_kill 0\n");
-    let state = stand.state_of(row.instance.as_ref().unwrap());
-    let mut sampler = Sampler::new(Box::new(CgroupSource::new(cgroup.path())), state, None);
-    sampler.tick();
-    write("memory.events", "oom 1\noom_kill 1\n");
-    sampler.tick();
-    let settings = async || {
-        let args = json!({ "project": A });
-        let read = stand.call(&office, "list_worker_settings", args).await;
-        read.unwrap()
-    };
-    until("its failure is evidence", async || {
-        settings().await["evidence"][0]["kind"] == "out_of_memory"
-    })
-    .await;
-    let before = settings().await;
+    let (stand, office, _cgroup) = Stand::with_a_kill().await;
+    let before = stand.project_settings(&office).await;
     let instances = || {
         let all = stand.listener.instances.all().into_iter();
         all.map(|(name, view)| format!("{name} {:?}", view.spec))
@@ -160,10 +180,7 @@ async fn a_proposal_that_the_user_declines_changes_nothing() {
     };
     let pods = (instances(), stand.workers().await.len());
 
-    let propose = json!({"project": A, "setting": "memory", "value": "8Gi",
-        "reason": "its tests were killed", "evidence": [before["evidence"][0]["id"]]});
-    let made = stand.call(&office, "propose_worker_setting", propose).await;
-    let id = made.unwrap()["proposal"].clone();
+    let id = stand.more_is_proposed(&office).await;
     let mut ws = stand.api.client().await;
     let answer = json!({"id": 1, "type": "answer_worker_proposal", "proposal": id,
         "answer": "decline", "note": "split the tests"});
@@ -185,8 +202,93 @@ async fn a_proposal_that_the_user_declines_changes_nothing() {
         body.contains("declined") && body.contains("split the tests"),
         "{body}"
     );
-    assert_eq!(settings().await["settings"], before["settings"]);
-    assert_eq!(settings().await["proposals"], json!([]));
+    assert_eq!(
+        stand.project_settings(&office).await["settings"],
+        before["settings"]
+    );
+    assert_eq!(
+        stand.project_settings(&office).await["proposals"],
+        json!([])
+    );
     assert_eq!((instances(), stand.workers().await.len()), pods);
     assert_eq!(stand.listener.settings.names(), Vec::<String>::new());
+}
+
+/// T048, US2.2, SC-004: the worker's daemon counts a kill, the coordinator proposes more memory over
+/// its own daemon's link, the user confirms it over the client's socket: the project's resource has
+/// the value, the change is listed once and told once, and no pod is touched.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proposal_that_the_user_confirms_is_in_the_projects_resource() {
+    let (stand, office, _cgroup) = Stand::with_a_kill().await;
+    let row = stand.workers().await.remove(0);
+    let named = instance_name(row.instance.as_ref().unwrap());
+    let instances = format!("{:?}", stand.listener.instances.all());
+    let proposal = stand.more_is_proposed(&office).await;
+    let mut ws = stand.api.client().await;
+    let answer = json!({"id": 1, "type": "answer_worker_proposal", "proposal": proposal,
+        "answer": "confirm"});
+    let answered = ws.ask(answer).await;
+    assert_eq!(
+        answered["outcome"],
+        json!({"outcome": "confirmed"}),
+        "{answered}"
+    );
+
+    let instance = stand.listener.instances.instance(&named).unwrap();
+    let refers = instance.spec.worker_settings_ref.unwrap().name;
+    let values = stand.listener.settings.spec(&refers).unwrap();
+    assert_eq!(
+        values.memory.unwrap().value,
+        "8Gi",
+        "what its next pod is made from"
+    );
+    let changes = read(stand.dir(), |db| {
+        let rows = db.block_on(async {
+            sqlx::query_as::<_, (String, String, String, String)>(
+                "SELECT id, proposal, new_value, by_user FROM worker_changes",
+            )
+            .fetch_all(db.pool())
+            .await
+        });
+        rows.unwrap().unwrap()
+    })
+    .await;
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].0, values.changes[0].id);
+    assert_eq!(
+        (
+            json!(changes[0].1),
+            changes[0].2.as_str(),
+            changes[0].3.as_str()
+        ),
+        (proposal, "8Gi", "test")
+    );
+    let read = stand
+        .call(&office, "list_worker_settings", json!({"project": A}))
+        .await;
+    let read = read.unwrap();
+    assert_eq!(read["settings"][0]["value"], "8Gi", "{read}");
+    assert_eq!(read["settings"][0]["source"], "project", "{read}");
+    assert_eq!(read["proposals"], json!([]), "{read}");
+    let worker = stand
+        .call(&office, "get_worker_diagnostics", json!({"unit": row.unit}))
+        .await
+        .unwrap();
+    let size = &worker["settings"][0];
+    assert_eq!(
+        (&size["value"], &size["waiting_value"]),
+        (&json!("4Gi"), &json!("8Gi")),
+        "{worker}"
+    );
+    let inbox = stand.call(&office, "read_inbox", json!({})).await.unwrap();
+    let events = inbox["events"].as_array().unwrap().iter();
+    let its: Vec<&Value> = events
+        .filter(|event| event["type"] == "worker_proposal_answered")
+        .collect();
+    assert_eq!(its.len(), 1, "{inbox}");
+    assert!(
+        its[0]["body"].as_str().unwrap().contains("confirmed"),
+        "{inbox}"
+    );
+    assert_eq!(format!("{:?}", stand.listener.instances.all()), instances);
 }

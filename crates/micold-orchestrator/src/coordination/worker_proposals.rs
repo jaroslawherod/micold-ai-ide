@@ -1,6 +1,7 @@
 //! What a coordinator proposes to change of its workers (#2996, FR-006 to FR-016, FR-033): the tools
 //! `propose_worker_setting` and `withdraw_worker_proposal`, the user's answer, and what the client
-//! sees of a proposal beside its question. Nothing here writes to the cluster.
+//! sees of a proposal beside its question. Only a user's confirmation writes to the cluster
+//! ([`super::worker_settings`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -11,13 +12,14 @@ use micold_core::coordination::message::{MessageKind, NewMessage, StoredMessage,
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::coordination::worker_settings_view::{Setting, CLI_DEFAULT};
 use micold_core::coordination::worker_tuning::proposal::{
-    judge, setting_of, Ask, Draft, Judged, Known, Proposal, ProposalState, Refused, MAX_NOTE_CHARS,
+    judge, recheck, setting_of, Ask, Draft, Judged, Known, Proposal, ProposalState, Refused,
+    MAX_NOTE_CHARS,
 };
 use micold_core::coordination::worker_tuning::EvidenceKind;
 use micold_core::fleet::kube_settings::Quantity;
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::messages::{
-    ProposalAffects, ProposalAnswer, ProposalOutcome, QuestionRow, WorkerProposal,
+    ProposalAffects, ProposalOutcome, QuestionRow, WorkerProposal,
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -28,7 +30,10 @@ use super::coordinator_calls::{
 };
 use super::messages::{Pointer, WORKER_SETTING};
 use super::worker_diagnostics::{blocking, Cluster};
+use super::worker_pods::WorkerPods;
 use super::worker_proposals_store::{standing, Barred, End, With};
+use super::worker_settings::Stored;
+use super::worker_settings_store::{self, Begun, Write};
 use crate::fleet::directory::LinkDirectory;
 use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::ProjectRow;
@@ -44,6 +49,8 @@ const OPTIONS: [&str; 2] = ["Confirm", "Decline"];
 
 /// How long a proposal waits for a confirmation of the one before it that is being stored.
 const SETTLE_LIMIT: Duration = Duration::from_secs(10);
+/// How often a confirmation is judged again when something else was faster.
+const CONFIRM_TRIES: u32 = 5;
 /// How often it looks meanwhile.
 const SETTLE_LOOK: Duration = Duration::from_millis(250);
 
@@ -236,7 +243,7 @@ impl Asked {
         };
         let known = Known {
             coordinator,
-            spec: values.as_ref(),
+            spec: values.as_ref().map(|view| &view.spec),
             template,
             evidence: &evidence,
             open,
@@ -380,7 +387,10 @@ fn told(proposal: &Proposal, project: &str, said: Value) -> NewMessage {
 }
 
 impl TokenService {
-    fn pointers_to(&self, told: &[StoredMessage]) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    pub(super) fn pointers_to(
+        &self,
+        told: &[StoredMessage],
+    ) -> Result<Vec<Pointer>, CoordinatorCallError> {
         let env = self.queue_env();
         super::messages::pointers_of(&env.message_env(), told)
     }
@@ -398,6 +408,21 @@ impl TokenService {
         }
         self.messages_changed();
         Ok(json!({"state": ProposalState::Withdrawn}))
+    }
+
+    /// Withdraw `own` when its coordinator can propose nothing for the project any more: whether it
+    /// did.
+    pub(super) fn withdraw_barred(&self, own: &Proposal) -> Result<bool, CoordinatorCallError> {
+        let project = (own.project.as_str(), &*self.project_name(&own.project)?);
+        let barred = self.worker_proposals.barred(&own.coordinator, project);
+        Ok(barred.map_err(internal)?.is_some() && self.end_withdrawn(own, RUNTIME_SENDER)?)
+    }
+
+    /// The name of the project `identity` that coordinators and users see.
+    fn project_name(&self, identity: &str) -> Result<String, CoordinatorCallError> {
+        let rows = self.projects.list().map_err(internal)?;
+        let row = rows.iter().find(|row| row.identity == identity);
+        Ok(display_name(identity, row.map_or("", |row| &row.name)))
     }
 
     fn end_withdrawn(&self, own: &Proposal, actor: &str) -> Result<bool, CoordinatorCallError> {
@@ -446,27 +471,21 @@ impl TokenService {
         }
     }
 
-    /// The user `by`, an id and a name, answers proposal `id` (FR-008, FR-016): what came of it, its question as stored
-    /// now, and the pointer due to its coordinator; wakes the feed. The first answer wins.
-    /// **Blocking.**
-    pub fn answer_proposal(
+    /// The user, an id and a name, declines proposal `id` (FR-008, FR-016): what came of it, its
+    /// question as stored now, and the pointer due to its coordinator; wakes the feed. The first
+    /// answer wins. **Blocking.**
+    pub fn decline_proposal(
         &self,
         (user, name): &(String, String),
         id: &str,
-        answer: ProposalAnswer,
         note: Option<&str>,
     ) -> Result<(ProposalOutcome, QuestionRow, Option<Pointer>), CoordinatorCallError> {
-        let ProposalAnswer::Decline = answer;
         let note = note.map(str::trim).filter(|note| !note.is_empty());
         if note.is_some_and(|note| note.chars().count() > MAX_NOTE_CHARS) {
             let message = format!("the note has at most {MAX_NOTE_CHARS} characters");
             return Err(refusal("invalid_answer", message));
         }
-        let find = || -> Result<Proposal, CoordinatorCallError> {
-            let found = self.worker_proposals.get(id).map_err(internal)?;
-            found.ok_or_else(|| refusal("not_found", "no such proposal"))
-        };
-        let asked = find()?;
+        let asked = self.proposal(id)?;
         let now = self.now();
         let mut said = json!({"outcome": "declined"});
         if let Some(note) = note {
@@ -483,12 +502,30 @@ impl TokenService {
             note: note.map(str::to_owned),
         };
         let ended = self.worker_proposals.end(id, &end, &with, now);
-        let (outcome, pointer) = match ended.map_err(internal)? {
-            Some(told) => (ProposalOutcome::Declined, self.pointers_to(&told)?.pop()),
-            None => (self.outcome_of(&find()?)?, None),
+        let came = match ended.map_err(internal)? {
+            Some(told) => (ProposalOutcome::Declined, told),
+            None => (self.outcome_of(&self.proposal(id)?)?, Vec::new()),
         };
+        self.answered(id, came)
+    }
+
+    fn proposal(&self, id: &str) -> Result<Proposal, CoordinatorCallError> {
+        let found = self.worker_proposals.get(id).map_err(internal)?;
+        found.ok_or_else(|| refusal("not_found", "no such proposal"))
+    }
+
+    /// What the client is told of an answer to proposal `id` that came to this outcome and stored
+    /// these messages: with its question as stored now, and the pointer due to its coordinator; wakes
+    /// the feed. **Blocking.**
+    pub(crate) fn answered(
+        &self,
+        id: &str,
+        (outcome, told): (ProposalOutcome, Vec<StoredMessage>),
+    ) -> Result<(ProposalOutcome, QuestionRow, Option<Pointer>), CoordinatorCallError> {
+        let pointer = self.pointers_to(&told)?.pop();
         self.messages_changed();
-        let mut rows = self.question_views(Some(&asked.coordinator), None)?;
+        let coordinator = self.proposal(id)?.coordinator;
+        let mut rows = self.question_views(Some(&coordinator), None)?;
         rows.retain(|row| row.request_id == id);
         let question = rows
             .pop()
@@ -496,11 +533,54 @@ impl TokenService {
         Ok((outcome, question, pointer))
     }
 
+    /// What is stored with `write`, the confirmation of `proposal`, once it landed.
+    pub(super) fn confirmation(
+        &self,
+        proposal: &Proposal,
+        write: &Write,
+        now: i64,
+    ) -> Result<With, CoordinatorCallError> {
+        let project = self.project_name(&proposal.project)?;
+        let mut asked = proposal.clone();
+        asked.draft.above_limit = write.new.above_limit.clone();
+        Ok(With {
+            tell: vec![told(proposal, &project, json!({"outcome": "confirmed"}))],
+            audits: vec![audit(now, &write.by.0, "confirmed", &asked)?],
+            mask: self.files.mask(),
+        })
+    }
+
+    /// End `proposal`, which no longer holds because of `why`: `None` when it is not open.
+    fn end_outdated(
+        &self,
+        user: &str,
+        proposal: &Proposal,
+        why: &str,
+    ) -> Result<Option<Vec<StoredMessage>>, CoordinatorCallError> {
+        let now = self.now();
+        let project = self.project_name(&proposal.project)?;
+        let said = json!({"outcome": "outdated", "why": why});
+        let with = With {
+            tell: vec![told(proposal, &project, said)],
+            audits: vec![audit(now, user, "outdated", proposal)?],
+            mask: self.files.mask(),
+        };
+        let end = End::Outdated {
+            why: why.to_owned(),
+        };
+        let ended = self.worker_proposals.end(&proposal.id, &end, &with, now);
+        ended.map_err(internal)
+    }
+
     /// What a late answer to `proposal`, which is not open, is told.
     fn outcome_of(&self, proposal: &Proposal) -> Result<ProposalOutcome, CoordinatorCallError> {
         let successor = || self.worker_proposals.successor(&proposal.id);
         Ok(match proposal.state {
             ProposalState::Withdrawn => ProposalOutcome::Withdrawn,
+            ProposalState::Applying => ProposalOutcome::Settling,
+            ProposalState::Outdated => ProposalOutcome::Outdated {
+                why: proposal.note.clone().unwrap_or_default(),
+            },
             ProposalState::Replaced => ProposalOutcome::Replaced {
                 by_proposal: successor().map_err(internal)?.unwrap_or_default(),
             },
@@ -545,8 +625,13 @@ impl TokenService {
                 Some(id) => self.worker_proposals.get(id).map_err(internal)?,
                 None => None,
             };
-            if proposal.state == ProposalState::Declined {
-                row.answer = Some(OPTIONS[1].to_owned());
+            let answer = match proposal.state {
+                ProposalState::Confirmed => Some(OPTIONS[0]),
+                ProposalState::Declined => Some(OPTIONS[1]),
+                _ => None,
+            };
+            if let Some(answer) = answer {
+                row.answer = Some(answer.to_owned());
             }
             row.proposal = Some(Box::new(view(proposal, affects, replaced)));
         }
@@ -580,6 +665,132 @@ impl TokenService {
             }
         }
         Ok(affects)
+    }
+}
+
+/// The user, an id and a name, confirms proposal `id` (FR-007, FR-016): what came of it and the
+/// messages that were stored. It counts once the value is in the project's custom resource.
+pub(crate) async fn confirm(
+    tokens: Arc<TokenService>,
+    by: (String, String),
+    id: String,
+    note: Option<&str>,
+) -> Result<(ProposalOutcome, Vec<StoredMessage>), CoordinatorCallError> {
+    if note.is_some_and(|note| !note.trim().is_empty()) {
+        let message = "only a decline takes a note";
+        return Err(refusal("invalid_answer", message));
+    }
+    // A client that goes away does not leave the write in the middle.
+    let confirming = tokio::spawn(async move {
+        let Some(pods) = tokens.worker_service().cloned() else {
+            let why = "the workers of this installation have no pods of their own".to_owned();
+            return Ok((ProposalOutcome::NotWritten { why }, Vec::new()));
+        };
+        let _one = pods.writes.lock().await;
+        for _ in 0..CONFIRM_TRIES {
+            if let Some(came) = try_confirm(&pods, &tokens, &by, &id).await? {
+                return Ok(came);
+            }
+        }
+        let why = "the values of the project keep changing, try again".to_owned();
+        Ok((ProposalOutcome::NotWritten { why }, Vec::new()))
+    });
+    confirming.await.map_err(internal)?
+}
+
+/// One look at the proposal `id` for [`confirm`]; `None` when something else was faster.
+async fn try_confirm(
+    pods: &WorkerPods,
+    tokens: &Arc<TokenService>,
+    by: &(String, String),
+    id: &str,
+) -> Result<Option<(ProposalOutcome, Vec<StoredMessage>)>, CoordinatorCallError> {
+    let only = |outcome| Ok(Some((outcome, Vec::new())));
+    let not_written = |why: &str| {
+        let why = why.to_owned();
+        only(ProposalOutcome::NotWritten { why })
+    };
+    let asked = id.to_owned();
+    let (proposal, late) = blocking(tokens, move |tokens| {
+        let proposal = tokens.proposal(&asked)?;
+        let late = proposal.state != ProposalState::Open;
+        let late = late.then(|| tokens.outcome_of(&proposal)).transpose()?;
+        Ok((proposal, late))
+    })
+    .await?;
+    if let Some(late) = late {
+        return only(late);
+    }
+    if tokens.projects.gone().holds(&proposal.project) {
+        return not_written(
+            "the project was removed and added again, and its old values are not deleted yet",
+        );
+    }
+    let cluster = Cluster::read(pods, tokens, &proposal.project).await;
+    let (Some(template), Some(seen)) = (cluster.template, cluster.values) else {
+        return not_written("the template or the values of the workers could not be read");
+    };
+    let spec = seen.as_ref().map(|seen| &seen.spec);
+    let above_limit = match recheck(&proposal, spec, &template) {
+        Ok(above_limit) => above_limit,
+        Err(refused) if refused.code == "busy" => return not_written(&refused.message),
+        Err(Refused { message: why, .. }) => {
+            let (user, because) = (by.0.clone(), why.clone());
+            let ended = blocking(tokens, move |tokens| {
+                tokens.end_outdated(&user, &proposal, &because)
+            });
+            return Ok(ended
+                .await?
+                .map(|told| (ProposalOutcome::Outdated { why }, told)));
+        }
+    };
+    let (setting, new_value) = (proposal.setting, proposal.draft.new_value.clone());
+    let old = spec.and_then(|spec| setting.written(spec));
+    let write = Write {
+        change: uuid::Uuid::new_v4().to_string(),
+        project: proposal.project.clone(),
+        setting,
+        proposal: Some(proposal.id.clone()),
+        reverts: None,
+        by: by.clone(),
+        old: old.map_or_else(worker_settings_store::Value::default, |(value, above)| {
+            worker_settings_store::Value {
+                value: Some(value.to_owned()),
+                above_limit: above.map(str::to_owned),
+            }
+        }),
+        new: worker_settings_store::Value {
+            value: new_value,
+            above_limit,
+        },
+        at: tokens.now(),
+    };
+    let new = write.clone();
+    let begun = blocking(tokens, move |tokens| {
+        let name = tokens.project_name(&new.project)?;
+        let changes = &tokens.worker_changes;
+        let begun = changes.begin(&new, &proposal.coordinator, &name);
+        let begun = begun.map_err(internal)?;
+        match begun {
+            Begun::Yes => tokens.messages_changed(),
+            Begun::Barred(_) => {
+                tokens.withdraw_barred(&proposal)?;
+            }
+            Begun::NotOpen | Begun::Settling => {}
+        }
+        Ok(begun)
+    });
+    match begun.await? {
+        Begun::Yes => {}
+        Begun::Settling => return only(ProposalOutcome::Settling),
+        // The next look says what became of it.
+        Begun::NotOpen | Begun::Barred(_) => return Ok(None),
+    }
+    match pods.store_change(tokens, &write, seen.as_ref()).await {
+        Stored::Yes(told) => Ok(Some((ProposalOutcome::Confirmed, told))),
+        Stored::No(why) => not_written(&why),
+        Stored::Unknown => only(ProposalOutcome::Settling),
+        Stored::Changed | Stored::Over => Ok(None),
     }
 }
 

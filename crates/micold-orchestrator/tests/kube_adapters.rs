@@ -600,6 +600,7 @@ async fn kube_worker_settings_are_read_made_patched_at_a_version_and_deleted() {
     settings.create("project-1", &view.spec).await.unwrap();
     let change = json!({"memory": null});
     settings.patch("project-1", "7", &change).await.unwrap();
+    settings.fence("project-1", "8", "c1").await.unwrap();
     settings.delete("project-1").await.unwrap();
 
     let seen = api.seen();
@@ -620,7 +621,12 @@ async fn kube_worker_settings_are_read_made_patched_at_a_version_and_deleted() {
         patched,
         json!({"metadata": {"resourceVersion": "7"}, "spec": {"memory": null}})
     );
-    assert_eq!(seen[3].0, "DELETE");
+    let fenced: Value = serde_json::from_str(&seen[3].2).unwrap();
+    assert_eq!(
+        fenced,
+        json!({"metadata": {"resourceVersion": "8", "annotations": {"micold.dev/fence": "c1"}}})
+    );
+    assert_eq!(seen[4].0, "DELETE");
 }
 
 #[tokio::test]
@@ -639,6 +645,17 @@ async fn kube_worker_settings_tell_absent_from_not_read() {
     let api = FakeApi::new(|_, _, _| api_error(500, "InternalError"));
     let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
     assert!(settings.get("project-1").await.is_err());
+    // Only an answer that says so means that nothing was written.
+    for (code, refused) in [(403, true), (422, true), (429, false), (500, false)] {
+        let api = FakeApi::new(move |_, _, _| api_error(code, "No"));
+        let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
+        let wrote = settings.patch("project-1", "1", &json!({})).await;
+        assert_eq!(
+            matches!(wrote, Err(SettingsError::Refused(_))),
+            refused,
+            "{code}: {wrote:?}"
+        );
+    }
     let bad = object("WorkerSettings", "project-1", json!({"spec": {}}));
     let api = FakeApi::new(move |_, _, _| (200, bad.clone()));
     let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");

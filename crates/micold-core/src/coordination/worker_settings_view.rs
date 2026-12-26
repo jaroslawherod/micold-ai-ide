@@ -40,7 +40,7 @@ text_enum!(Setting {
 
 impl Setting {
     /// What `spec` holds for it, with the limit it was confirmed above.
-    pub(super) fn written(self, spec: &WorkerSettingsSpec) -> Option<(&str, Option<&str>)> {
+    pub fn written(self, spec: &WorkerSettingsSpec) -> Option<(&str, Option<&str>)> {
         let size = match self {
             Self::Memory => &spec.memory,
             Self::Cpu => &spec.cpu,

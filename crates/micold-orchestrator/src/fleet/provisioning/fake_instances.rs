@@ -219,12 +219,33 @@ impl TemplateApi for FakeTemplates {
     }
 }
 
+/// What becomes of a write when the API server goes away around it (#2996, research R8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// It never lands.
+    Before,
+    /// It landed; only the answer is lost.
+    AnswerLost,
+    /// It is still on its way: [`FakeWorkerSettings::land_late`] brings it in.
+    Late,
+    /// It lands once [`FakeWorkerSettings::set_silent`] lets the API answer again; that goes silent,
+    /// not away.
+    Slow,
+}
+
+type Write = Box<dyn FnOnce(&FakeWorkerSettings) -> Result<(), SettingsError> + Send>;
+
 /// `WorkerSettings` in memory (#2996).
 #[derive(Default)]
 pub struct FakeWorkerSettings {
     objects: Mutex<BTreeMap<String, (WorkerSettingsSpec, u64)>>,
+    fences: Mutex<BTreeMap<String, String>>,
     writes: Mutex<u64>,
     down: Mutex<bool>,
+    silent: Mutex<bool>,
+    refusing: Mutex<bool>,
+    fault: Mutex<Option<Fault>>,
+    late: Mutex<Option<Write>>,
 }
 
 impl FakeWorkerSettings {
@@ -248,6 +269,86 @@ impl FakeWorkerSettings {
     /// Make every call fail, as an unreachable API server would.
     pub fn set_down(&self, down: bool) {
         *self.down.lock().unwrap() = down;
+    }
+
+    /// The values of the object `name`.
+    pub fn spec(&self, name: &str) -> Option<WorkerSettingsSpec> {
+        let objects = self.objects.lock().unwrap();
+        objects.get(name).map(|(spec, _)| spec.clone())
+    }
+
+    /// The last fence of the object `name`.
+    pub fn fence_of(&self, name: &str) -> Option<String> {
+        self.fences.lock().unwrap().get(name).cloned()
+    }
+
+    /// Answer no call at all.
+    pub fn set_silent(&self, silent: bool) {
+        *self.silent.lock().unwrap() = silent;
+    }
+
+    /// Refuse every write, as without the right to it.
+    pub fn set_refusing(&self, refusing: bool) {
+        *self.refusing.lock().unwrap() = refusing;
+    }
+
+    /// The API goes away around the next write, as `fault` says, until [`Self::set_down`] brings
+    /// it back.
+    pub fn break_at_write(&self, fault: Fault) {
+        *self.fault.lock().unwrap() = Some(fault);
+    }
+
+    /// The write that was on its way arrives: what came of it.
+    pub fn land_late(&self) -> Result<(), SettingsError> {
+        let late = self.late.lock().unwrap().take();
+        late.expect("a write is on its way")(self)
+    }
+
+    async fn reached(&self) {
+        while *self.silent.lock().unwrap() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
+    async fn write(&self, write: Write) -> Result<(), SettingsError> {
+        self.reached().await;
+        self.check().map_err(SettingsError::Other)?;
+        if *self.refusing.lock().unwrap() {
+            return Err(SettingsError::Refused("forbidden".to_owned()));
+        }
+        let Some(fault) = self.fault.lock().unwrap().take() else {
+            return write(self);
+        };
+        if fault == Fault::Slow {
+            self.set_silent(true);
+            self.reached().await;
+            return write(self);
+        }
+        self.set_down(true);
+        match fault {
+            Fault::Before | Fault::Slow => {}
+            Fault::AnswerLost => write(self)?,
+            Fault::Late => *self.late.lock().unwrap() = Some(write),
+        }
+        Err(SettingsError::Other("the connection was lost".to_owned()))
+    }
+
+    /// Change the object `name` while it is at `version`.
+    fn change(
+        &self,
+        name: &str,
+        version: &str,
+        change: impl FnOnce(&mut WorkerSettingsSpec) -> Result<(), SettingsError>,
+    ) -> Result<(), SettingsError> {
+        let next = self.next();
+        let mut objects = self.objects.lock().unwrap();
+        let (stored, at) = objects.get_mut(name).ok_or(SettingsError::NotFound)?;
+        if at.to_string() != version {
+            return Err(SettingsError::Conflict);
+        }
+        change(stored)?;
+        *at = next;
+        Ok(())
     }
 
     fn next(&self) -> u64 {
@@ -287,6 +388,7 @@ fn merge(target: &mut Value, patch: &Value) {
 impl WorkerSettingsApi for FakeWorkerSettings {
     fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<SettingsView>, String>> {
         Box::pin(async move {
+            self.reached().await;
             self.check()?;
             let objects = self.objects.lock().unwrap();
             Ok(objects.get(name).map(|(spec, version)| SettingsView {
@@ -301,14 +403,14 @@ impl WorkerSettingsApi for FakeWorkerSettings {
         name: &'a str,
         spec: &'a WorkerSettingsSpec,
     ) -> BoxFuture<'a, Result<(), SettingsError>> {
-        Box::pin(async move {
-            self.check().map_err(SettingsError::Other)?;
-            if self.objects.lock().unwrap().contains_key(name) {
+        let (name, spec) = (name.to_owned(), spec.clone());
+        Box::pin(self.write(Box::new(move |fake| {
+            if fake.spec(&name).is_some() {
                 return Err(SettingsError::Conflict);
             }
-            self.put(name, spec.clone());
+            fake.put(&name, spec);
             Ok(())
-        })
+        })))
     }
 
     fn patch<'a>(
@@ -317,26 +419,38 @@ impl WorkerSettingsApi for FakeWorkerSettings {
         version: &'a str,
         spec: &'a Value,
     ) -> BoxFuture<'a, Result<(), SettingsError>> {
-        Box::pin(async move {
-            self.check().map_err(SettingsError::Other)?;
-            let next = self.next();
-            let mut objects = self.objects.lock().unwrap();
-            let (stored, at) = objects.get_mut(name).ok_or(SettingsError::NotFound)?;
-            if at.to_string() != version {
-                return Err(SettingsError::Conflict);
-            }
-            let refused = |e: serde_json::Error| SettingsError::Other(e.to_string());
-            let mut merged = serde_json::to_value(&*stored).map_err(refused)?;
-            merge(&mut merged, spec);
-            *stored = serde_json::from_value(merged).map_err(refused)?;
-            *at = next;
+        let (name, version, patch) = (name.to_owned(), version.to_owned(), spec.clone());
+        Box::pin(self.write(Box::new(move |fake| {
+            let refused = |e: serde_json::Error| SettingsError::Refused(e.to_string());
+            fake.change(&name, &version, |stored| {
+                let mut merged = serde_json::to_value(&*stored).map_err(refused)?;
+                merge(&mut merged, &patch);
+                *stored = serde_json::from_value(merged).map_err(refused)?;
+                Ok(())
+            })
+        })))
+    }
+
+    fn fence<'a>(
+        &'a self,
+        name: &'a str,
+        version: &'a str,
+        fence: &'a str,
+    ) -> BoxFuture<'a, Result<(), SettingsError>> {
+        let (name, version, fence) = (name.to_owned(), version.to_owned(), fence.to_owned());
+        Box::pin(self.write(Box::new(move |fake| {
+            fake.change(&name, &version, |_| Ok(()))?;
+            fake.fences.lock().unwrap().insert(name, fence);
             Ok(())
-        })
+        })))
     }
 
     fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), SettingsError>> {
         Box::pin(async move {
             self.check().map_err(SettingsError::Other)?;
+            if *self.refusing.lock().unwrap() {
+                return Err(SettingsError::Refused("forbidden".to_owned()));
+            }
             let gone = self.objects.lock().unwrap().remove(name);
             gone.map(|_| ()).ok_or(SettingsError::NotFound)
         })

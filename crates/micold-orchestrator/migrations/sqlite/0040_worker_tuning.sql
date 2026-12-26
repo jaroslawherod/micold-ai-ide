@@ -77,7 +77,8 @@ CREATE TABLE worker_changes (
 );
 CREATE INDEX worker_changes_by_project ON worker_changes (tenant_id, project, setting);
 
--- The write to the cluster that is under way, one per setting.
+-- The write to the cluster that is under way, one per setting, with all that its change will say:
+-- after a crash the cluster no longer has the value before it.
 CREATE TABLE worker_settings_writes (
     tenant_id TEXT NOT NULL,
     project TEXT NOT NULL,
@@ -87,6 +88,12 @@ CREATE TABLE worker_settings_writes (
     reverts TEXT,
     by_user TEXT NOT NULL,
     at BIGINT NOT NULL,
+    -- The user's name; `by_user` is the id that the audit has.
+    by_name TEXT NOT NULL DEFAULT '',
+    old_value TEXT,
+    old_above_limit TEXT,
+    new_value TEXT,
+    new_above_limit TEXT,
     PRIMARY KEY (tenant_id, project, setting)
 );
 

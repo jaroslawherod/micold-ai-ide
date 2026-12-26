@@ -19,8 +19,8 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{
-    clone_refusal, Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
-    SignedInUser,
+    clone_refusal, Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody,
+    ServerMessage, SignedInUser,
 };
 use micold_core::platform::client_api::origin::OriginAllowList;
 use tokio::net::{TcpListener, TcpStream};
@@ -41,6 +41,7 @@ use crate::access::user_ops::wire_role;
 use crate::coordination::coordinator_runtime;
 use crate::coordination::coordinator_runtime::Removal;
 use crate::coordination::worker_loss::Accept;
+use crate::coordination::worker_proposals::confirm;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
     ReviewedFile,
@@ -1978,8 +1979,18 @@ impl Connection {
                 if user.1.trim().is_empty() {
                     self.role().as_str().clone_into(&mut user.1);
                 }
+                let confirmed = match answer {
+                    ProposalAnswer::Decline => None,
+                    ProposalAnswer::Confirm => {
+                        let (tokens, id) = (self.coordinator_tokens(id)?, proposal.clone());
+                        Some(confirm(tokens, user.clone(), id, note.as_deref()).await)
+                    }
+                };
                 self.messages(id, move |s| {
-                    let answered = s.answer_proposal(&user, &proposal, answer, note.as_deref());
+                    let answered = match confirmed {
+                        Some(came) => s.answered(&proposal, came?),
+                        None => s.decline_proposal(&user, &proposal, note.as_deref()),
+                    };
                     answered.map(|(outcome, question, pointer)| {
                         (
                             ServerBody::WorkerProposalAnswered { outcome, question },

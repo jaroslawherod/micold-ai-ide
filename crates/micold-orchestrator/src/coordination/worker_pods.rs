@@ -45,6 +45,7 @@ use super::queue::QueueEnv;
 use super::reservations_store::SqlReservationStore;
 use super::start_flow::{start_unit, StartOps as _, StartRefusal};
 use super::worker_pods_store::{Inserted, PodWrite};
+use super::worker_settings::SETTLE_LOOKS;
 use crate::fleet::directory::{InProcess, LinkDirectory};
 use crate::fleet::link_start::{project_holding, LinkStartOps};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
@@ -103,6 +104,8 @@ pub struct WorkerPods {
     poll: Duration,
     /// Held while places are counted and taken (plan *Design* 2 and 6).
     place: tokio::sync::Mutex<()>,
+    /// Held while a confirmed change is written to the cluster, or one is settled (#2996).
+    pub(super) writes: tokio::sync::Mutex<()>,
     /// The rows that have a task, each with what wakes it.
     driven: Mutex<HashMap<String, Arc<Notify>>>,
     /// Cancelled when the orchestrator stops serving.
@@ -160,6 +163,7 @@ impl WorkerPods {
             bounds,
             poll,
             place: tokio::sync::Mutex::new(()),
+            writes: tokio::sync::Mutex::new(()),
             driven: Mutex::default(),
             stopped: CancellationToken::new(),
         });
@@ -167,6 +171,7 @@ impl WorkerPods {
         tokens.set_worker_service(Arc::clone(&pods));
         pods.boot();
         pods.drop_settings(tokens.projects.gone());
+        pods.keep_settling();
         Some(guard)
     }
 
@@ -265,6 +270,22 @@ impl WorkerPods {
         let stopped = self.stopped.clone();
         self.runtime
             .spawn(async move { stopped.run_until_cancelled_owned(dropping).await });
+    }
+
+    /// Settle the writes of confirmed changes now, and then every 30 seconds.
+    fn keep_settling(self: &Arc<Self>) {
+        let pods = Arc::clone(self);
+        let settling = async move {
+            loop {
+                if let Err(error) = pods.settle_writes().await {
+                    tracing::warn!(error, "worker settings: the writes were not settled");
+                }
+                tokio::time::sleep(pods.poll * SETTLE_LOOKS).await;
+            }
+        };
+        let stopped = self.stopped.clone();
+        self.runtime
+            .spawn(async move { stopped.run_until_cancelled_owned(settling).await });
     }
 
     async fn settings_deleted(&self, project: &str) -> Result<(), String> {

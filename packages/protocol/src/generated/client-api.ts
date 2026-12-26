@@ -1775,7 +1775,7 @@ export type TaskDecision = "approve" | "request_changes" | "reject_close" | "rej
 /**
  * A user's answer to a proposal (#2996 FR-010).
  */
-export type ProposalAnswer = "decline";
+export type ProposalAnswer = "confirm" | "decline";
 /**
  * Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
  */
@@ -3399,6 +3399,9 @@ export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "fi
  */
 export type ProposalOutcome =
   | {
+      outcome: "confirmed";
+    }
+  | {
       outcome: "declined";
     }
   | {
@@ -3421,6 +3424,23 @@ export type ProposalOutcome =
     }
   | {
       outcome: "withdrawn";
+    }
+  | {
+      outcome: "outdated";
+      /**
+       * What is different now.
+       */
+      why: string;
+    }
+  | {
+      outcome: "not_written";
+      /**
+       * Why not.
+       */
+      why: string;
+    }
+  | {
+      outcome: "settling";
     };
 /**
  * Where a project's setup run is (#2061 M6a2).
@@ -5258,7 +5278,7 @@ export interface WorkerProposal {
    */
   new_value?: string | null;
   /**
-   * The user's note.
+   * The user's note; of an outdated one, why it is.
    */
   note?: string | null;
   /**

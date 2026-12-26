@@ -102,7 +102,13 @@ impl GoneProjects {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn add(&self, identities: Vec<String>) {
+    /// Whether something of `identity` may be left: what is stored for it now would go with that.
+    pub fn holds(&self, identity: &str) -> bool {
+        self.waiting().contains(identity)
+    }
+
+    /// Something of `identities` is left.
+    pub(crate) fn add(&self, identities: Vec<String>) {
         if !identities.is_empty() {
             self.waiting().extend(identities);
             self.added.notify_one();
@@ -460,7 +466,8 @@ pub enum RowDelete {
 
 /// The rows that hold nothing but their identity (data-model.md, *Entry is "empty"*): no token or
 /// upstream mapping, repository URL, default branch, git author, Jira settings, issue tracker, default
-/// prompt, allowlist or board limits, and that no coordinator selects.
+/// prompt, allowlist or board limits, that no coordinator selects, and whose workers have no value
+/// that a user confirmed (#2996).
 const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND (r.default_branch IS NULL OR r.default_branch = '') \
      AND r.git_author_name IS NULL AND r.jira_settings IS NULL AND r.issue_tracker IS NULL \
@@ -474,7 +481,11 @@ const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND NOT EXISTS (SELECT 1 FROM project_repositories x \
        WHERE x.tenant_id = r.tenant_id AND x.project = r.identity AND x.url IS NOT NULL) \
      AND NOT EXISTS (SELECT 1 FROM coordinator_projects c \
-       WHERE c.tenant_id = r.tenant_id AND c.project = r.identity)";
+       WHERE c.tenant_id = r.tenant_id AND c.project = r.identity) \
+     AND NOT EXISTS (SELECT 1 FROM worker_changes h \
+       WHERE h.tenant_id = r.tenant_id AND h.project = r.identity) \
+     AND NOT EXISTS (SELECT 1 FROM worker_settings_writes h \
+       WHERE h.tenant_id = r.tenant_id AND h.project = r.identity)";
 
 /// No placement of the row, and no worker's pod that is to have one (#2915).
 const UNPLACED: &str = "NOT EXISTS (SELECT 1 FROM project_placements p \

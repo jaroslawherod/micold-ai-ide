@@ -68,4 +68,4 @@ UPDATE coordinators SET last_user_prompt_at = 137;
 INSERT INTO worker_evidence VALUES ('default','e1','remote:github.com/acme-org/tool','c1','unit-pod','task-pod','out_of_memory','killed at 4Gi','4Gi',137,2,136,138,'end:2026-12-25T10:00:00Z');
 INSERT INTO worker_proposals VALUES ('default','q1','remote:github.com/acme-org/tool','memory',NULL,'8Gi','its build was killed','[]',0,NULL,NULL,'c1',NULL,'applying',NULL,NULL,NULL,139);
 INSERT INTO worker_changes VALUES ('default','h1','remote:github.com/acme-org/tool','cpu',NULL,NULL,'2',NULL,NULL,NULL,'c1','u1','slow builds',140);
-INSERT INTO worker_settings_writes VALUES ('default','remote:github.com/acme-org/tool','memory','h2','q1',NULL,'u1',141);
+INSERT INTO worker_settings_writes VALUES ('default','remote:github.com/acme-org/tool','memory','h2','q1',NULL,'u1',141,'jo',NULL,NULL,'8Gi',NULL);

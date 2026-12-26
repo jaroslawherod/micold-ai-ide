@@ -2,7 +2,12 @@
 //! a project's workers. This is the only place that writes the kind; the listener reads it. Worker
 //! instances refer to their project's object by name, whether there is one or not.
 
+use std::future::Future;
+use std::time::Duration;
+
 use futures_util::future::BoxFuture;
+use micold_core::coordination::worker_settings_view::Setting;
+use micold_core::coordination::worker_tuning::proposal::patch_of;
 use micold_core::fleet::daemon_instance::crd::{GROUP, SETTINGS_KIND, SETTINGS_PLURAL, VERSION};
 use micold_core::fleet::daemon_instance::{Role, WorkerSettingsRef, WorkerSettingsSpec};
 use micold_core::fleet::store::StoreError;
@@ -26,6 +31,8 @@ pub enum SettingsError {
     Conflict,
     /// There is no such object.
     NotFound,
+    /// The API refused it, and why: nothing was written.
+    Refused(String),
     /// Anything else, as the API said it. The write may have landed.
     Other(String),
 }
@@ -48,8 +55,102 @@ pub trait WorkerSettingsApi: Send + Sync {
         version: &'a str,
         spec: &'a Value,
     ) -> BoxFuture<'a, Result<(), SettingsError>>;
+    /// Write `fence`, which no fence before had, on `name` while it is at `version`: a write that
+    /// required this version or an older one cannot land any more (research R8).
+    fn fence<'a>(
+        &'a self,
+        name: &'a str,
+        version: &'a str,
+        fence: &'a str,
+    ) -> BoxFuture<'a, Result<(), SettingsError>>;
     /// Delete `name`.
     fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), SettingsError>>;
+}
+
+/// The annotation that a fence changes.
+const FENCE: &str = "micold.dev/fence";
+
+/// How long one call may take; what became of a write is unknown then.
+const CALL_LIMIT: Duration = Duration::from_secs(3);
+
+/// How often a fence is tried again on an object that something else changed meanwhile.
+const FENCES: u32 = 5;
+
+/// Why [`write_change`] did not store a change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotStored {
+    /// The object is no longer as it was seen: nothing was written.
+    Changed,
+    /// The API refused it, and why: nothing was written.
+    Refused(String),
+    /// It is not known whether it landed, or still will: [`settle_change`] finds out.
+    Unclear(String),
+}
+
+async fn in_time<T>(
+    call: impl Future<Output = Result<T, SettingsError>>,
+) -> Result<T, SettingsError> {
+    let late = |_| SettingsError::Other("the cluster did not answer in time".to_owned());
+    tokio::time::timeout(CALL_LIMIT, call).await.map_err(late)?
+}
+
+/// Write what `spec` has of `setting`, and its changes, into the object `name`, which was seen as
+/// `seen` (research R8): it lands only on that.
+pub async fn write_change(
+    api: &dyn WorkerSettingsApi,
+    name: &str,
+    seen: Option<&SettingsView>,
+    setting: Setting,
+    spec: &WorkerSettingsSpec,
+) -> Result<(), NotStored> {
+    let written = match seen {
+        Some(seen) => {
+            let patch = patch_of(setting, spec);
+            in_time(api.patch(name, &seen.version, &patch)).await
+        }
+        None => in_time(api.create(name, spec)).await,
+    };
+    written.map_err(|error| match error {
+        SettingsError::Conflict | SettingsError::NotFound => NotStored::Changed,
+        SettingsError::Refused(why) => NotStored::Refused(why),
+        SettingsError::Other(why) => NotStored::Unclear(why),
+    })
+}
+
+/// Whether the write of `change` for `setting` of `project` landed in the object `name`. `false`
+/// also means that it cannot land any more: the object is fenced, or made without a value. The
+/// error is that neither is known.
+pub async fn settle_change(
+    api: &dyn WorkerSettingsApi,
+    (name, project): (&str, &str),
+    setting: Setting,
+    change: &str,
+) -> Result<bool, String> {
+    for _ in 0..FENCES {
+        let seen = in_time(async { api.get(name).await.map_err(SettingsError::Other) });
+        let fenced = match seen.await.map_err(|error| format!("{error:?}"))? {
+            Some(seen) => {
+                let mut changes = seen.spec.changes.iter();
+                if changes.any(|c| c.setting == setting.as_str() && c.id == change) {
+                    return Ok(true);
+                }
+                in_time(api.fence(name, &seen.version, change)).await
+            }
+            None => {
+                let empty = WorkerSettingsSpec {
+                    project: project.to_owned(),
+                    ..WorkerSettingsSpec::default()
+                };
+                in_time(api.create(name, &empty)).await
+            }
+        };
+        match fenced {
+            Ok(()) => return Ok(false),
+            Err(SettingsError::Conflict | SettingsError::NotFound) => {}
+            Err(error) => return Err(format!("{error:?}")),
+        }
+    }
+    Err("the object changes all the time".to_owned())
 }
 
 /// Which object has the values of the project a worker's daemon works on.
@@ -101,12 +202,30 @@ impl KubeWorkerSettings {
             api: objects_of(client, namespace, SETTINGS_KIND, SETTINGS_PLURAL),
         }
     }
+
+    async fn merge(&self, name: &str, body: Value) -> Result<(), SettingsError> {
+        let params = kube::api::PatchParams {
+            field_manager: Some(FIELD_MANAGER.to_owned()),
+            ..Default::default()
+        };
+        let patched = self
+            .api
+            .patch(name, &params, &kube::api::Patch::Merge(&body))
+            .await;
+        patched.map(|_| ()).map_err(settings_error)
+    }
 }
 
 fn settings_error(error: kube::Error) -> SettingsError {
     match &error {
         kube::Error::Api(status) if status.code == 409 => SettingsError::Conflict,
         kube::Error::Api(status) if status.code == 404 => SettingsError::NotFound,
+        // These two say nothing of what became of the request.
+        kube::Error::Api(status)
+            if (400..500).contains(&status.code) && !matches!(status.code, 408 | 429) =>
+        {
+            SettingsError::Refused(status.message.clone())
+        }
         _ => SettingsError::Other(error.to_string()),
     }
 }
@@ -156,15 +275,20 @@ impl WorkerSettingsApi for KubeWorkerSettings {
     ) -> BoxFuture<'a, Result<(), SettingsError>> {
         Box::pin(async move {
             let body = json!({"metadata": {"resourceVersion": version}, "spec": spec});
-            let params = kube::api::PatchParams {
-                field_manager: Some(FIELD_MANAGER.to_owned()),
-                ..Default::default()
-            };
-            let patched = self
-                .api
-                .patch(name, &params, &kube::api::Patch::Merge(&body))
-                .await;
-            patched.map(|_| ()).map_err(settings_error)
+            self.merge(name, body).await
+        })
+    }
+
+    fn fence<'a>(
+        &'a self,
+        name: &'a str,
+        version: &'a str,
+        fence: &'a str,
+    ) -> BoxFuture<'a, Result<(), SettingsError>> {
+        Box::pin(async move {
+            let annotations = json!({ FENCE: fence });
+            let metadata = json!({"resourceVersion": version, "annotations": annotations});
+            self.merge(name, json!({ "metadata": metadata })).await
         })
     }
 

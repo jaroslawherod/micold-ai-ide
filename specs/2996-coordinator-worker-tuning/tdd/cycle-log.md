@@ -231,3 +231,36 @@ code restored; the assertion that failed is named.
 | T043, end to end | no message; closed ones are listed as open | `a_proposal_that_the_user_declines_changes_nothing`: 0 answers; `proposals` is not empty |
 
 Without the look for `applying` alone nothing fails: `end_in` does not end such a one, so the call waits all the same.
+
+## M6: confirmation
+
+### Cycle 23: a proposal is checked again, and the patch of a setting (T045, T046, core)
+
+- red: `micold-core --lib worker_tuning::proposal`: `16 passed; 5 failed`, both functions being `todo!`: `a_proposal_holds_while_nothing_changed`,
+  `a_proposal_is_outdated_by_another_old_value`, `a_proposal_is_outdated_by_a_limit_that_leaves_its_value_out`,
+  `a_removal_is_outdated_when_the_template_grew`, `a_patch_has_the_setting_and_the_changes_and_nothing_else`
+- green: 86 `worker_` tests of core
+
+### Cycle 24: the write, its faults, the confirm path and the end-to-end case (T044, T045, T047, T048; all tests before the code)
+
+- red: `--test orchestrator -- worker_pod_store::changes worker_tuning_write worker_tuning_e2e` on SQLite: `3 passed; 17 failed`: the six of the
+  store (`todo!`), the ten of `worker_tuning_write` and `a_proposal_that_the_user_confirms_is_in_the_projects_resource` (`confirm` was refused `not_yet`).
+  The three that passed are of M3 to M5
+- green on SQLite and PostgreSQL 16: `worker_pod_store worker_tuning store_migrations` (114)
+- the tests of the `kube` adapter (the fence, and which status means "nothing was written") were not run before their code; see cycle 25
+
+### Cycle 25: what a `todo!` cannot show
+
+`a_value_that_lands_after_its_project_was_deleted_goes_too` was written after the code that it tests. So for it, for the adapter and for the tests whose
+red was only a `todo!`, the code was broken on purpose, the test seen to fail and the code restored:
+
+| Broken | Test, and what it saw |
+|---|---|
+| no fence before a write is given up | `a_write_with_an_unknown_end_is_settled`: the late write lands (`Ok`) |
+| the values that landed after the deletion are left | `a_value_that_lands_after_its_project_was_deleted_goes_too`: still there |
+| no look at `GoneProjects` | `nothing_is_confirmed_while_the_values_of_the_removed_project_are_there`: another reason |
+| no lock of the board in `begin` (PostgreSQL) | `nothing_is_confirmed_for_a_coordinator_that_lost_the_project`: `Yes` |
+| `at` of a change does not rise | `a_later_change_is_the_newest_also_within_a_second`: `z`, not `a` |
+| `EMPTY` leaves `worker_changes` out | `a_project_with_changes_stays_until_it_is_deleted`: 1 project went |
+| status 429 means "refused" | `kube_worker_settings_tell_absent_from_not_read` |
+| a given-up proposal of a removed coordinator is left open | `a_proposal_that_is_given_up_goes_with_its_coordinator` (written after the code): never `withdrawn` |

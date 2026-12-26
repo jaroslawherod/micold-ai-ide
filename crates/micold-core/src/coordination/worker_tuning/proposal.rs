@@ -6,10 +6,11 @@ use std::cmp::Ordering;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use super::{EvidenceKind, EvidenceRecord};
 use crate::coordination::coordinator_pod::text_enum;
-use crate::coordination::worker_settings_view::Setting;
+use crate::coordination::worker_settings_view::{Setting, CLI_DEFAULT};
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::worker_settings::{
     effective_cpu, effective_memory, NameSetting, SettingChange, SizeSetting,
@@ -122,7 +123,7 @@ pub struct Proposal {
     pub answered_by: Option<String>,
     /// When it was answered or closed, in Unix seconds.
     pub answered_at: Option<i64>,
-    /// The user's note.
+    /// The user's note; of an outdated one, why it is.
     pub note: Option<String>,
     /// When it was made, in Unix seconds.
     pub created_at: i64,
@@ -356,6 +357,12 @@ fn speaks(setting: Setting, raise: bool, kind: EvidenceKind) -> bool {
     }
 }
 
+/// Whether `cited` speaks for the change: for a raise only what has seen the value in force, `old`.
+fn supports(setting: Setting, raise: bool, old: Option<&str>, cited: &Cited) -> bool {
+    let in_force = Some(cited.value_in_force.as_str()) == old;
+    speaks(setting, raise, cited.kind) && (!raise || in_force)
+}
+
 /// The limit that `value` is above, or why the change `sizes` is refused (FR-018). A removal takes
 /// the administrator's own size, so only the doubling counts for it.
 fn within(
@@ -449,30 +456,58 @@ fn users_word(known: &Known<'_>) -> bool {
         .is_some_and(|at| used.is_none_or(|used| at > used))
 }
 
-/// Whether `ask` is put to a user, by the checks of data-model.md from the third on.
-pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
-    let setting = ask.setting;
-    let length = ask.reason.chars().count();
-    if ask.reason.trim().is_empty() || length > MAX_REASON_CHARS {
-        let message = format!("reason must have 1 to {MAX_REASON_CHARS} characters");
-        return Err(refused("invalid_argument", message));
-    }
-    let new_value = ask
-        .value
-        .map(|value| proposed(setting, value))
-        .transpose()?;
-    let written = known.spec.and_then(|spec| setting.written(spec));
-    let old_value = match setting {
-        Setting::Memory | Setting::Cpu => in_force(setting, known.spec, known.template),
+/// The value in force: a size always, a model or an effort only when the project has one.
+fn old_value(
+    setting: Setting,
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<String> {
+    match setting {
+        Setting::Memory | Setting::Cpu => in_force(setting, spec, template),
         // One that no CLI can have is not in force.
-        _ => written.and_then(|(value, _)| read(setting, value).ok()),
-    };
+        Setting::Model | Setting::Effort => {
+            let (value, _) = setting.written(spec?)?;
+            read(setting, value).ok()
+        }
+    }
+}
+
+/// A change of a setting that its rules and the limits allow.
+struct Change {
+    old_value: Option<String>,
+    new_value: Option<String>,
+    /// Of a size.
+    sizes: Option<Sizes>,
+    /// Of a size.
+    limits: Option<SizeRange>,
+    above_limit: Option<String>,
+}
+
+impl Change {
+    fn is_raise(&self) -> bool {
+        self.sizes
+            .as_ref()
+            .is_some_and(|sizes| sizes.new > sizes.old)
+    }
+}
+
+/// The change of `setting` from what `spec` and `template` have to `value`, `None` to remove the
+/// project's.
+fn change_of(
+    setting: Setting,
+    value: Option<&str>,
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Result<Change, Refused> {
+    let new_value = value.map(|value| proposed(setting, value)).transpose()?;
+    let written = spec.and_then(|spec| setting.written(spec));
+    let old_value = old_value(setting, spec, template);
     if let Some(new) = &new_value {
         let longest_id = "0".repeat(64);
         let above = Some(new.as_str());
-        let next = applied(known.spec, setting, Some(new), above, &longest_id);
+        let next = applied(spec, setting, Some(new), above, &longest_id);
         if bytes(&next) > MAX_VALUES_BYTES {
-            let used = known.spec.map_or(0, bytes);
+            let used = spec.map_or(0, bytes);
             return Err(refused(
                 "too_large",
                 format!(
@@ -498,13 +533,13 @@ pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
     let mut above_limit = None;
     if let Some(old) = &old_value {
         let new = new_value.clone();
-        let new = new.or_else(|| in_force(setting, None, known.template));
+        let new = new.or_else(|| in_force(setting, None, template));
         let ends = (
             size_of(setting, old),
             new.and_then(|new| size_of(setting, &new)),
         );
         if let (Setting::Memory | Setting::Cpu, (Some(old), Some(new))) = (setting, ends) {
-            let range = known.template.limits();
+            let range = template.limits();
             let range = match setting {
                 Setting::Memory => range.memory,
                 _ => range.cpu,
@@ -518,6 +553,24 @@ pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
     if sizes.is_none() && matches!(setting, Setting::Memory | Setting::Cpu) {
         return Err(refused("busy", "the template could not be read, try again"));
     }
+    Ok(Change {
+        old_value,
+        new_value,
+        sizes,
+        limits,
+        above_limit,
+    })
+}
+
+/// Whether `ask` is put to a user, by the checks of data-model.md from the third on.
+pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
+    let setting = ask.setting;
+    let length = ask.reason.chars().count();
+    if ask.reason.trim().is_empty() || length > MAX_REASON_CHARS {
+        let message = format!("reason must have 1 to {MAX_REASON_CHARS} characters");
+        return Err(refused("invalid_argument", message));
+    }
+    let change = change_of(setting, ask.value, known.spec, known.template)?;
 
     let evidence = cited(ask, known)?;
     let ids = |evidence: &[Cited]| {
@@ -527,7 +580,7 @@ pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
     };
     if let Some(open) = known.open {
         if open.coordinator == known.coordinator
-            && open.draft.new_value == new_value
+            && open.draft.new_value == change.new_value
             && open.reason == ask.reason
             && ids(&open.draft.evidence) == ids(&evidence)
         {
@@ -535,12 +588,14 @@ pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
         }
     }
 
-    let raise = sizes.as_ref().is_some_and(|sizes| sizes.new > sizes.old);
-    let in_force = |cited: &Cited| Some(&cited.value_in_force) == old_value.as_ref();
-    // What speaks for a raise has seen the value in force, also after a decline.
-    let supports =
-        |cited: &&Cited| speaks(setting, raise, cited.kind) && (!raise || in_force(cited));
-    let declined = declined_at(setting, new_value.as_deref(), sizes.as_ref(), known);
+    let raise = change.is_raise();
+    let supports = |cited: &&Cited| supports(setting, raise, change.old_value.as_deref(), cited);
+    let declined = declined_at(
+        setting,
+        change.new_value.as_deref(),
+        change.sizes.as_ref(),
+        known,
+    );
     let newer = |at| {
         let mut supporting = evidence.iter().filter(supports);
         supporting.any(|cited| cited.last_at > at)
@@ -583,20 +638,71 @@ pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
         return Err(missing);
     }
     Ok(Judged::New(Draft {
-        old_value,
-        new_value,
+        old_value: change.old_value,
+        new_value: change.new_value,
         evidence,
         user_asked: on_word,
-        above_limit,
-        limits,
+        above_limit: change.above_limit,
+        limits: change.limits,
     }))
+}
+
+/// Whether `proposal` can still be stored, by the values and the limits of now and its own copy of the
+/// evidence (FR-016): the limit that its value is above now. The code `busy` says that this cannot
+/// be told now; any other that the proposal is outdated, and why.
+pub fn recheck(
+    proposal: &Proposal,
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Result<Option<String>, Refused> {
+    let (setting, draft) = (proposal.setting, &proposal.draft);
+    let outdated = |message: String| Err(refused("outdated", message));
+    let named = |value: Option<&str>| value.unwrap_or(CLI_DEFAULT).to_owned();
+    let old = old_value(setting, spec, template);
+    if old != draft.old_value {
+        return outdated(format!(
+            "{} is {} now, no longer {}",
+            setting.as_str(),
+            named(old.as_deref()),
+            named(draft.old_value.as_deref()),
+        ));
+    }
+    let change = change_of(setting, draft.new_value.as_deref(), spec, template)?;
+    if let (Some(above), Some(then), Some(now)) =
+        (&change.above_limit, &draft.limits, &change.limits)
+    {
+        let max = |limits: &SizeRange| size_of(setting, &limits.max);
+        if max(now) < max(then) {
+            return outdated(format!(
+                "the largest limit was lowered to {above}, below the proposed value"
+            ));
+        }
+    }
+    let raise = change.is_raise();
+    let backed = |cited: &Cited| supports(setting, raise, draft.old_value.as_deref(), cited);
+    if raise && !draft.user_asked && !draft.evidence.iter().any(backed) {
+        return outdated(
+            "it gives the workers more now, which its evidence does not support".into(),
+        );
+    }
+    Ok(change.above_limit)
+}
+
+/// The merge patch that brings `setting` and the list of changes to what `spec` has of them.
+#[must_use]
+pub fn patch_of(setting: Setting, spec: &WorkerSettingsSpec) -> Value {
+    let written = setting.written(spec).map(|(value, above)| match setting {
+        // A merge would keep the mark of the value before.
+        Setting::Memory | Setting::Cpu => json!({"value": value, "aboveLimit": above}),
+        Setting::Model | Setting::Effort => json!({ "value": value }),
+    });
+    json!({setting.as_str(): written, "changes": spec.changes})
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::coordination::worker_tuning::Sighting;
-    use serde_json::json;
 
     /// Workers have 6Gi and 4 processors by the template; 1Gi to 12Gi and 500m to 8 are allowed.
     fn template() -> DaemonTemplateSpec {
@@ -1155,5 +1261,132 @@ mod tests {
             user_asked: true,
         };
         assert!(!Outcome(case.ask(&ask)).draft().user_asked);
+    }
+
+    /// The open proposal of `draft`, as it is stored.
+    fn stored(setting: Setting, draft: Draft) -> Proposal {
+        Proposal {
+            id: "p1".into(),
+            project: "p".into(),
+            setting,
+            coordinator: "c1".into(),
+            reason: "it needs it".into(),
+            draft,
+            replaces: None,
+            state: ProposalState::Open,
+            answered_by: None,
+            answered_at: None,
+            note: None,
+            created_at: 100,
+        }
+    }
+
+    fn limited(max: &str, min: &str) -> DaemonTemplateSpec {
+        let mut template = template();
+        let mut limits = template.limits();
+        limits.memory.max = max.into();
+        limits.memory.min = min.into();
+        template.worker_limits = Some(limits);
+        template
+    }
+
+    /// FR-016: nothing changed since, so it holds; the records themselves are not needed.
+    #[test]
+    fn a_proposal_holds_while_nothing_changed() {
+        let case = Case::new();
+        let raise = stored(Memory, case.with(Memory, Some("8Gi"), &["oom"]).draft());
+        assert_eq!(recheck(&raise, None, &template()), Ok(None));
+        let model = stored(Model, case.with(Model, Some("opus"), &[]).draft());
+        assert_eq!(recheck(&model, None, &template()), Ok(None));
+        // Another setting changed.
+        let cpu = spec(json!({"cpu": {"value": "2"}}));
+        assert_eq!(recheck(&raise, Some(&cpu), &template()), Ok(None));
+    }
+
+    /// FR-016: another value is in force than the user was shown.
+    #[test]
+    fn a_proposal_is_outdated_by_another_old_value() {
+        let case = Case::new();
+        let raise = stored(Memory, case.with(Memory, Some("8Gi"), &["oom"]).draft());
+        let changed = spec(json!({"memory": {"value": "5Gi"}}));
+        let why = recheck(&raise, Some(&changed), &template()).unwrap_err();
+        assert_ne!(why.code, "busy");
+        assert!(
+            why.message.contains("5Gi") && why.message.contains("6Gi"),
+            "{why:?}"
+        );
+        let mut grown = template();
+        grown.roles.worker.memory = serde_json::from_value(json!({"requests": "7Gi"})).unwrap();
+        assert!(recheck(&raise, None, &grown).is_err());
+        let model = stored(Model, case.with(Model, Some("opus"), &[]).draft());
+        for now in ["opus", "haiku"] {
+            let changed = spec(json!({"model": {"value": now}}));
+            assert!(recheck(&model, Some(&changed), &template()).is_err());
+        }
+        // A removal of what is gone already, though the size in force is the same.
+        let mut had = Case::new();
+        had.spec = Some(spec(json!({"memory": {"value": "6Gi"}})));
+        let removal = stored(Memory, had.with(Memory, None, &[]).draft());
+        assert_eq!(recheck(&removal, had.spec.as_ref(), &template()), Ok(None));
+        assert!(recheck(&removal, None, &template()).is_err());
+    }
+
+    /// FR-016: a limit was raised over the value, or lowered under it; US2.8: one that was above
+    /// the limit all along is confirmed against the limit of now.
+    #[test]
+    fn a_proposal_is_outdated_by_a_limit_that_leaves_its_value_out() {
+        let case = Case::new();
+        let lower = stored(Memory, case.with(Memory, Some("2Gi"), &[]).draft());
+        assert!(recheck(&lower, None, &limited("12Gi", "3Gi")).is_err());
+        let raise = stored(Memory, case.with(Memory, Some("10Gi"), &["oom"]).draft());
+        let why = recheck(&raise, None, &limited("8Gi", "1Gi")).unwrap_err();
+        assert!(why.message.contains("8Gi"), "{why:?}");
+        assert_eq!(recheck(&raise, None, &limited("10Gi", "1Gi")), Ok(None));
+
+        let mut tight = Case::new();
+        tight.template = limited("8Gi", "1Gi");
+        let above = tight.with(Memory, Some("12Gi"), &["oom"]).draft();
+        assert_eq!(above.above_limit.as_deref(), Some("8Gi"));
+        let above = stored(Memory, above);
+        for (max, marked) in [("8Gi", Some("8Gi")), ("9Gi", Some("9Gi")), ("16Gi", None)] {
+            let now = recheck(&above, None, &limited(max, "1Gi"));
+            assert_eq!(now, Ok(marked.map(str::to_owned)), "{max}");
+        }
+        assert!(recheck(&above, None, &limited("7Gi", "1Gi")).is_err());
+    }
+
+    /// FR-016: a removal that has become a raise needs what a raise needs, of its own evidence.
+    #[test]
+    fn a_removal_is_outdated_when_the_template_grew() {
+        let mut case = Case::new();
+        case.spec = Some(spec(json!({"memory": {"value": "6Gi"}})));
+        let mut grown = template();
+        grown.roles.worker.memory = serde_json::from_value(json!({"requests": "8Gi"})).unwrap();
+        let bare = stored(Memory, case.with(Memory, None, &[]).draft());
+        assert!(recheck(&bare, case.spec.as_ref(), &grown).is_err());
+        let backed = stored(Memory, case.with(Memory, None, &["oom"]).draft());
+        assert_eq!(recheck(&backed, case.spec.as_ref(), &grown), Ok(None));
+        grown.roles.worker.memory = serde_json::from_value(json!({"requests": "13Gi"})).unwrap();
+        assert!(recheck(&backed, case.spec.as_ref(), &grown).is_err());
+    }
+
+    /// The patch leaves nothing of the value before it, and takes a removed one away.
+    #[test]
+    fn a_patch_has_the_setting_and_the_changes_and_nothing_else() {
+        let old = spec(json!({"memory": {"value": "16Gi", "aboveLimit": "12Gi"},
+            "cpu": {"value": "2"}, "changes": [{"setting": "cpu", "id": "a"}]}));
+        let new = applied(Some(&old), Memory, Some("8Gi"), None, "b");
+        let changes = json!([{"setting": "cpu", "id": "a"}, {"setting": "memory", "id": "b"}]);
+        assert_eq!(
+            patch_of(Memory, &new),
+            json!({"memory": {"value": "8Gi", "aboveLimit": null}, "changes": changes})
+        );
+        let none = applied(Some(&old), Memory, None, None, "b");
+        assert_eq!(
+            patch_of(Memory, &none),
+            json!({"memory": null, "changes": changes})
+        );
+        let model = applied(Some(&old), Model, Some("opus"), None, "b");
+        assert_eq!(patch_of(Model, &model)["model"], json!({"value": "opus"}));
     }
 }

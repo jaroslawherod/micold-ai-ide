@@ -8913,6 +8913,11 @@
       "description": "A user's answer to a proposal (#2996 FR-010).",
       "oneOf": [
         {
+          "const": "confirm",
+          "description": "The change is stored for the project's workers.",
+          "type": "string"
+        },
+        {
           "const": "decline",
           "description": "Nothing changes.",
           "type": "string"
@@ -8922,6 +8927,19 @@
     "ProposalOutcome": {
       "description": "What came of a user's answer to a proposal (#2996 FR-016).",
       "oneOf": [
+        {
+          "description": "Its value is in the cluster: every next pod of the project's workers has it.",
+          "properties": {
+            "outcome": {
+              "const": "confirmed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
         {
           "description": "It is declined.",
           "properties": {
@@ -8985,6 +9003,55 @@
           "properties": {
             "outcome": {
               "const": "withdrawn",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What it was made for no longer holds: it changes nothing any more.",
+          "properties": {
+            "outcome": {
+              "const": "outdated",
+              "type": "string"
+            },
+            "why": {
+              "description": "What is different now.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "why"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The value could not be stored. Nothing changed and it stays open.",
+          "properties": {
+            "outcome": {
+              "const": "not_written",
+              "type": "string"
+            },
+            "why": {
+              "description": "Why not.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "why"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A confirmation of it is being stored, and it is not known yet whether it was: it shows as\n`applying` until that is settled. It takes no other answer meanwhile.",
+          "properties": {
+            "outcome": {
+              "const": "settling",
               "type": "string"
             }
           },
@@ -14747,7 +14814,7 @@
           ]
         },
         "note": {
-          "description": "The user's note.",
+          "description": "The user's note; of an outdated one, why it is.",
           "type": [
             "string",
             "null"

@@ -30,7 +30,7 @@ A call that names none gets the project value, before the worker default of the 
 | Event | When |
 |---|---|
 | `worker_failed` | FR-005: `{unit, task, reason, limit?, exit_code?}`, and that `get_worker_diagnostics` has more. Also `ref`, `cause` and `next`, as every worker event. Not sent where a message of #2915 or #2995 for the same event carries the reason: a start that fails (`worker_start_failed`), and a failure seen in the look that tells `worker_unreachable`. One seen earlier is told at once, and the later `worker_unreachable` names it too. No repeat of the same reason while unread |
-| `worker_proposal_answered` | confirmed, declined (with the note), outdated, or replaced by another coordinator's (FR-015) |
+| `worker_proposal_answered` | confirmed, declined (with the note), outdated (with `why`), or replaced by another coordinator's (FR-015) |
 | `worker_waiting_for_room` | FR-030, once, instead of `worker_unreachable` |
 | `worker_back` | exists; also after a resize (FR-029) |
 | `worker_script_failed` | once per change of the script (FR-021), delivery 2 |

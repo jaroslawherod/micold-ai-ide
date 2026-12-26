@@ -3120,6 +3120,8 @@ pub struct QuestionRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProposalAnswer {
+    /// The change is stored for the project's workers.
+    Confirm,
     /// Nothing changes.
     Decline,
 }
@@ -3128,6 +3130,8 @@ pub enum ProposalAnswer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum ProposalOutcome {
+    /// Its value is in the cluster: every next pod of the project's workers has it.
+    Confirmed,
     /// It is declined.
     Declined,
     /// A user answered it before.
@@ -3144,6 +3148,19 @@ pub enum ProposalOutcome {
     },
     /// Its coordinator took it back, was removed, or lost the project.
     Withdrawn,
+    /// What it was made for no longer holds: it changes nothing any more.
+    Outdated {
+        /// What is different now.
+        why: String,
+    },
+    /// The value could not be stored. Nothing changed and it stays open.
+    NotWritten {
+        /// Why not.
+        why: String,
+    },
+    /// A confirmation of it is being stored, and it is not known yet whether it was: it shows as
+    /// `applying` until that is settled. It takes no other answer meanwhile.
+    Settling,
 }
 
 /// The workers that a proposed change reaches (#2996 FR-009).
@@ -3188,7 +3205,7 @@ pub struct WorkerProposal {
     pub coordinator: String,
     /// How far it is.
     pub state: ProposalState,
-    /// The user's note.
+    /// The user's note; of an outdated one, why it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// Unix seconds.

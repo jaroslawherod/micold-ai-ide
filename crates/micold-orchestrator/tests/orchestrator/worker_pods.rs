@@ -71,6 +71,8 @@ mod worker_tuning_e2e;
 mod worker_tuning_evidence;
 #[path = "worker_tuning_proposals.rs"]
 mod worker_tuning_proposals;
+#[path = "worker_tuning_write.rs"]
+mod worker_tuning_write;
 
 const TEMPLATE: &str = "default";
 /// The project that workers work on; the played remotes have it.
