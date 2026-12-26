@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
 phase: milestones
-next_step: "Run round 3 of the diff reviews of M1 (the last; one sonnet reviewer, the fix diff only; prompt /tmp/scratch-3030/m1-review3.txt), record it on the three pending rows, then open the one PR from /tmp/scratch-3030/pr-title and pr-body"
+next_step: "Open the one PR (round 3 CLEAN; its minors left open), add labels visual-update and run-e2e, merge on green"
 prs: []
 milestones:
   - id: M1
@@ -225,23 +225,24 @@ reviews:
     scope: M1
     snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
     head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
-    verdict: pending
+    verdict: CLEAN
   - review: Review B
     round: 3
     scope: M1
     snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
     head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
-    verdict: pending
+    verdict: CLEAN
   - review: ui-review
     round: 3
     scope: M1
     snapshot: "aefdbc2debfb86597551fb1769d4ab8142408487:0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c"
     head: 0e7d7d406e5dbc7d90bc845bc1e6b892ce9deb9c
-    verdict: pending
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
 followups:
+  - "Round 3 minors left open: workers row also dropped when the coordinator chat has no box; 272 px sum omits the recovered caption; E14 title still says Send; research.md R3 Enter needs a keyboard"
   - "In a window lower than about 420 px and at least 600 wide, a waiting item leaves 5 to 68 px for the chat (667x375, 844x390, 1024x420), so the message box is cut or out of view until the item is answered. It did before #3030 too, with less room."
   - "The top bar at 320 px in Polish: the logo and the quick switcher's button overlap. It did before #3030 too."
   - "ChoiceChip's menu does not say which option is current to a screen reader on the web: React Native Web drops accessibilityState. It did before #3030 too; the + menu's choices use aria props."
