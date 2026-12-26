@@ -14,6 +14,8 @@ Files that no task names:
 | `apps/client/src/features/sessions/transcript/SplitSendButton.tsx` | T006: no margin of its own, so that the row is as high as its chips. |
 | `apps/client/tests/features/sessions/sessionHeader.test.tsx` | T007's `SessionContent.tsx`: the session header in very little height (review round 1, UI-F1). |
 | `apps/client/tests/features/coordination/desk/deskNarrow.test.tsx` | T010's `Desk.tsx`: no row of workers in very little height (review round 2, UI-F1). |
+| `apps/client/e2e/coordinator-workers.spec.ts` | They wait with `menuHasFocus` for the menu's own focus after its fade (CI round 1). |
+| `apps/client/e2e/default-models.spec.ts` | They wait with `menuHasFocus` for the menu's own focus after its fade (CI round 1). |
 
 Named by a task and not touched:
 

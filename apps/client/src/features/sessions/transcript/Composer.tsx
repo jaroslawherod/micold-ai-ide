@@ -56,7 +56,7 @@ const GAP = spacing.xs;
 const NOTES_SHRINK = 1_000_000;
 /** The box's row of controls with the padding and the border under it. */
 const ROW_HEIGHT = ICON_TARGET + spacing.xs + 1;
-/** Paper's line of the field, in whole px: WebKit cuts a scroll area at a whole px, so a part of one took the box's lower border. */
+/** Paper's line of the field, in whole px: WebKit cuts a scroll area at a whole px, so a part of one took the box's lower border. It deliberately stands in for Paper's `fontSize * 1.2`. */
 const LINE_HEIGHT = Math.round(typeScale.bodyLarge.size * 1.2);
 
 export interface ComposerProps {

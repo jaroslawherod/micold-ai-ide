@@ -468,11 +468,17 @@ for (const size of [WIDE, { width: 1920, height: 1080 }, PHONE])
   test(`E13 the message box fills its pane, the text keeps its reading width, at ${size.width}x${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     await desk(page);
+    // WebKit can give no box for an element that is not steady yet. Polled, not `toBeVisible`: the notes can be empty.
+    const steady = async (id: string) => {
+      let at = null as Awaited<ReturnType<Locator["boundingBox"]>>;
+      await expect.poll(async () => (at = await page.getByTestId(id).boundingBox()), { message: id }).not.toBeNull();
+      return at!;
+    };
     const filled = async (pane: string, padding = 30) => {
-      const view = await box(page.getByTestId("transcript-view"));
-      const around = await box(page.getByTestId(pane));
+      const view = await steady("transcript-view");
+      const around = await steady(pane);
       for (const id of ["composer-notes", "composer-box"]) {
-        const at = await box(page.getByTestId(id));
+        const at = await steady(id);
         expect(Math.abs(at.x - view.x), id).toBeLessThanOrEqual(1);
         expect(Math.abs(at.width - view.width), id).toBeLessThanOrEqual(1);
       }
