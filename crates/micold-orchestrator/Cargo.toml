@@ -46,7 +46,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 # #1948 (research R2): the orchestrator's SQL store, one implementation over `sqlx::Any` for
 # PostgreSQL and SQLite. rustls on the ring backend, like ureq and kube: no OpenSSL, no C TLS.
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "sqlite", "any", "migrate", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "sqlite", "any", "migrate", "macros"] }
 sha1 = { workspace = true }
 sha2 = { workspace = true }
 # #1732 (research R1): the `/api/ws` listener; the handshake only, no TLS (loopback until #1733).
