@@ -169,20 +169,20 @@ reviews:
   - review: Review A
     round: 1
     scope: M1
-    snapshot: "c478c3bbb7b15dfa217729770e4ae023b9df4840:4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992"
-    head: 4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992
+    snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
+    head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
     verdict: pending
   - review: Review B
     round: 1
     scope: M1
-    snapshot: "c478c3bbb7b15dfa217729770e4ae023b9df4840:4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992"
-    head: 4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992
+    snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
+    head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
     verdict: pending
   - review: ui-review
     round: 1
     scope: M1
-    snapshot: "c478c3bbb7b15dfa217729770e4ae023b9df4840:4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992"
-    head: 4af2b3ff4568cbd5ddb68034a80f4e1cb93c8992
+    snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
+    head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
     verdict: pending
 declined: []
 handover: None.
