@@ -249,9 +249,9 @@ impl WorkerPods {
         let dropping = async move {
             loop {
                 let mut left = false;
-                for project in gone.next().await {
+                for (project, told) in gone.next().await {
                     match pods.settings_deleted(&project).await {
-                        Ok(()) => gone.done(&project),
+                        Ok(()) => gone.done(&project, told),
                         Err(error) => {
                             left = true;
                             tracing::warn!(

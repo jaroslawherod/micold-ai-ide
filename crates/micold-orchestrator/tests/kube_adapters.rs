@@ -642,6 +642,12 @@ async fn kube_worker_settings_tell_absent_from_not_read() {
     let gone = Err(SettingsError::NotFound);
     assert_eq!(settings.patch("project-1", "1", &json!({})).await, gone);
     assert_eq!(settings.delete("project-1").await, gone);
+    // There is nothing to be absent before it is made: the kind is.
+    let made = settings.create("project-1", &spec).await;
+    assert!(
+        matches!(&made, Err(SettingsError::Refused(why)) if why.contains("WorkerSettings")),
+        "{made:?}"
+    );
     let api = FakeApi::new(|_, _, _| api_error(500, "InternalError"));
     let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
     assert!(settings.get("project-1").await.is_err());

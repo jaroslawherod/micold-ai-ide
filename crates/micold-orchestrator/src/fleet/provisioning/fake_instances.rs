@@ -231,6 +231,11 @@ pub enum Fault {
     /// It lands once [`FakeWorkerSettings::set_silent`] lets the API answer again; that goes silent,
     /// not away.
     Slow,
+    /// It landed, the answer was lost, and the client sent it again: the answer is that of the
+    /// second one. The API stays.
+    SentAgain,
+    /// Something else changed every object just before it. The API stays.
+    Overtaken,
 }
 
 type Write = Box<dyn FnOnce(&FakeWorkerSettings) -> Result<(), SettingsError> + Send>;
@@ -324,9 +329,20 @@ impl FakeWorkerSettings {
             self.reached().await;
             return write(self);
         }
+        if fault == Fault::SentAgain {
+            write(self)?;
+            return Err(SettingsError::Conflict);
+        }
+        if fault == Fault::Overtaken {
+            let version = self.next();
+            let mut objects = self.objects.lock().unwrap();
+            objects.values_mut().for_each(|(_, at)| *at = version);
+            drop(objects);
+            return write(self);
+        }
         self.set_down(true);
         match fault {
-            Fault::Before | Fault::Slow => {}
+            Fault::Before | Fault::Slow | Fault::SentAgain | Fault::Overtaken => {}
             Fault::AnswerLost => write(self)?,
             Fault::Late => *self.late.lock().unwrap() = Some(write),
         }

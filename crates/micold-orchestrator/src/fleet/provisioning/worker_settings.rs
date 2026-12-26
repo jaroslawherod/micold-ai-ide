@@ -27,7 +27,8 @@ pub struct SettingsView {
 /// Why a write failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsError {
-    /// The object exists, or is no longer at the version that the write required.
+    /// The object exists, or is no longer at the version that the write required. That can be the
+    /// write's own doing: the client sends one again that was answered with 429, 503 or 504.
     Conflict,
     /// There is no such object.
     NotFound,
@@ -41,7 +42,7 @@ pub enum SettingsError {
 pub trait WorkerSettingsApi: Send + Sync {
     /// The object `name`, if any. One that does not parse is an error, not none.
     fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<SettingsView>, String>>;
-    /// Create `name` with `spec`.
+    /// Create `name` with `spec`. It is refused when the cluster does not have the kind.
     fn create<'a>(
         &'a self,
         name: &'a str,
@@ -79,7 +80,8 @@ const FENCES: u32 = 5;
 /// Why [`write_change`] did not store a change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotStored {
-    /// The object is no longer as it was seen: nothing was written.
+    /// The object is no longer as it was seen: something else changed it, or this write did, when
+    /// the client sent it twice. [`settle_change`] finds out.
     Changed,
     /// The API refused it, and why: nothing was written.
     Refused(String),
@@ -263,7 +265,15 @@ impl WorkerSettingsApi for KubeWorkerSettings {
                 ..Default::default()
             };
             let created = self.api.create(&params, &object).await;
-            created.map(|_| ()).map_err(settings_error)
+            created
+                .map(|_| ())
+                .map_err(|error| match settings_error(error) {
+                    SettingsError::NotFound => SettingsError::Refused(
+                        "the WorkerSettings kind is not installed, or the namespace is gone"
+                            .to_owned(),
+                    ),
+                    other => other,
+                })
         })
     }
 

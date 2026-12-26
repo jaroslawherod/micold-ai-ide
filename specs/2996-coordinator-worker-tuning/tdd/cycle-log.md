@@ -264,3 +264,10 @@ red was only a `todo!`, the code was broken on purpose, the test seen to fail an
 | `EMPTY` leaves `worker_changes` out | `a_project_with_changes_stays_until_it_is_deleted`: 1 project went |
 | status 429 means "refused" | `kube_worker_settings_tell_absent_from_not_read` |
 | a given-up proposal of a removed coordinator is left open | `a_proposal_that_is_given_up_goes_with_its_coordinator` (written after the code): never `withdrawn` |
+
+### Cycle 26: the findings of review A round 1 (tests before the code)
+
+- red: `a_write_that_is_answered_with_a_conflict_is_settled`: `outdated`, "memory is 8Gi now, no longer 6Gi", for a write that landed and was answered 409 (A1);
+  `a_project_that_is_gone_again_meanwhile_is_not_done`: `holds` is false (A2); `kube_worker_settings_tell_absent_from_not_read`: `Err(NotFound)` for a create (A3)
+- green: `--lib` (`projects_store`, `coordination`, `provisioning`: 151), `--test main` (54), `--test crd_provisioner` (21), `--test orchestrator worker_tuning` (49, SQLite)
+- the half of the first test where something else overtakes the write (`Fault::Overtaken`) was not seen red by itself: the old code did that right

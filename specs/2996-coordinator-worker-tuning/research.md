@@ -114,7 +114,8 @@ The value is in the cluster, the proposal in the database. **Decision**: the pro
 written with its `resourceVersion` as a precondition and the change id, then one transaction stores `confirmed`, the change, the audit entry and the message.
 The change id does not stand in the value but in `spec.changes`, a map from the setting to the id of its last change. A removal, and a revert to "no value", so leave a trace too: the value is gone,
 the entry names the change that took it away. An unclear write is settled by reading that entry: the id is there, so finish; it is not, so *fence* the object (write an annotation under the version just read, or create the
-empty object), which makes a late write fail, and go back to `open`. The same runs at boot and every 30 seconds for writes that are under way.
+empty object), which makes a late write fail, and go back to `open`. A conflict is settled the same way, since the client sends a write again
+whose answer was 429, 503 or 504, and the second one conflicts with the first. The same runs at boot and every 30 seconds for writes that are under way.
 A setting has at most one write under way, confirmation or revert (primary key of `worker_settings_writes`), so no later write of this product can cover the entry of one that is not settled. A decline is refused
 while the state is `applying`, so no declined value can appear later.
 **Rejected**: the change id beside the value (a removal has no place for it: a landed one reads as not written and could not be reverted); write first and record afterwards (a crash leaves a value without a user's name, SC-008); record first (FR-016).

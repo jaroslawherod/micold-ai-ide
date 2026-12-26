@@ -59,7 +59,7 @@ impl WorkerPods {
         };
         match write_change(api, &name, seen, write.setting, &spec).await {
             Ok(()) => finished(tokens, write).await,
-            Err(NotStored::Changed) => given_up(tokens, write, Stored::Changed).await,
+            Err(NotStored::Changed) => self.settled(tokens, write, Stored::Changed).await,
             Err(NotStored::Refused(why)) => {
                 tracing::warn!(
                     project = write.project,
@@ -75,22 +75,25 @@ impl WorkerPods {
                     why,
                     "worker settings: a write is unclear"
                 );
-                self.settled(tokens, write).await
+                self.settled(tokens, write, not_taken()).await
             }
         }
     }
 
-    /// End `write`, of which it is not known whether it landed.
-    async fn settled(&self, tokens: &Arc<TokenService>, write: &Write) -> Stored {
+    /// End `write`, of which it is not known whether it landed: when it did not, what came of it is
+    /// `otherwise`.
+    async fn settled(
+        &self,
+        tokens: &Arc<TokenService>,
+        write: &Write,
+        otherwise: Stored,
+    ) -> Stored {
         let api = &*self.hands.template.settings;
         let name = tokens.worker_pods.settings_name(&write.project);
         let object = (name.as_str(), write.project.as_str());
         match settle_change(api, object, write.setting, &write.change).await {
             Ok(true) => finished(tokens, write).await,
-            Ok(false) => {
-                let why = "the cluster did not take it".to_owned();
-                given_up(tokens, write, Stored::No(why)).await
-            }
+            Ok(false) => given_up(tokens, write, otherwise).await,
             Err(error) => {
                 tracing::warn!(
                     project = write.project,
@@ -111,7 +114,7 @@ impl WorkerPods {
             .await?;
         for write in writes {
             let tokens = self.hands.tokens()?;
-            let told = match self.settled(&tokens, &write).await {
+            let told = match self.settled(&tokens, &write, not_taken()).await {
                 Stored::Unknown => continue,
                 Stored::Yes(told) => told,
                 _ => Vec::new(),
@@ -128,6 +131,10 @@ impl WorkerPods {
         }
         Ok(())
     }
+}
+
+fn not_taken() -> Stored {
+    Stored::No("the cluster did not take it".to_owned())
 }
 
 /// `write` landed: it is a change.

@@ -2,7 +2,8 @@
 //! 0004): one row per project identity, its placements, and its token mapping (kept in
 //! `project_tokens`, migration 0002); its Jira settings since #2126 M8 (migration 0011) and its default prompt since #2277 (0012).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use micold_core::fleet::record::{TenantId, UNOWNED};
@@ -93,32 +94,37 @@ type Holds = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 /// them outside the database (#2996: their workers' values in the cluster). In memory only.
 #[derive(Default)]
 pub struct GoneProjects {
-    waiting: Mutex<BTreeSet<String>>,
+    /// With each, when it was told last: a [`Self::done`] is for what was told before it.
+    waiting: Mutex<BTreeMap<String, u64>>,
+    told: AtomicU64,
     added: tokio::sync::Notify,
 }
 
 impl GoneProjects {
-    fn waiting(&self) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
+    fn waiting(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, u64>> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether something of `identity` may be left: what is stored for it now would go with that.
     pub fn holds(&self, identity: &str) -> bool {
-        self.waiting().contains(identity)
+        self.waiting().contains_key(identity)
     }
 
     /// Something of `identities` is left.
     pub(crate) fn add(&self, identities: Vec<String>) {
         if !identities.is_empty() {
+            let told = self.told.fetch_add(1, Ordering::Relaxed);
+            let identities = identities.into_iter().map(|identity| (identity, told));
             self.waiting().extend(identities);
             self.added.notify_one();
         }
     }
 
-    /// Those that are not [`Self::done`], once there are any. For one caller at a time.
-    pub async fn next(&self) -> Vec<String> {
+    /// Those that are not [`Self::done`], once there are any, each with what [`Self::done`] takes.
+    /// For one caller at a time.
+    pub async fn next(&self) -> Vec<(String, u64)> {
         loop {
-            let waiting: Vec<String> = self.waiting().iter().cloned().collect();
+            let waiting: Vec<_> = self.waiting().clone().into_iter().collect();
             if !waiting.is_empty() {
                 return waiting;
             }
@@ -126,9 +132,13 @@ impl GoneProjects {
         }
     }
 
-    /// Nothing of `identity` is left.
-    pub fn done(&self, identity: &str) {
-        self.waiting().remove(identity);
+    /// Nothing is left of what `identity` had when [`Self::next`] gave it with `told`; it stays when
+    /// it was told again since.
+    pub fn done(&self, identity: &str, told: u64) {
+        let mut waiting = self.waiting();
+        if waiting.get(identity) == Some(&told) {
+            waiting.remove(identity);
+        }
     }
 }
 
@@ -1252,7 +1262,23 @@ mod tests {
         assert_eq!(store.gone().next().now_or_never(), None);
         store.reconcile("d1", &listed, Reconcile::Full).unwrap();
         let gone = store.gone().next().now_or_never();
-        assert_eq!(gone, Some(vec!["remote:h/o/unlisted".to_owned()]));
+        assert_eq!(gone, Some(vec![("remote:h/o/unlisted".to_owned(), 0)]));
+    }
+
+    /// #2996: what is left of a project while what was left before is being deleted is not taken for
+    /// deleted with it.
+    #[test]
+    fn a_project_that_is_gone_again_meanwhile_is_not_done() {
+        let gone = super::GoneProjects::default();
+        gone.add(vec!["p".to_owned()]);
+        let (project, told) = gone.next().now_or_never().unwrap().remove(0);
+        gone.add(vec!["p".to_owned()]);
+        gone.done(&project, told);
+        assert!(gone.holds("p"));
+        let (project, told) = gone.next().now_or_never().unwrap().remove(0);
+        gone.done(&project, told);
+        assert!(!gone.holds("p"));
+        assert_eq!(gone.next().now_or_never(), None);
     }
 
     #[test]

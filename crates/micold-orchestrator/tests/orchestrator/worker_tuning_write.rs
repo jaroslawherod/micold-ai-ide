@@ -429,6 +429,33 @@ async fn settled(fault: Fault, removes: bool, restart: bool) {
     }
 }
 
+/// Research R8: "the object changed" does not say that the write did not land, since the client sends
+/// one again whose answer was lost. One that landed is listed; one that something else overtook is
+/// judged again, on what is there now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_is_answered_with_a_conflict_is_settled() {
+    for fault in [Fault::SentAgain, Fault::Overtaken] {
+        let (stand, office) = Stand::proposing().await;
+        stand.ran_out("e1", stand.now() - 10).await;
+        let mut ws = stand.api.client().await;
+        let settings = Arc::clone(&stand.listener.settings);
+        settings.put(
+            &object(),
+            serde_json::from_value(json!({"project": A})).unwrap(),
+        );
+        for (args, value) in [(memory("8Gi", &["e1"]), Some("8Gi")), (removal(), None)] {
+            let before = stand.changes().await.len();
+            settings.break_at_write(fault);
+            stand.confirmed(&office, &mut ws, args).await;
+            assert_eq!(stand.memory().as_deref(), value, "{fault:?}");
+            let changes = stand.changes().await;
+            assert_eq!(changes.len(), before + 1, "{fault:?}: {changes:?}");
+            assert_eq!(changes[before].1.as_deref(), value, "{fault:?}");
+        }
+        assert_eq!(stand.told_and_audited(&office).await, (2, 2), "{fault:?}");
+    }
+}
+
 /// Research R8: the value landed and the store fails before the transaction that closes it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_whose_change_was_not_stored_is_settled() {
