@@ -285,6 +285,24 @@ reviews:
     snapshot: "b2e54a433305e3417d4930f7f746e23dbbb55b92:ec02bcccf8052b5f42b33b2bfe046daa1e3744f0"
     head: ec02bcccf8052b5f42b33b2bfe046daa1e3744f0
     verdict: "CLEAN (close review: 2 MINOR in docs; since 0e7d7d406 only a merge of main and close docs and one unit test, no client source change)"
+  - review: Review A
+    round: 5
+    scope: M1
+    snapshot: "622b80b207a492b94e2a4a73377a1aa1fa824692:1d645268c8d79eb4e05828418d8fde130a953571"
+    head: 1d645268c8d79eb4e05828418d8fde130a953571
+    verdict: CLEAN
+  - review: Review B
+    round: 5
+    scope: M1
+    snapshot: "622b80b207a492b94e2a4a73377a1aa1fa824692:1d645268c8d79eb4e05828418d8fde130a953571"
+    head: 1d645268c8d79eb4e05828418d8fde130a953571
+    verdict: "CLEAN (its one MAJOR, the drift record, fixed)"
+  - review: ui-review
+    round: 5
+    scope: M1
+    snapshot: "622b80b207a492b94e2a4a73377a1aa1fa824692:1d645268c8d79eb4e05828418d8fde130a953571"
+    head: 1d645268c8d79eb4e05828418d8fde130a953571
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
