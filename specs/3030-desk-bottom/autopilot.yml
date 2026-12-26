@@ -196,6 +196,24 @@ reviews:
     snapshot: "5f7d27d765ae8ddad3d73441a891cfe84d9ad426:0d8232d0f442cc6a683f3bf87e51d90104a90aed"
     head: 0d8232d0f442cc6a683f3bf87e51d90104a90aed
     verdict: "CHANGES (1 MAJOR: in windows as low as 844x390, 667x375 and 1024x420 the notes had 0 to 17 px and the box was cut; fixed, none declined)"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "c1f720c9de41ae1e9bf8a544bb216a133f947df7:5c4720987b88988c9185483905ad08320c5e0a35"
+    head: 5c4720987b88988c9185483905ad08320c5e0a35
+    verdict: pending
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "c1f720c9de41ae1e9bf8a544bb216a133f947df7:5c4720987b88988c9185483905ad08320c5e0a35"
+    head: 5c4720987b88988c9185483905ad08320c5e0a35
+    verdict: pending
+  - review: ui-review
+    round: 2
+    scope: M1
+    snapshot: "c1f720c9de41ae1e9bf8a544bb216a133f947df7:5c4720987b88988c9185483905ad08320c5e0a35"
+    head: 5c4720987b88988c9185483905ad08320c5e0a35
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
