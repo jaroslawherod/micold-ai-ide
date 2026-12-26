@@ -5565,7 +5565,7 @@ impl DaemonState {
                 micold_core::sessions::occupancy::Occupancy::Free => None,
             }
         };
-        let cli = own.map_or_else(|| DEFAULT_AI_CLI, |(_, provider)| provider);
+        let cli = own.map_or(DEFAULT_AI_CLI, |(_, provider)| provider);
         let refuse = |kind: ErrorKind, message: String| {
             self.close_review_send(project, worktree_dir, None);
             tracing::warn!(
