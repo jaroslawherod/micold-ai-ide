@@ -5,10 +5,10 @@
 // come from the registry entry as stored (FR-015). A project placed nowhere offers its deletion.
 import React, { useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import { JIRA_TOKEN_CREDENTIAL, type GithubTokenEntry, type RegistryProjectEntry } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
-import { SettingsCard } from "../../ui/SettingsCard";
+import { SettingsCard, SettingsColumns } from "../../ui/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
@@ -38,9 +38,9 @@ export type ProjectCardProps = {
 function GroupFailure({ failure, testID }: { failure: MessageId | null; testID: string }) {
   const t = useT();
   return failure ? (
-    <Text accessibilityRole="alert" variant="bodySmall" testID={testID}>
+    <AppText role="caption" tone="danger" accessibilityRole="alert" testID={testID}>
       {t(failure)}
-    </Text>
+    </AppText>
   ) : null;
 }
 
@@ -54,36 +54,38 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
     <SettingsCard testID={`orchestrator-project-${id}`} title={p.name} subtitle={id} collapsible>
       {/* Keyed by whether it is placed: a confirmation opened earlier never comes back stale. */}
       <DeleteWhenNowhere key={p.placements.length === 0 ? "nowhere" : "placed"} project={p} onDeleted={onDeleted} onRetry={onRetry} />
-      <SettingsCard testID={group("repository")} {...named(t("settings.project.repository.title"))}>
-        <RepositoryGroup project={p} part="repository" beginSave={beginSave} />
-      </SettingsCard>
-      <SettingsCard testID={group("repositories")} {...named(t("settings.project.repositories.title"))} description={t("settings.project.repositories.hint")}>
-        <ProjectRepositories project={p} beginSave={beginSave} />
-      </SettingsCard>
-      <SettingsCard testID={group("token")} {...named(t("settings.project.token.title"))} description={t("settings.orchestratorProjects.hint")}>
-        <TokenGroup project={p} tokens={tokens} onTokens={onTokens} beginSave={beginSave} />
-      </SettingsCard>
-      <SettingsCard testID={group("git")} {...named(t("settings.orchestratorProjects.git.title"))}>
-        <GitGroup project={p} beginSave={beginSave} />
-      </SettingsCard>
-      <SettingsCard testID={group("jira")} {...named(t("settings.jira"))}>
-        <RepositoryGroup project={p} part="jira" beginSave={beginSave} />
-      </SettingsCard>
-      <SettingsCard testID={group("prompt")} {...named(t("settings.project.prompt.title"))} description={t("settings.project.prompt.hint")}>
-        <ProjectPromptGroup project={p} beginSave={beginSave} />
-      </SettingsCard>
-      <SettingsCard testID={group("kanban")} {...named(t("settings.project.kanban.title"))} description={t("settings.project.kanban.hint")}>
-        <ProjectKanbanGroup project={p} beginSave={beginSave} />
-      </SettingsCard>
-      <SettingsCard testID={group("mcp")} {...named(t("settings.project.mcp.title"))} description={t("settings.project.mcp.hint")}>
-        <ProjectMcpGroup project={p} />
-      </SettingsCard>
-      <SettingsCard testID={group("env")} {...named(t("settings.orchestratorProjects.env.title"))}>
-        <EnvGroup project={p} beginSave={beginSave} />
-      </SettingsCard>
-      <SettingsCard testID={group("placements")} {...named(t("settings.project.placements.title"))} description={t("settings.project.placements.hint")}>
-        <PlacementsGroup project={p} beginSave={beginSave} />
-      </SettingsCard>
+      <SettingsColumns>
+        <SettingsCard testID={group("repository")} {...named(t("settings.project.repository.title"))}>
+          <RepositoryGroup project={p} part="repository" beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard testID={group("repositories")} {...named(t("settings.project.repositories.title"))} description={t("settings.project.repositories.hint")}>
+          <ProjectRepositories project={p} beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard testID={group("token")} {...named(t("settings.project.token.title"))} description={t("settings.orchestratorProjects.hint")}>
+          <TokenGroup project={p} tokens={tokens} onTokens={onTokens} beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard testID={group("git")} {...named(t("settings.orchestratorProjects.git.title"))}>
+          <GitGroup project={p} beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard testID={group("jira")} {...named(t("settings.jira"))}>
+          <RepositoryGroup project={p} part="jira" beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard testID={group("prompt")} {...named(t("settings.project.prompt.title"))} description={t("settings.project.prompt.hint")}>
+          <ProjectPromptGroup project={p} beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard weight={6} testID={group("kanban")} {...named(t("settings.project.kanban.title"))} description={t("settings.project.kanban.hint")}>
+          <ProjectKanbanGroup project={p} beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard testID={group("mcp")} {...named(t("settings.project.mcp.title"))} description={t("settings.project.mcp.hint")}>
+          <ProjectMcpGroup project={p} />
+        </SettingsCard>
+        <SettingsCard testID={group("env")} {...named(t("settings.orchestratorProjects.env.title"))}>
+          <EnvGroup project={p} beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard testID={group("placements")} {...named(t("settings.project.placements.title"))} description={t("settings.project.placements.hint")}>
+          <PlacementsGroup project={p} beginSave={beginSave} />
+        </SettingsCard>
+      </SettingsColumns>
     </SettingsCard>
   );
 }
@@ -106,7 +108,7 @@ function GitGroup({ project, beginSave }: GroupProps) {
   const author = project.gitIdentity;
   return (
     <>
-      <Text variant="bodySmall">{author ? t("settings.orchestratorProjects.git.current", { name: author.name, email: author.email }) : t("settings.orchestratorProjects.git.none")}</Text>
+      <AppText role="caption" tone="muted">{author ? t("settings.orchestratorProjects.git.current", { name: author.name, email: author.email }) : t("settings.orchestratorProjects.git.none")}</AppText>
       <GitAuthorEditor project={project.name} author={project.gitIdentity} headed={false} busy={busy} onSave={(author, after) => save({ gitIdentity: author }, after)} />
       <GroupFailure failure={failure} testID={`project-group-git-failure-${project.identity}`} />
     </>
@@ -137,31 +139,14 @@ function TokenGroup({ project: p, tokens, onTokens, beginSave }: GroupProps & { 
           : t("settings.orchestratorProjects.noToken");
   return (
     <>
-      <Text variant="bodyMedium" testID={`project-token-status-${p.identity}`}>
+      <AppText testID={`project-token-status-${p.identity}`}>
         {status}
-      </Text>
+      </AppText>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
         {tokens.map((tok) => (
-          <Button
-            key={tok.id}
-            compact
-            mode={p.token === tok.id ? "contained" : "outlined"}
-            disabled={busy}
-            onPress={() => save({ token: tok.id })}
-            accessibilityLabel={t("settings.orchestratorProjects.use", { token: tok.name, project: p.name })}
-          >
-            {tok.name}
-          </Button>
+          <AppButton label={tok.name} emphasis="tonal" selected={p.token === tok.id} key={tok.id} disabled={busy} onPress={() => save({ token: tok.id })} accessibilityLabel={t("settings.orchestratorProjects.use", { token: tok.name, project: p.name })} />
         ))}
-        <Button
-          compact
-          mode={p.token === null ? "contained" : "outlined"}
-          disabled={busy}
-          onPress={() => save({ token: null })}
-          accessibilityLabel={t("settings.orchestratorProjects.clear", { project: p.name })}
-        >
-          {t("settings.orchestratorProjects.none")}
-        </Button>
+        <AppButton label={t("settings.orchestratorProjects.none")} emphasis="tonal" selected={p.token === null} disabled={busy} onPress={() => save({ token: null })} accessibilityLabel={t("settings.orchestratorProjects.clear", { project: p.name })} />
       </View>
       <GroupFailure failure={failure} testID={`project-group-token-failure-${p.identity}`} />
     </>
@@ -176,56 +161,26 @@ function PlacementsGroup({ project: p, beginSave }: GroupProps) {
   const d = daemon.trim();
   return (
     <>
-      {p.placements.length === 0 ? <Text variant="bodySmall">{t("settings.orchestratorProjects.none")}</Text> : null}
+      {p.placements.length === 0 ? <AppText role="caption" tone="muted">{t("settings.orchestratorProjects.none")}</AppText> : null}
       {p.placements.map((pl) => (
         <View key={`${pl.daemon}\u0000${pl.path}`} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <Text variant="bodySmall" style={{ flex: 1 }}>
-            {pl.path === "" ? pl.daemon : `${pl.daemon} · ${pl.path}`}
-          </Text>
-          <Button
-            compact
-            disabled={busy}
-            onPress={() => save({ placements: p.placements.filter((x) => x !== pl) })}
-            accessibilityLabel={t("settings.orchestratorProjects.removePlacement", { daemon: pl.daemon, project: p.name })}
-          >
-            {t("common.remove")}
-          </Button>
+          <View style={{ flex: 1 }}>
+            <AppText>
+              {pl.path === "" ? pl.daemon : `${pl.daemon} · ${pl.path}`}
+            </AppText>
+          </View>
+          <AppButton label={t("common.remove")} disabled={busy} onPress={() => save({ placements: p.placements.filter((x) => x !== pl) })} accessibilityLabel={t("settings.orchestratorProjects.removePlacement", { daemon: pl.daemon, project: p.name })} />
         </View>
       ))}
-      <TextInput
-        dense
-        label={t("settings.orchestratorProjects.daemon", { project: p.name })}
-        accessibilityLabel={t("settings.orchestratorProjects.daemon", { project: p.name })}
-        value={daemon}
-        onChangeText={setDaemon}
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy}
-      />
-      <TextInput
-        dense
-        label={t("settings.orchestratorProjects.path", { daemon: d, project: p.name })}
-        accessibilityLabel={t("settings.orchestratorProjects.path", { daemon: d, project: p.name })}
-        value={path}
-        onChangeText={setPath}
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy}
-      />
+      <AppTextField label={t("settings.orchestratorProjects.daemon", { project: p.name })} value={daemon} onChangeText={setDaemon} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+      <AppTextField label={t("settings.orchestratorProjects.path", { daemon: d, project: p.name })} value={path} onChangeText={setPath} autoCapitalize="none" autoCorrect={false} disabled={busy} />
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button
-          compact
-          disabled={busy || d === ""}
-          onPress={() =>
+        <AppButton label={t("settings.orchestratorProjects.addPlacement", { project: p.name })} emphasis="tonal" disabled={busy || d === ""} onPress={() =>
             save({ placements: [...p.placements, { daemon: d, path: path.trim() }] }, () => {
               setDaemon("");
               setPath("");
             })
-          }
-          accessibilityLabel={t("settings.orchestratorProjects.addPlacement", { project: p.name })}
-        >
-          {t("settings.orchestratorProjects.addPlacement", { project: p.name })}
-        </Button>
+          } />
       </View>
       <GroupFailure failure={failure} testID={`project-group-placements-failure-${p.identity}`} />
     </>
@@ -251,25 +206,23 @@ function DeleteWhenNowhere({ project: p, onDeleted, onRetry }: { project: Regist
   return (
     <View style={{ gap: spacing.xs }}>
       <View testID={`orchestrator-project-nowhere-${p.identity}`} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="bodySmall" style={{ flex: 1 }}>
-          {t("settings.orchestratorProjects.placedNowhere")}
-        </Text>
-        <Button compact disabled={busy} onPress={ask} accessibilityLabel={t("settings.orchestratorProjects.delete", { project: p.name })}>
-          {t("settings.orchestratorProjects.delete", { project: p.name })}
-        </Button>
+        <View style={{ flex: 1 }}>
+          <AppText role="caption" tone="muted">
+            {t("settings.orchestratorProjects.placedNowhere")}
+          </AppText>
+        </View>
+        <AppButton label={t("settings.orchestratorProjects.delete", { project: p.name })} disabled={busy} onPress={ask} />
       </View>
       {confirming ? (
         <View testID={`orchestrator-project-delete-confirm-${p.identity}`} style={{ gap: spacing.xs }}>
-          <Text variant="bodyMedium">
+          <AppText>
             {confirming.length > 0
               ? t("settings.orchestratorProjects.deleteBodyCredentials", { project: p.name, names: confirming.join(", ") })
               : t("settings.orchestratorProjects.deleteBody", { project: p.name })}
-          </Text>
+          </AppText>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <Button
-              compact
-              disabled={busy}
-              onPress={() =>
+            <AppButton label={t("common.cancel")} disabled={busy} onPress={() => setConfirming(null)} />
+            <AppButton label={t("settings.orchestratorProjects.deleteConfirm")} emphasis="destructive" disabled={busy} onPress={() =>
                 run(
                   () => orchestrator.deleteProject(p.identity, confirming),
                   (list) => {
@@ -283,14 +236,7 @@ function DeleteWhenNowhere({ project: p, onDeleted, onRetry }: { project: Regist
                     onRetry();
                   },
                 )
-              }
-              accessibilityLabel={t("settings.orchestratorProjects.deleteConfirm")}
-            >
-              {t("settings.orchestratorProjects.deleteConfirm")}
-            </Button>
-            <Button compact disabled={busy} onPress={() => setConfirming(null)} accessibilityLabel={t("common.cancel")}>
-              {t("common.cancel")}
-            </Button>
+              } />
           </View>
         </View>
       ) : null}

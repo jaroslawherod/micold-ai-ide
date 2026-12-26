@@ -5,8 +5,8 @@
 // where #2142's pairing link goes: it is rendered in the create dialog with the created token.
 import React, { useCallback, useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { Button, Text } from "react-native-paper";
 import { ApiError, type EnrollmentToken, type EnrollmentTokenCreated } from "@micold/protocol";
+import { AppButton, AppText } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { AppDialog } from "../../ui/AppDialog";
 import { CopyField } from "./CopyField";
@@ -64,9 +64,9 @@ export function EnrollmentTokens({ enrollment, dialogSlot }: { enrollment: Enrol
   if (enrollment.status === "forbidden" || enrollment.status === "loading") return null;
   if (enrollment.status === "failed") {
     return (
-      <Text accessibilityRole="alert" variant="bodySmall">
+      <AppText role="caption" tone="danger" accessibilityRole="alert">
         {t("settings.enroll.loadFailed", { reason: t(enrollment.reason) })}
-      </Text>
+      </AppText>
     );
   }
   const { tokens, reload } = enrollment;
@@ -82,39 +82,37 @@ export function EnrollmentTokens({ enrollment, dialogSlot }: { enrollment: Enrol
   return (
     <View testID="settings-enrollment" style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-        <Text variant="titleSmall" accessibilityRole="header">
+        <AppText role="bodyStrong" accessibilityRole="header">
           {t("settings.enroll.title")}
-        </Text>
-        <Button compact mode="outlined" disabled={busy} onPress={create} accessibilityLabel={t("settings.enroll.create")}>
-          {t("settings.enroll.create")}
-        </Button>
+        </AppText>
+        <AppButton label={t("settings.enroll.create")} emphasis="tonal" disabled={busy} onPress={create} />
       </View>
-      <Text variant="bodySmall">{t("settings.enroll.hint")}</Text>
-      {tokens.length === 0 ? <Text variant="bodyMedium">{t("settings.enroll.none")}</Text> : null}
+      <AppText role="caption" tone="muted">{t("settings.enroll.hint")}</AppText>
+      {tokens.length === 0 ? <AppText>{t("settings.enroll.none")}</AppText> : null}
       {tokens.map((token) => (
-        <View key={token.tokenId} testID={`enroll-token-${token.tokenId}`} style={{ gap: 2 }}>
+        <View key={token.tokenId} testID={`enroll-token-${token.tokenId}`} style={{ gap: spacing.xs }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-            <Text variant="bodyMedium" style={{ flex: 1 }}>
-              {token.label ? `${token.label} · ` : ""}
-              {t(STATE_LABEL[token.state])}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <AppText>
+                {token.label ? `${token.label} · ` : ""}
+                {t(STATE_LABEL[token.state])}
+              </AppText>
+            </View>
             {token.state === "pending" ? (
-              <Button compact disabled={busy} onPress={() => revoke(token)} accessibilityLabel={t("settings.enroll.revoke", { id: token.tokenId })}>
-                {t("common.revoke")}
-              </Button>
+              <AppButton label={t("common.revoke")} disabled={busy} onPress={() => revoke(token)} accessibilityLabel={t("settings.enroll.revoke", { id: token.tokenId })} />
             ) : null}
           </View>
-          <Text variant="labelSmall">
+          <AppText role="caption" tone="muted">
             {t("settings.enroll.times", { created: when(token.createdAt), expires: when(token.expiresAt) })}
             {token.createdBy ? ` · ${t("settings.enroll.by", { user: token.createdBy })}` : ""}
             {token.usedByDaemon ? ` · ${t("settings.enroll.usedBy", { daemon: token.usedByDaemon })}` : ""}
-          </Text>
+          </AppText>
         </View>
       ))}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
       <CreatedDialog created={created} onClose={() => setCreated(null)} slot={dialogSlot} />
     </View>
@@ -140,21 +138,19 @@ function CreatedBody({ created, onClose, slot }: { created: EnrollmentTokenCreat
   const when = (seconds: number) => formatDateTime(new Date(seconds * 1000));
   return (
     <View style={{ gap: spacing.sm, padding: spacing.md }}>
-      <Text variant="titleMedium" accessibilityRole="header">
+      <AppText role="heading">
         {t("settings.enroll.dialogTitle")}
-      </Text>
-      <Text variant="bodySmall" accessibilityRole="alert">
+      </AppText>
+      <AppText role="caption" accessibilityRole="alert">
         {t("settings.enroll.once", { expires: when(created.expiresAt) })}
-      </Text>
+      </AppText>
       <CopyField testID="enroll-token-secret" label={t("settings.enroll.tokenLabel")} value={created.token} />
       <CopyField testID="enroll-token-command" label={t("settings.enroll.commandLabel")} value={created.command} />
       <CopyField testID="enroll-token-config" label={t("settings.enroll.configLabel")} value={created.configLine} />
-      <Text variant="bodySmall">{t("settings.enroll.commandHint")}</Text>
+      <AppText role="caption" tone="muted">{t("settings.enroll.commandHint")}</AppText>
       {slot ? slot(created) : null}
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button onPress={onClose} accessibilityLabel={t("common.close")}>
-          {t("common.close")}
-        </Button>
+        <AppButton label={t("common.close")} onPress={onClose} />
       </View>
     </View>
   );

@@ -2,7 +2,7 @@
 // Validation here is a convenience (`gitAuthor.ts`); the orchestrator stays authoritative.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
@@ -41,42 +41,17 @@ export function GitAuthorEditor({ project, author, busy, onSave, headed = true }
     });
   };
   const field = (which: "name" | "email", value: string, set: (v: string) => void) => (
-    <>
-      <TextInput
-        dense
-        label={t(`settings.orchestratorProjects.git.${which}`, { project })}
-        accessibilityLabel={t(`settings.orchestratorProjects.git.${which}`, { project })}
-        value={value}
-        onChangeText={set}
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy}
-      />
-      {error?.field === which ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
-          {t(error.message)}
-        </Text>
-      ) : null}
-    </>
+    <AppTextField label={t(`settings.orchestratorProjects.git.${which}`, { project })} value={value} onChangeText={set} autoCapitalize="none" autoCorrect={false} error={error?.field === which ? t(error.message) : undefined} disabled={busy} />
   );
   return (
     <View testID={`git-author-${project}`} style={{ gap: spacing.xs }}>
-      {headed ? <Text variant="labelMedium">{t("settings.orchestratorProjects.git.title")}</Text> : null}
-      <Text variant="bodySmall">{t("settings.orchestratorProjects.git.hint")}</Text>
+      {headed ? <AppText role="bodyStrong">{t("settings.orchestratorProjects.git.title")}</AppText> : null}
+      <AppText role="caption" tone="muted">{t("settings.orchestratorProjects.git.hint")}</AppText>
       {field("name", name, setName)}
       {field("email", email, setEmail)}
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.sm }}>
-        <Button
-          compact
-          disabled={busy || author === null}
-          onPress={() => onSave(null, () => setError(null))}
-          accessibilityLabel={t("settings.orchestratorProjects.git.clear", { project })}
-        >
-          {t("settings.orchestratorProjects.git.clear", { project })}
-        </Button>
-        <Button compact disabled={busy} onPress={save} accessibilityLabel={t("settings.orchestratorProjects.git.save", { project })}>
-          {t("settings.orchestratorProjects.git.save", { project })}
-        </Button>
+        <AppButton label={t("settings.orchestratorProjects.git.clear", { project })} disabled={busy || author === null} onPress={() => onSave(null, () => setError(null))} />
+        <AppButton label={t("settings.orchestratorProjects.git.save", { project })} emphasis="tonal" disabled={busy} onPress={save} />
       </View>
     </View>
   );

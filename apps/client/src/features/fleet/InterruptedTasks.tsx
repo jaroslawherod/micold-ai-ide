@@ -4,8 +4,8 @@
 // resumed (the daemon keeps no record of them): the person starts them again.
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text } from "react-native-paper";
 import type { DaemonId, InterruptedTaskEntry } from "@micold/protocol";
+import { AppButton, AppText } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -46,22 +46,22 @@ export function InterruptedTasks({ daemon }: { daemon: DaemonId }) {
     <View testID={`settings-interrupted-${daemon}`} accessibilityRole="alert" style={{ gap: spacing.xs }}>
       {tasks.length > 0 ? (
         <>
-          <Text variant="titleSmall">{t("settings.interrupted.title")}</Text>
-          <Text variant="bodySmall">{t("settings.interrupted.explain")}</Text>
+          <AppText role="bodyStrong">{t("settings.interrupted.title")}</AppText>
+          <AppText role="caption" tone="muted">{t("settings.interrupted.explain")}</AppText>
         </>
       ) : null}
       {tasks.map((task) => (
         <View key={task.task} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <Text variant="bodyMedium" style={{ flex: 1 }}>
-            {t("settings.interrupted.row", { project: task.project, dir: task.dir || "—" })}
-          </Text>
-          <Button compact mode="outlined" onPress={() => void restart(task)} accessibilityLabel={t("settings.interrupted.restart")}>
-            {t("settings.interrupted.restart")}
-          </Button>
+          <View style={{ flex: 1 }}>
+            <AppText>
+              {t("settings.interrupted.row", { project: task.project, dir: task.dir || "—" })}
+            </AppText>
+          </View>
+          <AppButton label={t("settings.interrupted.restart")} emphasis="tonal" onPress={() => void restart(task)} />
         </View>
       ))}
-      {restarted ? <Text variant="bodySmall">{t("settings.interrupted.restarted")}</Text> : null}
-      {failed ? <Text variant="bodySmall">{t(failed)}</Text> : null}
+      {restarted ? <AppText role="caption" tone="muted">{t("settings.interrupted.restarted")}</AppText> : null}
+      {failed ? <AppText role="caption" tone="danger">{t(failed)}</AppText> : null}
     </View>
   );
 }

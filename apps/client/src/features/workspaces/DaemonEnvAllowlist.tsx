@@ -4,8 +4,8 @@
 // only; the daemon's refusal of a reserved name is shown in the client's own words.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Text } from "react-native-paper";
 import type { DaemonEnvAllowlist as State, DaemonId } from "@micold/protocol";
+import { AppText } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -35,9 +35,9 @@ export function DaemonEnvAllowlist({ daemon, name }: { daemon: DaemonId; name: s
   return (
     <View testID={`daemon-env-allowlist-${daemon}`} style={{ gap: spacing.xs }}>
       {loadFailure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.daemons.envAllowlist.loadFailed", { reason: t(loadFailure) })}
-        </Text>
+        </AppText>
       ) : null}
       {state?.editable ? (
         <EnvAllowlistEditor
@@ -60,15 +60,15 @@ export function DaemonEnvAllowlist({ daemon, name }: { daemon: DaemonId; name: s
       ) : null}
       {state && !state.editable ? (
         <>
-          <Text variant="labelMedium">{t("settings.daemons.envAllowlist.title")}</Text>
-          <Text variant="bodySmall">{t("settings.daemons.envAllowlist.readOnly")}</Text>
-          <Text variant="bodySmall">{state.names.length ? state.names.join(", ") : t("settings.orchestratorProjects.none")}</Text>
+          <AppText role="bodyStrong">{t("settings.daemons.envAllowlist.title")}</AppText>
+          <AppText role="caption" tone="muted">{t("settings.daemons.envAllowlist.readOnly")}</AppText>
+          <AppText role="caption" tone="muted">{state.names.length ? state.names.join(", ") : t("settings.orchestratorProjects.none")}</AppText>
         </>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.saveFailed", { reason: t(failure) })}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );

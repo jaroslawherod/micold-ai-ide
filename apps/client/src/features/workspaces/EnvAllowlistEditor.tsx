@@ -4,7 +4,7 @@
 // rule here (plan D23).
 import React, { useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
@@ -29,48 +29,27 @@ export function EnvAllowlistEditor({ project, title = "settings.orchestratorProj
   const entry = name.trim();
   return (
     <View testID={`env-allowlist-${project}`} style={{ gap: spacing.xs }}>
-      {headed ? <Text variant="labelMedium">{t(title)}</Text> : null}
-      <Text variant="bodySmall">{t(hint)}</Text>
-      {names.length === 0 ? <Text variant="bodySmall">{t("settings.orchestratorProjects.none")}</Text> : null}
+      {headed ? <AppText role="bodyStrong">{t(title)}</AppText> : null}
+      <AppText role="caption" tone="muted">{t(hint)}</AppText>
+      {names.length === 0 ? <AppText role="caption" tone="muted">{t("settings.orchestratorProjects.none")}</AppText> : null}
       {names.map((n) => (
         <View key={n} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <Text variant="bodySmall" style={{ flex: 1 }}>
-            {n}
-          </Text>
-          <Button
-            compact
-            disabled={busy}
-            onPress={() =>
+          <View style={{ flex: 1 }}>
+            <AppText role="code">
+              {n}
+            </AppText>
+          </View>
+          <AppButton label={t("common.remove")} disabled={busy} onPress={() =>
               onSave(
                 names.filter((x) => x !== n),
                 () => undefined,
               )
-            }
-            accessibilityLabel={t("settings.orchestratorProjects.env.remove", { name: n, project })}
-          >
-            {t("common.remove")}
-          </Button>
+            } accessibilityLabel={t("settings.orchestratorProjects.env.remove", { name: n, project })} />
         </View>
       ))}
-      <TextInput
-        dense
-        label={t("settings.orchestratorProjects.env.name", { project })}
-        accessibilityLabel={t("settings.orchestratorProjects.env.name", { project })}
-        value={name}
-        onChangeText={setName}
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy}
-      />
+      <AppTextField label={t("settings.orchestratorProjects.env.name", { project })} value={name} onChangeText={setName} autoCapitalize="none" autoCorrect={false} disabled={busy} />
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button
-          compact
-          disabled={busy || entry === ""}
-          onPress={() => onSave([...names, entry], () => setName(""))}
-          accessibilityLabel={t("settings.orchestratorProjects.env.add", { project })}
-        >
-          {t("settings.orchestratorProjects.env.add", { project })}
-        </Button>
+        <AppButton label={t("settings.orchestratorProjects.env.add", { project })} emphasis="tonal" disabled={busy || entry === ""} onPress={() => onSave([...names, entry], () => setName(""))} />
       </View>
     </View>
   );

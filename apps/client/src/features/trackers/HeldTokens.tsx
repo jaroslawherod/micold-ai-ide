@@ -4,8 +4,8 @@
 // need a newer daemon.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Text } from "react-native-paper";
 import { ApiError, type DaemonId, type HeldTokenEntry } from "@micold/protocol";
+import { AppText } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -35,21 +35,21 @@ export function DaemonGithubTokens({ daemon }: { daemon: DaemonId }) {
     return (
       <View style={{ gap: spacing.xs }}>
         <GithubTokens daemon={daemon} />
-        {held.older ? <Text variant="bodySmall">{t("settings.heldTokens.needsNewer")}</Text> : null}
+        {held.older ? <AppText role="caption" tone="muted">{t("settings.heldTokens.needsNewer")}</AppText> : null}
       </View>
     );
   }
   return (
     <View testID={`settings-held-tokens-${daemon}`} style={{ gap: spacing.xs }}>
-      <Text variant="titleSmall">{t("settings.heldTokens.title")}</Text>
-      <Text variant="bodySmall">{t("settings.heldTokens.moved")}</Text>
+      <AppText role="bodyStrong">{t("settings.heldTokens.title")}</AppText>
+      <AppText role="caption" tone="muted">{t("settings.heldTokens.moved")}</AppText>
       {held.tokens.length === 0 ? (
-        <Text variant="bodySmall">{t("settings.heldTokens.empty")}</Text>
+        <AppText role="caption" tone="muted">{t("settings.heldTokens.empty")}</AppText>
       ) : (
         held.tokens.map((h) => (
-          <Text key={h.task} variant="bodyMedium">
+          <AppText key={h.task}>
             {t("settings.heldTokens.row", { name: h.name, project: h.project, task: h.task })}
-          </Text>
+          </AppText>
         ))
       )}
     </View>

@@ -6,8 +6,8 @@
 // Removing a server unmaps it, and removes its credential (and value) when no other project uses it.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import type { RegistryProjectEntry, UpstreamEntry } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SecretInput } from "../../ui/SecretInput";
 import { useT } from "../../i18n/IntlProvider";
@@ -102,43 +102,34 @@ export function ProjectMcpGroup({ project: p }: { project: RegistryProjectEntry 
   const reason = failure === "error.upstreamNameTaken" ? t("settings.project.mcp.nameTaken") : failure ? t(failure) : "";
   return (
     <View style={{ gap: spacing.sm }}>
-      {upstreams && mine.length === 0 ? <Text variant="bodySmall">{t("settings.project.mcp.empty")}</Text> : null}
+      {upstreams && mine.length === 0 ? <AppText role="caption" tone="muted">{t("settings.project.mcp.empty")}</AppText> : null}
       {mine.map((entry) => (
         <View key={entry.name} testID={`project-mcp-${p.identity}-${entry.name}`} style={{ gap: spacing.xs }}>
           <View style={row}>
-            <Text variant="bodyMedium" style={{ flex: 1 }}>
-              {`${entry.name} · ${entry.url} · ${t(entry.saved ? "settings.project.mcp.tokenSaved" : "settings.orchestratorTokens.missing")}`}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <AppText>
+                {`${entry.name} · ${entry.url} · ${t(entry.saved ? "settings.project.mcp.tokenSaved" : "settings.orchestratorTokens.missing")}`}
+              </AppText>
+            </View>
             {entry.mappedProjects.length > 1 ? (
-              <Text variant="labelSmall" style={{ flexBasis: "100%" }}>
-                {t("settings.project.mcp.shared", { projects: entry.mappedProjects.filter((m) => m !== p.identity).join(", ") })}
-              </Text>
+              <View style={{ flexBasis: "100%" }}>
+                <AppText role="caption" tone="muted">
+                  {t("settings.project.mcp.shared", { projects: entry.mappedProjects.filter((m) => m !== p.identity).join(", ") })}
+                </AppText>
+              </View>
             ) : null}
-            <Button
-              compact
-              disabled={busy}
-              onPress={() => {
+            <AppButton label={t("settings.orchestratorTokens.replaceAction")} disabled={busy} onPress={() => {
                 setReplacing(entry.name);
                 setNewToken("");
-              }}
-              accessibilityLabel={t("settings.project.mcp.replace", { name: entry.name, project: p.name })}
-            >
-              {t("settings.orchestratorTokens.replaceAction")}
-            </Button>
-            <Button compact disabled={busy} onPress={() => remove(entry)} accessibilityLabel={t("settings.project.mcp.remove", { name: entry.name, project: p.name })}>
-              {t("common.remove")}
-            </Button>
+              }} accessibilityLabel={t("settings.project.mcp.replace", { name: entry.name, project: p.name })} />
+            <AppButton label={t("common.remove")} disabled={busy} onPress={() => remove(entry)} accessibilityLabel={t("settings.project.mcp.remove", { name: entry.name, project: p.name })} />
           </View>
           {replacing === entry.name ? (
             <View style={{ gap: spacing.xs }}>
               <SecretInput label={t("settings.project.mcp.newToken", { name: entry.name })} value={newToken} onChangeText={setNewToken} disabled={busy} />
               <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.sm }}>
-                <Button compact disabled={busy} onPress={() => setReplacing(null)}>
-                  {t("common.cancel")}
-                </Button>
-                <Button compact disabled={busy || newToken.trim() === ""} onPress={() => replace(entry)} accessibilityLabel={t("settings.project.mcp.saveToken", { name: entry.name })}>
-                  {t("settings.save")}
-                </Button>
+                <AppButton label={t("common.cancel")} disabled={busy} onPress={() => setReplacing(null)} />
+                <AppButton label={t("settings.save")} emphasis="tonal" disabled={busy || newToken.trim() === ""} onPress={() => replace(entry)} accessibilityLabel={t("settings.project.mcp.saveToken", { name: entry.name })} />
               </View>
             </View>
           ) : null}
@@ -146,38 +137,34 @@ export function ProjectMcpGroup({ project: p }: { project: RegistryProjectEntry 
       ))}
       {others.length > 0 ? (
         <View style={{ gap: spacing.xs }}>
-          <Text variant="bodySmall">{t("settings.project.mcp.pick")}</Text>
+          <AppText role="caption" tone="muted">{t("settings.project.mcp.pick")}</AppText>
           <View style={row}>
             {others.map((entry) => (
-              <Button key={entry.name} compact mode="outlined" disabled={busy || !ready} onPress={() => pick(entry)} accessibilityLabel={t("settings.project.mcp.use", { name: entry.name, project: p.name })}>
-                {entry.name}
-              </Button>
+              <AppButton label={entry.name} emphasis="tonal" key={entry.name} disabled={busy || !ready} onPress={() => pick(entry)} accessibilityLabel={t("settings.project.mcp.use", { name: entry.name, project: p.name })} />
             ))}
           </View>
         </View>
       ) : null}
-      <TextInput dense label={t("settings.project.mcp.name", { project: p.name })} accessibilityLabel={t("settings.project.mcp.name", { project: p.name })} value={name} onChangeText={setName} autoCapitalize="none" autoCorrect={false} disabled={busy} />
-      <TextInput dense label={t("settings.project.mcp.url", { project: p.name })} accessibilityLabel={t("settings.project.mcp.url", { project: p.name })} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+      <AppTextField label={t("settings.project.mcp.name", { project: p.name })} value={name} onChangeText={setName} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+      <AppTextField label={t("settings.project.mcp.url", { project: p.name })} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} disabled={busy} />
       <SecretInput label={t("settings.project.mcp.token", { project: p.name })} value={token} onChangeText={setToken} disabled={busy} testID={`project-mcp-token-${p.identity}`} />
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button compact mode="outlined" disabled={busy || !ready || name.trim() === "" || url.trim() === "" || token.trim() === ""} onPress={add} accessibilityLabel={t("settings.project.mcp.add", { project: p.name })}>
-          {t("settings.project.mcp.add", { project: p.name })}
-        </Button>
+        <AppButton label={t("settings.project.mcp.add", { project: p.name })} emphasis="tonal" disabled={busy || !ready || name.trim() === "" || url.trim() === "" || token.trim() === ""} onPress={add} />
       </View>
       {done ? (
-        <Text testID={`project-mcp-saved-${p.identity}`} variant="bodySmall">
+        <AppText role="caption" tone="muted" testID={`project-mcp-saved-${p.identity}`}>
           {t("settings.saved")}
-        </Text>
+        </AppText>
       ) : null}
       {loadFailure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID={`project-group-mcp-failure-${p.identity}`}>
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID={`project-group-mcp-failure-${p.identity}`}>
           {t("settings.saveFailed", { reason })}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );

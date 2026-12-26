@@ -4,35 +4,6 @@
       "count": 3
     }
   },
-  "src/features/access/CopyField.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/access/EnrollmentTokens.tsx": {
-    "design-tokens/no-raw-spacing": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/access/OrchestratorUpstreams.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/access/Users.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 1
-    },
-    "design-tokens/no-raw-spacing": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
   "src/features/coordination/BoardColumn.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -91,51 +62,7 @@
       "count": 2
     }
   },
-  "src/features/fleet/DaemonConnections.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/fleet/DaemonSettingsSection.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/fleet/InterruptedTasks.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
   "src/features/fleet/NoticeBanner.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/fleet/ProvisionedDaemons.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/fleet/StartupScript.tsx": {
-    "design-tokens/no-raw-spacing": {
-      "count": 1
-    },
-    "design-tokens/no-raw-type": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/fleet/StartupScriptForm.tsx": {
-    "design-tokens/no-raw-type": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/fleet/StepProgress.tsx": {
     "no-restricted-imports": {
       "count": 1
     }
@@ -151,16 +78,6 @@
     },
     "no-restricted-imports": {
       "count": 1
-    }
-  },
-  "src/features/platform/settings/SectionIndex.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/platform/settings/SettingsPage.tsx": {
-    "no-restricted-imports": {
-      "count": 2
     }
   },
   "src/features/platform/shell/AppShell.tsx": {
@@ -236,16 +153,6 @@
       "count": 1
     }
   },
-  "src/features/sessions/ProjectPromptGroup.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/sessions/PromptTemplateField.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
   "src/features/sessions/SegmentedChoice.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -303,81 +210,6 @@
   "src/features/sessions/transcript/SessionChoiceChips.tsx": {
     "no-restricted-imports": {
       "count": 1
-    }
-  },
-  "src/features/trackers/GithubTokens.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/trackers/HeldTokens.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/trackers/JiraTokens.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/trackers/LabelMappingEditor.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/trackers/MigrationNotice.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/trackers/OrchestratorGithubTokens.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/workspaces/DaemonEnvAllowlist.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/workspaces/EnvAllowlistEditor.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/workspaces/EnvIncludeSettings.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/workspaces/GitAuthorEditor.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/workspaces/OrchestratorProjects.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/workspaces/ProjectCard.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/workspaces/ProjectMcpGroup.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/workspaces/ProjectRepositories.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/workspaces/ProjectSettingsEditor.tsx": {
-    "no-restricted-imports": {
-      "count": 3
     }
   },
   "src/platform/api/ApiProvider.tsx": {

@@ -2,8 +2,8 @@
 // goes one way: the field is cleared once saved, and the daemon answers only whether one is stored.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import type { DaemonId, Project } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -15,7 +15,7 @@ export function JiraTokens({ daemon, projects }: { daemon: DaemonId; projects: P
   const t = useT();
   return (
     <View style={{ gap: spacing.sm }}>
-      <Text variant="titleSmall">{t("settings.jiraTokens.title")}</Text>
+      <AppText role="bodyStrong">{t("settings.jiraTokens.title")}</AppText>
       {projects.map((p) => (
         <JiraTokenRow key={p.id} daemon={daemon} project={p} />
       ))}
@@ -52,36 +52,25 @@ function JiraTokenRow({ daemon, project }: { daemon: DaemonId; project: Project 
   const label = t("settings.jiraTokens.field", { project: project.name });
   return (
     <View style={{ gap: spacing.xs }}>
-      <TextInput
-        label={label}
-        accessibilityLabel={label}
-        value={token}
-        onChangeText={setToken}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy}
-      />
+      <AppTextField label={label} value={token} onChangeText={setToken} secure autoCapitalize="none" autoCorrect={false} disabled={busy} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="labelSmall" style={{ flex: 1 }}>
-          {saved === undefined ? "" : t(saved ? "settings.token.saved" : "settings.token.none")}
-        </Text>
-        <Button compact disabled={busy || token.trim() === ""} onPress={() => store(token)} accessibilityLabel={t("settings.jiraTokens.save", { project: project.name })}>
-          {t("settings.save")}
-        </Button>
-        <Button compact disabled={busy || !saved} onPress={() => store(null)} accessibilityLabel={t("settings.jiraTokens.remove", { project: project.name })}>
-          {t("common.remove")}
-        </Button>
+        <View style={{ flex: 1 }}>
+          <AppText role="caption" tone="muted">
+            {saved === undefined ? "" : t(saved ? "settings.token.saved" : "settings.token.none")}
+          </AppText>
+        </View>
+        <AppButton label={t("common.remove")} disabled={busy || !saved} onPress={() => store(null)} accessibilityLabel={t("settings.jiraTokens.remove", { project: project.name })} />
+        <AppButton label={t("settings.save")} emphasis="tonal" disabled={busy || token.trim() === ""} onPress={() => store(token)} accessibilityLabel={t("settings.jiraTokens.save", { project: project.name })} />
       </View>
       {loadFailure ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID="settings-jira-load-failed">
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID="settings-jira-load-failed">
           {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );

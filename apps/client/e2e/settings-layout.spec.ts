@@ -3,6 +3,7 @@
 // group is a named region with a visible boundary; the section index stays in place and marks the
 // current section; a project's Git author group is one index pick away; no horizontal scroll from 360
 // to 1920 px; Tab follows the visual order; axe finds no contrast or ARIA fault in light and dark.
+// #2381 M5.6: the cards fill the width as a grid, their groups in columns; the index is a row of tabs.
 // Runs in chromium, firefox and webkit.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
@@ -50,14 +51,13 @@ test("each section and group is a named region with a visible boundary", async (
   for (const id of SECTIONS) {
     const card = page.getByTestId(`settings-body-${id}`);
     await expect(card.getByRole("region", { name: names[id as keyof typeof names] }).first()).toBeVisible();
-    // Paper's Card draws on its `-container` element.
-    const border = await page.getByTestId(`settings-body-${id}-container`).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0);
+    const border = await card.evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0);
     expect(border).toBe(true);
   }
   const git = page.getByTestId(`project-group-git-${APP}`);
   await expect(git.getByRole("region", { name: "Git author — app" })).toBeVisible();
   await expect(git.getByRole("heading", { name: "Git author" })).toBeVisible();
-  expect(await page.getByTestId(`project-group-git-${APP}-container`).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0)).toBe(true);
+  expect(await git.evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0)).toBe(true);
 });
 
 test("the index stays in place, marks the current section, and reaches a project's Git author in one pick", async ({ page }) => {
@@ -105,6 +105,81 @@ test("at 360 px the cards stack in one column", async ({ page }) => {
   const b = (await page.getByTestId("settings-body-appearance").boundingBox())!;
   expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1);
   expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+});
+
+/** Where each group of a project is, and its card. */
+async function projectGroups(page: Page) {
+  const card = (await page.getByTestId("settings-body-projects").boundingBox())!;
+  const groups = await page.locator(`[data-testid^="project-group-"][data-testid$="-${APP}"]`).evaluateAll((els) =>
+    els.filter((el) => el.querySelector('[role="region"]')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x), y: r.y, right: r.right, bottom: r.bottom };
+    }),
+  );
+  return { card, groups, columns: [...new Set(groups.map((g) => g.x))].sort((a, b) => a - b) };
+}
+
+for (const [width, columns] of [[1920, 3], [1280, 3], [900, 2], [599, 1]] as const) {
+  test(`at ${width} px the cards fill the width and a project's groups stand in ${columns} column(s)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page);
+    await page.getByTestId("settings-open").click();
+    await page.getByTestId("settings-section-projects").click();
+    await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
+    for (const id of ["projects", "daemons", "tokens"]) {
+      const box = (await page.getByTestId(`settings-body-${id}`).boundingBox())!;
+      expect(box.x).toBeLessThanOrEqual(21);
+      expect(box.x + box.width).toBeGreaterThanOrEqual(width - 21 - 16); // A scroll bar takes its own room.
+    }
+    const { card, groups, columns: xs } = await projectGroups(page);
+    expect(groups.length).toBe(10);
+    expect(xs).toHaveLength(columns);
+    // The columns reach the card's end, and none of them ends far above the tallest.
+    expect(Math.max(...groups.map((g) => g.right))).toBeGreaterThanOrEqual(card.x + card.width - 17);
+    const top = Math.min(...groups.map((g) => g.y));
+    const heights = xs.map((x) => Math.max(...groups.filter((g) => g.x === x).map((g) => g.bottom)) - top);
+    expect(Math.min(...heights) / Math.max(...heights)).toBeGreaterThan(0.5);
+    // Each column starts at the top.
+    for (const x of xs) expect(Math.min(...groups.filter((g) => g.x === x).map((g) => g.y)) - top).toBeLessThanOrEqual(1);
+  });
+}
+
+test("short sections stand side by side in a wide window, as tall as each other", async ({ page }) => {
+  await open(page);
+  const a = (await page.getByTestId("settings-body-account").boundingBox())!;
+  const b = (await page.getByTestId("settings-body-appearance").boundingBox())!;
+  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(a.height - b.height)).toBeLessThanOrEqual(1);
+  expect(b.x).toBeGreaterThan(a.x + a.width);
+});
+
+test("the index is a row of tabs under the header, and a pick of the second card in a row stays marked", async ({ page }) => {
+  await open(page);
+  const index = (await page.getByTestId("settings-index").boundingBox())!;
+  const content = (await page.getByTestId("settings-content").boundingBox())!;
+  expect(index.x).toBeLessThanOrEqual(1);
+  expect(index.y + index.height).toBeLessThanOrEqual(content.y);
+  expect(content.x).toBeLessThanOrEqual(1);
+  await page.getByTestId("settings-section-tokens").click();
+  await expect(page.getByTestId("settings-body-tokens")).toBeInViewport();
+  await page.getByTestId("settings-section-appearance").click();
+  await expect(page.getByTestId("settings-section-appearance")).toHaveAttribute("aria-current", "location");
+  // Past the time a pick holds the mark by itself, a small scroll keeps it on the row's marked card.
+  await page.waitForTimeout(1_100);
+  await page.getByTestId("settings-content").evaluate((el) => el.scrollTo({ top: 4 }));
+  await page.waitForTimeout(200);
+  await expect(page.getByTestId("settings-section-appearance")).toHaveAttribute("aria-current", "location");
+});
+
+test("unsaved edits survive a change of the number of columns", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("settings-section-projects").click();
+  const url = page.getByLabel("Repository URL of app");
+  await url.fill("https://example.com/unsaved.git");
+  for (const width of [900, 500, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(url).toHaveValue("https://example.com/unsaved.git");
+  }
 });
 
 test("Tab runs back control, index, then the cards in visual order", async ({ page, browserName }) => {

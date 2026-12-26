@@ -8,11 +8,15 @@ import { shape, typeScale } from "../theme/tokens.generated";
 
 export interface AppTextFieldProps {
   label: string;
+  /** The field's accessible name when its label repeats (a row of a list); the label otherwise. */
+  accessibilityLabel?: string;
   value: string;
   onChangeText(value: string): void;
   error?: string;
   helper?: string;
   secure?: boolean;
+  /** The browser neither fills the field nor suggests or checks its text: a secret that goes one way. */
+  noAutofill?: boolean;
   multiline?: boolean;
   mono?: boolean;
   disabled?: boolean;
@@ -34,7 +38,9 @@ export interface AppTextFieldProps {
   onSubmitEditing?: TextInputProps["onSubmitEditing"];
 }
 
-export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
+const NO_AUTOFILL = { autoComplete: "off", textContentType: "none", importantForAutofill: "no", spellCheck: false } as const;
+
+export function AppTextField({ label, accessibilityLabel = label, value, onChangeText, error, helper, secure, noAutofill = false, multiline, mono, disabled, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
@@ -59,7 +65,8 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         autoFocus={autoFocus}
         onKeyPress={onKeyPress}
         onSubmitEditing={onSubmitEditing}
-        accessibilityLabel={label}
+        accessibilityLabel={accessibilityLabel}
+        {...(noAutofill ? NO_AUTOFILL : {})}
         outlineStyle={{ borderRadius: shape.small }}
         outlineColor={colors.outline}
         activeOutlineColor={colors.primary}

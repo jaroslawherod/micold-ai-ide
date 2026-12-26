@@ -1,11 +1,11 @@
 // The screens the visual regression and the geometry spec cover (#2381 M4). Ported from the M0 audit
 // capture (specs/2381-ui-design-rules/audit/capture.mjs), trimmed to the states that differ in
-// structure: near-duplicates are dropped (the other five Settings sections, the tool-edge-case and
+// structure: near-duplicates are dropped (the other three Settings sections, the tool-edge-case and
 // long-transcript transcripts, the forget-project dialog, the changes view of a root).
 // Kept: sign-in, overview (with and without a daemon), drawer, transcript with tool cards, offline banner,
 // session and composer menus, changes of a worktree, the new-session, add-project and new-worktree
 // dialogs (both steps of new-session), project setup, the forget and end-session confirmations, a select field's
-// menu, Settings account and appearance, the quick switcher. M5 adds a screen here when an area adds one.
+// menu, Settings (account, appearance and the full-width projects, daemons and tokens), the quick switcher. M5 adds a screen here when an area adds one.
 import type { Page } from "@playwright/test";
 
 export interface Screen {
@@ -63,7 +63,7 @@ export const screens: Screen[] = [
   { name: "new-session-details", query: "", steps: async (page) => { await openDetails(page); } },
   { name: "select-menu", query: "", steps: async (page) => { await openDetails(page); await tid(page, "new-session-mode-select").click(); } },
   { name: "end-session-dialog", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); await tid(page, "end-session-action").click(); await tid(page, "end-session-dialog").waitFor(); } },
-  ...["account", "appearance"].map((s) => ({
+  ...["account", "appearance", "projects", "daemons", "tokens"].map((s) => ({
     name: `settings-${s}`,
     query: "",
     steps: async (page: Page) => {

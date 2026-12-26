@@ -3,7 +3,7 @@
 // and `complete`: steps before the marked one are done, steps after it wait.
 import React from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { AppText } from "../../ui";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
@@ -46,30 +46,31 @@ export function stepMarks(steps: readonly ProgressStep[], { current, failed, com
 
 export function StepProgress({ steps, current, failed, complete }: StepProgressProps) {
   const t = useT();
-  const theme = useTheme();
   const marks = stepMarks(steps, { current, failed, complete });
   return (
     <View testID="step-progress" role="list" style={{ gap: spacing.xs }}>
       {steps.map((step, i) => {
         const mark = marks[i]!;
-        const color = mark === "failed" ? theme.colors.error : mark === "waiting" ? theme.colors.onSurfaceVariant : theme.colors.onSurface;
+        const tone = mark === "failed" ? "danger" : mark === "waiting" ? "muted" : "default";
         const word = t(LABEL[mark]);
         return (
           <View key={step.id} accessible role="listitem" accessibilityLabel={t("stepProgress.item", { label: step.label, mark: word })} testID={`step-progress-${step.id}`} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-            <Text importantForAccessibility="no" style={{ color, width: 16, textAlign: "center" }}>
-              {GLYPH[mark]}
-            </Text>
-            <Text variant="bodyMedium" style={{ color, flexShrink: 1 }}>
-              {step.label}
-            </Text>
+            <View importantForAccessibility="no" style={{ width: 16, alignItems: "center" }}>
+              <AppText tone={tone}>{GLYPH[mark]}</AppText>
+            </View>
+            <View style={{ flexShrink: 1 }}>
+              <AppText tone={tone}>{step.label}</AppText>
+            </View>
             {step.detail ? (
-              <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+              <AppText role="caption" tone="muted">
                 {step.detail}
-              </Text>
+              </AppText>
             ) : null}
-            <Text variant="labelMedium" style={{ color, marginStart: "auto" }}>
-              {word}
-            </Text>
+            <View style={{ marginStart: "auto" }}>
+              <AppText role="labelMedium" tone={tone}>
+                {word}
+              </AppText>
+            </View>
           </View>
         );
       })}

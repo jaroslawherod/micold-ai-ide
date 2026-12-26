@@ -4,8 +4,9 @@
 // the machine's owner sets it, and a save keeps it.
 import React, { useState } from "react";
 import { View } from "react-native";
-import { Button, SegmentedButtons, Switch, Text, TextInput } from "react-native-paper";
+import { SegmentedButtons, Switch } from "react-native-paper";
 import type { DaemonId, DaemonStartupScript, StartupScript } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -44,7 +45,7 @@ export function StartupScriptForm({ daemon, initial, onDone, onCancel }: { daemo
   const remove = () => request(() => orchestrator.setStartupScript(daemon, null), onDone);
   return (
     <View testID={`startup-form-${daemon}`} style={{ gap: spacing.xs }}>
-      <Text variant="labelMedium">{t("settings.startup.form.source")}</Text>
+      <AppText role="bodyStrong">{t("settings.startup.form.source")}</AppText>
       <SegmentedButtons
         density="small"
         value={kind}
@@ -55,37 +56,13 @@ export function StartupScriptForm({ daemon, initial, onDone, onCancel }: { daemo
         ]}
       />
       {kind === "inline" ? (
-        <TextInput
-          label={t("settings.startup.form.text")}
-          accessibilityLabel={t("settings.startup.form.text")}
-          value={text}
-          onChangeText={setText}
-          multiline
-          numberOfLines={8}
-          autoCapitalize="none"
-          autoCorrect={false}
-          disabled={busy}
-          style={{ fontFamily: "monospace" }}
-        />
+        <AppTextField label={t("settings.startup.form.text")} value={text} onChangeText={setText} multiline numberOfLines={8} autoCapitalize="none" autoCorrect={false} disabled={busy} mono />
       ) : (
-        <TextInput label={t("settings.startup.form.path")} accessibilityLabel={t("settings.startup.form.path")} value={path} onChangeText={setPath} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+        <AppTextField label={t("settings.startup.form.path")} value={path} onChangeText={setPath} autoCapitalize="none" autoCorrect={false} disabled={busy} />
       )}
-      <TextInput label={t("settings.startup.form.shell")} accessibilityLabel={t("settings.startup.form.shell")} value={shell} onChangeText={setShell} autoCapitalize="none" autoCorrect={false} disabled={busy} />
-      <TextInput
-        label={t("settings.startup.form.timeout")}
-        accessibilityLabel={t("settings.startup.form.timeout")}
-        value={timeout}
-        onChangeText={setTimeoutText}
-        keyboardType="number-pad"
-        error={timeoutInvalid}
-        disabled={busy}
-      />
-      {timeoutInvalid ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
-          {t("settings.startup.form.timeoutInvalid")}
-        </Text>
-      ) : null}
-      <Text variant="labelMedium">{t("settings.startup.form.onFailure")}</Text>
+      <AppTextField label={t("settings.startup.form.shell")} value={shell} onChangeText={setShell} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+      <AppTextField label={t("settings.startup.form.timeout")} value={timeout} onChangeText={setTimeoutText} keyboardType="number-pad" error={timeoutInvalid ? t("settings.startup.form.timeoutInvalid") : undefined} disabled={busy} />
+      <AppText role="bodyStrong">{t("settings.startup.form.onFailure")}</AppText>
       <SegmentedButtons
         density="small"
         value={onFailure}
@@ -95,7 +72,7 @@ export function StartupScriptForm({ daemon, initial, onDone, onCancel }: { daemo
           { value: "warn", label: t("settings.startup.form.onFailure.warn"), testID: "startup-on-failure-warn", disabled: busy },
         ]}
       />
-      <Text variant="labelMedium">{t("settings.startup.form.run")}</Text>
+      <AppText role="bodyStrong">{t("settings.startup.form.run")}</AppText>
       <SegmentedButtons
         density="small"
         value={run}
@@ -106,29 +83,25 @@ export function StartupScriptForm({ daemon, initial, onDone, onCancel }: { daemo
         ]}
       />
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="bodyMedium" style={{ flex: 1 }}>
-          {t("settings.startup.form.exportEnv")}
-        </Text>
+        <View style={{ flex: 1 }}>
+          <AppText>
+            {t("settings.startup.form.exportEnv")}
+          </AppText>
+        </View>
         <Switch value={exportEnv} disabled={busy} onValueChange={setExportEnv} accessibilityLabel={t("settings.startup.form.exportEnv")} />
       </View>
-      <Text variant="bodySmall">{t("settings.startup.form.nextStart")}</Text>
+      <AppText role="caption" tone="muted">{t("settings.startup.form.nextStart")}</AppText>
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.saveFailed", { reason: t(failure) })}
-        </Text>
+        </AppText>
       ) : null}
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.xs }}>
-        <Button compact disabled={busy} onPress={onCancel}>
-          {t("common.cancel")}
-        </Button>
+        <AppButton label={t("common.cancel")} disabled={busy} onPress={onCancel} />
         {initial ? (
-          <Button compact disabled={busy} onPress={remove} accessibilityLabel={t("settings.startup.form.remove")}>
-            {t("settings.startup.form.remove")}
-          </Button>
+          <AppButton label={t("settings.startup.form.remove")} disabled={busy} onPress={remove} />
         ) : null}
-        <Button compact mode="contained" disabled={busy || empty || timeoutInvalid} onPress={save} accessibilityLabel={t("settings.startup.form.save")}>
-          {t("settings.save")}
-        </Button>
+        <AppButton label={t("settings.save")} emphasis="tonal" disabled={busy || empty || timeoutInvalid} onPress={save} accessibilityLabel={t("settings.startup.form.save")} />
       </View>
     </View>
   );

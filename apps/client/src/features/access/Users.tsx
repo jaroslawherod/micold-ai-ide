@@ -4,10 +4,11 @@
 // read again. Below 600 px each row is a card. Anyone else gets `forbidden` and a not-allowed state.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Surface, Text } from "react-native-paper";
 import type { UserRole, UserSummary } from "@micold/protocol";
+import { AppButton, AppText } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { ChoiceGroup } from "../../ui/ChoiceGroup";
+import { SettingsBlock, SettingsColumns } from "../../ui/SettingsCard";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -29,23 +30,23 @@ export function Users() {
   if (users.status === "loading") return null;
   if (users.status === "forbidden") {
     return (
-      <Text variant="bodyMedium" testID="settings-users-forbidden">
+      <AppText testID="settings-users-forbidden">
         {t("users.notAllowed")}
-      </Text>
+      </AppText>
     );
   }
   if (users.status === "unavailable") {
     return (
-      <Text variant="bodyMedium" testID="settings-users-unavailable">
+      <AppText testID="settings-users-unavailable">
         {t("users.unavailable")}
-      </Text>
+      </AppText>
     );
   }
   if (users.status === "failed") {
     return (
-      <Text accessibilityRole="alert" variant="bodySmall">
+      <AppText role="caption" tone="danger" accessibilityRole="alert">
         {t("users.loadFailed", { reason: t(users.reason) })}
-      </Text>
+      </AppText>
     );
   }
   return <UserList users={users.users} reload={users.reload} />;
@@ -76,14 +77,16 @@ function UserList({ users, reload }: { users: UserSummary[]; reload(): void }) {
   };
   return (
     <View testID="settings-users" style={{ gap: spacing.sm }}>
-      {users.length === 0 ? <Text variant="bodyMedium">{t("users.none")}</Text> : null}
-      {users.map((user) => (
-        <UserRow key={user.id} user={user} busy={busy} onRole={(role) => setRole(user, role)} onRemove={() => { clear(); setRemoving(user); }} />
-      ))}
+      {users.length === 0 ? <AppText>{t("users.none")}</AppText> : null}
+      <SettingsColumns>
+        {users.map((user) => (
+          <UserRow key={user.id} user={user} busy={busy} onRole={(role) => setRole(user, role)} onRemove={() => { clear(); setRemoving(user); }} />
+        ))}
+      </SettingsColumns>
       {failure && !removing ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID="settings-users-failure">
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID="settings-users-failure">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
       {removing ? (
         <ConfirmDialog
@@ -111,11 +114,12 @@ function UserRow({ user, busy, onRole, onRemove }: { user: UserSummary; busy: bo
   const { formatDateTime } = useTranslator();
   const { wide } = useLayout();
   return (
-    <Surface testID={`user-row-${user.id}`} elevation={wide ? 0 : 1} style={{ padding: spacing.md, gap: spacing.xs, borderRadius: 12 }}>
+    <SettingsBlock testID={`user-row-${user.id}`}>
+    <View style={{ gap: spacing.xs }}>
       <View testID={`user-row-${user.id}-layout`} style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "stretch", gap: spacing.sm, flexWrap: "wrap" }}>
-        <View style={{ flex: wide ? 1 : undefined, gap: 2 }}>
-          <Text variant="titleSmall">{user.name}</Text>
-          <Text variant="labelSmall">{t("users.created", { when: formatDateTime(new Date(user.createdAt * 1000)) })}</Text>
+        <View style={{ flex: wide ? 1 : undefined, minWidth: 0 }}>
+          <AppText role="bodyStrong">{user.name}</AppText>
+          <AppText role="caption" tone="muted">{t("users.created", { when: formatDateTime(new Date(user.createdAt * 1000)) })}</AppText>
         </View>
         <ChoiceGroup
           testID={`user-role-${user.id}`}
@@ -124,17 +128,16 @@ function UserRow({ user, busy, onRole, onRemove }: { user: UserSummary; busy: bo
           options={ROLES.map((value) => ({ value, label: t(ROLE_LABEL[value]) }))}
           onChange={(role) => !busy && onRole(role)}
         />
-        <Button compact disabled={busy} onPress={onRemove} accessibilityLabel={t("users.remove.label", { name: user.name })}>
-          {t("common.remove")}
-        </Button>
+        <AppButton label={t("common.remove")} disabled={busy} onPress={onRemove} accessibilityLabel={t("users.remove.label", { name: user.name })} />
       </View>
-      {user.identities.length === 0 ? <Text variant="bodySmall">{t("users.identity.none")}</Text> : null}
+      {user.identities.length === 0 ? <AppText role="caption" tone="muted">{t("users.identity.none")}</AppText> : null}
       {user.identities.map((identity, i) => (
-        <Text key={`${identity.provider}-${i}`} variant="bodySmall" testID={`user-identity-${user.id}-${i}`}>
+        <AppText role="caption" tone="muted" key={`${identity.provider}-${i}`} testID={`user-identity-${user.id}-${i}`}>
           {identity.email ? t("users.identity.email", { provider: identity.provider, email: identity.email }) : identity.provider}
           {identity.email && !identity.verified ? ` · ${t("users.identity.unverified")}` : ""}
-        </Text>
+        </AppText>
       ))}
-    </Surface>
+    </View>
+    </SettingsBlock>
   );
 }

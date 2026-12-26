@@ -1,5 +1,5 @@
 // A small set of exclusive choices shown at once (2174 FR-015, FR-016): a radio group of pressable
-// options, each focusable and named, the chosen one in the secondary-container tone. The language and
+// options, each focusable and named, the chosen one in the primary-container tone (R-LIST-1, R-CHIP-1). The language and
 // the theme in Settings › Appearance use it.
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -40,12 +40,12 @@ export function ChoiceGroup<T extends string>({ label, value, options, onChange,
             style={[
               styles.option,
               {
-                backgroundColor: checked ? theme.colors.secondaryContainer : "transparent",
+                backgroundColor: checked ? theme.colors.primaryContainer : "transparent",
                 borderColor: theme.colors.outline,
               },
             ]}
           >
-            <Text variant="labelLarge" style={{ color: checked ? theme.colors.onSecondaryContainer : theme.colors.onSurface }}>
+            <Text variant="labelLarge" style={{ color: checked ? theme.colors.onPrimaryContainer : theme.colors.onSurface }}>
               {o.label}
             </Text>
           </Pressable>

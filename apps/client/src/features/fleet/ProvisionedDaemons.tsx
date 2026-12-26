@@ -4,8 +4,8 @@
 // A standing daemon is not here: it keeps forget and revoke in DaemonConnections (US3).
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text } from "react-native-paper";
 import { ApiError, type ProvisionedSummary, type ProvisionerKind, type UnsavedWork } from "@micold/protocol";
+import { AppButton, AppPill, AppText, type PillTone } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useCallerRole, useChangingState } from "../../platform/api/useMayChange";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -59,38 +59,36 @@ export function ProvisionedDaemons() {
   if (kinds !== null && offered.length === 0 && rows.length === 0 && !loadFailure) {
     return (
       <SettingsCard testID="provisioned-daemons" title={t("provisioned.title")}>
-        <Text variant="bodyMedium" testID="provisioned-unavailable">
+        <AppText testID="provisioned-unavailable">
           {reason ? t("provisioned.unavailable", { reason }) : t("provisioned.unavailableNoReason")}
-        </Text>
+        </AppText>
       </SettingsCard>
     );
   }
   return (
     <SettingsCard testID="provisioned-daemons" title={t("provisioned.title")}>
       {loadFailure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("provisioned.loadFailed", { reason: t(loadFailure) })}
-        </Text>
+        </AppText>
       ) : null}
       {kinds !== null && offered.length === 0 ? (
-        <Text variant="bodySmall" testID="provisioned-unavailable">
+        <AppText role="caption" tone="muted" testID="provisioned-unavailable">
           {reason ? t("provisioned.unavailable", { reason }) : t("provisioned.unavailableNoReason")}
-        </Text>
+        </AppText>
       ) : null}
-      {rows.length === 0 ? <Text variant="bodyMedium">{t("provisioned.none")}</Text> : null}
+      {rows.length === 0 ? <AppText>{t("provisioned.none")}</AppText> : null}
       {rows.map((row) => (
         <ProvisionedRow key={row.id} row={row} owner={owner} kindOffered={offered.some((k) => k.kind === row.kind)} onEdit={() => setEditing(row)} onRemoved={(items) => setLeftovers(items.length > 0 ? { name: row.name, items } : null)} />
       ))}
       {leftovers ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID="provisioned-leftovers">
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID="provisioned-leftovers">
           {t("provisioned.leftovers", { name: leftovers.name, items: leftovers.items.join(", ") })}
-        </Text>
+        </AppText>
       ) : null}
       {owner && offered.length > 0 ? (
         <View style={{ flexDirection: "row" }}>
-          <Button mode="outlined" onPress={() => setAdding(true)} accessibilityLabel={t("provisioned.add")}>
-            {t("provisioned.add")}
-          </Button>
+          <AppButton label={t("provisioned.add")} emphasis="tonal" onPress={() => setAdding(true)} />
         </View>
       ) : null}
       {adding ? <AddDaemonDialog kinds={offered} onClose={() => setAdding(false)} /> : null}
@@ -116,6 +114,8 @@ const STATE_KEYS: Record<string, MessageId> = {
   version_mismatch: "provisioned.state.versionMismatch",
   stopping: "provisioned.state.stopping",
 };
+
+const STATE_TONE: Record<string, PillTone> = { running: "success", failed: "error", version_mismatch: "warning" };
 
 function stateKey(state: string): MessageId | undefined {
   return STATE_KEYS[state];
@@ -166,28 +166,20 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
   return (
     <View testID={`provisioned-row-${row.id}`} style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-        <Text variant="bodyLarge" style={{ flexShrink: 1 }}>
+        <AppText role="bodyStrong">
           {row.name}
-        </Text>
-        <Text variant="labelMedium" testID={`provisioned-state-${row.id}`}>
-          {stateKey(row.state) ? t(stateKey(row.state)!) : row.state}
-        </Text>
+        </AppText>
+        <AppPill label={stateKey(row.state) ? t(stateKey(row.state)!) : row.state} tone={STATE_TONE[row.state] ?? "neutral"} textTestID={`provisioned-state-${row.id}`} />
         {actions ? (
           <>
             {row.state === "stopped" || row.state === "failed" ? (
-              <Button compact disabled={busy || !kindOffered} onPress={() => run(() => orchestrator.startProvisionedDaemon(row.id), () => undefined)} accessibilityLabel={t("provisioned.startNamed", { name: row.name })}>
-                {t("provisioned.start")}
-              </Button>
+              <AppButton label={t("provisioned.start")} disabled={busy || !kindOffered} onPress={() => run(() => orchestrator.startProvisionedDaemon(row.id), () => undefined)} accessibilityLabel={t("provisioned.startNamed", { name: row.name })} />
             ) : null}
             {row.state === "version_mismatch" ? (
-              <Button compact disabled={busy} onPress={() => run(() => orchestrator.replaceProvisionedDaemon(row.id), () => undefined)} accessibilityLabel={t("provisioned.replaceNamed", { name: row.name })}>
-                {t("provisioned.replace")}
-              </Button>
+              <AppButton label={t("provisioned.replace")} disabled={busy} onPress={() => run(() => orchestrator.replaceProvisionedDaemon(row.id), () => undefined)} accessibilityLabel={t("provisioned.replaceNamed", { name: row.name })} />
             ) : null}
             {row.state === "running" || starting || row.state === "version_mismatch" ? (
-              <Button compact disabled={busy} onPress={() => (clear(), stop())} accessibilityLabel={t("provisioned.stopNamed", { name: row.name })}>
-                {t("provisioned.stop")}
-              </Button>
+              <AppButton label={t("provisioned.stop")} disabled={busy} onPress={() => (clear(), stop())} accessibilityLabel={t("provisioned.stopNamed", { name: row.name })} />
             ) : null}
             {row.state === "stopped" || row.state === "failed" ? (
               <IconAction icon="pencil-outline" label={t("provisioned.editNamed", { name: row.name })} disabled={busy} onPress={onEdit} testID={`provisioned-edit-${row.id}`} />
@@ -198,31 +190,31 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
         {owner && worker ? moreActions : null}
       </View>
       {worker && coordinator ? (
-        <Text variant="bodySmall" testID={`provisioned-coordinator-${row.id}`}>
+        <AppText role="caption" tone="muted" testID={`provisioned-coordinator-${row.id}`}>
           {t("coordinator.pod.workerOf", { name: coordinator.name })}
-        </Text>
+        </AppText>
       ) : coordinator ? (
-        <Text variant="bodySmall" testID={`provisioned-coordinator-${row.id}`}>
+        <AppText role="caption" tone="muted" testID={`provisioned-coordinator-${row.id}`}>
           {t("coordinator.pod.ownedBy", { name: coordinator.name, state: coordinatorStateKey(coordinator.state) ? t(coordinatorStateKey(coordinator.state)!) : coordinator.state })}
           {coordinator.cause ? ` ${causeKey(coordinator.cause) ? t(causeKey(coordinator.cause)!) : coordinator.cause}` : ""}
           {owner ? ` ${t("coordinator.pod.owned")}` : ""}
-        </Text>
+        </AppText>
       ) : null}
       {starting || failed ? (
         <StepProgress steps={STEPS.map((id) => ({ id, label: stepLabel(id) }))} {...(failed ? { failed: row.failure!.step } : row.step ? { current: row.step } : {})} />
       ) : null}
       {failed ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID={`provisioned-failure-${row.id}`}>
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID={`provisioned-failure-${row.id}`}>
           {t("provisioned.failure", { step: stepLabel(row.failure!.step), cause: row.failure!.cause, reason: row.failure!.reason })}
-        </Text>
+        </AppText>
       ) : null}
       {row.state === "version_mismatch" ? (
-        <Text variant="bodySmall">{t("provisioned.mismatch", { version: row.daemon_version ?? "?", supported: (row.supported_versions ?? []).join(", ") })}</Text>
+        <AppText role="caption" tone="muted">{t("provisioned.mismatch", { version: row.daemon_version ?? "?", supported: (row.supported_versions ?? []).join(", ") })}</AppText>
       ) : null}
       {failure && !pending ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
       {pending?.kind === "stop" ? (
         <ConfirmDialog

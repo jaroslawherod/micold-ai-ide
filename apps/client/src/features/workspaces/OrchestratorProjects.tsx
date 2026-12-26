@@ -8,8 +8,8 @@
 // #2277 M2 (FR-013, FR-014): each project is its own card (`ProjectCard`), each group saving alone.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import { userProjects, type GithubTokenEntry, type RegistryProjectEntry, type Snapshot } from "@micold/protocol";
+import { AppBanner, AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SettingsCard } from "../../ui/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
@@ -96,51 +96,34 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
   }, []);
   return (
     <View testID="settings-orchestrator-projects" style={{ gap: spacing.md }}>
-      <Text variant="bodySmall">{t("settings.project.sectionHint")}</Text>
-      {projects?.length === 0 && !loadFailure ? <Text variant="bodyMedium">{t("settings.orchestratorProjects.empty")}</Text> : null}
+      <AppText role="caption" tone="muted">{t("settings.project.sectionHint")}</AppText>
+      {projects?.length === 0 && !loadFailure ? <AppText>{t("settings.orchestratorProjects.empty")}</AppText> : null}
       {/* A failed reload keeps the last list and its unsaved edits; only a first load that failed shows nothing. */}
       {loadFailure ? (
-        <View testID="orchestrator-projects-load-failed" style={{ gap: spacing.xs }}>
-          <Text accessibilityRole="alert" variant="bodySmall">
-            {t("settings.loadFailed", { reason: t(loadFailure) })}
-          </Text>
-          <View style={{ flexDirection: "row" }}>
-            <Button compact onPress={retry} accessibilityLabel={t("settings.orchestratorProjects.retry")}>
-              {t("settings.orchestratorProjects.retry")}
-            </Button>
-          </View>
+        <View testID="orchestrator-projects-load-failed">
+          <AppBanner
+            tone="error"
+            testID="orchestrator-projects-load-failed-banner"
+            text={t("settings.loadFailed", { reason: t(loadFailure) })}
+            action={{ label: t("settings.orchestratorProjects.retry"), onPress: retry }}
+          />
         </View>
       ) : null}
       {(projects ?? []).map((p) => (
         <ProjectCard key={p.identity} project={p} tokens={tokens} onTokens={onTokens} beginSave={beginSave} onDeleted={onList} onRetry={retry} />
       ))}
       <SettingsCard testID="orchestrator-project-add" title={t("settings.project.add.title")}>
-        <TextInput
-          label={t("settings.orchestratorProjects.identity")}
-          accessibilityLabel={t("settings.orchestratorProjects.identity")}
-          value={identity}
-          onChangeText={setIdentity}
-          autoCapitalize="none"
-          autoCorrect={false}
-          disabled={busy}
-        />
+        <AppTextField label={t("settings.orchestratorProjects.identity")} value={identity} onChangeText={setIdentity} autoCapitalize="none" autoCorrect={false} disabled={busy} />
         <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-          <Button
-            compact
-            disabled={busy || identity.trim() === ""}
-            onPress={() => run(() => orchestrator.updateProject(identity.trim(), {}), (list) => {
+          <AppButton label={t("project.add.action")} emphasis="tonal" disabled={busy || identity.trim() === ""} onPress={() => run(() => orchestrator.updateProject(identity.trim(), {}), (list) => {
               onList(list);
               setIdentity("");
-            })}
-            accessibilityLabel={t("project.add.action")}
-          >
-            {t("project.add.action")}
-          </Button>
+            })} />
         </View>
         {failure ? (
-          <Text accessibilityRole="alert" variant="bodySmall">
+          <AppText role="caption" tone="danger" accessibilityRole="alert">
             {t(failure)}
-          </Text>
+          </AppText>
         ) : null}
       </SettingsCard>
     </View>

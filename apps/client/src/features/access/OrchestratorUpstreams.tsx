@@ -4,8 +4,8 @@
 // adds the header on the way out. Which projects get which credential is set below the list.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import type { RegistryProjectEntry, UpstreamEntry } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SettingsCard } from "../../ui/SettingsCard";
 import { SecretInput } from "../../ui/SecretInput";
@@ -17,7 +17,7 @@ import { useRequest } from "../../platform/api/useRequest";
 
 const row = { flexDirection: "row", alignItems: "center", gap: spacing.sm } as const;
 
-export function OrchestratorUpstreams() {
+export function OrchestratorUpstreams({ weight }: { weight?: number }) {
   const t = useT();
   const { orchestrator } = useApi();
   const [upstreams, setUpstreams] = useState<UpstreamEntry[] | undefined>();
@@ -72,82 +72,65 @@ export function OrchestratorUpstreams() {
   };
   const authText = (entry: UpstreamEntry) => (entry.auth.scheme ? `${entry.auth.header}: ${entry.auth.scheme}` : entry.auth.header);
   return (
-    <SettingsCard testID="settings-orchestrator-upstreams" title={t("settings.orchestratorUpstreams.title")} description={t("settings.orchestratorUpstreams.hint")}>
-      <Text variant="bodySmall" testID="settings-orchestrator-upstreams-security">
+    <SettingsCard weight={weight} testID="settings-orchestrator-upstreams" title={t("settings.orchestratorUpstreams.title")} description={t("settings.orchestratorUpstreams.hint")}>
+      <AppText role="caption" tone="muted" testID="settings-orchestrator-upstreams-security">
         {t("settings.orchestratorUpstreams.security")}
-      </Text>
-      {upstreams?.length === 0 ? <Text variant="bodyMedium">{t("settings.orchestratorUpstreams.empty")}</Text> : null}
+      </AppText>
+      {upstreams?.length === 0 ? <AppText>{t("settings.orchestratorUpstreams.empty")}</AppText> : null}
       {(upstreams ?? []).map((entry) => (
         <View key={entry.name} testID={`orchestrator-upstream-${entry.name}`} style={{ gap: spacing.xs }}>
           <View style={row}>
-            <Text variant="bodyMedium" style={{ flex: 1 }}>
-              {`${entry.name} · ${entry.url} · ${authText(entry)} · ${t(entry.saved ? "settings.orchestratorUpstreams.saved" : "settings.orchestratorTokens.missing")}`}
-            </Text>
-            <Button compact disabled={busy} onPress={() => { setReplacing(entry.name); setNewValue(""); }} accessibilityLabel={t("settings.orchestratorUpstreams.replace", { name: entry.name })}>
-              {t("settings.orchestratorTokens.replaceAction")}
-            </Button>
-            <Button compact disabled={busy} onPress={() => remove(entry)} accessibilityLabel={t("settings.orchestratorUpstreams.remove", { name: entry.name })}>
-              {t("common.remove")}
-            </Button>
+            <View style={{ flex: 1 }}>
+              <AppText>
+                {`${entry.name} · ${entry.url} · ${authText(entry)} · ${t(entry.saved ? "settings.orchestratorUpstreams.saved" : "settings.orchestratorTokens.missing")}`}
+              </AppText>
+            </View>
+            <AppButton label={t("settings.orchestratorTokens.replaceAction")} disabled={busy} onPress={() => { setReplacing(entry.name); setNewValue(""); }} accessibilityLabel={t("settings.orchestratorUpstreams.replace", { name: entry.name })} />
+            <AppButton label={t("common.remove")} disabled={busy} onPress={() => remove(entry)} accessibilityLabel={t("settings.orchestratorUpstreams.remove", { name: entry.name })} />
           </View>
           {entry.mappedProjects.length > 0 ? (
-            <Text variant="labelSmall">{t("settings.orchestratorUpstreams.usedBy", { projects: entry.mappedProjects.join(", ") })}</Text>
+            <AppText role="caption" tone="muted">{t("settings.orchestratorUpstreams.usedBy", { projects: entry.mappedProjects.join(", ") })}</AppText>
           ) : null}
           {replacing === entry.name ? (
             <View style={{ gap: spacing.xs }}>
               <SecretInput label={t("settings.orchestratorUpstreams.newValue", { name: entry.name })} value={newValue} onChangeText={setNewValue} disabled={busy} />
               <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.sm }}>
-                <Button compact disabled={busy} onPress={() => setReplacing(null)}>
-                  {t("common.cancel")}
-                </Button>
-                <Button compact disabled={busy || newValue.trim() === ""} onPress={() => replace(entry)} accessibilityLabel={t("settings.orchestratorUpstreams.saveReplace", { name: entry.name })}>
-                  {t("settings.save")}
-                </Button>
+                <AppButton label={t("common.cancel")} disabled={busy} onPress={() => setReplacing(null)} />
+                <AppButton label={t("settings.save")} emphasis="tonal" disabled={busy || newValue.trim() === ""} onPress={() => replace(entry)} accessibilityLabel={t("settings.orchestratorUpstreams.saveReplace", { name: entry.name })} />
               </View>
             </View>
           ) : null}
         </View>
       ))}
-      <TextInput label={t("settings.orchestratorUpstreams.name")} accessibilityLabel={t("settings.orchestratorUpstreams.name")} value={name} onChangeText={setName} autoCapitalize="none" autoCorrect={false} disabled={busy} />
-      <TextInput label={t("settings.orchestratorUpstreams.url")} accessibilityLabel={t("settings.orchestratorUpstreams.url")} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} disabled={busy} />
-      <TextInput label={t("settings.orchestratorUpstreams.header")} accessibilityLabel={t("settings.orchestratorUpstreams.header")} value={header} onChangeText={setHeader} autoCapitalize="none" autoCorrect={false} disabled={busy} />
-      <TextInput label={t("settings.orchestratorUpstreams.scheme")} accessibilityLabel={t("settings.orchestratorUpstreams.scheme")} value={scheme} onChangeText={setScheme} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+      <AppTextField label={t("settings.orchestratorUpstreams.name")} value={name} onChangeText={setName} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+      <AppTextField label={t("settings.orchestratorUpstreams.url")} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+      <AppTextField label={t("settings.orchestratorUpstreams.header")} value={header} onChangeText={setHeader} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+      <AppTextField label={t("settings.orchestratorUpstreams.scheme")} value={scheme} onChangeText={setScheme} autoCapitalize="none" autoCorrect={false} disabled={busy} />
       <SecretInput label={t("settings.orchestratorUpstreams.value")} value={value} onChangeText={setValue} disabled={busy} testID="orchestrator-upstream-value" />
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button compact disabled={busy || name.trim() === "" || url.trim() === "" || header.trim() === "" || value.trim() === ""} onPress={add} accessibilityLabel={t("settings.orchestratorUpstreams.add")}>
-          {t("settings.orchestratorUpstreams.add")}
-        </Button>
+        <AppButton label={t("settings.orchestratorUpstreams.add")} emphasis="tonal" disabled={busy || name.trim() === "" || url.trim() === "" || header.trim() === "" || value.trim() === ""} onPress={add} />
       </View>
       {loadFailure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
       {(upstreams?.length ?? 0) > 0 && projects.length > 0 ? (
         <View testID="settings-orchestrator-upstream-projects" style={{ gap: spacing.xs }}>
-          <Text variant="titleSmall">{t("settings.orchestratorUpstreams.projects")}</Text>
+          <AppText role="bodyStrong">{t("settings.orchestratorUpstreams.projects")}</AppText>
           {projects.map((project) => (
             <View key={project.identity} testID={`orchestrator-upstream-project-${project.identity}`} style={{ gap: spacing.xs }}>
-              <Text variant="bodyMedium">{project.name}</Text>
+              <AppText>{project.name}</AppText>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
                 {(upstreams ?? []).map((entry) => {
                   const used = entry.mappedProjects.includes(project.identity);
                   return (
-                    <Button
-                      key={entry.name}
-                      compact
-                      mode={used ? "contained-tonal" : "text"}
-                      disabled={busy}
-                      onPress={() => toggle(project, entry)}
-                      accessibilityLabel={t(used ? "settings.orchestratorUpstreams.stopUsing" : "settings.orchestratorUpstreams.use", { name: entry.name, project: project.name })}
-                    >
-                      {entry.name}
-                    </Button>
+                    <AppButton label={entry.name} key={entry.name} emphasis={used ? "tonal" : "text"} selected={used} disabled={busy} onPress={() => toggle(project, entry)} accessibilityLabel={t(used ? "settings.orchestratorUpstreams.stopUsing" : "settings.orchestratorUpstreams.use", { name: entry.name, project: project.name })} />
                   );
                 })}
               </View>

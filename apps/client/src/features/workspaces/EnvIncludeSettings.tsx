@@ -3,8 +3,9 @@
 // fields show what the daemon answered, so a timeout it clamped reads back as it kept it.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Switch, Text, TextInput } from "react-native-paper";
+import { Switch } from "react-native-paper";
 import type { DaemonId, DaemonSettings } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -34,48 +35,25 @@ export function EnvIncludeSettings({ daemon, settings, onSaved }: { daemon: Daem
   };
   return (
     <View testID={`settings-env-include-${daemon}`} style={{ gap: spacing.xs }}>
-      <Text variant="titleSmall">{t("settings.envInclude.title")}</Text>
-      <Text variant="bodySmall">{t("settings.envInclude.hint")}</Text>
+      <AppText role="bodyStrong">{t("settings.envInclude.title")}</AppText>
+      <AppText role="caption" tone="muted">{t("settings.envInclude.hint")}</AppText>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="bodyMedium" style={{ flex: 1 }}>
-          {t("settings.envInclude.enabled")}
-        </Text>
+        <View style={{ flex: 1 }}>
+          <AppText>
+            {t("settings.envInclude.enabled")}
+          </AppText>
+        </View>
         <Switch value={enabled} disabled={busy} onValueChange={setEnabled} accessibilityLabel={t("settings.envInclude.enabled")} />
       </View>
-      <TextInput
-        label={t("settings.envInclude.path")}
-        accessibilityLabel={t("settings.envInclude.path")}
-        value={path}
-        onChangeText={setPath}
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy || !enabled}
-      />
-      <TextInput
-        label={t("settings.envInclude.timeout")}
-        accessibilityLabel={t("settings.envInclude.timeout")}
-        value={timeout}
-        onChangeText={setTimeoutText}
-        keyboardType="number-pad"
-        error={invalid}
-        disabled={busy || !enabled}
-      />
-      {invalid ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
-          {t("settings.envInclude.timeoutInvalid")}
-        </Text>
-      ) : (
-        <Text variant="bodySmall">{t("settings.envInclude.timeoutHint")}</Text>
-      )}
+      <AppTextField label={t("settings.envInclude.path")} value={path} onChangeText={setPath} autoCapitalize="none" autoCorrect={false} disabled={busy || !enabled} />
+      <AppTextField label={t("settings.envInclude.timeout")} value={timeout} onChangeText={setTimeoutText} keyboardType="number-pad" error={invalid ? t("settings.envInclude.timeoutInvalid") : undefined} helper={t("settings.envInclude.timeoutHint")} disabled={busy || !enabled} />
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button compact disabled={busy || unchanged || invalid} onPress={save} accessibilityLabel={t("settings.envInclude.save")}>
-          {t("settings.save")}
-        </Button>
+        <AppButton label={t("settings.save")} emphasis="tonal" disabled={busy || unchanged || invalid} onPress={save} accessibilityLabel={t("settings.envInclude.save")} />
       </View>
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.saveFailed", { reason: t(failure) })}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );
