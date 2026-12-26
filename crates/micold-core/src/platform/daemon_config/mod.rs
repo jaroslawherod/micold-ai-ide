@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 pub mod ai_cli;
-pub mod ai_cli_seed;
+pub mod ai_cli_expiry;
 mod files;
 pub mod matching;
 mod resolved;
@@ -32,7 +32,6 @@ pub use resolved::{
 };
 pub use secret::{SecretPath, SecretValue};
 pub(crate) use validate::is_reserved;
-pub(crate) use validate::version_ok;
 pub use validate::{diagnose, parse, session_file_refusal, ConfigError, Severity};
 
 /// The schema this build writes and reads.

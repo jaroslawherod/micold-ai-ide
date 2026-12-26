@@ -431,7 +431,7 @@ for (const [width, height] of [[375, 667], [1440, 900]] as const)
     await expect(page.getByTestId("new-coordinator-dialog")).toHaveCount(0);
     await expect(workers).toHaveText("New workers: model Opus, effort High");
     expect(await fits(page)).toBe(true);
-    await page.screenshot({ path: `/tmp/desk-${width}.png` });
+    await page.screenshot({ path: `e2e/screenshots-out/desk-choices-${width}.png` });
   });
 
 test("between the phone and the wide desk: tabs, and the first item above the chat", async ({ page }) => {
@@ -562,6 +562,29 @@ test("the desk notifies of a session that needs the user while the page is hidde
   await expect(prompt(page)).toBeVisible();
   await push(page, "session", { id: "d1-p1-l1-s2", locationId: "d1-p1-l1", name: "s2", kind: "structured", state: "working", attention: true });
   await expect.poll(() => page.evaluate(() => (window as unknown as { __shown: string[] }).__shown)).toEqual(["A session needs you"]);
+});
+
+test("a press on a question's notification opens its coordinator's desk", async ({ page }) => {
+  await page.addInitScript(() => {
+    const shown: { onclick: (() => void) | null }[] = [];
+    Object.assign(window, { __shown: shown });
+    window.Notification = class {
+      static permission = "granted";
+      onclick: (() => void) | null = null;
+      constructor() {
+        shown.push(this);
+      }
+    } as unknown as typeof Notification;
+    Object.defineProperty(document, "visibilityState", { get: () => "hidden" });
+  });
+  await signInToDesk(page, TWO);
+  await expect(prompt(page)).toBeVisible();
+  await ask(page, "q1", { coordinator: "coord-2" });
+  const shown = () => page.evaluate(() => (window as unknown as { __shown: unknown[] }).__shown.length);
+  await expect.poll(shown).toBe(1);
+  await page.evaluate(() => (window as unknown as { __shown: { onclick(): void }[] }).__shown[0]!.onclick());
+  await expect(page).toHaveURL(/\/coordinator\?(.*&)?id=coord-2(&|$)/);
+  await expect(page.getByTestId("question-q1")).toBeVisible();
 });
 
 test("the session header's back arrow leads to the Overview after a visit to the desk", async ({ page }) => {

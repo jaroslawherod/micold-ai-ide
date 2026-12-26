@@ -217,3 +217,11 @@ it("the phone's menu keeps Start, Edit projects and Remove; a viewer keeps the v
   expect(has("desk-open-board")).toBe(true);
   expect(has("coordinator-edit")).toBe(false);
 });
+
+it("leaving the phone layout with the drawer open gives its entry up", async () => {
+  const { mock, id } = await desk(390, { drawer: "1" });
+  expect(routerCalls.replace).not.toHaveBeenCalled();
+  mockWindow.width = 1440;
+  await two(mock, id);
+  expect(routerCalls.replace).toHaveBeenLastCalledWith({ pathname: "/coordinator", params: { id } });
+});

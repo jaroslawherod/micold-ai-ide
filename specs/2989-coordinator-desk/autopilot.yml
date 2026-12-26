@@ -9,18 +9,18 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-y3jcu8
 started: 2026-12-25
-phase: milestones
-next_step: "M1: review B round 3 (/tmp/run/review-b3-prompt.txt), CI on the head, T037, ready"
+phase: done
+next_step: handoff
 prs:
   - pr: 2990
     purpose: "Design and M1: Redesign the main screen around coordinators"
-    state: open
+    state: merged
 milestones:
   - id: M1
     tasks: T001-T037
     tier: full
     deliverable: "The web client opens on the coordinator desk (chat, Needs you, Workers, Queue, coordinator list; one column on a phone), with the former main screen one press away at All sessions."
-    state: running
+    state: merged
 tasks:
   - id: spec
     unit: Spec unit
@@ -37,7 +37,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: "client: tsc, eslint, Jest"
         status: run
@@ -173,11 +173,16 @@ reviews:
     snapshot: "6b203f2d68d6c1c7606a07ab3543054c98b18652:4e09c296ad113997fe418536dba05ac39b0cf00b"
     head: 4e09c296ad113997fe418536dba05ac39b0cf00b
     verdict: "CLEAN (fix diff 86bd40fd..head, one reviewer)"
+  - review: Review B
+    round: 5
+    scope: "after 4e09c296: d59a6bec, 3c2f17c2, the merges of main, and the close-out diff"
+    head: bc5bc5b7489b48fbc79ff334f40e0406085ea0cd
+    verdict: "CLEAN for 3c2f17c2, the merges (UI rules read from source) and the close diff; d59a6bec CHANGES (2 MEDIUM, follow-up #3032; PR already merged)"
 declined: []
 handover: |
-  Review round 2 findings are fixed. CI on 1933b813: Firefox, WebKit (in progress at push) and the rest green; local-a failed on row
-  L26 (the second 8Gi coordinator pod did not fit the runner, its leftovers then failed L08 and the job timed out), fixed in
-  ced3db27c. Next: review B round 3 (/tmp/run/review-b3-prompt.txt), CI on the head (L26, label run-e2e), tick T037, mark PR 2990
-  ready. No tdd/cycle-log.md; US3's and US4's tests were written beside their code.
+  Closed. #2990 merged as 668a81a97 with full CI green on bc5bc5b7. Close-out: tdd-verify FAIL (test-after), its T038-T045 done;
+  converge skipped (clean review B). No separate ui-review of the merge port; review B round 5 read it against the rules.
 escalation: None.
-followups: []
+followups:
+  - "#3031: a removed coordinator's finished items read \"another one\""
+  - "#3032: a removed coordinator's name stays taken and its rows are still published"
