@@ -9,7 +9,8 @@ import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { Icon, useTheme } from "react-native-paper";
 import { useFocusRing } from "../../../platform/focusRing";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing, state } from "../../../theme/tokens.generated";
+import { LIST_ROW_MIN_HEIGHT, stateLayer } from "../../../ui/AppListRow";
 import { useIsRtl } from "../../../platform/direction";
 
 export interface TreeItem {
@@ -113,12 +114,16 @@ function RowView<T extends TreeItem>({ item, label, testID, tabStop, selected, c
       onBlur={ring.onBlur}
       onKeyDown={(e: KeyEvent) => onKey(item, e)}
       onPress={() => onPress(item)}
-      style={[
-        { flexDirection: "row", alignItems: "center", minHeight: 40, paddingStart: spacing.xs + (item.level - 1) * spacing.md, paddingEnd: spacing.xs, borderRadius: 20, opacity: dimmed ? 0.6 : 1 },
-        selected || current ? { backgroundColor: theme.colors.secondaryContainer } : null,
+      style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+        { flexDirection: "row", alignItems: "center", minHeight: LIST_ROW_MIN_HEIGHT, paddingStart: spacing.xs + (item.level - 1) * spacing.md, paddingEnd: spacing.xs, borderRadius: shape.small, opacity: dimmed ? 0.6 : 1 },
+        selected || current ? { backgroundColor: theme.colors.primaryContainer } : pressed || hovered ? { backgroundColor: stateLayer(theme.colors.onSurface, pressed ? state.opacity.pressed : state.opacity.hover) } : null,
         ring.style,
       ]}
     >
+      {item.level > 1 ? (
+        // Under the parent's chevron; rows touch, so the lines join into one (R-DENS-2).
+        <View testID="tree-guide" style={{ position: "absolute", start: spacing.xs + (item.level - 2) * spacing.md + spacing.sm, top: 0, bottom: 0, width: 1, backgroundColor: theme.colors.outlineVariant }} />
+      ) : null}
       {item.expandable ? (
         // The pointer's way to open and close a row. The keyboard has Left and Right, and assistive
         // technology reads `aria-expanded`, so it is hidden from both.

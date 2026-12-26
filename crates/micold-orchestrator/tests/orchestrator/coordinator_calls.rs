@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::access::worker_access::{AuthorAccess, ProjectAccess};
-use micold_core::coordination::coordinator::{CoordinatorChoices, NewCoordinator};
+use micold_core::coordination::coordinator::{CoordinatorChoices, NewCoordinator, SessionPicks};
 use micold_core::coordination::placement::{Candidate, PlacedRepository};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitState, UnitWorkspace};
 use micold_core::fleet::record::TenantId;
@@ -19,6 +19,7 @@ use micold_core::platform::client_api::messages::{
     Project, Snapshot,
 };
 use micold_core::platform::protocol::messages::{ClientMsg, CoordinatorCallError, OperationResult};
+use micold_core::sessions::structured::model::ModelChoice;
 use micold_core::workspaces::multi_repository::{Warning, WorkspacePlan};
 use micold_orchestrator::coordination::coordinator_calls::{
     apply_room, create_worktree, serve_tool, CallEnv, CallerRole, ProjectFacts, ProjectKey, ToolEnv,
@@ -234,6 +235,8 @@ pub(crate) struct World {
     coordinator: CoordinatorId,
     /// The sessions the exit watch found lost (#2823).
     lost: Mutex<BTreeSet<String>>,
+    /// The workers' default model of Settings (#2992).
+    worker_model: ModelChoice,
     _tmp: tempfile::TempDir,
 }
 
@@ -290,6 +293,7 @@ impl World {
         Self {
             rt: Runtime::new().unwrap(),
             lost: Mutex::default(),
+            worker_model: ModelChoice::Default,
             dir,
             coordinators,
             units: MemoryUnitStore::default(),
@@ -392,6 +396,7 @@ impl World {
             harness: &harness,
             access: &access,
             warnings: Some(&self.warnings),
+            worker_model: self.worker_model.clone(),
             now: 1_000,
         };
         create_worktree(&env, caller, args)
@@ -1255,6 +1260,37 @@ fn a_worker_starts_on_the_default_for_what_its_call_does_not_name() {
     let (model, effort) = asks[0].picks.to_stored();
     assert_eq!(model.as_deref(), Some("opus"));
     assert_eq!(effort.as_deref(), Some("low"));
+}
+
+/// #2992 FR-005: Settings' default is the last level before the CLI's own; a session that takes no
+/// model takes none, and the effort is never touched.
+#[test]
+fn default_models_are_what_neither_the_call_nor_the_coordinator_names() {
+    let on = |choices: CoordinatorChoicesWire, more: &str| {
+        let mut w = World::new();
+        w.worker_model = SessionPicks::stored(Some("haiku".to_owned()), None).model;
+        let choices = CoordinatorChoices::parse(&choices).unwrap();
+        w.coordinators.set_choices(&w.coordinator, choices).unwrap();
+        let args = format!(r#"{{"project":"shop","branch":"feat"{more}}}"#);
+        w.create(&w.caller(), &args, vec![web(), api()]).unwrap();
+        let asks = w.dir.asks.lock().unwrap();
+        let (model, effort) = asks[0].picks.to_stored();
+        format!(
+            "{} {}",
+            model.unwrap_or_default(),
+            effort.unwrap_or_default()
+        )
+    };
+    let own = |model: Option<&str>| CoordinatorChoicesWire {
+        worker_model: model.map(str::to_owned),
+        worker_effort: Some("low".to_owned()),
+        ..Default::default()
+    };
+    assert_eq!(on(own(None), ""), "haiku low");
+    assert_eq!(on(own(Some("sonnet")), ""), "sonnet low");
+    assert_eq!(on(own(None), r#","model":"opus""#), "opus low");
+    assert_eq!(on(own(None), r#","model":"default""#), " low");
+    assert_eq!(on(own(None), r#","structured":false"#), " ");
 }
 
 /// #2811 US2.2: an effort named for an existing worker's session is applied, not dropped.

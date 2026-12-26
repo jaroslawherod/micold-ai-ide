@@ -25,14 +25,16 @@ export interface OverflowMenuProps {
   icon?: string;
   /** False: the button is out of the tab order (see IconAction). */
   tabbable?: boolean;
+  /** The 32 px button (see IconAction), for a tree row. */
+  compact?: boolean;
   testID?: string;
 }
 
-export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, testID }: OverflowMenuProps) {
+export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, compact, testID }: OverflowMenuProps) {
   const theme = useTheme();
   // The ref is Paper's button container; on the web the focusable pressable is inside it.
   const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>();
-  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} testID={testID} />;
+  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} compact={compact} testID={testID} />;
   // Mounted only while open, as ChoiceChip's: Paper's Menu shows and hides on animation frames.
   if (!open) return anchor;
   return (

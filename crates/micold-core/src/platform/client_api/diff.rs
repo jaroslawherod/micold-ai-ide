@@ -278,6 +278,13 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
         &mut removes,
         &mut upserts,
     );
+    if let Some(pair) = &new.default_models {
+        if old.default_models.as_ref() != Some(pair) {
+            upserts.push(ChangeKind::DefaultModels {
+                default_models: pair.clone(),
+            });
+        }
+    }
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -308,6 +315,9 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 if let Some(d) = out.daemons.iter_mut().find(|d| d.id == daemon_id) {
                     d.status = status;
                 }
+            }
+            ChangeKind::DefaultModels { default_models } => {
+                out.default_models = Some(default_models);
             }
             ChangeKind::Upsert { entity, after_key } => {
                 let after = after_key.as_deref();
@@ -606,5 +616,35 @@ mod tests {
             }]
         );
         assert_eq!(apply(&changed, &diff(&changed, &empty)), empty);
+    }
+
+    /// #2992 FR-012: the pair is sent whole and only when it differs, and applying it rebuilds it.
+    #[test]
+    fn default_models_are_sent_only_when_the_pair_differs() {
+        use crate::platform::client_api::messages::DefaultModelsWire;
+        let with = |coordinator: Option<&str>, worker: Option<&str>| Snapshot {
+            default_models: Some(DefaultModelsWire {
+                coordinator: coordinator.map(str::to_owned),
+                worker: worker.map(str::to_owned),
+            }),
+            ..Snapshot::default()
+        };
+        let unread = Snapshot::default();
+        let both = with(Some("opus"), Some("haiku"));
+        assert!(diff(&both, &both.clone()).is_empty());
+        for (old, new) in [
+            (&unread, &both),
+            (&both, &with(Some("opus"), None)),
+            (&both, &with(None, Some("haiku"))),
+        ] {
+            let changes = diff(old, new);
+            let pair = new.default_models.clone().unwrap();
+            let want = ChangeKind::DefaultModels {
+                default_models: pair,
+            };
+            assert_eq!(changes, [want]);
+            assert_eq!(&apply(old, &changes), new);
+        }
+        assert!(diff(&both, &unread).is_empty(), "a pair is never unread");
     }
 }

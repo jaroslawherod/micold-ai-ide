@@ -1,0 +1,268 @@
+flow: feature
+issue: 2992
+slug: default-models-settings
+input: "#2992 Choose default models for coordinators and workers in Settings: at settings it should be allowed to select default model for coordinator and worker and that should be allowed to change at runtime"
+labels:
+  - "enhancement"
+  - "flow:feature"
+  - "area:coordinator"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-80lu43
+started: 2026-12-25
+phase: milestones
+next_step: M1 round 2 of conformance review B (prompt in /tmp/scratch-2992/review-b2.md), then the PR
+prs:
+  - 3035
+milestones:
+  - id: M1
+    tasks: T001-T032
+    tier: full
+    deliverable: default models of coordinators and workers chosen in Settings, used by later starts and named in the coordinator view
+    state: running
+tasks:
+  - id: T
+    unit: tasks unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: doc-set-complete
+        status: run
+        result: green
+      - gate: scoped-gate
+        status: excluded
+        reason: tasks unit changes only specs
+  - id: C
+    unit: clarify unit
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: clarify unit changes no code
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: spec unit changes no code; the spec review is its check and is still to be run
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: plan unit changes no code; the plan review is its check and is still to be run
+  - id: T001-T032
+    unit: M1 unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "clippy of core and orchestrator, check of the workspace, api-types: green; micold-core green but 4 permission tests that fail as root in this container; orchestrator lib, orchestrator and hold_and_first green (350, 1125, 7). Again on the merge 94f4ba9ae: clippy, api-types, default_model of core green; 350, 1124, 7, and worker_news::what_happens_to_workers_on_one_daemon failed once while a browser run used the CPU (its machine was taken as unreachable), then passed 3 of 3 alone"
+      - gate: jest-and-protocol-tests
+        status: run
+        result: "green on the merge 94f4ba9ae: client 2898, protocol 475"
+      - gate: playwright-chromium
+        status: run
+        result: "green on the merge 94f4ba9ae: 127 (default-models, desk, settings-layout, pseudo, coordinator specs, rtl)"
+      - gate: checks-after-review-round-1
+        status: run
+        result: "default_models tests of orchestrator 13 passed, clippy of its tests and fmt green; client Jest 2899; Chromium 32 (default-models, settings-layout, pseudo); the browser spec red 8 of 8 against the client of origin/main"
+      - gate: client-lint
+        status: run
+        result: green after review round 1
+      - gate: client-typecheck
+        status: run
+        result: green after review round 1
+      - gate: i18n-catalog-check
+        status: run
+        result: "green: tests/i18n (catalog.test.ts and the rest) ran in client Jest 2899"
+      - gate: doc-set-complete
+        status: run
+        result: complete
+      - gate: docs-build
+        status: run
+        result: "mdbook 0.5.4 over a copy of docs/ with a stub for the generated licences page: built, and no broken anchor in web-client, coordinators and agent-tools. No PR check of CI builds the docs; pages.yml does at a release"
+      - gate: ui-review
+        status: run
+        result: "CLEAN, 3 MINOR: 1 fixed, 2 followups"
+      - gate: kind-row-L26
+        status: excluded
+        reason: no kind cluster here; CI runs it, with the defaults picked in Settings
+      - gate: full-gate-and-three-engines
+        status: excluded
+        reason: CI runs it; the container has only Chromium and little disk
+decisions:
+  - id: D1
+    phase: spec
+    question: When is this built relative to 2811?
+    answer: After 2811 merges, on top of its design
+    by: user
+    evidence: "decision card relayed by the orchestrator (Wait for 2811, then add); issue 2992 Depends"
+  - id: D2
+    phase: spec
+    question: What do the Settings defaults cover?
+    answer: Model only, no effort; no switching of running sessions; sessions started afterwards
+    by: user
+    evidence: "relayed by the orchestrator in the spec unit prompt; issue 2992 Scope"
+  - id: D3
+    phase: spec
+    question: Does Default on one coordinator follow Settings, or mean the default of the CLI?
+    answer: It follows Settings, also for existing coordinators; no third value is added
+    by: agent-resolved
+    evidence: "issue 2992 Acceptance (with no choice of its own, runs on the matching default); specs/2811-coordinator-model-effort/data-model.md Coordinator choices (None = no choice), on the 2811 branch"
+  - id: D4
+    phase: spec
+    question: Is a session started by hand a worker for the worker default?
+    answer: No, only sessions a coordinator starts, by any start path
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md FR-004, on the 2811 branch"
+  - id: D5
+    phase: spec
+    question: Does a resumed worker take a changed default?
+    answer: No, the model is resolved once at the start and stays with the session
+    by: agent-resolved
+    evidence: "issue 2992 Acceptance (running sessions are not restarted or changed); specs/2811-coordinator-model-effort/research.md R1, on the 2811 branch"
+  - id: D6
+    phase: spec
+    question: Who may change the defaults, and is a change audited?
+    answer: Owner or operator, one audit entry for each change
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md FR-007 and FR-010, on the 2811 branch; apps/client/src/features/platform/settings/SettingsPage.tsx useMayChange"
+  - id: D7
+    phase: spec
+    question: Does the coordinator page say which model Default means?
+    answer: Yes, as a P2 story, on the coordinator page and dialog only
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md SC-005, on the 2811 branch; the main screen belongs to issue 2989"
+  - id: D8
+    phase: clarify
+    question: Which model does a session start on that replaces a worker session which could not be resumed?
+    answer: The model of the replaced one; where it is no longer known, the model FR-005 gives
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/board_sessions.rs replace; issue 2992 Acceptance"
+  - id: D9
+    phase: clarify
+    question: What does the coordinator view show for Default while the session runs and while none runs?
+    answer: What the running session runs on, never a default it was not started on; with none running, what the next start uses
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md FR-008"
+  - id: D10
+    phase: clarify
+    question: Is a default stored when picked or by a Save button?
+    answer: When picked
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md FR-005; apps/client/src/features/fleet/DaemonSettingsSection.tsx"
+  - id: D11
+    phase: clarify
+    question: Does a viewer see the defaults in Settings?
+    answer: No, only where they apply, in the coordinator view
+    by: agent-resolved
+    evidence: "apps/client/src/features/platform/settings/SettingsPage.tsx ViewerSettings"
+  - id: D12
+    phase: plan
+    question: How many milestones and PRs?
+    answer: One milestone M1 and one PR
+    by: agent-resolved
+    evidence: "orchestrator's plan prompt (few, larger PRs); plan.md#Milestone"
+  - id: D13
+    phase: plan
+    question: How is SC-007 met, when the three-engine browser suite runs on the mock?
+    answer: A Playwright spec on three engines and a test with a real orchestrator and daemon over sockets, tied by one shared resolution vector; kind row L26 is extended when 2990 lands first
+    by: agent-resolved
+    evidence: "research.md#R8; .specify/memory/constitution.md Principle I; apps/client/playwright.config.ts"
+  - id: D14
+    phase: plan
+    question: Who places the model lines on the coordinator desk of PR 2990?
+    answer: Whichever PR merges second; the lines are one component, CoordinatorModels, so only its placement moves
+    by: agent-resolved
+    evidence: "plan.md#D8; PR 2990 at 3c2f17c24 deletes CoordinatorPage.tsx"
+  - id: D15
+    phase: tasks
+    question: Is the design shipped in its own PR before M1?
+    answer: No, design and implementation go in ONE pull request, one milestone M1 covering the whole plan, not split although above 15 tasks and 800 lines
+    by: user
+    evidence: "orchestrator's tasks unit prompt: the user asked for fewer, larger PRs"
+  - id: D16
+    phase: milestones
+    question: Which row of plan D8 holds, and is migration 0039 free?
+    answer: "PR 2990 is still open at the start of M1, so CoordinatorModels is placed in CoordinatorPage; 0039 is free"
+    by: agent-resolved
+    evidence: "gh api pulls/2990 merged=false; migrations/postgres ends at 0038"
+  - id: D17
+    phase: milestones
+    question: Which row of plan D8 holds at the review, and is migration 0039 still free?
+    answer: "PR 2990 merged first (668a81a97), so CoordinatorModels is placed in desk/DeskHeader.tsx and row L26 picks the defaults; 0039 is free"
+    by: agent-resolved
+    evidence: "merge 94f4ba9ae; git ls-tree origin/main ends at 0038"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "8609320fe9fa0057933d107a007c0c5d89e41aeb:e99db310def1eea516dc9552773bcd8a46642799"
+    head: 531d9d06b337d67e278254acccf5f32e050f77e3
+    verdict: "CLEAN (3 MINOR fixed, prose only)"
+  - review: Spec review
+    round: 2
+    scope: spec
+    snapshot: "899869e44d3433bfeb6011a8e36108154cbabda7:60d8460d81d929e62f6f4b8265672921b0f46fa8"
+    head: ab89c717ceca482885f646e5c16d1225decb168d
+    verdict: "CLEAN (2 MINOR fixed, prose only)"
+  - review: Plan review
+    round: 2
+    scope: plan
+    snapshot: "0b80378e228ab37f2727fe99fd832180dd1de90c:e38a99214620c711a50fecee19ec63db73a2a35b"
+    head: e38a99214620c711a50fecee19ec63db73a2a35b
+    verdict: "CLEAN (round 1: 3 MAJOR; round 2: 1 MAJOR fixed by dropping the chip gate)"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "9b91a8ad3dca48bd240188f5ca809f245746153a:159de3e7c8763644d4b752b329fe6f2f0a0bf89e"
+    head: 159de3e7c8763644d4b752b329fe6f2f0a0bf89e
+    verdict: "CLEAN (3 MINOR noted in tasks.md)"
+  - review: "Review A (code)"
+    round: 1
+    scope: M1
+    snapshot: "ae7804fe14b4c3cca7d28ffe3c85cb35eb02d1fe:5903e4d5230a21ac1f147bf890e383b1b192ac3e"
+    head: 15ebaff68adebb98dd468eabc103d29af283c4ef
+    verdict: "CLEAN (2 MINOR fixed)"
+  - review: "Review B (conformance)"
+    round: 1
+    scope: M1
+    snapshot: "ae7804fe14b4c3cca7d28ffe3c85cb35eb02d1fe:5903e4d5230a21ac1f147bf890e383b1b192ac3e"
+    head: 15ebaff68adebb98dd468eabc103d29af283c4ef
+    verdict: "CHANGES (2 MAJOR, 2 MINOR, all fixed; round 2 checks the fixes)"
+  - review: UI review
+    round: 1
+    scope: M1
+    snapshot: "ae7804fe14b4c3cca7d28ffe3c85cb35eb02d1fe:5903e4d5230a21ac1f147bf890e383b1b192ac3e"
+    head: 15ebaff68adebb98dd468eabc103d29af283c4ef
+    verdict: "CLEAN (3 MINOR: 1 fixed, 2 followups)"
+  - review: "Review B (conformance)"
+    round: 2
+    scope: M1
+    snapshot: "9368ea4007ad3cd19c6ff691cbe67033a578534d:cbf80c3dab81b8778ca8b7cbaf9192ffdbec29dd"
+    head: cbf80c3dab81b8778ca8b7cbaf9192ffdbec29dd
+    verdict: CLEAN
+declined: []
+handover: "M1 is PR 3035 (design plus code). Next: merge when ci complete is green (API merge needs a card per PR), then the close unit (tasks/close.md) with its own PR."
+escalation: None.
+followups:
+  - "UI review: ChoiceChip is under the 40 px touch target at every place that uses it (shared primitive, not of this diff)."
+  - "UI review: at 390 px the chip of the current section in the Settings index (SectionIndex.tsx) can be cut off at the edge; it should scroll into view, right to left too."
