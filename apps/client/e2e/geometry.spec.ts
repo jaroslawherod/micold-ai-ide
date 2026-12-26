@@ -3,6 +3,7 @@
 // names do not widen the sidebar. Assertions for L1 regions that M5 has not built yet are added by the
 // M5 PR that builds them. Uses the screens of e2e/visual/screens.ts.
 import { expect, test, type Page } from "@playwright/test";
+import { openSettings, signIn } from "./helpers";
 import { openScreen, screens, variants } from "./visual/screens";
 
 const keyScreens = screens.filter((s) => ["overview", "session-transcript", "changes-worktree", "settings-appearance"].includes(s.name));
@@ -31,6 +32,32 @@ test.describe("regions at 1280", () => {
     expect(drawer.width).toBeLessThan(480);
   });
 });
+
+// #2381 M5.7: the sign-in card, and the token dialog's long command and configuration lines.
+for (const width of [1280, 390]) {
+  test.describe(`setup screens at ${width}`, () => {
+    test.use({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
+    test("the sign-in card is centred and at most 400 px wide", async ({ page }) => {
+      await openScreen(page, screens.find((s) => s.name === "sign-in")!, width < 600);
+      const card = (await page.getByTestId("sign-in-card").boundingBox())!;
+      expect(card.width).toBeLessThanOrEqual(400);
+      expect(card.width).toBeGreaterThanOrEqual(Math.min(400, width - 40));
+      expect(Math.abs(card.x - (width - card.x - card.width))).toBeLessThanOrEqual(1);
+    });
+    test("the enrollment token dialog cuts no value off", async ({ page }) => {
+      await signIn(page);
+      await openSettings(page, "daemons");
+      await page.getByRole("button", { name: "Create token" }).click();
+      const dialog = (await page.getByTestId("enroll-token-body").boundingBox())!;
+      for (const id of ["secret", "command", "config"]) {
+        const value = page.getByTestId(`enroll-token-${id}-value`);
+        const box = (await value.boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width + 1);
+        expect(await value.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+    });
+  });
+}
 
 // #2381 M5.3 (US4 scenario 3): the conversation is centred at a readable width; the message box spans the pane (#3030 FR-017).
 for (const width of [1280, 1920]) {
