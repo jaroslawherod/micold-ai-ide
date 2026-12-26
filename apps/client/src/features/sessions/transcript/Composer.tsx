@@ -8,9 +8,10 @@
 // The hint naming the keys shows only while the field is focused (2174 FR-028).
 // Up and Down step through the messages sent to the session (2376, useInputHistory).
 import React, { useEffect, useRef, useState } from "react";
-import { View, type TextInputKeyPressEvent } from "react-native";
+import { useWindowDimensions, View, type TextInputKeyPressEvent } from "react-native";
 import { useTheme } from "react-native-paper";
 import type { ContentEntry, DaemonId, PermissionMode, ReportedModel, SessionId } from "@micold/protocol";
+import { isWide } from "../../../theme/layout";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
@@ -76,6 +77,7 @@ export interface ComposerProps {
 export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend }: ComposerProps) {
   const t = useT();
   const theme = useTheme<AppTheme>();
+  const wide = isWide(useWindowDimensions().width);
   const { orchestrator } = useApi();
   // The message being written outlives a remount of the page (#2989).
   const [text, setText] = useDraft(`prompt:${sessionId}`, "");
@@ -240,7 +242,6 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   };
   return (
     <View testID="composer" ref={dropZone} style={{ gap: spacing.xs }}>
-      {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} /> : null}
       <View testID="composer-bar" style={{ borderRadius: shape.large, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow, padding: spacing.sm, gap: spacing.xs }}>
         <AppTextField
           bare
@@ -268,32 +269,34 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
             ))}
           </View>
         ) : null}
-        {/* Send keeps the box's bottom corner, so a hint that goes on blur does not move it from under the pointer. */}
-        <View testID="composer-actions" style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.xs }}>
+        <View testID="composer-actions" style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
           <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", minHeight: BUTTON_HEIGHT, gap: spacing.xs }}>
             <ModelChip daemon={daemon} sessionId={sessionId} model={model} models={models} resolved={resolvedModel} provider={provider} enabled={enabled} />
             <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} />
             <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} />
             <AppChip testID="composer-attach" label={t("composer.attach")} accessibilityLabel={t("attach.action")} onPress={choosePicture} disabled={idle} />
-            <IconAction compact testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
-            <IconAction compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle} />
-            {/* The hint takes what is left of the line and never starts a new one. */}
-            <View style={{ flex: 1, minWidth: 0, alignItems: "flex-end" }}>
-              {sendsOnEnter && focused ? (
-                <AppText testID="composer-hint" role="caption" tone="muted" numberOfLines={1}>
+            {/* A phone takes the full target (R-DENS-1). */}
+            <IconAction compact={wide} testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
+            <IconAction compact={wide} testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={() => setEditing(true)} disabled={idle} />
+            {/* The hint keeps its room while unfocused, so a blur (a click on a chip) moves nothing; with no
+                room left on the line it goes under the chips. */}
+            {sendsOnEnter ? (
+              <View aria-hidden={!focused} style={{ flexGrow: 1, flexShrink: 1, alignItems: "flex-end", opacity: focused ? 1 : 0 }}>
+                <AppText testID={focused ? "composer-hint" : undefined} role="caption" tone="muted">
                   {t("composer.hint", { key: isMac() ? "Option" : "Alt" })}
                 </AppText>
-              ) : null}
-              {connected ? null : (
-                <AppText role="caption" tone="muted">
-                  {t("composer.disconnected")}
-                </AppText>
-              )}
-            </View>
+              </View>
+            ) : null}
           </View>
           <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
         </View>
       </View>
+      {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} /> : null}
+      {connected ? null : (
+        <AppText role="caption" tone="muted">
+          {t("composer.disconnected")}
+        </AppText>
+      )}
       {refusal ? (
         <View accessible accessibilityRole="alert">
           <AppText testID="composer-attach-refused" role="caption" tone="danger">

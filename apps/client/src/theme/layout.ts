@@ -30,7 +30,7 @@ export const DESK_SIDE_MIN_PANE = 800;
 export const DESK_SIDE_WIDTH = 340;
 /** The height the desk's chat needs for its headers, a line and the whole composer: under a waiting
  * item the item gives way first, down to its own least height. */
-export const DESK_CHAT_HEIGHT = 304;
+export const DESK_CHAT_HEIGHT = 368;
 export const DESK_ITEM_MIN_HEIGHT = 128;
 
 /** Cards per row in `width`: `clamp(floor((width + gap) / (min + gap)), 1, 5)`, one when narrow. */

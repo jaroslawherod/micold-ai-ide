@@ -34,7 +34,8 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
 ) {
   const { colors, extraColors } = useTheme<AppTheme>();
   const ring = useFocusRing(colors.primary);
-  const height = isWide(useWindowDimensions().width) ? HEIGHT : HEIGHT_NARROW;
+  const wide = isWide(useWindowDimensions().width);
+  const height = wide ? HEIGHT : HEIGHT_NARROW;
   const ink = disabled ? colors.onSurfaceDisabled : expanded ? colors.onPrimaryContainer : colors.onSurface;
   const box = {
     minHeight: height,
@@ -53,7 +54,7 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
     return (
       <View ref={ref} testID={testID} style={[box, { flexDirection: "row", alignItems: "center", justifyContent: "flex-start", paddingStart: spacing.sm, gap: spacing.xs }]}>
         {text}
-        <IconAction compact icon="close" label={closeLabel} onPress={onClose} disabled={disabled} />
+        <IconAction compact={wide} icon="close" label={closeLabel} onPress={onClose} disabled={disabled} />
       </View>
     );
   }

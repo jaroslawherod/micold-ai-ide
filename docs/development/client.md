@@ -122,6 +122,7 @@ then on their choice stands. Markdown text is `AppText`, its emphasis, code and 
 
 `features/sessions/transcript/Composer.tsx` is one `shape.large` box (R-COMP-1): a `bare` `AppTextField` above one
 row of the Model, Mode and Effort chips (`ChoiceChip`, an `AppChip` over an `AppMenu`), Attach as the same
-`AppChip`, the slash-command and large-editor icon buttons, the key hint and Send. The command list opens above the
-box. The hint never starts a new line, and Send keeps the box's bottom corner, so a blur does not move it.
+`AppChip`, the slash-command and large-editor icon buttons, the key hint and Send. The command list, the
+disconnected message and the refusals are below the box. The hint keeps its room while the field is unfocused, so a
+blur moves nothing; with no room left on the line it goes under the chips.
 `e2e/geometry.spec.ts` pins the row.
