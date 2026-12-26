@@ -330,6 +330,24 @@ reviews:
     snapshot: "d97b71f8392e4d2c64a63d323871b574e5fc43ca:e62c6ec23c6690701ce3971c5a1314f8c49f18ec"
     head: e62c6ec23c6690701ce3971c5a1314f8c49f18ec
     verdict: "CLEAN (merge of main only; no client source change since the reviewed head)"
+  - review: Review A
+    round: 7
+    scope: M1
+    snapshot: "7cad5008fdaa6dd3e0446d1b900a6448ef57c91a:7906a2fe7d85a9f6e018ac625aa656d11d7176db"
+    head: 7906a2fe7d85a9f6e018ac625aa656d11d7176db
+    verdict: CLEAN
+  - review: Review B
+    round: 7
+    scope: M1
+    snapshot: "7cad5008fdaa6dd3e0446d1b900a6448ef57c91a:7906a2fe7d85a9f6e018ac625aa656d11d7176db"
+    head: 7906a2fe7d85a9f6e018ac625aa656d11d7176db
+    verdict: CLEAN
+  - review: ui-review
+    round: 7
+    scope: M1
+    snapshot: "7cad5008fdaa6dd3e0446d1b900a6448ef57c91a:7906a2fe7d85a9f6e018ac625aa656d11d7176db"
+    head: 7906a2fe7d85a9f6e018ac625aa656d11d7176db
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
