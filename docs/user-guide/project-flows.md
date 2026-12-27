@@ -168,11 +168,11 @@ as `$MICOLD_FLOW_STEP/<file>`: the files of the step are fixed too.
 ## The commands
 
 The commands are one file, `micold-flow.pyz`, which comes with each release of Micold from 0.19.0 on. It needs Python 3.11 or later
-and nothing else, no Micold and no network. Load the one of the version that your team's Micold runs, so that it has the
-same rules:
+and nothing else, no Micold and no network. Load the one of the same release as your team's Micold, so that it has the
+same rules. For the release this page describes:
 
 ```sh
-curl -LO https://github.com/jaroslawherod/micold-ai-ide/releases/download/micold-ai-ide-v<version>/micold-flow.pyz
+curl -fLO https://github.com/jaroslawherod/micold-ai-ide/releases/download/{{MICOLD_TAG}}/micold-flow.pyz
 python3 micold-flow.pyz check
 ```
 
@@ -226,7 +226,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: jaroslawherod/micold-ai-ide/flow@micold-ai-ide-v<version>
+      - uses: jaroslawherod/micold-ai-ide/flow@{{MICOLD_TAG}}
 ```
 
 The job fails when there is a mistake, and its log has the same text as `check` on your machine. The action uses the

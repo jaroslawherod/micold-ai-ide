@@ -170,6 +170,8 @@ class _Runner:
     def _visit(self, column, returned=None):
         self.journal.update(column=column, returned=returned, current=None, running=None, marks={}, attempts={}, corrected=False, stop=None)
         self.journal["visit"] += 1
+        if column == "done":
+            self.journal["merged"] = True
 
     # The commits
 
@@ -219,6 +221,9 @@ class _Runner:
                 # The default branch was never fetched. A step that needs it says so.
                 continue
             if base != head or tree.label not in kept:
+                if self.journal.get("merged") and tree.label in kept:
+                    # A merge moved what Git calls the start of the branch; the task began where it did.
+                    base = kept[tree.label]["base"]
                 kept[tree.label] = {"base": base, "head": head}
 
     def _branch(self, tree):
@@ -384,7 +389,8 @@ class _Runner:
             lines = ["cut off: run it again", first] if journal["current"]["cut"] else [first]
             if self.fresh:
                 lines.append(f"The flow begins here. When your task is past the column To do already, call `{self.program} at <column>` first."
-                             + (f" Then `{self.program} flow <name>` with the flow that choose-flow chose." if self._unchosen() else ""))
+                             + (f" When it is past To do, then also call `{self.program} flow <name>` with the flow that choose-flow chose."
+                                if self._unchosen() else ""))
             if action["action"] in CHECKED and self._now()[1]:
                 lines.append(f"Commit or remove these files first; it passes only for a commit: {_some(self._now()[1])}.")
             if action["action"] == "choose-flow":
@@ -400,7 +406,8 @@ class _Runner:
         if step["kind"] == "review":
             return [f"1. Call `{me} begin {name}`.",
                     f"2. Start the agent `{step['agent']}` anew, not one that reviewed before. Tell it the task, its issue and plan, and what to review: "
-                    + "; ".join(f"{tree.path}, commit {self._now()[0][tree.label]} against origin/{tree.base}" for tree in self.trees) + ".",
+                    + "; ".join("{}, commit {head} against {base}".format(tree.path, **dict(zip(("base", "head"), self._branch(tree))))
+                                for tree in self.trees) + ".",
                     "   Change nothing while it works.",
                     f"3. Call `{me} verdict {name} clean` or `{me} verdict {name} changes`, as it answered. {minutes}"]
         if step["runs"] == "agent":
@@ -500,6 +507,12 @@ class _Runner:
         chooses = self.actions.get("choose-flow", {}).get("steps")
         return bool(chooses) and self.journal["flow"] == "default" and not any(entry["action"] == "choose-flow" for entry in self.journal["log"])
 
+    def _then_next(self, past_todo=True):
+        """What a worker whose task moved on calls now; past To do a lost choice of the flow is asked for first."""
+        chosen = (f"This journal knows of no flow: call `{self.program} flow <name>` with the one that choose-flow chose. Then call"
+                  if past_todo and self._unchosen() else "Call")
+        return f"{chosen} `{self.program} next`."
+
     def flow(self, name):
         with self.opened(settle=False) as journal:
             current = journal["current"]
@@ -514,7 +527,7 @@ class _Runner:
             raise Misuse(f"a task comes back for one of {', '.join(RETURNS)}")
         with self.opened():
             self._visit("implement", RETURNS[reason])
-            return 0, f"returned: {reason}\nCall `{self.program} next`."
+            return 0, f"returned: {reason}\n{self._then_next()}"
 
     def at(self, column):
         if column not in COLUMNS:
@@ -525,9 +538,7 @@ class _Runner:
             if journal["column"] != column:
                 self._settle()
                 self._visit(column)
-            chosen = (f"This journal knows of no flow: call `{self.program} flow <name>` with the one that choose-flow chose. Then call"
-                      if column != "todo" and self._unchosen() else "Call")
-            return 0, f"at: {column}\n{chosen} `{self.program} next`."
+            return 0, f"at: {column}\n{self._then_next(column != 'todo')}"
 
     def answered(self):
         with self.opened(settle=False) as journal:

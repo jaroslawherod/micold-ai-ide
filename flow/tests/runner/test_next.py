@@ -213,6 +213,37 @@ before = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen", paths
             self.assertIn("micold-flow flow <name>", passed)
             self.assertEqual(stand.call("flow", "bug")[0], 0)
 
+    def test_the_first_call_names_the_flow_only_past_to_do(self):
+        stand = Stand(self, flow(self.CHOSEN, ("choose", PROMPT)))
+        self.assertIn("When it is past To do, then also call `micold-flow flow <name>`", stand.call("next")[1])
+
+    def test_a_review_in_done_reads_what_the_merge_brought_in(self):
+        """After the merge `origin` holds the branch, so a diff against it is empty."""
+        stand = Stand(self, flow('[actions.hand-off]\nbefore = [{ step = "mine" }]\n', ("mine", RUBRIC)))
+        base = stand.head()
+        stand.to("build/1")
+        stand.commit()
+        stand.to("open-pr/1")
+        head = stand.head()
+        stand.passes()
+        git(stand.work, "update-ref", "refs/remotes/origin/main", "HEAD")
+        stand.call("at", "done")
+        self.assertIn(f"commit {head} against {base}.", stand.call("next")[1])
+
+    def test_a_second_merge_keeps_where_the_task_began(self):
+        stand = Stand(self, flow('[actions.hand-off]\nbefore = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen" }]\n'))
+        base = stand.head()
+        stand.to("build/1")
+        for name in ["one.txt", "two.txt"]:
+            stand.commit(name)
+            stand.passes()
+            head = stand.head()
+            git(stand.work, "update-ref", "refs/remotes/origin/main", "HEAD")
+            stand.call("at", "done")
+            stand.passes()
+            self.assertEqual((stand.root / "seen").read_text(encoding="utf-8").split(), [base, head])
+            stand.call("returned", "red")
+
     def test_the_flow_after_the_journal_was_lost(self):
         stand = Stand(self, flow(self.CHOSEN, ("choose", PROMPT)))
         stand.to("choose-flow/1")
@@ -226,6 +257,9 @@ before = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen", paths
         self.assertEqual(stand.passes("review/1")[0], ["build/1", "build/2"])
         with self.assertRaises(runner.Misuse):
             stand.call("flow", "feature")
+        stand.journal.unlink()
+        self.assertIn("micold-flow flow <name>", stand.call("returned", "red")[1])
+        self.assertEqual(stand.call("flow", "bug"), (0, "flow: bug"))
 
     def test_no_flow_without_a_step_that_chooses(self):
         stand = Stand(self)
