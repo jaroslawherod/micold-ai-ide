@@ -76,6 +76,12 @@ reviews:
     snapshot: "830acf4f7efe89a1e18f702c30bebaeb3d07abda:fdfefef7ae6bc61529b4bfc1f638f5163c304e73"
     head: c65f89e4da094c8fde8ab6fef8ace971063ca215
     verdict: "CHANGES: F1 MAJOR, F2 to F4 MINOR; all 4 fixed, none declined"
+  - review: Spec 2900
+    round: 2
+    scope: spec
+    snapshot: "d04313527fb5190456aee5183bae046fab4c4bf3:1393ce64cf3671ba06092787fe395474611d8f41"
+    head: 388c5b9dfadc04801446ff3d214180ee404fdfee
+    verdict: "CHANGES: F1 MAJOR; fixed, none declined"
 declined: []
 handover: None.
 escalation: None.
