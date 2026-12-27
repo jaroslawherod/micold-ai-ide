@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
 phase: milestones
-next_step: "M1a: second round of reviews A and B on the fix diff; read the CI step of flow-plugin-smoke on PR 3077; M1b"
+next_step: "Second round of reviews A and B of M1a, first round of A and B of M1b; read the CI step of flow-plugin-smoke on PR 3077; then M1c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -403,6 +403,6 @@ reviews:
     head: 2291fb3dd172ed3b53d6f79e44af4e4f337e647b
     verdict: "CHANGES: 2 MAJOR, 1 MINOR (B-F3 to B-F5), all fixed; B-F1 waits for the CI step on the real images"
 declined: []
-handover: None.
+handover: "M1a: every finding of round 1 is fixed (snapshot b0f71fef:464927b6e, fixes to 2291fb3dd); its reviews A and B need a second round on the fix diff. M1b (T013 to T021) is implemented, its checks are green, no review has run. Open: the CI step 'The flow framework in the orchestrator's and both daemon images' (job e2e images, built once) has not been seen green or red; if it shows that claude does not load the framework, stop and return to the plan; when green, replace the paragraph 'Not proven here' in research.md R2 by the result. Then M1c (runner; the bundle's step fields are in contracts/bundle.md), M1d. The PR stays a draft until M1d."
 escalation: None.
 followups: []
