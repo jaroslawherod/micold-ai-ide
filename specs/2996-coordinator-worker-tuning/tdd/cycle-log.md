@@ -474,3 +474,8 @@ within the revert reaches it.
 
 - the runner and its five tests were written together, no red run. `a_session_starts_once_the_start_up_script_has_ended` was red once for a reason of the test (two sessions of one location without `allow_additional_session`)
 - green: `--test main worker_startup_script` 5, `--test hold_resume` 8, `--test main` start and hold 25
+
+### Cycle 53: a confirmed variable reaches the session (T085)
+
+- the tests were written with the code, no red run: `a_confirmed_variable_reaches_a_session_and_is_reported_where_the_repository_sets_it` and the unit test of `set_by_repository`
+- green: daemon `--test session_env` 2, `--test startup_script` 12; core `--lib session_env env_include worker_report` 27; clippy of core and daemon with all targets

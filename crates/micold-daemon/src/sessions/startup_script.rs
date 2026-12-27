@@ -14,6 +14,7 @@ use micold_core::fleet::provisioning::worker_file::WorkerFile;
 use micold_core::fleet::worker_report::{tail_of, ScriptReport, ScriptResult, WorkerReport};
 use micold_core::platform::protocol::hashing::sha256_hex;
 use micold_core::sessions::session::SessionId;
+use micold_core::sessions::session_env::set_by_repository;
 use micold_core::workspaces::env_include::{run_script, ScriptEnd};
 
 use crate::platform::startup_script::Tail;
@@ -50,6 +51,14 @@ impl WorkerStart {
     #[must_use]
     pub fn env(&self) -> BTreeMap<String, String> {
         self.held().env.clone()
+    }
+
+    /// A session starts in `cwd`: look which variables its repository sets itself.
+    pub fn session_starts_in(&self, cwd: &Path) {
+        let settings = std::fs::read_to_string(cwd.join(".claude/settings.json"));
+        let mut held = self.held();
+        let own = set_by_repository(&held.env, &settings.unwrap_or_default());
+        held.report.not_in_effect = Some(own);
     }
 
     /// What the orchestrator is told.

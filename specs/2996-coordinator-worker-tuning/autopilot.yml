@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M11 from T084 (T080 to T083 are done), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
+next_step: "M11 from T086 (T080 to T085 are done), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
 prs:
   - pr: 2997
     purpose: Design
@@ -418,7 +418,7 @@ tasks:
         result: "pending; so far (T082): --lib credential_shape, coordination::worker, text_diff (70), provisioning, worker_settings, workload (80)"
       - gate: daemon-tests
         status: run
-        result: "pending (T084, T085); so far (T083): config_load, hold_resume (22)"
+        result: "pending: the whole of the crate; so far (T085): worker_startup_script (5), hold_resume (8), session_env (2), startup_script (12), config_load"
       - gate: orchestrator-tests
         status: run
         result: "pending (T083, T086 to T088); so far: worker_tuning and worker_pod_store (112, T082), listener_reconcile (51, T083)"
@@ -993,6 +993,12 @@ decisions:
     answer: "The script has a hold of its own beside the orchestrator's; each ends only itself. A start waits for it and is answered at once, so the 30 s of a create do not count; the session shows as starting. A message is refused start_blocked meanwhile, since its sender repeats it. The program is the one of the script's first line, else /bin/sh; what the script exports stays in it. Only the masked end of the output is kept, in the report, and none of it goes to the log."
     by: agent-resolved
     evidence: "FR-021; core/platform/mcp/peer.rs CREATE_DEADLINE; coordination/worker_pod.rs running (SendPrompt is asked for at each look)"
+  - id: D95
+    phase: milestones
+    question: "Where do the confirmed variables join a session's environment, and who sees that the repository sets one too (T085)?"
+    answer: "In passed_env_for, the one place for a terminal, a structured session and a worktree's setup script, behind what the daemon sets itself. At each start the daemon reads .claude/settings.json in the session's directory and reports the names; it says `repository`, since only the orchestrator knows its name. session_exec.rs needs no change."
+    by: agent-resolved
+    evidence: "daemon/platform/state.rs passed_env_for; core/sessions/session_env.rs set_by_repository; research R12"
 reviews:
   - review: Spec review
     round: 1
@@ -1798,19 +1804,22 @@ tokens:
     rebuilds: 0
     review_rounds: "-"
 handover: |
-  Milestone M11, unit part 2. Done: T080 to T083, each committed. Next: T084 to T088, then verify.md (scoped gate, review A high, review B). No review of M11 has run. No PR: delivery 2 is one PR after M13.
-  What T082 and T083 made, to build on:
-  - core/coordination/worker_settings_view.rs: Setting (Clone) has StartupScript and Env(EnvKey), Setting::env(name); unfit(value) is the one rule for a value that nobody may store, show or give to a worker (D92), usable(spec) is written() after it; text() and texts() are the rows of script and variables in list_worker_settings.
-    SettingView.setting and .because are String now, so that T087 can name the repository. The diagnostics of a unit (worker_diagnostics.rs, the array of four before `"settings": settings`) do not show script and variables yet: T086.
-  - core/fleet/provisioning/worker_file.rs: WorkerFile {hold_resume, settings_source, startup_script, env}, made by WorkerFile::of(spec) and written with the pod; the daemon reads it with platform::config_load::worker_file(config). settings_source is the source hash that a report of the daemon has to carry (T087).
-  - orchestrator tests: text(setting, value) of worker_tuning_proposals.rs proposes a script or a variable, stand.confirmed(..) of worker_tuning_write.rs confirms it; listener_reconcile.rs has w.worker_file(name).
-  - A value with a secret that the runtime knows is refused in coordinator_calls.rs (worker_proposals::is_whole), since the gateway masks the arguments before anything sees them.
-  Read for the code before (part 1):
-  - T084: server.rs counts the start (count_start), then hold_resume_on_another_start, then runtime::resume_after_restart (awaited). The script has to run before that and before a session is accepted, without holding up the link (10 minutes): a hold of its own beside the one of resume_hold.rs, since the orchestrator's
-    WorkerResume must not end it. run_and_diff (core/workspaces/env_include.rs) runs a script with a timeout and is what platform/startup_script.rs uses.
-  - T085: supervisor.rs apply_session_base and session_env::build make a session's environment; the repository's settings.json env wins in the CLI by itself (R12), so only the report is needed.
-  - T086: DaemonFacts and Measured are Copy; script and not_in_effect are not. StructuralKey decides what is sent at once.
-  - The local CLI is /opt/node22/bin/claude, the pinned 2.1.358. checkpoint.sh cannot measure the context here (no transcript).
+  Milestone M11, unit part 3. Done: T080 to T085, each committed and pushed. Next: T086 to T088, then verify.md (scoped gate, review A high, review B). No review of M11 has run. No PR: delivery 2 is one PR after M13.
+  What T084 and T085 made, to build on:
+  - core/fleet/worker_report.rs: WorkerReport {settings_source?, script?: ScriptReport {hash, result, exit_code?, duration_ms, tail}, not_in_effect?: [NotInEffect {setting, because: repository}]}, the wire form of T086. not_in_effect is None until a session has started. NOTHING SENDS IT YET.
+  - daemon/sessions/startup_script.rs: begin(state, file, limit), run(..); state.worker_start().report() gives the WorkerReport. Holds: state.script_begins/script_ended/script_runs/script_over beside turns_held (resume_hold.rs).
+  - A message to a worker whose script runs is refused start_blocked; the driver (worker_pod.rs running) asks SendPrompt again at each look, so the brief comes after the script.
+  T086, as far as it was read:
+  - Add `#[serde(flatten)] pub worker: WorkerReport` to DaemonFacts (core/fleet/facts.rs); it stops being Copy, and so does StoredFacts (orchestrator/fleet/facts.rs, `of` copies it; views clones). Fill it in daemon/fleet/facts_readings.rs facts(). StructuralKey is Copy and says what is sent at once: put a hash of the report in it.
+  - The daemon masks only shapes (redact::scrub). The orchestrator has to mask the secrets that it knows in the tail before it stores or shows it (SC-007); see worker_tuning_secrecy.rs for the test.
+  - coordination/worker_evidence.rs measure() is the look: it reads facts and calls worker_tuning::look, then worker_evidence_store.rs record() writes evidence, columns and messages in one transaction (keep_in: the columns of worker_pods; tell_in: a message). EvidenceKind::ScriptFailed exists; worker_tuning::look makes the Sightings (source: what an event is counted once by; use the script's hash with process_started_at).
+  - Migration 0041_worker_script.sql in migrations/sqlite and migrations/postgres (they differ in the first line only): worker_pods.script_result and .not_in_effect, tables worker_script_told and worker_setting_reports (data-model.md lines 88 to 91). Look first that main has no 0041. The rows go with the project: workspaces/projects_store.rs, EVIDENCE_DELETE.
+  - The rows of worker_script_told and worker_setting_reports of a changed setting go in worker_settings.rs finish (line 546, a confirmation and a revert) and where a change in the cluster is seen (settle, about line 146).
+  - The hash of a script is sha256_hex of its text (core/platform/protocol/hashing.rs).
+  T087: SettingView.setting and .because are String, so the reason names the repository (docs: "set by the repository <name>"). A report counts only when its settings_source is worker_settings::source_hash of the values in force. get_worker_diagnostics lists four settings before `"settings": settings` (worker_diagnostics.rs) and shows neither script nor variables yet. Then regenerate the client's types.
+  T088: worker_tuning_e2e.rs has daemon_process(stand, row, pod), which writes daemon.toml and worker.toml and starts the real binary; its worker.toml is fixed (`hold_resume = true`) and has to be the one that the listener made (WorkerFile::of, listener_reconcile.rs w.worker_file(name)). stand.confirmed(&office, &mut ws, json) confirms a proposal.
+  To look at in review A: a stop or a release of a worker while its script runs waits for the end of the script (the start holds the session's gate).
+  The local CLI is /opt/node22/bin/claude, the pinned 2.1.358. checkpoint.sh cannot measure the context here (no transcript). A Bash call needs its `timeout` parameter for a build over 120 s.
 escalation: None.
 followups:
   - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."

@@ -3366,12 +3366,16 @@ impl DaemonState {
     }
 
     /// What the daemon adds to the environment of a session or setup script in `cwd` beyond the
-    /// basics and the environment-include script: the task's git environment and the allowlisted
-    /// variables. The one place both are chosen, so a shell, a structured session and a setup
+    /// basics and the environment-include script: the task's git environment, the allowlisted
+    /// variables and the confirmed ones of its project's workers (#2996), which stay behind what the
+    /// daemon sets itself. The one place both are chosen, so a shell, a structured session and a setup
     /// script cannot differ (#2175, #2126 M5b).
     fn passed_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
         let mut env = self.task_env_for(cwd);
         env.extend(self.allowlisted_env_for(cwd));
+        let mut confirmed = self.worker_start.env();
+        confirmed.retain(|name, _| env.iter().all(|(own, _)| own != name));
+        env.extend(confirmed);
         env
     }
 
@@ -8916,6 +8920,7 @@ impl DaemonState {
             let mut env = self
                 .ai_cli_env_overlay(with_launch_env(resolved.vars, plan.provider), plan.provider);
             env.extend(self.passed_env_for(&plan.cwd));
+            self.worker_start.session_starts_in(&plan.cwd);
             Some(env)
         } else {
             None
