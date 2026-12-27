@@ -1,0 +1,178 @@
+# The flow of a project
+
+A worker takes its task from the issue to the pull request in fixed **actions**: is the task ready, write the plan, build,
+check, review, open the pull request, and so on. What happens in an action is a **step**. Micold brings default steps, the
+*light preset*. A project keeps them, or puts its own steps in its repository.
+
+This page describes the project's files and the commands that check them. Workers do not follow these files yet: the release
+that starts them with a project's flow says so here.
+
+## The actions
+
+| Column on the board | Actions, in this order |
+|---|---|
+| To do | `ready`, `choose-flow`, `prepare` |
+| Plan | `write-plan`, `review-plan` |
+| Implement | `build`, `check`, `review`, `open-pr` |
+| Implement, when the task comes back | one of `on-red`, `on-changes`, `on-conflict` |
+| Done | `hand-off` |
+
+A project cannot add an action or a column. For each action it can put steps **before** and **after** it, **replace** it, or
+**skip** it with a reason. `write-plan`, `build`, `open-pr`, `on-red`, `on-changes`, `on-conflict` and `hand-off` can be replaced but not
+skipped.
+
+The light preset does this:
+
+| Action | Default step |
+|---|---|
+| `ready` | The issue has a goal, a scope and acceptance lines. Without an issue, the brief says what is to be done |
+| `write-plan` | A short plan in Markdown |
+| `build` | Follow the plan; for code, the test first |
+| `review` | A fresh reviewer reads the change |
+| `open-pr` | Rules for the title, the text and the draft state |
+| `on-red` | Decide whether the code, a flaky test or CI is at fault, then act |
+| `on-changes` | Answer each comment of the review |
+| `on-conflict` | Merge the default branch in |
+| `hand-off` | Check the acceptance lines on the default branch, file follow-ups, close the issue |
+
+`choose-flow`, `prepare`, `review-plan` and `check` do nothing until the project says what they do.
+
+## The files
+
+They stand in the project's [harness repository](projects.md): one flow file and a folder for each step.
+
+```text
+.micold/flow/flow.toml
+.micold/flow/steps/review/step.toml
+.micold/flow/steps/review/rubric.md
+```
+
+`flow.toml` says which steps run where:
+
+```toml
+framework = 1
+preset = "light"
+
+[actions.check]
+replace = { run = "make test" }
+
+[actions.review]
+replace = { step = "review" }
+after = [
+  { step = "licences", paths = ["vendor/**"] },
+  { run = "make docs", labels = ["docs"] },
+]
+
+[actions.review-plan]
+skip = "plans are short here"
+```
+
+- `framework` and `preset` are required. `1` and `light` are the only values of this version.
+- An entry names either `run`, one command line, or `step`, a folder of the project or a default step such as
+  `micold-flow:review`.
+- `paths`, `labels` and `flow` are conditions. A step runs when all that are given match; of the paths, and of the labels, one is
+  enough. When a replacing step does not match, the default step runs.
+- `flow` is the name that `choose-flow` chose. The light preset has only `default`; other names need a `choose-flow` of your own.
+
+`step.toml` says what a step is:
+
+```toml
+kind = "review"
+rubric = "rubric.md"
+env = ["TRACKER_URL"]
+
+[harness]
+model = "claude-sonnet-5"
+effort = "high"
+tools = ["Read", "Grep", "Glob", "Bash"]
+skills = ["house-style"]
+mcp = ["tracker"]
+minutes = 20
+```
+
+| Kind | Needs | Runs |
+|---|---|---|
+| `command` | `run`, a command line; a script of the folder is `$MICOLD_FLOW_STEP/<file>` | as a process |
+| `prompt` | `instructions`, a file of the folder | in the worker's conversation |
+| `skill` | `skill`, the name of a folder in `.claude/skills/` | in the worker's conversation |
+| `review` | `rubric`, a file of the folder | always as a fresh agent, which did not write the change |
+
+The `[harness]` table is optional:
+
+- A `command` can state only `minutes`. The others can state all of it, and a `prompt` or `skill` that states more than `minutes`
+  runs as a fresh agent too.
+- `minutes` is from 1 to 120, on a step of `hand-off` from 1 to 30. Without it a command has 20 minutes and any other step 30.
+- `model` and `effort` are the worker's when you leave them out. `effort` is `low`, `medium`, `high`, `xhigh` or `max`.
+- `tools` are `Read`, `Grep`, `Glob` and `Bash` when you leave them out, for a `prompt` and a `skill` also `Edit` and `Write`. A review
+  cannot have a tool that edits files or starts agents.
+- `skills` are folders in `.claude/skills/`.
+- `mcp` are servers of the repository's `.mcp.json`, or `micold`. A server brings all its tools, unless `tools` names some of them, such as
+  `mcp__tracker__lookup`.
+
+**Never put a secret into a step.** The files are stored with every task and shown to the worker. Name the variable in `env`, or as
+`${NAME}` in `.mcp.json`, and set its value for the project's workers.
+
+A project's additions to the worker's instructions in `.micold/prompts/worker.md` belong to these files as well. When its first
+line is `<!-- micold: replace -->`, it takes the place of every action but `hand-off`, and there can be no `flow.toml` beside it.
+
+## The commands
+
+The commands need Python 3.11 or later and nothing else, no Micold and no network. Run them in a checkout of the harness
+repository, or name one with `--root <folder>`. They read the files as they lie there, committed or not. Until a release brings
+them as one file, run them from a checkout of the Micold repository:
+
+```sh
+PYTHONPATH=<micold>/flow python3 -m micold_flow check
+```
+
+### `check`
+
+Prints every mistake with its file and line, and ends with 1 when there is one:
+
+```text
+.micold/flow/flow.toml:4: unknown action "chek", did you mean "check"?
+.micold/flow/steps/review/step.toml:6: a review cannot have the editing tool "Write"
+```
+
+It ends with 0 when there is none, and with 2 when it could not run. Two kinds of lines are no mistakes:
+
+- `warning: …`: a step folder that no action uses.
+- `not verified: a worker needs the variable TRACKER_URL`: only Micold knows which variables the project's workers have.
+
+### `show`
+
+Prints the combined flow: each action with its steps in order, their kind, where each comes from (`framework`, `preset` or
+`project`), its conditions, and the reason of each skip. `--json` prints it for a program.
+
+```text
+check (implement)
+  1. make test  command  project
+review (implement)
+  1. review  review  project
+  2. licences  review  project  when paths vendor/**
+  3. make docs  command  project  when label docs
+```
+
+### `copy`
+
+`copy review` writes the default step `review` to `.micold/flow/steps/review/` and prints the lines of `flow.toml` that put it
+in use; `--as <name>` gives the copy another name. Until you add those lines the flow stays as it was. It never overwrites a folder.
+
+## Mistakes
+
+| The text says | What to do |
+|---|---|
+| `not valid TOML: …` | Correct the syntax at that line |
+| `states no framework version`, `states no preset` | Add `framework = 1` and `preset = "light"` |
+| `needs version … of the flow framework` | The file is for another version of Micold than the one that reads it |
+| `unknown action`, `key`, `kind`, `preset`, `flow` or `effort` | Correct the name; the nearest known one is given |
+| `… does not exist` | The step, file or skill is not in the repository |
+| `reaches outside the step's folder` | Copy the file into the folder. Links, `..` and absolute paths are refused |
+| `… cannot be skipped`, `skip needs a reason`, `replace and skip contradict each other` | See [The actions](#the-actions) |
+| `a … cannot state …` | That kind of step does not know this key; see the table of kinds |
+| `a review cannot have the editing tool …` | Take the tool out: a reviewer changes nothing |
+| `the project has not set up the MCP server …` | Add the server to `.mcp.json` of the harness repository |
+| `a worker has no variable …` | Set the variable for the project's workers |
+| `replaces the worker's instructions, …` | Remove the first line of `worker.md`, or `flow.toml` |
+| `unknown placeholder`, `a placeholder is not closed` | `worker.md` knows `{{project}}` and `{{task}}` |
+| `is larger than …`, `at most …` | A file may have 256 KiB, a flow 200 files and 1 MiB. The texts of the steps that run as an agent may have 120 KiB together, and `worker.md` with the list of steps 96 KiB |

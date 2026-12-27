@@ -11,6 +11,9 @@ checkout. None opens a network connection.
 | `copy <default step> [--as <name>]` | Writes the step to `.micold/flow/steps/<name>/` and prints the line of `flow.toml` that puts it in use | 0, 1 when the folder is there (nothing written), 2 no such default step |
 | `combine --json` | For the orchestrator: [bundle.md](bundle.md). `--variables <file>` (the names, one a line), `--commit <sha>`, `--project <name>` | as `check` |
 
+A warning is printed as `warning: <text>`. What is for the person at the terminal alone (no mistake found, a wrong call)
+goes to standard error.
+
 `check` and `combine` share one function for the rules and one for the text.
 
 ## Where another project gets it

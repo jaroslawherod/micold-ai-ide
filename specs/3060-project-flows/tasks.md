@@ -33,15 +33,15 @@ with a worker's launch arguments. **If the proof fails, stop and return to the p
 **Goal**: a developer checks, shows and copies a project's flow without Micold; the light preset exists.
 **Independent test**: quickstart.md A3, A4 on a checkout, with `PYTHONPATH=flow python3 -m micold_flow` in place of the file (it is built in M1d).
 
-- [ ] T013 [P] [US5] Write failing tests for reading files and lines in `flow/tests/test_files.py` and `test_lines.py`: the form of contracts/flow-files.md, line of a value, of an inline key, of a syntax error; links, `..`, absolute paths
-- [ ] T014 [P] [US5] Write one failing test for each row of contracts/flow-files.md, *Mistakes*, with its files under `flow/tests/mistakes/<row>/`, both argument limits (96 KiB prompt, 120 KiB agents), the file limits (256 KiB, 200 files, 1 MiB, the last measured on the bundle, also when the files alone pass) and `minutes` 1, 120, 0, 121, and 30, 31 on a step of `hand-off`; several mistakes are all reported
-- [ ] T015 [P] [US5] Write failing tests for combining in `flow/tests/test_combine.py`: layer order before and after, replace, skip with before and after kept, the harness defaults, both forms of `worker.md`, placeholders, `.mcp.json` servers renamed `flow_<name>`, `--variables`, the bundle and `agents` of contracts/bundle.md byte for byte
-- [ ] T016 [P] [US5] Write failing tests for the commands in `flow/tests/test_cli.py` (contracts/commands.md): exit codes 0, 1, 2; output of `check`, the warnings and `not verified` lines; `show` and `show --json`; `copy`, `copy --as`, a second `copy` writes nothing; no network use
-- [ ] T017 [US5] Implement `flow/micold_flow/files.py` and `lines.py` (standard library only, `tomllib`)
-- [ ] T018 [US5] Write the preset: a step folder for each default action of spec.md FR-011 under `flow/steps/<name>/` and `flow/presets/light.toml`, assuming only Git, GitHub and Claude Code (FR-012); without an issue `ready` reads the brief and asks only that it says what is to be done, with a test that `check` passes over it
-- [ ] T019 [US5] Implement `flow/micold_flow/combine.py` (rules, mistakes, limits, the bundle) and `text.py` (one function for the text of a mistake)
-- [ ] T020 [US5] Implement `flow/micold_flow/cli.py` with `flow/micold_flow/__main__.py`: `check`, `show`, `copy`, `combine --json`
-- [ ] T021 [US5] Write `docs/user-guide/project-flows.md` (the actions, the files with an example, the mistakes, the three commands, name variables and never put secrets in a step) and add it to `docs/SUMMARY.md`
+- [X] T013 [P] [US5] Write failing tests for reading files and lines in `flow/tests/test_files.py` and `test_lines.py`: the form of contracts/flow-files.md, line of a value, of an inline key, of a syntax error; links, `..`, absolute paths
+- [X] T014 [P] [US5] Write one failing test for each row of contracts/flow-files.md, *Mistakes*, with its files under `flow/tests/mistakes/<row>/`, both argument limits (96 KiB prompt, 120 KiB agents), the file limits (256 KiB, 200 files, 1 MiB, the last measured on the bundle, also when the files alone pass) and `minutes` 1, 120, 0, 121, and 30, 31 on a step of `hand-off`; several mistakes are all reported
+- [X] T015 [P] [US5] Write failing tests for combining in `flow/tests/test_combine.py`: layer order before and after, replace, skip with before and after kept, the harness defaults, both forms of `worker.md`, placeholders, `.mcp.json` servers renamed `flow_<name>`, `--variables`, the bundle and `agents` of contracts/bundle.md byte for byte
+- [X] T016 [P] [US5] Write failing tests for the commands in `flow/tests/test_cli.py` (contracts/commands.md): exit codes 0, 1, 2; output of `check`, the warnings and `not verified` lines; `show` and `show --json`; `copy`, `copy --as`, a second `copy` writes nothing; no network use
+- [X] T017 [US5] Implement `flow/micold_flow/files.py` and `lines.py` (standard library only, `tomllib`)
+- [X] T018 [US5] Write the preset: a step folder for each default action of spec.md FR-011 under `flow/steps/<name>/` and `flow/presets/light.toml`, assuming only Git, GitHub and Claude Code (FR-012); without an issue `ready` reads the brief and asks only that it says what is to be done, with a test that `check` passes over it
+- [X] T019 [US5] Implement `flow/micold_flow/combine.py` (rules, mistakes, limits, the bundle) and `text.py` (one function for the text of a mistake)
+- [X] T020 [US5] Implement `flow/micold_flow/cli.py` with `flow/micold_flow/__main__.py`: `check`, `show`, `copy`, `combine --json`
+- [X] T021 [US5] Write `docs/user-guide/project-flows.md` (the actions, the files with an example, the mistakes, the three commands, name variables and never put secrets in a step) and add it to `docs/SUMMARY.md`
 
 ## Phase 3: User Stories 1 and 2, the runner (P1, M1c)
 

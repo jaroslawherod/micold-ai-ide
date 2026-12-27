@@ -63,6 +63,9 @@ hand-off ends after 30 minutes (the same mistake, with 30).
 Documented defaults of a fresh agent: model and effort of the worker; tools `Read`, `Grep`, `Glob`, `Bash`, and
 for `prompt` and `skill` also `Edit` and `Write`; no skill; no MCP server; 30 minutes. A command: 20 minutes.
 
+`effort` is `low`, `medium`, `high`, `xhigh` or `max`. An MCP server named by `mcp` brings all its tools, unless `tools` names
+some of them (`mcp__tracker__lookup`): then those alone.
+
 Editing tools: `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Agent`, `Task`, `Workflow`.
 
 ## Environment of a command step
@@ -103,20 +106,31 @@ Every row stops a start and fails the check.
 | TOML syntax | `not valid TOML: …` |
 | empty file, no `framework` or no `preset` | `states no framework version` / `states no preset` |
 | version not installed | `needs version <n> of the flow framework, this is version <major> (Micold <release>)` |
-| unknown action, key, kind, preset, flow | `unknown <what> "<name>"`, with the nearest known name |
+| unknown action, key, kind, preset, flow, effort | `unknown <what> "<name>"`, with the nearest known name |
+| value of another form | `<key> must be …` (a text, one line of text, a list of texts, a list of entries, a table, a whole number) |
+| entry with none or both of `step` and `run` | `an entry names exactly one of step and run` |
+| step without a kind, or without the key of its kind | `states no kind` / `a <kind> needs <key>` |
+| `.mcp.json` that a step needs and that is no JSON | `not valid JSON: …` |
+| file that must be text, or a file's name, in another encoding | `is not UTF-8 text` / `has a name that is not UTF-8` |
 | step, file or skill not there | `<what> "<name>" does not exist` |
-| link, `..` or absolute path | `reaches outside the step's folder` |
+| link, `..` or absolute path | `"<path>" reaches outside the step's folder` / `a link reaches outside the step's folder` |
 | `skip` refused, without reason, or beside `replace` | `<action> cannot be skipped` / `skip needs a reason` / `replace and skip contradict each other` |
-| harness key the kind may not state | `a <kind> cannot state <key>` |
+| content or harness key the kind may not state | `a <kind> cannot state <key>` |
 | review with an editing tool | `a review cannot have the editing tool "<name>"` |
 | MCP server not set up | `the project has not set up the MCP server "<name>"` |
 | variable a worker would not have (start only) | `a worker has no variable "<name>"` |
 | flow file beside a replacing `worker.md` | `replaces the worker's instructions, which a flow file does not allow` |
 | unknown or open placeholder in `worker.md` | `unknown placeholder {{<name>}}` / `a placeholder is not closed` |
-| over a limit | `is larger than <limit>` |
+| over a limit | `is larger than <limit>`, for all files together `the flow is larger than <limit>` at `flow.toml` |
 | system prompt over 96 KiB | `the worker's instructions are <n> bytes with the flow's index, at most 98304` at `.micold/prompts/worker.md`, or at `flow.toml` without one |
 | agents over 120 KiB | `the steps that run as an agent need <n> bytes, at most 122880` at `flow.toml`, then the largest steps with their size |
 | `minutes` out of range | `minutes must be a whole number from 1 to 120` |
+
+A mistake has the line of its key; a key inside an inline table or a list has the line of the statement that holds it.
+A file as a whole (a link, a limit) has none: `<file>: <reason>`.
+
+The files of the `.claude/skills/<name>/` a step names follow the same rules as those of its folder. Other files under
+`.micold/flow/` are not read.
 
 A step folder that no action uses is a **warning**: shown by the commands, stops nothing.
 

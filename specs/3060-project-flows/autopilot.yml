@@ -29,7 +29,8 @@ milestones:
     tasks: T013-T021
     tier: full
     deliverable: "check, show and copy a project's flow in a plain checkout"
-    state: queued
+    state: in-review
+    pr: 3077
   - id: M1c
     tasks: T022-T029
     tier: full
@@ -76,6 +77,25 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: T013-T021
+    unit: M1b
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: flow.test.sh
+        status: run
+        result: "88 tests green on Python 3.11, 3.12, 3.13, also as a user who is not root"
+      - gate: quickstart A1, A3, A4
+        status: run
+        result: "as expected, with python3 -m micold_flow and the example of the guide"
+      - gate: scoped-gate
+        status: excluded
+        reason: "no Rust changed in M1b"
+      - gate: client-e2e
+        status: excluded
+        reason: "nothing visible changes"
   - id: T001-T012
     unit: M1a
     model: opus
@@ -303,6 +323,24 @@ decisions:
     answer: "Once, in flow/seed.sh, which goes into both contexts with flow/ and is left out of the images"
     by: agent-resolved
     evidence: "packaging/sandbox has its own context"
+  - id: D31
+    phase: milestones
+    question: "How does the bundle hold a replacing step with conditions, which the contract's example does not show?"
+    answer: "Each step has a part (before, replace, default, after); the default step stays behind a conditional replacement. How a step runs (run, read, agent, skill, folder) stands in it too, so that the runner needs nothing else. bundle.md says so"
+    by: agent-resolved
+    evidence: "FR-004: a replacing step whose conditions do not match leaves the action as it was"
+  - id: D32
+    phase: milestones
+    question: "Which tools does a step get that names an MCP server but none of its tools?"
+    answer: "All of that server, as mcp__flow_<name>; else naming the server would do nothing"
+    by: agent-resolved
+    evidence: "the image check gives its agent mcp__flow_tracker in the same way"
+  - id: D33
+    phase: milestones
+    question: "What does combine do with --project?"
+    answer: "Counts the name in the limit of the system prompt; the placeholders stay for the daemon, which knows the task too"
+    by: agent-resolved
+    evidence: "contracts/runtime.md: the prompt is that text, filled"
 reviews:
   - review: Spec 3060
     round: 1

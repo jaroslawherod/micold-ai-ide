@@ -17,8 +17,10 @@ Correct files, exit 0:
   "actions": [
     { "action": "check", "column": "implement", "skipped": null,
       "steps": [ { "id": "check/1", "name": "make test", "kind": "command", "layer": "project",
-                   "runs": "process", "when": { "paths": [], "labels": [], "flow": null },
-                   "minutes": 20, "digest": "sha256:…" } ] }
+                   "part": "replace", "runs": "process", "when": { "paths": [], "labels": [], "flow": null },
+                   "minutes": 20, "digest": "sha256:…",
+                   "run": "make test", "read": null, "agent": null, "skill": null,
+                   "folder": null, "skills": [], "env": [] } ] }
   ],
   "agents": "{\"flow-review\":{\"description\":\"…\",\"prompt\":\"…\",\"model\":\"…\",\"effort\":\"…\",\"tools\":[],\"skills\":[],\"mcpServers\":[]}}",
   "mcp": { "flow_tracker": { } },
@@ -29,6 +31,20 @@ Correct files, exit 0:
 
 `framework` is the major version of the file format, `release` the version of the application whose `flow/` made the
 bundle (research.md R3). Nothing is decided by `release`; it is for people and for messages.
+
+A step:
+
+- `part`: `before`, `replace`, `default` or `after`. When a replacing step has conditions, the default step follows it
+  in the list and runs only when no `replace` step of the action applied.
+- `layer`: `framework`, `preset` or `project`; a default step that the project names (`micold-flow:<name>`) is the framework's.
+- `runs`: `process` (a command: `run`), `conversation` (`read`, a file, or `skill`) or `agent` (`agent`, a name in `agents`).
+- `folder`: the step's folder among `files`: `steps/<name>` of the project, `defaults/<name>` of the framework; null for a `run` entry.
+- `digest`: SHA-256 over the JSON list of `run` and, sorted, path, executable bit and SHA-256 of each file of the folder and
+  of `skills/<name>/` for each of `skills`.
+
+An agent is named `flow-<name>` for a step of the project and `micold-flow-<name>` for a default one, and has just what the
+step states: without a model or an effort it has no such key, and Claude Code takes the worker's. `worker_prompt.text` keeps
+its placeholders for the daemon; `--project` only makes `combine` count the name in the limit of the system prompt.
 
 `agents` is a text, the compact JSON that `combine` measured; it is given to `--agents` byte for byte, and `mcp` to `--mcp-config`. `files` is the frozen folder and includes
 `.claude-plugin/plugin.json` (name `task-flow`), `skills/<name>/` and `flow.json` (the `actions`, for the

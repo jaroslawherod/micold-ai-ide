@@ -75,3 +75,19 @@ implementation away again in a separate checkout; it was not captured when the t
   the trap ignores a refused `chmod`.
 - F3, test first (`crates/micold-daemon/tests/session_env.rs`): `panicked … a session finds the image's plugins: HOME=/root
   …`. Green after `session_env::is_basic` knows `CLAUDE_CODE_PLUGIN_SEED_DIR`: `1 passed`; the core's 10 tests stay green.
+
+## M1b
+
+The tests of T013 to T016 were written before the modules they import, and committed in one commit with them.
+
+- tests: `flow/tests/test_lines.py`, `test_files.py`, `test_mistakes.py` with 36 projects in `mistakes/`, `test_combine.py`, `test_cli.py`
+- red, before any code: `flow.test.sh`, `Ran 11 tests … FAILED (errors=5)`: each new module ends in `ImportError`
+  (`No module named 'micold_flow.combine'`, `.files`, `.lines`, `cannot import name 'combine'`)
+- green for T017 to T019 (`files.py`, `lines.py`, the preset, `combine.py`, `text.py`): all tests but those of `test_cli.py`, which
+  stayed red: `No module named 'micold_flow.cli'`, 16 of 21
+- green for T020 (`cli.py`, `__main__.py`): `Ran 82 tests … OK (skipped=1)` on Python 3.11, 3.12 and 3.13; the skipped one needs a
+  user who is not root, and passes as one
+- hostile files, a second cycle. Red: `FAILED (failures=3, errors=3)`: a link above the files was named twice, a linked step used
+  twice, a name that is not UTF-8 and a lone surrogate in `.mcp.json` ended in a traceback, `framework = "1"` was told to need
+  version 1. Green: `Ran 88 tests … OK (skipped=1)`
+- 6000 random flow files and steps (not kept as a test) give a bundle or mistakes, never a traceback
