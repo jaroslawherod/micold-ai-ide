@@ -1,22 +1,43 @@
-//! The instance's workload (#2794 M1): one Deployment, one replica, `Recreate`, whose pod template
-//! is the pod `pod::build` makes. Pure: the listener's executor adds the owner reference and sends
+//! The instance's workload (#2794 M1): one Deployment, one replica, whose pod template is the
+//! pod `pod::build` makes, a worker's with a scheduling gate (#2996). Pure: the listener's executor adds the owner reference and sends
 //! it; [`observe`] reads what the Deployment controller reports back.
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use super::names::INSTANCE_LABEL;
 use super::room::quota_refusal;
-use super::spec::TemplateEnv;
+use super::spec::{memory_bytes, parse_cpu_milli};
+use super::spec::{AppliedSettings, TemplateEnv};
+use super::worker_settings::{short_hash, PodValues};
 use crate::fleet::provisioning::KubernetesSettings;
 
 /// The pod template annotation holding [`template_hash`] (#2794 M2).
 pub const TEMPLATE_HASH: &str = "micold.dev/template-hash";
 
+/// The scheduling gate of every worker pod (#2996): it is not placed until the listener has seen
+/// that it is made from the values in force and that no other pod of the instance runs.
+pub const SETTINGS_GATE: &str = "micold.dev/worker-settings";
+
+/// The annotation of a worker's pod holding the hash of the values it is made from (#2996).
+pub const SETTINGS_HASH: &str = "micold.dev/worker-settings-hash";
+
+/// The annotation holding the hash of the same values before the cut to the limits (#2996).
+pub const SETTINGS_SOURCE: &str = "micold.dev/worker-settings-source";
+
 /// The pod builder's own version, part of [`template_hash`]: bump it when `pod::build` or
 /// [`deployment`] makes a different pod from the same inputs, so a listener upgrade rolls every
 /// instance once; unchanged, a new listener leaves running pods alone.
 pub const POD_BUILDER_VERSION: u32 = 2;
+
+impl From<&PodValues> for AppliedSettings {
+    fn from(values: &PodValues) -> Self {
+        Self {
+            settings_hash: values.settings_hash.clone(),
+            memory: values.memory_bytes.to_string(),
+            cpu: format!("{}m", values.cpu_milli),
+        }
+    }
+}
 
 /// How long Kubernetes keeps the old ReplicaSets of an instance.
 pub const REVISION_HISTORY: u32 = 2;
@@ -43,20 +64,39 @@ pub fn template_hash(settings: &KubernetesSettings, env: &[TemplateEnv]) -> Stri
         fields.remove("storage_class");
     }
     let inputs = json!({"builder": POD_BUILDER_VERSION, "settings": settings, "env": env});
-    let digest = Sha256::digest(inputs.to_string().as_bytes());
-    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+    short_hash(&inputs)
 }
 
 /// The Deployment of `instance` running `pod` (a `pod::build` pod) with `replicas`: the pod's
 /// labels plus the instance label, selected by the instance label alone, `Recreate` so the old pod
 /// lets go of the `ReadWriteOnce` claim before the new one starts. `hash` ([`template_hash`]) goes
 /// on the pod template as [`TEMPLATE_HASH`].
-pub fn deployment(pod: &Value, instance: &str, replicas: u32, hash: &str) -> Value {
+///
+/// With a `worker`'s values (#2996) its pod waits at [`SETTINGS_GATE`] and says what it is made
+/// from. That gate keeps two pods off the claim, so the Deployment is `RollingUpdate` without surge:
+/// `Recreate` would make no pod while one of a lost node stays `Terminating`.
+pub fn deployment(
+    pod: &Value,
+    instance: &str,
+    replicas: u32,
+    hash: &str,
+    worker: Option<&PodValues>,
+) -> Value {
     let mut labels = pod["metadata"]["labels"].clone();
     if !labels.is_object() {
         labels = json!({});
     }
     labels[INSTANCE_LABEL] = json!(instance);
+    let mut strategy = json!({"type": "Recreate"});
+    let mut annotations = json!({TEMPLATE_HASH: hash});
+    let mut spec = pod["spec"].clone();
+    if let Some(values) = worker {
+        strategy = json!({"type": "RollingUpdate",
+            "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}});
+        annotations[SETTINGS_HASH] = json!(values.settings_hash);
+        annotations[SETTINGS_SOURCE] = json!(values.source_hash);
+        spec["schedulingGates"] = json!([{"name": SETTINGS_GATE}]);
+    }
     json!({
         "apiVersion": "apps/v1",
         "kind": "Deployment",
@@ -67,12 +107,12 @@ pub fn deployment(pod: &Value, instance: &str, replicas: u32, hash: &str) -> Val
         },
         "spec": {
             "replicas": replicas,
-            "strategy": {"type": "Recreate"},
+            "strategy": strategy,
             "revisionHistoryLimit": REVISION_HISTORY,
             "selector": {"matchLabels": {INSTANCE_LABEL: instance}},
             "template": {
-                "metadata": {"labels": labels, "annotations": {TEMPLATE_HASH: hash}},
-                "spec": pod["spec"],
+                "metadata": {"labels": labels, "annotations": annotations},
+                "spec": spec,
             },
         },
     })
@@ -81,6 +121,22 @@ pub fn deployment(pod: &Value, instance: &str, replicas: u32, hash: &str) -> Val
 /// The [`TEMPLATE_HASH`] of a Deployment's `spec`, when it has one (an M1 Deployment has none).
 pub fn hash_of(spec: &Value) -> Option<&str> {
     spec["template"]["metadata"]["annotations"][TEMPLATE_HASH].as_str()
+}
+
+/// What a worker's pod with these `annotations` and this pod `spec` is made from; `None` when it is
+/// from before #2996, or no worker's.
+pub fn settings_in(annotations: &Value, spec: &Value) -> Option<AppliedSettings> {
+    let hash = annotations[SETTINGS_HASH].as_str()?;
+    let containers = spec["containers"].as_array()?;
+    let daemon = containers.iter().find(|c| c["name"] == "daemon")?;
+    let limit = |key: &str| daemon["resources"]["limits"][key].as_str();
+    // The API server may write a quantity another way than it got it.
+    Some(AppliedSettings::from(&PodValues {
+        memory_bytes: memory_bytes(limit("memory")?)?,
+        cpu_milli: parse_cpu_milli(limit("cpu")?)?,
+        settings_hash: hash.to_owned(),
+        source_hash: String::new(),
+    }))
 }
 
 /// The JSON merge patch (RFC 7386) that turns `old` into `new`: `new`'s values, with every object
@@ -94,7 +150,10 @@ pub fn merge_patch(old: &Value, new: &Value) -> Value {
                 patch.insert(key.clone(), Value::Null);
             }
             for (key, value) in new {
-                patch.insert(key.clone(), merge_patch(&old[key.as_str()], value));
+                patch.insert(
+                    key.clone(),
+                    merge_patch(old.get(key).unwrap_or(&Value::Null), value),
+                );
             }
             Value::Object(patch)
         }
@@ -103,10 +162,10 @@ pub fn merge_patch(old: &Value, new: &Value) -> Value {
 }
 
 /// The patch that replaces the pod template of a Deployment whose `spec` is `old_spec` with the
-/// one of `deployment` (a [`deployment`]), leaving its replicas, selector and strategy.
+/// one of `deployment` (a [`deployment`]), and its strategy, leaving its replicas and selector.
 pub fn template_patch(old_spec: &Value, deployment: &Value) -> Value {
-    let template = &deployment["spec"]["template"];
-    json!({"spec": {"template": merge_patch(&old_spec["template"], template)}})
+    let part = |key: &str| merge_patch(&old_spec[key], &deployment["spec"][key]);
+    json!({"spec": {"strategy": part("strategy"), "template": part("template")}})
 }
 
 /// The workload from the Deployment's `metadata.generation`, `spec.replicas` and `status`.
@@ -143,7 +202,7 @@ mod tests {
 
     #[test]
     fn the_deployment_wraps_the_pod_with_one_replica_and_recreate() {
-        let d = deployment(&pod(), "micold-d1", 1, "abc");
+        let d = deployment(&pod(), "micold-d1", 1, "abc", None);
         assert_eq!(d["kind"], "Deployment");
         assert_eq!(d["apiVersion"], "apps/v1");
         assert_eq!(d["metadata"]["name"], "micold-d1");
@@ -162,11 +221,78 @@ mod tests {
             assert_eq!(labels["micold.dev/daemon"], "d1");
         }
         assert_eq!(
-            deployment(&pod(), "micold-d1", 0, "abc")["spec"]["replicas"],
+            deployment(&pod(), "micold-d1", 0, "abc", None)["spec"]["replicas"],
             0
         );
         assert_eq!(hash_of(&d["spec"]), Some("abc"));
         assert_eq!(hash_of(&json!({"template": {}})), None);
+    }
+
+    fn values() -> PodValues {
+        PodValues {
+            memory_bytes: 8 << 30,
+            cpu_milli: 4000,
+            settings_hash: "settings".into(),
+            source_hash: "source".into(),
+        }
+    }
+
+    /// #2996 R2, R3: a worker's pod waits at the gate and says what it is made from; its Deployment
+    /// does not wait for a pod that stays `Terminating`. A coordinator's is as it was.
+    #[test]
+    fn a_workers_pod_waits_at_the_gate_and_carries_both_hashes() {
+        let d = deployment(&pod(), "micold-d1", 1, "abc", Some(&values()));
+        assert_eq!(
+            d["spec"]["strategy"],
+            json!({"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}})
+        );
+        let template = &d["spec"]["template"];
+        assert_eq!(
+            template["metadata"]["annotations"],
+            json!({"micold.dev/template-hash": "abc",
+                "micold.dev/worker-settings-hash": "settings",
+                "micold.dev/worker-settings-source": "source"})
+        );
+        assert_eq!(
+            template["spec"]["schedulingGates"],
+            json!([{"name": "micold.dev/worker-settings"}])
+        );
+        let mut without = template["spec"].clone();
+        without.as_object_mut().unwrap().remove("schedulingGates");
+        assert_eq!(without, pod()["spec"]);
+
+        let coordinator = deployment(&pod(), "micold-d1", 1, "abc", None);
+        assert_eq!(coordinator["spec"]["strategy"], json!({"type": "Recreate"}));
+        assert_eq!(coordinator["spec"]["template"]["spec"], pod()["spec"]);
+    }
+
+    /// The Deployment of a worker from before #2996 gets the strategy with its new pod template.
+    #[test]
+    fn the_template_patch_carries_the_strategy() {
+        let old = deployment(&pod(), "micold-d1", 1, "old", None);
+        let new = deployment(&pod(), "micold-d1", 1, "new", Some(&values()));
+        let patch = template_patch(&old["spec"], &new);
+        assert_eq!(patch["spec"]["strategy"], new["spec"]["strategy"]);
+        let gates = &patch["spec"]["template"]["spec"]["schedulingGates"];
+        assert_eq!(gates[0]["name"], SETTINGS_GATE, "a key the old pod lacks");
+        let back = template_patch(&new["spec"], &old);
+        assert_eq!(
+            back["spec"]["strategy"],
+            json!({"type": "Recreate", "rollingUpdate": null})
+        );
+    }
+
+    #[test]
+    fn what_a_pod_is_made_from_is_read_back_from_it() {
+        let spec = json!({"containers": [{"name": "daemon",
+            "resources": {"limits": {"cpu": "4", "memory": "8Gi"}}}]});
+        let annotations = json!({"micold.dev/worker-settings-hash": "settings"});
+        assert_eq!(
+            settings_in(&annotations, &spec),
+            Some(AppliedSettings::from(&values()))
+        );
+        assert_eq!(settings_in(&json!({}), &spec), None);
+        assert_eq!(settings_in(&Value::Null, &Value::Null), None);
     }
 
     /// The settings of a template, mutated by `edit` first.
@@ -194,6 +320,14 @@ mod tests {
             template_hash(&storage, &[]),
             base,
             "storage is never rolled out"
+        );
+        let limits = settings(|t| {
+            t["workerLimits"] = json!({"memory": {"min": "2Gi", "max": "4Gi"}});
+        });
+        assert_eq!(
+            template_hash(&limits, &[]),
+            base,
+            "a changed limit rolls nothing out"
         );
         let image = settings(|t| t["image"] = json!("micold-daemon:2"));
         let cpu = settings(|t| t["roles"]["coordinator"]["cpu"] = json!({"requests": "500m"}));
@@ -235,10 +369,10 @@ mod tests {
         let mut with_init = pod();
         with_init["spec"]["initContainers"] = json!([{"name": "enroll"}]);
         with_init["spec"]["containers"] = json!([{"name": "daemon", "image": "a"}]);
-        let old = deployment(&with_init, "micold-d1", 1, "old");
+        let old = deployment(&with_init, "micold-d1", 1, "old", None);
         let mut plain = pod();
         plain["spec"]["containers"] = json!([{"name": "daemon", "image": "b"}]);
-        let new = deployment(&plain, "micold-d1", 1, "new");
+        let new = deployment(&plain, "micold-d1", 1, "new", None);
         let patch = template_patch(&old["spec"], &new);
         assert!(patch["spec"].get("replicas").is_none(), "{patch}");
         let t = &patch["spec"]["template"];

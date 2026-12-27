@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use micold_core::fleet::daemon_instance::names::{instance_name, FINALIZER};
+use micold_core::fleet::daemon_instance::WorkerSettingsRef;
 use micold_core::fleet::daemon_instance::{DaemonInstanceStatus, Phase};
 use micold_core::fleet::provisioning::{
     KindSettings, KubernetesSettings, ProvisionKind, ProvisionState,
@@ -17,6 +18,9 @@ use micold_orchestrator::fleet::listener::store::{InstanceStore, KubeStore};
 use micold_orchestrator::fleet::provisioned_store::{Desired, MadeFor, ProvisionedRow};
 use micold_orchestrator::fleet::provisioning::crd::{
     CrdBounds, CrdProvisioner, InstanceApi, InstanceError, KubeInstances,
+};
+use micold_orchestrator::fleet::provisioning::worker_settings::{
+    KubeWorkerSettings, SettingsError, WorkerSettingsApi,
 };
 use micold_orchestrator::fleet::provisioning::{CreatedResource, Provisioner, TargetState};
 use serde_json::{json, Value};
@@ -500,4 +504,167 @@ async fn crd_state_is_present_only_for_its_own_daemon_id() {
         p.will_delete(&row("d1")),
         vec![format!("daemon instance {}", instance_name("d1"))]
     );
+}
+
+// --- KubeWorkerSettings (#2996) ---
+
+#[tokio::test]
+async fn kube_instances_are_given_the_reference_with_a_patch_of_that_field_alone() {
+    let api = FakeApi::new(|_, _, patch| {
+        let mut spec = spec_json("d1");
+        spec["workerSettingsRef"] = patch["spec"]["workerSettingsRef"].clone();
+        let done = object("DaemonInstance", "micold-d1", json!({"spec": spec}));
+        (200, done)
+    });
+    let instances = KubeInstances::new(api.client.clone(), "sessions");
+    let settings = WorkerSettingsRef {
+        name: "project-1".into(),
+    };
+    let done = instances.set_worker_settings("micold-d1", &settings).await;
+    assert_eq!(done, Ok(()));
+    let (method, uri, body) = &api.seen()[0];
+    assert_eq!(method, "PATCH");
+    assert!(uri.contains("/daemoninstances/micold-d1"));
+    let body: Value = serde_json::from_str(body).unwrap();
+    assert_eq!(
+        body,
+        json!({"spec": {"workerSettingsRef": {"name": "project-1"}}})
+    );
+}
+
+/// An API server with the CRD of before #2996 drops the field and answers 200.
+#[tokio::test]
+async fn kube_instances_report_a_reference_that_an_old_crd_dropped() {
+    let one = object(
+        "DaemonInstance",
+        "micold-d1",
+        json!({"spec": spec_json("d1")}),
+    );
+    let api = FakeApi::new(move |_, _, _| (200, one.clone()));
+    let instances = KubeInstances::new(api.client.clone(), "sessions");
+    let settings = WorkerSettingsRef {
+        name: "project-1".into(),
+    };
+    let done = instances.set_worker_settings("micold-d1", &settings).await;
+    assert!(
+        matches!(&done, Err(InstanceError::Other(why)) if why.contains("CRD")),
+        "{done:?}"
+    );
+}
+
+/// #2996: only an object that is not there is no value; the listener holds a worker's pod for one
+/// that cannot be read or understood.
+#[tokio::test]
+async fn kube_store_tells_no_values_from_values_that_are_not_read() {
+    let one = object(
+        "WorkerSettings",
+        "project-1",
+        json!({"spec": {"project": "p", "memory": {"value": "8Gi"}}}),
+    );
+    let bad = object("WorkerSettings", "project-1", json!({"spec": {}}));
+    let answers = [
+        (200, one),
+        api_error(404, "NotFound"),
+        api_error(500, "InternalError"),
+        (200, bad),
+    ];
+    let mut read = Vec::new();
+    for answer in answers {
+        let api = FakeApi::new(move |_, _, _| answer.clone());
+        let store = KubeStore::new(api.client.clone(), "sessions");
+        let values = store.worker_settings("project-1").await;
+        read.push(values.map(|v| v.and_then(|v| v.memory).map(|m| m.value)));
+    }
+    assert_eq!(read[..2], [Ok(Some("8Gi".to_owned())), Ok(None)]);
+    assert!(read[2].is_err() && read[3].is_err(), "{read:?}");
+}
+
+#[tokio::test]
+async fn kube_worker_settings_are_read_made_patched_at_a_version_and_deleted() {
+    let one = object(
+        "WorkerSettings",
+        "project-1",
+        json!({"spec": {"project": "p", "memory": {"value": "8Gi"}}}),
+    );
+    let api = FakeApi::new(move |method, _, _| match method {
+        "DELETE" => (
+            200,
+            json!({"kind": "Status", "apiVersion": "v1", "status": "Success"}),
+        ),
+        _ => (200, one.clone()),
+    });
+    let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
+    let view = settings.get("project-1").await.unwrap().unwrap();
+    assert_eq!(view.spec.project, "p");
+    assert_eq!(view.spec.memory.as_ref().unwrap().value, "8Gi");
+    settings.create("project-1", &view.spec).await.unwrap();
+    let change = json!({"memory": null});
+    settings.patch("project-1", "7", &change).await.unwrap();
+    settings.fence("project-1", "8", "c1").await.unwrap();
+    settings.delete("project-1").await.unwrap();
+
+    let seen = api.seen();
+    let path = "/apis/micold.dev/v1alpha1/namespaces/sessions/workersettings";
+    assert!(
+        seen.iter().all(|(_, uri, _)| uri.contains(path)),
+        "{seen:?}"
+    );
+    assert!(seen[1].1.contains("fieldManager=micold-orchestrator"));
+    let made: Value = serde_json::from_str(&seen[1].2).unwrap();
+    assert_eq!(made["kind"], "WorkerSettings");
+    assert_eq!(
+        made["spec"],
+        json!({"project": "p", "memory": {"value": "8Gi"}})
+    );
+    let patched: Value = serde_json::from_str(&seen[2].2).unwrap();
+    assert_eq!(
+        patched,
+        json!({"metadata": {"resourceVersion": "7"}, "spec": {"memory": null}})
+    );
+    let fenced: Value = serde_json::from_str(&seen[3].2).unwrap();
+    assert_eq!(
+        fenced,
+        json!({"metadata": {"resourceVersion": "8", "annotations": {"micold.dev/fence": "c1"}}})
+    );
+    assert_eq!(seen[4].0, "DELETE");
+}
+
+#[tokio::test]
+async fn kube_worker_settings_tell_absent_from_not_read() {
+    let spec = serde_json::from_value(json!({"project": "p"})).unwrap();
+    let api = FakeApi::new(|_, _, _| api_error(409, "Conflict"));
+    let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
+    let conflict = Err(SettingsError::Conflict);
+    assert_eq!(settings.create("project-1", &spec).await, conflict);
+    let api = FakeApi::new(|_, _, _| api_error(404, "NotFound"));
+    let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
+    assert_eq!(settings.get("project-1").await, Ok(None));
+    let gone = Err(SettingsError::NotFound);
+    assert_eq!(settings.patch("project-1", "1", &json!({})).await, gone);
+    assert_eq!(settings.delete("project-1").await, gone);
+    // There is nothing to be absent before it is made: the kind is.
+    let made = settings.create("project-1", &spec).await;
+    assert!(
+        matches!(&made, Err(SettingsError::Refused(why)) if why.contains("WorkerSettings")),
+        "{made:?}"
+    );
+    let api = FakeApi::new(|_, _, _| api_error(500, "InternalError"));
+    let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
+    assert!(settings.get("project-1").await.is_err());
+    // Only an answer that says so means that nothing was written.
+    for (code, refused) in [(403, true), (422, true), (429, false), (500, false)] {
+        let api = FakeApi::new(move |_, _, _| api_error(code, "No"));
+        let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
+        let wrote = settings.patch("project-1", "1", &json!({})).await;
+        assert_eq!(
+            matches!(wrote, Err(SettingsError::Refused(_))),
+            refused,
+            "{code}: {wrote:?}"
+        );
+    }
+    let bad = object("WorkerSettings", "project-1", json!({"spec": {}}));
+    let api = FakeApi::new(move |_, _, _| (200, bad.clone()));
+    let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
+    let read = settings.get("project-1").await;
+    assert!(read.is_err_and(|e| e.contains("do not parse")));
 }

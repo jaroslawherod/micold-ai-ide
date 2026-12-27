@@ -360,6 +360,10 @@ const MESSAGE_TOOLS: &[&str] = &[
     // The queue tools (#2778 M5): the orchestrator refuses a worker `worker_queue`.
     "enqueue_task",
     "list_queue",
+    "get_worker_diagnostics",
+    "list_worker_settings",
+    "propose_worker_setting",
+    "withdraw_worker_proposal",
     "start_task",
     "reorder_task",
     "set_task_after",
@@ -2568,7 +2572,7 @@ async fn rename_worktree(
 ) -> Result<Value, OpError> {
     let WorktreeRef::Named(dir_name) = worktree.clone() else {
         return Err(OpError::invalid_input(
-            "\"default\" is the project root, not a worktree; it cannot be renamed",
+            micold_core::sessions::naming::ROOT_NOT_RENAMABLE,
         ));
     };
     let st = Arc::clone(state);
@@ -3044,8 +3048,13 @@ async fn deliver_input(
     }
     let pty = running()?;
     // A terminal without bracketed paste still gets the text, as one plain submission.
-    ops::write_submission(&pty, text.as_str(), false)
-        .map_err(|why| OpError::service_error(why.message(session)))?;
+    ops::write_submission(state, session, &pty, text.as_str(), false).map_err(|why| {
+        let message = why.message(session);
+        match why {
+            ops::Undelivered::Held => OpError::new(ErrorCategory::Conflict, message),
+            _ => OpError::service_error(message),
+        }
+    })?;
     Ok(json!({}))
 }
 

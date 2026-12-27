@@ -393,17 +393,34 @@ fn no_place(why: Refused, of_task: bool) -> CoordinatorCallError {
 
 /// Whether `target` names a row: by `project / worktree` or by its unit's id.
 fn names<'a>(rows: &'a [ProjectRow], target: &'a str) -> impl Fn(&WorkerRecord) -> bool + 'a {
-    let place = split_project_ref(target).map(|(project, worktree)| {
+    let place = place_of(rows, target);
+    move |row| match place {
+        Some(place) => (row.project.as_str(), row.worktree.as_str()) == place,
+        None => row.unit == target,
+    }
+}
+
+/// Whether `target` names a unit: as [`names`] says, or by its session.
+pub(super) fn names_unit<'a>(
+    rows: &'a [ProjectRow],
+    target: &'a str,
+) -> impl Fn(&StoredUnit) -> bool + 'a {
+    let place = place_of(rows, target);
+    move |unit| match place {
+        Some(place) => (&*unit.record.project, &*unit.record.worktree) == place,
+        None => unit.record.id.as_str() == target || unit.session_id.as_deref() == Some(target),
+    }
+}
+
+/// The project's id and the worktree that `target`, a `project / worktree`, names.
+fn place_of<'a>(rows: &'a [ProjectRow], target: &'a str) -> Option<(&'a str, &'a str)> {
+    split_project_ref(target).map(|(project, worktree)| {
         let identity = rows
             .iter()
             .find(|r| names_project(&r.identity, &r.name, project))
             .map_or(project, |r| r.identity.as_str());
         (identity, worktree)
-    });
-    move |row| match place {
-        Some((project, worktree)) => row.project == project && row.worktree == worktree,
-        None => row.unit == target,
-    }
+    })
 }
 
 /// The worker of `coordinator` whose start is under way and that `target` names: by
@@ -421,20 +438,15 @@ pub(super) fn starting(
     }))
 }
 
-/// The worker in a pod that `coordinator` names in `args`, whatever its state: by
+/// The worker in a pod that `coordinator` names with `target`, whatever its state: by
 /// `project / worktree`, by its unit's id or by its session. Of two the one that is not over.
 /// **Blocking.**
-fn named(
+pub(super) fn named(
     tokens: &TokenService,
     rows: &[ProjectRow],
     coordinator: &str,
-    args: &str,
+    target: &str,
 ) -> Result<Option<WorkerRecord>, CoordinatorCallError> {
-    let args: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
-    let text = |name: &str| args.get(name).and_then(serde_json::Value::as_str);
-    let Some(target) = text("ref").or_else(|| text("session")) else {
-        return Ok(None);
-    };
     let units = tokens.units.units().map_err(internal)?;
     let by_session = units
         .iter()
@@ -557,7 +569,7 @@ pub(super) fn cancel(
     Err(start_refusal(&StartRefusal::TaskRunning))
 }
 
-/// [`named`], off the runtime.
+/// The worker that `args` name as `ref` or as `session` ([`named`]), off the runtime.
 pub(super) async fn worker_named(
     tokens: &Arc<TokenService>,
     rows: &[ProjectRow],
@@ -565,8 +577,13 @@ pub(super) async fn worker_named(
     args: &str,
 ) -> Result<Option<WorkerRecord>, CoordinatorCallError> {
     let (tokens, rows) = (Arc::clone(tokens), rows.to_vec());
-    let (coordinator, args) = (coordinator.to_owned(), args.to_owned());
-    tokio::task::spawn_blocking(move || named(&tokens, &rows, &coordinator, &args))
+    let args: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
+    let text = |name: &str| args.get(name).and_then(serde_json::Value::as_str);
+    let Some(target) = text("ref").or_else(|| text("session")).map(str::to_owned) else {
+        return Ok(None);
+    };
+    let coordinator = coordinator.to_owned();
+    tokio::task::spawn_blocking(move || named(&tokens, &rows, &coordinator, &target))
         .await
         .map_err(internal)?
 }

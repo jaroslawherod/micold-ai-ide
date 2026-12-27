@@ -1249,3 +1249,86 @@ fn the_hold_migration_leaves_every_task_as_never_held_and_gives_running_pods_the
         }
     }
 }
+
+/// #2996 T024: the tables of the workers' values start empty, and what one row per setting or per
+/// repeat rests on is refused by the store itself.
+#[test]
+fn the_worker_tuning_migration_adds_its_tables_and_keeps_one_row_where_one_may_be() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_worker_tuning.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        target.execute(
+            "INSERT INTO worker_pods (tenant_id, unit_id, coordinator, project, branch, worktree, \
+             start_id, state, created_at, updated_at) \
+             VALUES ('default','u1','c1','p','b','w','s1','running',100,100)",
+        );
+        drop(target.open().unwrap());
+        for table in [
+            "worker_evidence",
+            "worker_proposals",
+            "worker_changes",
+            "worker_settings_writes",
+        ] {
+            assert_eq!(target.int(&format!("SELECT count(*) FROM {table}")), 0);
+        }
+        let kept = "SELECT count(*) FROM worker_pods WHERE resize = 'none' AND failure IS NULL \
+             AND resize_memory IS NULL AND resize_cpu IS NULL AND memory_peak IS NULL \
+             AND memory_peak_at IS NULL AND measurements IS NULL";
+        assert_eq!(target.int(kept), 1, "{dialect}: a worker of before");
+        let asked = "SELECT count(*) FROM coordinators WHERE last_user_prompt_at IS NOT NULL";
+        assert_eq!(target.int(asked), 0, "{dialect}");
+
+        let takes = |sql: &str| {
+            let sql = sql.to_owned();
+            target.with_pool(|pool| async move { sqlx::raw_sql(&sql).execute(&pool).await.is_ok() })
+        };
+        let proposal = |id: &str, setting: &str, state: &str| {
+            takes(&format!(
+                "INSERT INTO worker_proposals (tenant_id, id, project, setting, new_value, reason, \
+                 evidence, coordinator, state, created_at) \
+                 VALUES ('default','{id}','p','{setting}','8Gi','r','[]','c1','{state}',100)"
+            ))
+        };
+        assert!(proposal("1", "memory", "declined") && proposal("2", "memory", "replaced"));
+        assert!(proposal("3", "memory", "open") && proposal("4", "cpu", "applying"));
+        assert!(
+            !proposal("5", "memory", "applying"),
+            "{dialect}: one is open"
+        );
+        assert!(!proposal("6", "cpu", "open"), "{dialect}: one is applied");
+        let write = |setting: &str, change: &str| {
+            takes(&format!(
+                "INSERT INTO worker_settings_writes (tenant_id, project, setting, change_id, \
+                 by_user, at) VALUES ('default','p','{setting}','{change}','jo',100)"
+            ))
+        };
+        assert!(write("memory", "a") && write("cpu", "b"));
+        assert!(!write("memory", "c"), "{dialect}: one write at a time");
+        let evidence = |id: &str, kind: &str, value: &str| {
+            takes(&format!(
+                "INSERT INTO worker_evidence (tenant_id, id, project, coordinator, unit, kind, \
+                 measured, value_in_force, first_at, last_at, last_source) \
+                 VALUES ('default','{id}','p','c1','u1','{kind}','m','{value}',100,100,'s')"
+            ))
+        };
+        assert!(evidence("1", "out_of_memory", "4Gi") && evidence("2", "out_of_memory", "8Gi"));
+        assert!(evidence("3", "memory_use", "4Gi"));
+        assert!(
+            !evidence("4", "out_of_memory", "4Gi"),
+            "{dialect}: a repeat"
+        );
+        let changed =
+            "INSERT INTO worker_changes (tenant_id, id, project, setting, by_user, reason, \
+             at) VALUES ('default','1','p','memory','jo','r',100)";
+        assert!(
+            takes(changed),
+            "{dialect}: a change to no value from no value"
+        );
+    }
+}

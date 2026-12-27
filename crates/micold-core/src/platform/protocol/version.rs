@@ -416,7 +416,11 @@
 /// And 133 → 134 for #3001's checked queue edit: `QueueEdit.pictures` (a defaulted field: an older
 /// daemon ignores it, so the orchestrator refuses an edit of a message with pictures there, see
 /// [`QUEUE_EDIT_CHECK_PROTOCOL_VERSION`]; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 134;
+///
+/// And 134 → 135 for #2996's held worker: `ClientMsg::{WorkerResume, WorkerHold}` (sent only to a
+/// daemon announcing `worker-hold/1`), `OperationResult::WorkerHold` and the fact `resume_held`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 135;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

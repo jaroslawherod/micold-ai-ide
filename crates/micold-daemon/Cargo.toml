@@ -495,6 +495,16 @@ path = "tests/stateless_order.rs"
 name = "sampler"
 path = "tests/sampler.rs"
 
+# #2996: puts the stand-in CLI on PATH, so it is a target of its own.
+[[test]]
+name = "hold_resume"
+path = "tests/hold_resume.rs"
+
+# #2996: puts another stand-in CLI on PATH, so it is a target of its own.
+[[test]]
+name = "hold_terminal"
+path = "tests/hold_terminal.rs"
+
 [[test]]
 name = "respawn_backoff_ladder"
 path = "tests/respawn_backoff_ladder.rs"
