@@ -138,7 +138,10 @@ fn ended(view: &ObjectView) -> bool {
 fn still_scaled(deployment: Option<&ObjectView>) -> bool {
     deployment.is_some_and(|view| {
         let seen = view.status["observedGeneration"].as_i64();
-        let behind = view.generation.zip(seen).is_some_and(|(is, seen)| seen < is);
+        let behind = view
+            .generation
+            .zip(seen)
+            .is_some_and(|(is, seen)| seen < is);
         behind || view.status["replicas"].as_i64().unwrap_or(0) > 0
     })
 }

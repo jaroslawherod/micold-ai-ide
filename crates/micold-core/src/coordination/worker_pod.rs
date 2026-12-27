@@ -722,10 +722,7 @@ impl Stepped {
 
 /// The transition of one worker's pod for what was `seen` of it.
 pub fn step(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
-    let is_due_nowhere = matches!(
-        record.state,
-        WorkerState::Starting | WorkerState::Releasing
-    );
+    let is_due_nowhere = matches!(record.state, WorkerState::Starting | WorkerState::Releasing);
     let mut stepped = match record.state {
         _ if record.pod != PodAt::Present && !is_due_nowhere => {
             worker_place::step(record, seen, bounds)

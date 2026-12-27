@@ -386,7 +386,8 @@ impl Room {
                     return Err(super::queue::kept_refusal(title, false));
                 }
                 let book = self.book.as_ref().ok_or_else(unreadable)?;
-                book.judge(Asks::Worker { first: false }).map_err(|why| no_place(why, false))
+                book.judge(Asks::Worker { first: false })
+                    .map_err(|why| no_place(why, false))
             });
         (access, judged)
     }

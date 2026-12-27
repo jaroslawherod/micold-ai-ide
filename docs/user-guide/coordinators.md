@@ -138,17 +138,26 @@ came about: the runtime merged the pull request, somebody merged it on GitHub, o
 without one. Nobody has to ask for the removal. While the task waits for its checks or a review, the worker
 keeps its pod and its conversation. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
 removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
-and was not merged, no stash. Files that git ignores do not count. Else the pod is **kept**, the
+and was not merged, no stash. Files that git ignores do not count. Else its files are **kept**, the
 coordinator is told, and **Workers** lists the worker first, with the names of the files, commits and
-stashes. A kept pod holds its place. You have two ways on:
+stashes. The pod is given back all the same: only the volume stays, so the worker takes no place and the next
+one can start. The row reads *Closed: its files are kept and take no place*,
+with when the pod was given back, when the worker was last active and when the unsaved work was read.
+You have two ways on:
 
-- **Start session** starts the worker's session again, so that you can ask it to commit and push. Once
-  everything is saved, the pod is removed by itself.
-- **Discard** shows the list once more and removes the pod with the work. This cannot be undone. When the
-  work changed since you looked, you are asked again with the new list.
+- **Start session** makes the pod again on the same files and goes on with the same conversation, so that you can ask it
+  to commit and push. When all places are taken, the row reads *Waits for room*: the next free place is
+  kept for it, after a coordinator that waits and a task that [runs first](#put-a-task-on-hold-or-run-one-first). Once everything is saved, the worker is
+  removed by itself. When you leave it with unsaved work and it does nothing for ten minutes, its pod is
+  given back again.
+- **Discard** shows the list once more and removes the files. It needs no pod and no place. This cannot be undone.
+  When the work changed since you looked, you are asked again with the new list.
 
-When the list cannot be read, for instance while the daemon is offline, the pod is kept and the page says
-why. Owners and operators can do both; a viewer sees the list.
+When a merge later covers all that was unsaved, the volume is removed without a new pod. When the pod does not come
+back after three tries, the files stay, and the row says why; **Start session** tries again.
+
+When the list cannot be read, for instance while the daemon is offline, the pod is kept until it can be, and the
+page says why. Owners and operators can do both; a viewer sees the list.
 
 **A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
 template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
@@ -269,7 +278,7 @@ The **Workers** tab lists the workers the coordinator started, one row each: the
 `project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
 (its task is done, or the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
-is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept and unreachable ones come first, then rows that need you, then the most
+is starting, cannot be reached, is checked for unsaved work, given back with its files kept, waiting for room to come back, or being removed. Kept and unreachable ones come first, then rows that need you, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
 worker's own transcript, with **Back to** the coordinator. With no workers yet, the list tells you
 to give the coordinator a goal. The right column has the same workers in short: the task's title, the state and

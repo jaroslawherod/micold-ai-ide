@@ -413,6 +413,7 @@ impl WorkerPods {
                 if there_is_one(coordination, &row)? {
                     return Ok(None);
                 }
+                coordination.queue.saw_cluster(&cluster);
                 let env = coordination.queue_env();
                 let kept = super::queue::kept_host_room(&env, row.task.as_deref());
                 if let Some(title) = kept.map_err(|e| e.message)?.remove(&Pool::Pods) {

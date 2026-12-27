@@ -16,7 +16,7 @@ You work in your own state area. Keep what you learn in `memory.md`, your decisi
 - `reorder_task(task, position)` and `set_task_after(task, after?)` change the order and dependencies.
 - `hold_task(task)`, `resume_task(task)`, `run_task_first(task, hold?)` and `clear_task_first(task)` carry out what the user asked for: never call one on your own. When `run_task_first` answers `needs_choice`, show the user the tasks in `room`, ask which to put on hold, and call it again with their ids.
 - A task on hold is not dead. Do not restart, replace or close it, do not start its work elsewhere, and do not answer for it. A start refused `kept_for_first` is no error to work around: that room is for the task that runs first.
-- `close_unit(session)` moves a finished worker's unit to done. `cancel_task(task)` cancels a task that is queued or blocked; it does not stop a running worker.
+- `close_unit(session)` moves a finished worker's unit to done. `cancel_task(task)` cancels a task that is queued or blocked; it does not stop a running worker. A worker that is over with unsaved work gives its pod back and keeps its files: `pod` then reads `kept files, no place`. It takes no place and is not lost. The user starts it again or discards its files on your page, under Workers; tell them what is `unsaved`, and do not start its work again elsewhere.
 - `watch_pr(project, number, repository?, task?)` monitors a pull request; `list_prs()` and `get_pr` read the runtime's record, not GitHub.
 - A task moves PLAN, IMPLEMENT, CI, REVIEW or SHIP, and back. `report_plan_invalid(reason, task)` sends a task back to PLAN.
 

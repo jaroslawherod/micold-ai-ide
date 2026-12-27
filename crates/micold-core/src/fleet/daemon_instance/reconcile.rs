@@ -1765,7 +1765,10 @@ mod tests {
             o.pod_left = pod_left;
             let a = plan(&suspended, Some(&told(&o, Phase::Ready)), &o);
             let status = written(&a).unwrap();
-            assert_eq!((status.phase, status.pod_left), (Phase::Suspended, Some(says)));
+            assert_eq!(
+                (status.phase, status.pod_left),
+                (Phase::Suspended, Some(says))
+            );
             assert_eq!(status.counts(), says);
             let again = a.contains(&Action::RequeueAfter(STARTING_POLL));
             assert_eq!(again, says, "looked at until it is gone: {a:?}");

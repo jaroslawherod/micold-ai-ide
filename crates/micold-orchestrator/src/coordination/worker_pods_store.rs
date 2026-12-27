@@ -620,7 +620,11 @@ fn bound<'q>(
         .bind(row.active_at)
         .bind(row.wanted_since)
         .bind(i64::from(row.by_hand))
-        .bind(row.received.as_ref().map(|r| serde_json::json!(r).to_string()))
+        .bind(
+            row.received
+                .as_ref()
+                .map(|r| serde_json::json!(r).to_string()),
+        )
 }
 
 fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {

@@ -58,6 +58,7 @@ impl WorkerPods {
         let asked = row.clone();
         let took = self
             .db(move |coordination| {
+                coordination.queue.saw_cluster(&cluster);
                 let kept = super::queue::kept_host_room(&coordination.queue_env(), None);
                 if kept.map_err(|e| e.message)?.contains_key(&Pool::Pods) {
                     return Ok(TookPlace::Waits);
@@ -138,7 +139,10 @@ pub(super) fn received_on(
     snapshot: &Snapshot,
     daemon: &str,
 ) -> Option<Vec<(String, String)>> {
-    let received = row.received.as_deref().filter(|labels| !labels.is_empty())?;
+    let received = row
+        .received
+        .as_deref()
+        .filter(|labels| !labels.is_empty())?;
     let placed = project.map(placed_of).unwrap_or_default();
     let of_label = |label: &String| {
         let there = match placed.iter().find(|r| r.label == *label) {

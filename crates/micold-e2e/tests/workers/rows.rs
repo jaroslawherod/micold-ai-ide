@@ -158,42 +158,78 @@ fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     crew.gone(daemon, RELEASED);
 }
 
+/// A place for the coordinator and one worker, so that the one a finished worker gives back is the one there is (#2968).
 #[test]
-fn w3_unsaved_work_keeps_the_pod_until_the_owner_discards_it() {
+fn w3_unsaved_work_takes_no_place_and_comes_back_until_the_owner_discards_it() {
     let Some(cluster) = cluster_or_skip("workers::w3") else {
         return;
     };
     let _alone = claude_sessions_lock();
     let api = Api::open(&cluster);
     let crew = Crew::start(&api, "e2e-w3");
-    let task = crew.enqueue("one");
+    patch_template(&api, json!({"maxInstances":2}));
+    let tried = catch_unwind(AssertUnwindSafe(|| put_away_and_back(&api, &crew)));
+    // The next test needs its three places.
+    patch_template(&api, json!({"maxInstances":3}));
+    if let Err(panic) = tried {
+        resume_unwind(panic);
+    }
+}
+
+fn put_away_and_back(api: &Api, crew: &Crew<'_>) {
+    let [task, next] = ["one", "two"].map(|t| crew.enqueue(t));
     let (unit, daemon) = crew.run_task(&task, STARTS);
-    let made = crew.in_worktree(&daemon, "echo draft >draft.txt && echo made");
+    let conversation = crew.conversation(&daemon);
+    let made = crew.in_worktree(&daemon, DRAFT);
     assert!(made.contains("made"), "{made}");
+    assert_eq!(crew.refused(&next).0, "no_capacity");
     crew.tools.call("close_unit", json!({"session":unit}));
 
-    let kept = api.until("the kept pod", Duration::from_secs(90), || {
-        crew.children()
-            .into_iter()
-            .find(|c| c["pod"]["state"] == "kept")
+    let row = |what: &str, within: Duration, holds: &dyn Fn(&Value) -> bool| {
+        api.until(what, within, || {
+            let mut rows = crew.children().into_iter();
+            rows.find(|c| c["pod"].to_string().contains("draft.txt") && holds(c))
+        })
+    };
+    // SC-001: within two minutes; the claim stays.
+    let kept = row("no pod, its files kept", Duration::from_secs(120), &|c| {
+        c["pod"]["state"] == "kept" && c["pod"]["without_pod"].is_object()
     });
-    assert!(kept["pod"].to_string().contains("draft.txt"), "{kept}");
     assert_eq!(kept["pod"]["can_discard"], true, "{kept}");
     api.until("the coordinator told", Duration::from_secs(30), || {
         (crew.events("worker_kept") == 1).then_some(())
     });
-    // It stays: more than one look of the driver at a kept pod.
-    std::thread::sleep(Duration::from_secs(45));
-    assert_eq!(crew.workers(), std::slice::from_ref(&daemon));
-
-    let discard = |seen: &str| {
-        ok(
-            api.connect()
-                .ask(json!({"type":"discard_worker_pod","unit":kept["unit"],"seen":seen}))
-                .expect("discard_worker_pod"),
-            "discard_worker_pod",
-        )
+    let selector = format!("micold.dev/daemon={daemon}");
+    let of_worker = |kind: &str| {
+        let ask = ["get", kind, "-l", &selector, "-o", "name"];
+        kubectl(&api.cluster, &ask)
     };
+    api.until("its pod gone", RELEASED, || {
+        of_worker("pods").is_empty().then_some(())
+    });
+    assert!(!of_worker("pvc").is_empty(), "its claim stays");
+
+    // Its place runs another worker. **Start session** then waits for one, with no further call.
+    let (second, other) = crew.run_task(&next, STARTS);
+    let ask = |request: Value| {
+        let reply = api.connect().ask(request).expect("the owner's request");
+        ok(reply, "the owner's request")
+    };
+    ask(json!({"type":"start_worker_session","unit":kept["unit"]}));
+    row("it waits for room", Duration::from_secs(30), &|c| {
+        c["pod"]["without_pod"]["coming_back"] == "waiting_for_room"
+    });
+    assert!(of_worker("pods").is_empty(), "never above the limit");
+    crew.tools.call("close_unit", json!({"session":second}));
+    crew.gone(&other, RELEASED);
+    api.until("its conversation on its files", RESUMED, || {
+        (crew.pod(&daemon).is_some() && crew.resumed(&daemon, &conversation)).then_some(())
+    });
+    let draft = crew.in_worktree(&daemon, "cat draft.txt");
+    assert_eq!(draft.trim(), "kept-words", "on {daemon}");
+
+    let discard =
+        |seen: &str| ask(json!({"type":"discard_worker_pod","unit":kept["unit"],"seen":seen}));
     let asked = discard("");
     assert_eq!(asked["type"], "loss_confirmation", "{asked}");
     assert!(asked.to_string().contains("draft.txt"), "{asked}");

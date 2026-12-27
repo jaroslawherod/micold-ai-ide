@@ -111,8 +111,7 @@ impl Book {
             Asks::ComeBack(unit) => {
                 let mine = by_hand().find(|w| w.unit == unit);
                 let earlier = |w: &&ComesBack| {
-                    w.unit != unit
-                        && mine.is_none_or(|m| (w.since, &w.unit) < (m.since, &m.unit))
+                    w.unit != unit && mine.is_none_or(|m| (w.since, &w.unit) < (m.since, &m.unit))
                 };
                 by_hand().filter(earlier).count()
             }

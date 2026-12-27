@@ -146,7 +146,8 @@ impl Stand {
 
     pub(super) async fn is_away(&self, row: &WorkerRecord) -> WorkerRecord {
         let away = |w: &WorkerRecord| w.pod == PodAt::Away;
-        self.row_that(&row.unit, "its pod is given back", away).await
+        self.row_that(&row.unit, "its pod is given back", away)
+            .await
     }
 
     pub(super) async fn is_back(&self, row: &WorkerRecord) -> WorkerRecord {
@@ -158,9 +159,8 @@ impl Stand {
     async fn put_away(&self, office: &Office, branch: &str) -> (WorkerRecord, PathBuf) {
         let args = json!({"project": A, "branch": branch});
         self.call(office, "create_worktree", args).await.unwrap();
-        let briefed = |w: &WorkerRecord| {
-            w.branch == branch && w.state == WorkerState::Running && w.briefed
-        };
+        let briefed =
+            |w: &WorkerRecord| w.branch == branch && w.state == WorkerState::Running && w.briefed;
         until("the worker runs", async || {
             self.workers().await.iter().any(briefed)
         })
@@ -211,7 +211,10 @@ async fn kept_worker_gives_its_place_and_lists_its_work() {
     assert_eq!(told["pod"], "kept files, no place", "{told}");
     assert_eq!(told["state"], "stopped", "{told}");
     assert!(told["unsaved"].to_string().contains("draft"), "{told}");
-    assert_eq!((&told["waits"], &told["cause"]), (&Value::Null, &Value::Null));
+    assert_eq!(
+        (&told["waits"], &told["cause"]),
+        (&Value::Null, &Value::Null)
+    );
 
     let capacity = stand.call(&office, "start_capacity", json!({})).await;
     let capacity = capacity.unwrap();
@@ -222,7 +225,8 @@ async fn kept_worker_gives_its_place_and_lists_its_work() {
     stand.call(&office, "start_task", start).await.unwrap();
     until("the next one runs", async || {
         let rows = stand.workers().await;
-        rows.iter().any(|w| w.task.as_ref() == Some(&next) && w.briefed)
+        rows.iter()
+            .any(|w| w.task.as_ref() == Some(&next) && w.briefed)
     })
     .await;
     assert_eq!(stand.workers().await.len(), 4);
@@ -241,7 +245,10 @@ async fn a_pod_given_back_ends_the_quiet_time() {
     stand.listener.play_for(&daemon, Play::Run);
     stand.listener.play(no_node());
     let task = stand.enqueue(&office, "two").await;
-    stand.call(&office, "start_task", json!({"task": task})).await.unwrap();
+    stand
+        .call(&office, "start_task", json!({"task": task}))
+        .await
+        .unwrap();
     until("the start ended", async || {
         let told = stand.told(&office).await;
         told.iter().any(|(event, _)| event == "worker_no_room")
@@ -262,7 +269,7 @@ async fn clean_done_worker_is_removed_with_its_volume() {
     let home = stand.listener.home(row.instance.as_ref().unwrap()).unwrap();
     assert_eq!(stand.close(&office, &row).await["pod"], "released");
     stand.nothing_left(&office).await;
-    assert!(!home.exists());
+    until("its volume is gone", async || !home.exists()).await;
 
     // And without its coordinator: one that was put away goes with it, volume and all.
     let (row, at) = stand.put_away(&office, "feat/two").await;
@@ -428,7 +435,10 @@ async fn start_session_without_a_place_waits_for_room() {
     let (row, _) = stand.put_away(&office, "feat/one").await;
     let args = json!({"project": A, "branch": "feat/two"});
     stand.call(&office, "create_worktree", args).await.unwrap();
-    until("the place is taken", async || stand.workers().await.len() == 2).await;
+    until("the place is taken", async || {
+        stand.workers().await.len() == 2
+    })
+    .await;
     let other = |w: &WorkerRecord| w.unit != row.unit && w.state == WorkerState::Running;
     until("it runs", async || stand.workers().await.iter().any(other)).await;
     let other = stand.workers().await.into_iter().find(other).unwrap();
@@ -506,7 +516,13 @@ async fn discard_needs_no_pod() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, at) = stand.put_away(&office, "feat/one").await;
     let discard = async |seen: Value| {
-        asked(&stand, "discard_worker_pod", &row.unit, json!({"seen": seen})).await
+        asked(
+            &stand,
+            "discard_worker_pod",
+            &row.unit,
+            json!({"seen": seen}),
+        )
+        .await
     };
     let shown = discard(json!("")).await;
     assert_eq!(shown["type"], "loss_confirmation", "{shown}");
@@ -544,7 +560,10 @@ async fn failed_come_back_keeps_the_files() {
     start_session(&stand, &row.unit).await;
     let failed = |w: &WorkerRecord| w.pod == PodAt::Away && w.attempts == 3;
     let gave_up = stand.row_that(&row.unit, "it gave up", failed).await;
-    assert_eq!((gave_up.state, gave_up.wanted_since), (WorkerState::Kept, None));
+    assert_eq!(
+        (gave_up.state, gave_up.wanted_since),
+        (WorkerState::Kept, None)
+    );
     assert_eq!(gave_up.cause.as_deref(), Some("worker.pod.not_online"));
     let pod = shown(&stand, &office, &row.unit).await;
     assert_eq!(pod["cause"], "worker.pod.not_online", "{pod}");
@@ -578,11 +597,16 @@ async fn a_come_back_without_room_spends_no_attempt() {
     let waits = stand.row_that(&row.unit, "it finds no node", told).await;
     assert_eq!((waits.attempts, waits.by_hand), (0, true));
     let leaves = |w: &WorkerRecord| w.pod == PodAt::Suspending;
-    let waits = stand.row_that(&row.unit, "it gives its place back", leaves).await;
+    let waits = stand
+        .row_that(&row.unit, "it gives its place back", leaves)
+        .await;
     assert_eq!(waits.attempts, 0);
     assert!(waits.wanted_since.is_some(), "its wish stays");
     let pod = shown(&stand, &office, &row.unit).await;
-    assert_eq!(pod["without_pod"]["coming_back"], "waiting_for_room", "{pod}");
+    assert_eq!(
+        pod["without_pod"]["coming_back"], "waiting_for_room",
+        "{pod}"
+    );
     stand.listener.play_for(&daemon, Play::Run);
     stand.is_away(&row).await;
     stand.leaps(3600).await;
@@ -607,4 +631,55 @@ async fn a_worker_that_does_not_come_back_is_discarded() {
     let done = discard(&shown["workers"][0]["digest"]).await;
     assert_eq!(done["type"], "ok", "{done}");
     stand.nothing_left(&office).await;
+}
+
+/// US3.2, FR-007: the task that runs first gets the place before a worker that comes back, which gets
+/// the next one.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_task_goes_before_a_come_back() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.places(2);
+    let (row, _) = stand.put_away(&office, "feat/one").await;
+    let args = json!({"project": A, "branch": "feat/two"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let runs = |w: &WorkerRecord| w.unit != row.unit && w.state == WorkerState::Running;
+    until("the place is taken", async || {
+        stand.workers().await.iter().any(runs)
+    })
+    .await;
+    let other = stand.workers().await.into_iter().find(runs).unwrap();
+    assert_eq!(start_session(&stand, &row.unit).await["type"], "ok");
+    let first = stand.enqueue(&office, "first").await;
+    stand.order("run_task_first", &first).await;
+    assert_eq!(stand.close(&office, &other).await["pod"], "released");
+    let is_first = |w: &WorkerRecord| w.task.as_ref() == Some(&first) && w.briefed;
+    until("the first task runs", async || {
+        stand.workers().await.iter().any(is_first)
+    })
+    .await;
+    let waits = stand.is_away(&row).await;
+    assert!(waits.wanted_since.is_some());
+
+    let first = stand.workers().await.into_iter().find(is_first).unwrap();
+    until("its turn ended", async || !stand.in_turn(&first)).await;
+    stand.close(&office, &first).await;
+    stand.is_back(&row).await;
+    assert!(stand.listener.most() <= 2, "{}", stand.listener.most());
+}
+
+/// FR-008: the session of a task on hold is not started (#2956 FR-005). Once that task has ended, on hold
+/// or not, its worker is one as any other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_ended_on_hold_has_its_session_started_again() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
+    stand.order("hold_task", &task).await;
+    let refused = start_session(&stand, &row.unit).await;
+    assert_eq!(refused["reason"], "on_hold", "{refused}");
+    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.is_away(&row).await;
+    let started = start_session(&stand, &row.unit).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    stand.is_back(&row).await;
 }

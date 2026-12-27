@@ -534,11 +534,9 @@ impl<'a> Reckoning<'a> {
     /// The free places of `kind`.
     fn free(&self, kind: &Kind, need: &Need) -> u32 {
         if let Kind::Host(pools) = kind {
-            return pools
-                .iter()
-                .fold(0, |sum: u32, pool| {
-                    sum.saturating_add(self.pool(pool, need.first))
-                });
+            return pools.iter().fold(0, |sum: u32, pool| {
+                sum.saturating_add(self.pool(pool, need.first))
+            });
         }
         self.count(kind, need.returning)
             .map_or(u32::MAX, |(held, most)| most.saturating_sub(held))
@@ -546,9 +544,9 @@ impl<'a> Reckoning<'a> {
 
     fn fits(&self, need: &Need) -> bool {
         let fresh = self.board.rooms.as_ref().is_some_and(|r| r.fresh);
-        need.kinds.iter().all(|kind| {
-            (fresh || !matches!(kind, Kind::Host(_))) && self.free(kind, &need) > 0
-        })
+        need.kinds
+            .iter()
+            .all(|kind| (fresh || !matches!(kind, Kind::Host(_))) && self.free(kind, need) > 0)
     }
 
     fn take(&mut self, kinds: &[Kind]) {
@@ -713,7 +711,7 @@ fn standing_obstacle(board: &Board, item: &Item) -> Option<Obstacle> {
 fn held_outside(r: &Reckoning<'_>, at: usize, need: &Need) -> Option<Vec<Outside>> {
     need.kinds
         .iter()
-        .filter(|k| !k.unknown() && r.free(k, &need) == 0)
+        .filter(|k| !k.unknown() && r.free(k, need) == 0)
         .find(|k| !r.leaving(k) && r.holders(k).iter().all(|h| *h == at))
         .map(|k| r.outside(k).into_iter().collect())
 }
@@ -802,7 +800,11 @@ fn ways(r: &Reckoning<'_>, takes: &[Kind]) -> Vec<Vec<Kind>> {
         let options: Vec<Kind> = match kind {
             Kind::Host(pools) => {
                 let one = |p: &Pool| Kind::Host([p.clone()].into());
-                let free: Vec<Kind> = pools.iter().filter(|p| r.pool(p, true) > 0).map(one).collect();
+                let free: Vec<Kind> = pools
+                    .iter()
+                    .filter(|p| r.pool(p, true) > 0)
+                    .map(one)
+                    .collect();
                 if free.is_empty() {
                     pools.iter().map(one).collect()
                 } else {
@@ -845,9 +847,7 @@ fn held_up(
             let waited = at.is_some_and(|at| keeper.waits_for.contains(&at) || at == keeper.at);
             let need = &keeper.need;
             let lacks = need.kinds.iter().any(|k| {
-                !k.unknown()
-                    && way.iter().any(|t| k.touches(t))
-                    && left.free(k, &need) == 0
+                !k.unknown() && way.iter().any(|t| k.touches(t)) && left.free(k, need) == 0
             });
             if lacks && !waited {
                 return Some(keeper.at);
@@ -954,11 +954,7 @@ pub fn host_order(board: &Board) -> Vec<(String, bool)> {
             continue;
         }
         let item = &board.items[ask.at];
-        let fits = ask
-            .need
-            .kinds
-            .iter()
-            .all(|k| r.free(k, &ask.need) > 0);
+        let fits = ask.need.kinds.iter().all(|k| r.free(k, &ask.need) > 0);
         let earlier = before(board, keepers.clone(), Some(ask.at));
         let goes = fits && held_up(&r, &earlier, Some(ask.at), &ask.need.takes).is_none();
         if item.phase() != Some(Phase::Todo) {

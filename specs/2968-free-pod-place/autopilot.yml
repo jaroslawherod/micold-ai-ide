@@ -11,18 +11,18 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-w6itzx
 started: 2026-12-27
-phase: tasks
-next_step: "Design PR #3082 merges, then milestone M1 (T001-T034). Pushed branch claude/project-thread-cngpjj."
+phase: milestones
+next_step: "M1 (T001-T034) is implemented and pushed; reviews A, B and ui-review of round 1, then fixes and the PR."
 prs:
   - pr: 3082
-    purpose: design
-    state: open
+    purpose: design (merged as d3e6bfa52)
+    state: merged
 milestones:
   - id: M1
     tasks: T001-T034
     tier: full
     deliverable: finished workers give their pod back and come back on their files
-    state: queued
+    state: in-review
   - id: M2
     tasks: T035-T056
     tier: full
@@ -39,6 +39,40 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: M1
+    unit: Milestone M1 2968
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: core-tests
+        status: run
+        result: "4223 passed; 4 failed only because this container runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers twice)"
+      - gate: orchestrator-tests
+        status: run
+        result: "2100 passed, 1 failed: access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token, a flaky log capture in code that this branch does not touch; it passes alone"
+      - gate: clippy-fmt
+        status: run
+        result: "clippy -D warnings on micold-core, micold-orchestrator and micold-e2e with all targets, and cargo fmt: clean"
+      - gate: client
+        status: run
+        result: "292 suites, 3195 tests passed; typecheck and lint clean; api-types --check: current"
+      - gate: client-e2e
+        status: run
+        result: "Playwright on Chromium: coordinator-workers 8 passed, desk passed"
+      - gate: client-e2e-firefox-webkit
+        status: excluded
+        reason: "this container has Chromium only; CI runs them"
+      - gate: kind-workers
+        status: excluded
+        reason: "no cluster in this container: row W3 is compiled (cargo check) and runs in CI"
+      - gate: tests-first
+        status: excluded
+        reason: "Not kept for the core rules, the driver and the listener: their tests were written with or after the code. Shown red afterwards: a fault in put_away fails 15 tests of worker_pods, and workerPod.test.tsx fails 7 on the old component"
+      - gate: workspace-tests
+        status: excluded
+        reason: "left to CI, per the unit's instructions"
 decisions:
   - id: D1
     phase: spec

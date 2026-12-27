@@ -130,6 +130,15 @@ impl SqlQueueStore {
         *last = Some(Arc::new(look));
     }
 
+    /// Keeps `cluster` in the last look, which has none when no first task waited at it: one that was
+    /// marked since then keeps its place from the start that read this.
+    pub(super) fn saw_cluster(&self, cluster: &Cluster) {
+        let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(look) = last.as_mut().filter(|look| look.own_pods) {
+            Arc::make_mut(look).cluster = Some(cluster.clone());
+        }
+    }
+
     /// The host room for a transaction that read `tasks`, over the last look; none before the first.
     pub(super) async fn rooms_in(
         &self,

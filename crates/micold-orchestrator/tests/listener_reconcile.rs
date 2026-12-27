@@ -1457,7 +1457,10 @@ async fn a_suspended_worker_counts_until_its_pod_is_gone() {
     w.store.suspend(&name, true);
     w.passes(3).await;
     let status = status_of(&w, &name);
-    assert_eq!((status.phase, status.pod_left), (Phase::Suspended, Some(true)));
+    assert_eq!(
+        (status.phase, status.pod_left),
+        (Phase::Suspended, Some(true))
+    );
     assert!(status.counts());
     assert_eq!(w.phase(&third), full, "its pod terminates");
     let wait = w.exec.reconcile_all().await.unwrap();
@@ -1466,7 +1469,10 @@ async fn a_suspended_worker_counts_until_its_pod_is_gone() {
     w.cluster.set_status_of(&pod, json!({"phase": "Succeeded"}));
     w.passes(4).await;
     let status = status_of(&w, &name);
-    assert_eq!((status.phase, status.pod_left), (Phase::Suspended, Some(false)));
+    assert_eq!(
+        (status.phase, status.pod_left),
+        (Phase::Suspended, Some(false))
+    );
     assert!(!status.counts());
     assert_eq!(w.phase(&third), Some((Phase::Ready, None)));
 

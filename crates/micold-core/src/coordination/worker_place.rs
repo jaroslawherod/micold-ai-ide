@@ -177,9 +177,7 @@ fn resuming(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
             &record.with_cause(WorkerCause::ListenerNotRunning, None),
             Effect::BringBack,
         ),
-        Some(InstanceSeen::Failed(Failure::Interrupted)) => {
-            Stepped::ask(record, Effect::BringBack)
-        }
+        Some(InstanceSeen::Failed(Failure::Interrupted)) => Stepped::ask(record, Effect::BringBack),
         Some(InstanceSeen::Failed(Failure::NoRoom(cause, detail))) => Stepped {
             change: Some(Change::NoRoomToComeBack),
             ..leave(

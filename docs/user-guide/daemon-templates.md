@@ -47,6 +47,9 @@ settings.
 - From #2996 a worker's Deployment has the strategy `RollingUpdate` with no surge and one pod unavailable, not `Recreate`: a
   pod that hangs on a lost node does not hold up the next one. The new pod waits at its scheduling gate until the old one is gone from the
   volume and the project's values are in it. The other Deployments stay `Recreate`.
+- From #2968 a finished worker with unsaved work gives its pod back and keeps its volume. Re-apply the CRDs (step 1)
+  before the upgrade: the `DaemonInstance` status gains `podLeft`, which says that the pod is gone. With the old ones the cluster drops
+  it, and the worker's place does not come free. Finished workers that were kept before the upgrade give their pod back after it.
 
 ## Values
 

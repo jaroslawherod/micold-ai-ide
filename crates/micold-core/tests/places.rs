@@ -39,10 +39,16 @@ fn a_worker_is_admitted_up_to_the_limit() {
     book.claims.push(Claim::Unnamed);
     assert_eq!(book.judge(Asks::Worker { first: false }), Ok(()));
     book.claims.push(Claim::Unnamed);
-    assert_eq!(book.judge(Asks::Worker { first: false }), Err(Refused::Full { limit: 2 }));
+    assert_eq!(
+        book.judge(Asks::Worker { first: false }),
+        Err(Refused::Full { limit: 2 })
+    );
     // A limit that was lowered below what runs refuses too.
     book.limit = 1;
-    assert_eq!(book.judge(Asks::Worker { first: false }), Err(Refused::Full { limit: 1 }));
+    assert_eq!(
+        book.judge(Asks::Worker { first: false }),
+        Err(Refused::Full { limit: 1 })
+    );
 }
 
 #[test]
@@ -52,7 +58,10 @@ fn a_waiting_coordinator_goes_first_and_the_longest_waiting_one_of_them() {
         ..book(3)
     };
     assert!(book.hold());
-    assert_eq!(book.judge(Asks::Worker { first: false }), Err(Refused::Hold));
+    assert_eq!(
+        book.judge(Asks::Worker { first: false }),
+        Err(Refused::Hold)
+    );
     assert_eq!(book.judge(Asks::Coordinator("young")), Err(Refused::Hold));
     assert_eq!(book.judge(Asks::Coordinator("old")), Ok(()));
     // Two that wait equally long are told apart by their ids, so that one of them goes.
@@ -73,7 +82,10 @@ fn a_coordinator_that_is_replaced_and_not_placed_holds_workers_back() {
         ..book(3)
     };
     assert!(book.hold());
-    assert_eq!(book.judge(Asks::Worker { first: false }), Err(Refused::Hold));
+    assert_eq!(
+        book.judge(Asks::Worker { first: false }),
+        Err(Refused::Hold)
+    );
 }
 
 /// Whatever is asked for, given back or lost in whatever order: never more places than the limit

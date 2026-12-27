@@ -607,7 +607,11 @@ impl CrdProvisioner {
         match left {
             Ok(()) | Err(InstanceError::NotFound) => {}
             Err(error) => {
-                tracing::warn!(name, ?error, "a start was given up and its instance is still there");
+                tracing::warn!(
+                    name,
+                    ?error,
+                    "a start was given up and its instance is still there"
+                );
             }
         }
     }

@@ -107,16 +107,26 @@ fn a_kept_worker_is_read_once_more_and_gives_its_pod_back() {
     assert_eq!(given.record.unsaved.as_deref(), Some("new"));
     assert_eq!(given.record.checked_at, Some(T0 + 2));
     let resize = (given.record.resize, &given.record.resize_memory);
-    assert_eq!(resize, (Resize::None, &None), "the next pod has what is in force");
+    assert_eq!(
+        resize,
+        (Resize::None, &None),
+        "the next pod has what is in force"
+    );
     assert_eq!(given.effects, [Effect::GiveBack]);
-    assert_eq!(given.change, None, "its coordinator was told when it was kept");
+    assert_eq!(
+        given.change, None,
+        "its coordinator was told when it was kept"
+    );
     // What cannot be read now was read when its session had ended.
     let unread = Seen {
         unsaved: Some(UnsavedSeen::Unknown("why".into())),
         ..linked(2, ENDED)
     };
     let given = run(&resized, &unread).record;
-    assert_eq!((given.pod, given.unsaved.as_deref()), (PodAt::Suspending, Some("old")));
+    assert_eq!(
+        (given.pod, given.unsaved.as_deref()),
+        (PodAt::Suspending, Some("old"))
+    );
     let nothing = Seen {
         unsaved: Some(UnsavedSeen::Nothing),
         ..linked(2, ENDED)
@@ -150,7 +160,10 @@ fn a_kept_worker_whose_daemon_is_away_or_silent_goes_after_a_minute_with_what_wa
         ..offline(60)
     };
     let given = run(&unread, &why).record;
-    assert_eq!((given.pod, given.unsaved.as_deref()), (PodAt::Suspending, Some("offline")));
+    assert_eq!(
+        (given.pod, given.unsaved.as_deref()),
+        (PodAt::Suspending, Some("offline"))
+    );
 }
 
 #[test]
@@ -161,14 +174,33 @@ fn a_pod_is_away_only_once_none_of_it_is_left() {
         ..wanted(PodAt::Suspending)
     };
     for away in [None, Some(false)] {
-        let asked = run(&going, &Seen { away, ..offline(5_000) });
-        assert_eq!((asked.record, asked.effects), (going.clone(), vec![Effect::GiveBack]));
+        let asked = run(
+            &going,
+            &Seen {
+                away,
+                ..offline(5_000)
+            },
+        );
+        assert_eq!(
+            (asked.record, asked.effects),
+            (going.clone(), vec![Effect::GiveBack])
+        );
     }
-    let gone = run(&going, &Seen { away: Some(true), ..seen(9) });
+    let gone = run(
+        &going,
+        &Seen {
+            away: Some(true),
+            ..seen(9)
+        },
+    );
     assert_eq!(gone.record.pod, PodAt::Away);
     assert_eq!(gone.record.away_since, Some(T0 + 9));
     assert!(!gone.record.on_node);
-    assert_eq!(gone.record.wanted_since, Some(T0), "a wish that came meanwhile stays");
+    assert_eq!(
+        gone.record.wanted_since,
+        Some(T0),
+        "a wish that came meanwhile stays"
+    );
     assert_eq!(gone.effects, []);
 }
 
@@ -179,7 +211,11 @@ fn a_worker_without_a_pod_is_never_unreachable_but_lost_with_its_instance() {
         for state in [WorkerState::Running, WorkerState::Kept] {
             let away = row(state, pod);
             let stepped = run(&away, &offline(50_000));
-            assert_eq!((stepped.record.state, stepped.change), (state, None), "{pod:?}");
+            assert_eq!(
+                (stepped.record.state, stepped.change),
+                (state, None),
+                "{pod:?}"
+            );
             let gone = Seen {
                 instance: Some(InstanceSeen::Absent),
                 ..seen(1)
@@ -199,14 +235,21 @@ fn a_wanted_worker_takes_its_place_and_is_back_once_its_session_runs() {
     assert_eq!(run(&idle, &seen(1)).effects, []);
     let wish = idle.wanted_by_hand(T0 + 1);
     assert_eq!((wish.wanted_since, wish.by_hand), (Some(T0 + 1), true));
-    assert_eq!(wish.wanted_by_hand(T0 + 9).wanted_since, Some(T0 + 1), "two users, one wish");
+    assert_eq!(
+        wish.wanted_by_hand(T0 + 9).wanted_since,
+        Some(T0 + 1),
+        "two users, one wish"
+    );
     assert_eq!(run(&wish, &seen(2)).effects, [Effect::TakePlace]);
 
     let back = wish.admitted(T0 + 3);
     assert_eq!(back.pod, PodAt::Resuming);
     // The instance is still as the giving back left it: that is no failure.
     let asked = run(&back, &counted(3));
-    assert_eq!((asked.record.attempts, asked.effects), (0, vec![Effect::BringBack]));
+    assert_eq!(
+        (asked.record.attempts, asked.effects),
+        (0, vec![Effect::BringBack])
+    );
     let starts = |instance| Seen {
         instance: Some(instance),
         ..seen(4)
@@ -221,10 +264,17 @@ fn a_wanted_worker_takes_its_place_and_is_back_once_its_session_runs() {
 
     let up = run(&placed, &linked(20, ENDED));
     assert_eq!(up.effects, [Effect::RestartSession]);
-    assert_eq!(up.record.pod, PodAt::Resuming, "not over before its session runs");
+    assert_eq!(
+        up.record.pod,
+        PodAt::Resuming,
+        "not over before its session runs"
+    );
     let here = run(&up.record, &linked(30, Some(SessionSeen::InTurn))).record;
     assert_eq!(here.pod, PodAt::Present);
-    assert_eq!((here.wanted_since, here.by_hand, here.attempts), (None, true, 0));
+    assert_eq!(
+        (here.wanted_since, here.by_hand, here.attempts),
+        (None, true, 0)
+    );
     assert_eq!(here.active_at, Some(T0 + 30));
     assert_eq!(here.away_since, None);
 }
@@ -242,7 +292,10 @@ fn three_failed_come_backs_give_up_and_keep_the_files() {
         assert_eq!(again.effects, [Effect::BringBack]);
         // Seen again before it was started: one failure is counted once.
         let same = run(&again.record, &counted(attempt));
-        assert_eq!((&same.record, same.effects), (&again.record, vec![Effect::BringBack]));
+        assert_eq!(
+            (&same.record, same.effects),
+            (&again.record, vec![Effect::BringBack])
+        );
         row = WorkerRecord {
             step: Some(StartStep::Pod),
             ..again.record
@@ -251,11 +304,25 @@ fn three_failed_come_backs_give_up_and_keep_the_files() {
     let up = run(&row, &counted(3));
     assert_eq!((up.record.pod, up.record.attempts), (PodAt::Suspending, 3));
     assert_eq!((up.record.wanted_since, up.record.by_hand), (None, false));
-    assert_eq!(up.record.cause.as_deref(), Some(WorkerCause::NotOnline.key()));
+    assert_eq!(
+        up.record.cause.as_deref(),
+        Some(WorkerCause::NotOnline.key())
+    );
     assert_eq!(up.effects, [Effect::GiveBack]);
-    let gone = run(&up.record, &Seen { away: Some(true), ..seen(9) }).record;
+    let gone = run(
+        &up.record,
+        &Seen {
+            away: Some(true),
+            ..seen(9)
+        },
+    )
+    .record;
     assert_eq!((gone.state, gone.attempts), (WorkerState::Kept, 3));
-    assert_eq!(run(&gone, &seen(99)).effects, [], "nothing until somebody starts it");
+    assert_eq!(
+        run(&gone, &seen(99)).effects,
+        [],
+        "nothing until somebody starts it"
+    );
     let again = gone.wanted_by_hand(T0 + 100);
     assert_eq!((again.attempts, &again.cause), (0, &None));
 }
@@ -269,14 +336,26 @@ fn what_is_not_a_failed_attempt_of_a_come_back_is_not_counted() {
     };
     for failure in [Failure::ListenerNotRunning, Failure::Interrupted] {
         let again = run(&back, &failed(1, failure));
-        assert_eq!((again.record.attempts, again.effects), (2, vec![Effect::BringBack]));
+        assert_eq!(
+            (again.record.attempts, again.effects),
+            (2, vec![Effect::BringBack])
+        );
     }
-    let full = failed(1, Failure::NoRoom(WorkerCause::NoNode, Some("0/3 nodes".into())));
+    let full = failed(
+        1,
+        Failure::NoRoom(WorkerCause::NoNode, Some("0/3 nodes".into())),
+    );
     let waits = run(&back, &full);
     assert_eq!(waits.record.pod, PodAt::Suspending);
     assert_eq!(waits.record.attempts, 2);
-    assert_eq!((waits.record.wanted_since, waits.record.by_hand), (Some(T0), true));
-    assert_eq!(waits.record.cause.as_deref(), Some(WorkerCause::NoNode.key()));
+    assert_eq!(
+        (waits.record.wanted_since, waits.record.by_hand),
+        (Some(T0), true)
+    );
+    assert_eq!(
+        waits.record.cause.as_deref(),
+        Some(WorkerCause::NoNode.key())
+    );
     assert_eq!(waits.change, Some(Change::NoRoomToComeBack));
 }
 
@@ -295,7 +374,10 @@ fn a_come_back_that_hangs_is_a_failed_attempt_and_is_stopped_first() {
     let up = run(&back, &linked(0, ENDED)).record;
     let given_up = run(&up, &linked(600, ENDED));
     assert_eq!(given_up.record.attempts, 1);
-    assert_eq!(given_up.record.cause.as_deref(), Some(WorkerCause::Failed.key()));
+    assert_eq!(
+        given_up.record.cause.as_deref(),
+        Some(WorkerCause::Failed.key())
+    );
 }
 
 #[test]
@@ -314,8 +396,18 @@ fn a_unit_that_ends_or_a_wish_that_goes_during_the_come_back_gives_the_pod_back(
         assert_eq!((given.wanted_since, given.by_hand), (None, false));
     }
     let open = row(WorkerState::Running, PodAt::Resuming);
-    let closed = run(&open, &Seen { unit_closed: true, ..seen(2) }).record;
-    assert_eq!((closed.state, closed.over), (WorkerState::Checking, Some(Over::Closed)));
+    let closed = run(
+        &open,
+        &Seen {
+            unit_closed: true,
+            ..seen(2)
+        },
+    )
+    .record;
+    assert_eq!(
+        (closed.state, closed.over),
+        (WorkerState::Checking, Some(Over::Closed))
+    );
 }
 
 /// FR-011: what was read last decides about a worker that ends without a pod.
@@ -323,7 +415,10 @@ fn a_unit_that_ends_or_a_wish_that_goes_during_the_come_back_gives_the_pod_back(
 fn a_close_without_a_pod_goes_by_what_was_read_last() {
     let left = row(WorkerState::Checking, PodAt::Away);
     let kept = run(&left, &seen(1));
-    assert_eq!((kept.record.state, kept.change), (WorkerState::Kept, Some(Change::Kept)));
+    assert_eq!(
+        (kept.record.state, kept.change),
+        (WorkerState::Kept, Some(Change::Kept))
+    );
     assert_eq!(kept.effects, []);
     let clean = WorkerRecord {
         unsaved: None,
@@ -370,7 +465,10 @@ fn a_started_session_keeps_its_pod_for_ten_idle_minutes() {
     assert_eq!(run(&here, &idle(600)).effects, [Effect::EndSession]);
     let turn = run(&here, &linked(590, Some(SessionSeen::InTurn))).record;
     assert_eq!(turn.active_at, Some(T0 + 590));
-    let ended = Seen { turn_ended: true, ..idle(1_000) };
+    let ended = Seen {
+        turn_ended: true,
+        ..idle(1_000)
+    };
     let turn = run(&turn, &ended).record;
     assert_eq!(turn.active_at, Some(T0 + 1_000));
     assert_eq!(run(&turn, &idle(1_599)).record.pod, PodAt::Present);
@@ -382,7 +480,11 @@ fn a_started_session_keeps_its_pod_for_ten_idle_minutes() {
     };
     let given = run(&here, &left);
     assert_eq!((given.record.pod, given.change), (PodAt::Suspending, None));
-    assert_eq!(given.record.unsaved.as_deref(), Some("why"), "work was done since the last read");
+    assert_eq!(
+        given.record.unsaved.as_deref(),
+        Some("why"),
+        "work was done since the last read"
+    );
     assert!(!given.record.by_hand);
 }
 
@@ -409,12 +511,18 @@ fn work_that_cannot_be_read_is_asked_for_again_for_a_minute() {
     for away in [offline as fn(i64) -> Seen, |at| linked(at, ENDED)] {
         assert_eq!(run(&over, &away(5)).effects, [Effect::Check]);
         let first = run(&over, &unread(away(5)));
-        assert_eq!((first.record.state, first.change), (WorkerState::Checking, None));
+        assert_eq!(
+            (first.record.state, first.change),
+            (WorkerState::Checking, None)
+        );
         assert_eq!(run(&first.record, &away(20)).effects, [Effect::Check]);
         let still = run(&first.record, &unread(away(64)));
         assert_eq!(still.record, first.record, "the minute began at the first");
         let kept = run(&first.record, &unread(away(65)));
-        assert_eq!((kept.record.state, kept.change), (WorkerState::Kept, Some(Change::Kept)));
+        assert_eq!(
+            (kept.record.state, kept.change),
+            (WorkerState::Kept, Some(Change::Kept))
+        );
         assert_eq!(kept.record.checked_at, Some(T0 + 65));
     }
     let read = Seen {
@@ -451,5 +559,8 @@ fn what_a_worker_received_is_stored_with_its_clone() {
         received: Some(vec!["a".into()]),
         ..linked(1, None)
     };
-    assert_eq!(run(&start, &cloned).record.received, Some(vec!["a".to_owned()]));
+    assert_eq!(
+        run(&start, &cloned).record.received,
+        Some(vec!["a".to_owned()])
+    );
 }

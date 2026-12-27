@@ -11,25 +11,25 @@ Run one test with `scripts/dev/build-lock.sh cargo test -p <crate> <name>`.
 
 ## Phase 1: Setup
 
-- [ ] T001 [P] Extend the stand in `orch/tests/orchestrator/worker_pods.rs` so a test can set `maxInstances`, report `podLeft` for an instance (true while its fake pod terminates), move the clock past the 20 s read, 60 s retry, relink and 10 minute bounds, and count pods against the limit on every step (SC-003)
+- [x] T001 [P] Extend the stand in `orch/tests/orchestrator/worker_pods.rs` so a test can set `maxInstances`, report `podLeft` for an instance (true while its fake pod terminates), move the clock past the 20 s read, 60 s retry, relink and 10 minute bounds, and count pods against the limit on every step (SC-003)
 
 ## Phase 2: Foundational (M1; blocks US1, US3, US2)
 
 ### Tests
 
-- [ ] T002 [P] Failing tests in `orch/tests/orchestrator/store_migrations.rs` and `worker_pod_store.rs`: the next free migration (`0042` or later) on both stores adds `pod` TEXT NOT NULL DEFAULT `present` (`present`, `suspending`, `away`, `resuming`), `away_since`, `active_at`, `wanted_since` BIGINT NULL, `by_hand` INTEGER NOT NULL DEFAULT 0, `received` TEXT NULL (JSON array of labels); existing rows read `present`; a `pod` write is compare-and-set on the old row
-- [ ] T003 [P] Failing unit tests for `core/src/coordination/worker_place.rs` (new, module only): the transitions table of data-model.md for `Kept` rows; no linked/unlinked rule runs while `pod != present`; an absent instance is still lost; `attempts` reset when due and on a user's start; `by_hand` and `wanted_since` cleared and kept as data-model.md says; `active_at` set on `present`; a resize is cleared when the row becomes due (plan *Design* 8)
-- [ ] T004 [P] Failing unit tests in `core/src/coordination/places.rs`: an `away` row is no claim; `Asks::Worker { first: false }` leaves every `wanted_since` place free, `{ first: true }` none; `Asks::ComeBack(unit)` leaves free only `by_hand` rows that wait longer (not an older row with `by_hand = 0`); a waiting coordinator goes first; pods never pass the limit
-- [ ] T005 [P] Failing tests in `orch/tests/listener_reconcile.rs` and `core/src/fleet/daemon_instance/reconcile.rs`: status `podLeft` is true with a terminating pod of a suspended worker (still counted), false once gone or ended; a `Suspended` worker with `podLeft: false` does not count against `maxInstances`; a scale from 0 at the limit is `Pending`/`TemplateFull`; coordinators and owners unchanged; absent `podLeft` is never counted free
-- [ ] T006 [P] Failing tests in `orch/tests/crd_provisioner.rs`: at each of the three give-ups (room bound, enrol bound, cancel) an enrolled, a revoked and an unreadable worker are suspended and a never enrolled one deleted; `core/src/fleet/provisioning/state.rs` test: `Failed -> Stopping` is legal
+- [x] T002 [P] Failing tests in `orch/tests/orchestrator/store_migrations.rs` and `worker_pod_store.rs`: the next free migration (`0042` or later) on both stores adds `pod` TEXT NOT NULL DEFAULT `present` (`present`, `suspending`, `away`, `resuming`), `away_since`, `active_at`, `wanted_since` BIGINT NULL, `by_hand` INTEGER NOT NULL DEFAULT 0, `received` TEXT NULL (JSON array of labels); existing rows read `present`; a `pod` write is compare-and-set on the old row
+- [x] T003 [P] Failing unit tests for `core/src/coordination/worker_place.rs` (new, module only): the transitions table of data-model.md for `Kept` rows; no linked/unlinked rule runs while `pod != present`; an absent instance is still lost; `attempts` reset when due and on a user's start; `by_hand` and `wanted_since` cleared and kept as data-model.md says; `active_at` set on `present`; a resize is cleared when the row becomes due (plan *Design* 8)
+- [x] T004 [P] Failing unit tests in `core/src/coordination/places.rs`: an `away` row is no claim; `Asks::Worker { first: false }` leaves every `wanted_since` place free, `{ first: true }` none; `Asks::ComeBack(unit)` leaves free only `by_hand` rows that wait longer (not an older row with `by_hand = 0`); a waiting coordinator goes first; pods never pass the limit
+- [x] T005 [P] Failing tests in `orch/tests/listener_reconcile.rs` and `core/src/fleet/daemon_instance/reconcile.rs`: status `podLeft` is true with a terminating pod of a suspended worker (still counted), false once gone or ended; a `Suspended` worker with `podLeft: false` does not count against `maxInstances`; a scale from 0 at the limit is `Pending`/`TemplateFull`; coordinators and owners unchanged; absent `podLeft` is never counted free
+- [x] T006 [P] Failing tests in `orch/tests/crd_provisioner.rs`: at each of the three give-ups (room bound, enrol bound, cancel) an enrolled, a revoked and an unreadable worker are suspended and a never enrolled one deleted; `core/src/fleet/provisioning/state.rs` test: `Failed -> Stopping` is legal
 
 ### Code
 
-- [ ] T007 Add the migration under `orch/migrations/{postgres,sqlite}/`, the `PodAt` enum and record fields in `core/src/coordination/worker_pod.rs`, and read/write with compare-and-set in `orch/src/coordination/worker_pods_store.rs`
-- [ ] T008 Write `core/src/coordination/worker_place.rs` (due for `Kept`, `suspending`, `away`, `resuming`, attempts, last order) with `Effect::GiveBack`/`BringBack`; `step` in `worker_pod.rs` hands a row with `pod != present` to it
-- [ ] T009 Places: one function in `core/src/coordination/places.rs` for what is held for waiting come-backs, `Asks::Worker { first }` and `Asks::ComeBack`; `PoolRoom.reserved` (the `by_hand` count, subtracted by every ask but a first task's) in `core/src/coordination/board/room.rs`; `pods_pool` in `orch/src/coordination/host_room.rs` leaves `away` rows out, also `Kept` ones
-- [ ] T010 [P] `podLeft` and the worker's `Suspended` rules in `core/src/fleet/daemon_instance/{reconcile,spec,crd}.rs`, `deploy/helm/micold/crds/daemoninstances.yaml` and `orch/src/fleet/listener/executor.rs` (observe it, count by role and pod)
-- [ ] T011 [P] `never_enrolled` in `core/src/access/enroll.rs` and `orch/src/fleet/provisioning/link_outcome.rs`; give-up suspends an enrolled worker in `orch/src/fleet/provisioning/crd.rs`; `Failed -> Stopping` in `state.rs`
+- [x] T007 Add the migration under `orch/migrations/{postgres,sqlite}/`, the `PodAt` enum and record fields in `core/src/coordination/worker_pod.rs`, and read/write with compare-and-set in `orch/src/coordination/worker_pods_store.rs`
+- [x] T008 Write `core/src/coordination/worker_place.rs` (due for `Kept`, `suspending`, `away`, `resuming`, attempts, last order) with `Effect::GiveBack`/`BringBack`; `step` in `worker_pod.rs` hands a row with `pod != present` to it
+- [x] T009 Places: one function in `core/src/coordination/places.rs` for what is held for waiting come-backs, `Asks::Worker { first }` and `Asks::ComeBack`; `PoolRoom.reserved` (the `by_hand` count, subtracted by every ask but a first task's) in `core/src/coordination/board/room.rs`; `pods_pool` in `orch/src/coordination/host_room.rs` leaves `away` rows out, also `Kept` ones
+- [x] T010 [P] `podLeft` and the worker's `Suspended` rules in `core/src/fleet/daemon_instance/{reconcile,spec,crd}.rs`, `deploy/helm/micold/crds/daemoninstances.yaml` and `orch/src/fleet/listener/executor.rs` (observe it, count by role and pod)
+- [x] T011 [P] `never_enrolled` in `core/src/access/enroll.rs` and `orch/src/fleet/provisioning/link_outcome.rs`; give-up suspends an enrolled worker in `orch/src/fleet/provisioning/crd.rs`; `Failed -> Stopping` in `state.rs`
 
 ## Phase 3: US1, a finished worker takes no place (P1, M1)
 
@@ -37,18 +37,18 @@ Run one test with `scripts/dev/build-lock.sh cargo test -p <crate> <name>`.
 
 ### Tests (`e2e/done.rs`, one place unless said)
 
-- [ ] T012 [US1] `kept_worker_gives_its_place_and_lists_its_work` (US1.1, SC-001: within 2 minutes with the daemon linked, 15 away; freed room ends the no-space silence and waiting tasks are told or started, and the "run first" picks count the place the same, FR-005; also restart of the orchestrator midway, and a terminating pod keeps the place)
-- [ ] T013 [US1] `clean_done_worker_is_removed_with_its_volume` (US1.2, also after its coordinator removed: SC-004)
-- [ ] T014 [US1] `unreadable_work_is_retried_then_put_away_as_unknown` (US1.3, FR-002, offline daemon too)
-- [ ] T015 [US1] `repository_added_later_is_not_unsaved_work` (US1.4, FR-003: also a project that left the registry, a received repository that is gone = unknown, and an unknowable session ended 10 minutes after the unit)
-- [ ] T016 [US1] `workers_kept_before_the_upgrade_give_their_pods_back` (US1.5, FR-006, R6: rows with `received` NULL get the project's repositories at boot)
-- [ ] T017 [P] [US1] Failing unit tests for `checking` in `core/src/coordination/worker_pod.rs`: `sessions == None` after `last_turn`; 60 s from `checked_at`; `received` only, empty or NULL list = unknown
+- [x] T012 [US1] `kept_worker_gives_its_place_and_lists_its_work` (US1.1, SC-001: within 2 minutes with the daemon linked, 15 away; freed room ends the no-space silence and waiting tasks are told or started, and the "run first" picks count the place the same, FR-005; also restart of the orchestrator midway, and a terminating pod keeps the place)
+- [x] T013 [US1] `clean_done_worker_is_removed_with_its_volume` (US1.2, also after its coordinator removed: SC-004)
+- [x] T014 [US1] `unreadable_work_is_retried_then_put_away_as_unknown` (US1.3, FR-002, offline daemon too)
+- [x] T015 [US1] `repository_added_later_is_not_unsaved_work` (US1.4, FR-003: also a project that left the registry, a received repository that is gone = unknown, and an unknowable session ended 10 minutes after the unit)
+- [x] T016 [US1] `workers_kept_before_the_upgrade_give_their_pods_back` (US1.5, FR-006, R6: rows with `received` NULL get the project's repositories at boot)
+- [x] T017 [P] [US1] Failing unit tests for `checking` in `core/src/coordination/worker_pod.rs`: `sessions == None` after `last_turn`; 60 s from `checked_at`; `received` only, empty or NULL list = unknown
 
 ### Code
 
-- [ ] T018 [US1] Driver: `orch/src/coordination/worker_place.rs` (new) observes the instance, asks `GiveBack` = `supervisor.stop` until `away` (then `away_since`, clear `room_backoff` when `on_node`) and `BringBack` = `supervisor.start`; wired in `orch/src/coordination/worker_pods.rs`; restart and orphan cases covered by the tests of T012
-- [ ] T019 [US1] `received` written when the clone step is `Listed` and filled for old rows at boot; `unsaved_work` asks `received` plus what the daemon holds (`orch/src/coordination/worker_pods.rs`, `orch/src/fleet/directory.rs`)
-- [ ] T020 [US1] `checking` changes (plan *Design* 5) in `core/src/coordination/worker_pod.rs` and the driver; a `Kept` row is due at once, read bounded to 20 s; freed room per FR-005
+- [x] T018 [US1] Driver: `orch/src/coordination/worker_place.rs` (new) observes the instance, asks `GiveBack` = `supervisor.stop` until `away` (then `away_since`, clear `room_backoff` when `on_node`) and `BringBack` = `supervisor.start`; wired in `orch/src/coordination/worker_pods.rs`; restart and orphan cases covered by the tests of T012
+- [x] T019 [US1] `received` written when the clone step is `Listed` and filled for old rows at boot; `unsaved_work` asks `received` plus what the daemon holds (`orch/src/coordination/worker_pods.rs`, `orch/src/fleet/directory.rs`)
+- [x] T020 [US1] `checking` changes (plan *Design* 5) in `core/src/coordination/worker_pod.rs` and the driver; a `Kept` row is due at once, read bounded to 20 s; freed room per FR-005
 
 ## Phase 4: US3, saving or discarding what a finished worker left (P2, M1)
 
@@ -56,26 +56,26 @@ Run one test with `scripts/dev/build-lock.sh cargo test -p <crate> <name>`.
 
 ### Tests (`e2e/done.rs`)
 
-- [ ] T021 [US3] `start_session_brings_the_pod_back_on_the_files` (US3.1, FR-008: after certificate expiry, same conversation, SC-002; also for a task that was on hold when it ended; `start_worker_session` refused for an open task on hold)
-- [ ] T022 [US3] `start_session_without_a_place_waits_for_room` (US3.2: row says it waits, no click needed, reserved against a later `create_worktree`, a first task still goes first, two users = one come-back)
-- [ ] T023 [US3] `saved_work_removes_pod_and_volume` (US3.3) and `merge_without_a_pod_removes_clean_volume` (FR-011)
-- [ ] T024 [US3] `left_unsaved_is_put_away_again_after_ten_idle_minutes` (US3.4, FR-010: coordinator not told again)
-- [ ] T025 [US3] `discard_needs_no_pod` (US3.5: also while waiting for room; discard wins over a start; `delete_worktree` and coordinator removal take the loss from the row, with the confirmations and audit entries of #2915 FR-019/FR-020)
-- [ ] T026 [US3] `failed_come_back_keeps_the_files` (FR-009: three failed attempts, no room is none, orchestrator restart, lost volume = lost; a revoked daemon fails with that cause and Discard still works; a come-back uses the size in force, #2996)
+- [x] T021 [US3] `start_session_brings_the_pod_back_on_the_files` (US3.1, FR-008: after certificate expiry, same conversation, SC-002; also for a task that was on hold when it ended; `start_worker_session` refused for an open task on hold)
+- [x] T022 [US3] `start_session_without_a_place_waits_for_room` (US3.2: row says it waits, no click needed, reserved against a later `create_worktree`, a first task still goes first, two users = one come-back)
+- [x] T023 [US3] `saved_work_removes_pod_and_volume` (US3.3) and `merge_without_a_pod_removes_clean_volume` (FR-011)
+- [x] T024 [US3] `left_unsaved_is_put_away_again_after_ten_idle_minutes` (US3.4, FR-010: coordinator not told again)
+- [x] T025 [US3] `discard_needs_no_pod` (US3.5: also while waiting for room; discard wins over a start; `delete_worktree` and coordinator removal take the loss from the row, with the confirmations and audit entries of #2915 FR-019/FR-020)
+- [x] T026 [US3] `failed_come_back_keeps_the_files` (FR-009: three failed attempts, no room is none, orchestrator restart, lost volume = lost; a revoked daemon fails with that cause and Discard still works; a come-back uses the size in force, #2996)
 
 ### Code
 
-- [ ] T027 [US3] **Start session** of a finished worker sets `wanted_since`, `by_hand`, `attempts = 0` in `orch/src/coordination/worker_loss.rs`; the driver admits `Asks::ComeBack` under the board lock after first tasks, starts the session once linked (`start_worker_session` code) in `orch/src/coordination/worker_place.rs`
-- [ ] T028 [US3] Close, merge, discard, `delete_worktree` and coordinator removal without a pod (plan *Design* 6) in `orch/src/coordination/{worker_loss,worker_calls,worker_pods}.rs`
+- [x] T027 [US3] **Start session** of a finished worker sets `wanted_since`, `by_hand`, `attempts = 0` in `orch/src/coordination/worker_loss.rs`; the driver admits `Asks::ComeBack` under the board lock after first tasks, starts the session once linked (`start_worker_session` code) in `orch/src/coordination/worker_place.rs`
+- [x] T028 [US3] Close, merge, discard, `delete_worktree` and coordinator removal without a pod (plan *Design* 6) in `orch/src/coordination/{worker_loss,worker_calls,worker_pods}.rs`
 
 ### Showing it (M1)
 
-- [ ] T029 [P] [US3] Failing client tests in `client/tests/features/coordination/workerPod.test.tsx`: the states of contracts/client-api.md (kept without pod, `WaitingForRoom`, `Starting`, cause, unsaved unknown, since and last active), `en` and `pl`, Discard first and Start session last, no text says it holds a place; geometry gates at 390 px, right to left, and the three browser engines
-- [ ] T030 [P] [US3] Failing tests in `orch/tests/orchestrator/coordinator_calls.rs`: `list_children` gives `pod: "kept files, no place"`, `unsaved`, `waits`/`cause`, names no pod or daemon; client API schema test for `WithoutPod`
-- [ ] T031 [US3] `WorkerPodView.without_pod` in `core/src/platform/client_api/messages.rs`, views in `orch/src/coordination/{worker_calls,host_room}.rs` and the agent tool text in `core/src/platform/mcp/tools.rs`; regenerate API types
-- [ ] T032 [US3] Mockup of the row states (wide and 390 px), then `client/src/features/coordination/{WorkerPod.tsx,worker.ts}` and i18n `en`/`pl` with the rule anchors of plan *Design* 9; `RelativeTime` muted tone in `client/src/ui/`; `kept`, `discardBody`, `removeBody` texts fixed
-- [ ] T033 [US3] Docs: `docs/user-guide/coordinators.md` (finished workers: what takes a place, Workers, Start session, Discard), `core/prompts/coordinator.md` (a worker without a pod is not lost), `docs/user-guide/daemon-templates.md` (apply the CRDs first)
-- [ ] T034 [US1] Kind test in `scripts/e2e/e2e-kind-workers.sh` with `maxInstances` 1: the pod goes, the claim stays, the freed place runs another worker, the come-back finds the file (FR-014)
+- [x] T029 [P] [US3] Failing client tests in `client/tests/features/coordination/workerPod.test.tsx`: the states of contracts/client-api.md (kept without pod, `WaitingForRoom`, `Starting`, cause, unsaved unknown, since and last active), `en` and `pl`, Discard first and Start session last, no text says it holds a place; geometry gates at 390 px, right to left, and the three browser engines
+- [x] T030 [P] [US3] Failing tests in `orch/tests/orchestrator/coordinator_calls.rs`: `list_children` gives `pod: "kept files, no place"`, `unsaved`, `waits`/`cause`, names no pod or daemon; client API schema test for `WithoutPod`
+- [x] T031 [US3] `WorkerPodView.without_pod` in `core/src/platform/client_api/messages.rs`, views in `orch/src/coordination/{worker_calls,host_room}.rs` and the agent tool text in `core/src/platform/mcp/tools.rs`; regenerate API types
+- [x] T032 [US3] Mockup of the row states (wide and 390 px), then `client/src/features/coordination/{WorkerPod.tsx,worker.ts}` and i18n `en`/`pl` with the rule anchors of plan *Design* 9; `RelativeTime` muted tone in `client/src/ui/`; `kept`, `discardBody`, `removeBody` texts fixed
+- [x] T033 [US3] Docs: `docs/user-guide/coordinators.md` (finished workers: what takes a place, Workers, Start session, Discard), `core/prompts/coordinator.md` (a worker without a pod is not lost), `docs/user-guide/daemon-templates.md` (apply the CRDs first)
+- [x] T034 [US1] Kind test in `scripts/e2e/e2e-kind-workers.sh` with `maxInstances` 1: the pod goes, the claim stays, the freed place runs another worker, the come-back finds the file (FR-014)
 
 ## Phase 5: US2, a held or waiting worker takes no place (P1, M2)
 
