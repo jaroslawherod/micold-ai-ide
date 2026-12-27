@@ -826,6 +826,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ReorderQueueTask { .. }
         | RequestBody::CancelQueueTask { .. }
         | RequestBody::HoldTask { .. }
+        | RequestBody::SetTaskAutoFix { .. }
         | RequestBody::ResumeTask { .. }
         | RequestBody::RunTaskFirst { .. }
         | RequestBody::ClearTaskFirst { .. }
@@ -846,6 +847,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
         | RequestBody::SetCoordinatorChoices { .. }
+        | RequestBody::SetCoordinatorAutoFix { .. }
         | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinatorSession { .. }
         | RequestBody::StartCoordinator { .. }

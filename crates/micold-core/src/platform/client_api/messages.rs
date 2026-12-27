@@ -2,6 +2,7 @@
 //! client-chosen `id`, echoed in its reply; an unsolicited message (`changes`) has none. Plain
 //! string ids, snake_case JSON, internally tagged by `type` (messages) and `kind` (changes).
 
+use crate::coordination::board::AutoFix;
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
 use crate::platform::client_api::worker_tuning::{
@@ -953,6 +954,15 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// Set whether the worker of a task fixes failed checks and conflicts without being asked, before
+    /// what its coordinator says (#3072 FR-002); answered `task`. It holds at once, and the same value
+    /// succeeds and is not audited. Refused `not_found` or `task_finished`.
+    SetTaskAutoFix {
+        /// The task's id.
+        task: String,
+        /// `default` follows the coordinator.
+        value: AutoFix,
+    },
     /// Take the hold of a task away (#2956 FR-011): it goes on once the room it needs is free;
     /// answered `task`. One that is not on hold stays as it is. Refused `not_found` or
     /// `task_finished`.
@@ -1129,6 +1139,16 @@ pub enum RequestBody {
         coordinator: String,
         /// The values.
         choices: CoordinatorChoicesWire,
+    },
+    /// Set whether the workers of a coordinator fix failed checks and conflicts without being asked
+    /// (#3072 FR-001); answered `coordinator`. It holds at once for every task without a value of its
+    /// own, and no running session is touched. The same value succeeds and is not audited. User-only;
+    /// refused `reserved_name` or `not_found`.
+    SetCoordinatorAutoFix {
+        /// The coordinator's id.
+        coordinator: String,
+        /// Whether they do.
+        on: bool,
     },
     /// Change one of the two default models of Settings (#2992, FR-002): what sessions started
     /// afterwards run on when nothing closer names a model. No running session is changed. Answered
@@ -2120,6 +2140,7 @@ impl RequestBody {
             | Self::ReorderQueueTask { .. }
             | Self::CancelQueueTask { .. }
             | Self::HoldTask { .. }
+            | Self::SetTaskAutoFix { .. }
             | Self::ResumeTask { .. }
             | Self::RunTaskFirst { .. }
             | Self::ClearTaskFirst { .. }
@@ -2142,6 +2163,7 @@ impl RequestBody {
             | Self::CreateCoordinator { .. }
             | Self::SetCoordinatorProjects { .. }
             | Self::SetCoordinatorChoices { .. }
+            | Self::SetCoordinatorAutoFix { .. }
             | Self::SetDefaultModel { .. }
             | Self::StartCoordinator { .. }
             | Self::RemoveCoordinator { .. }
@@ -3057,6 +3079,15 @@ pub struct CoordinatorRow {
     /// What its session and its workers start on (#2811).
     #[serde(default)]
     pub choices: CoordinatorChoicesWire,
+    /// Whether its workers fix failed checks and conflicts without being asked, for the tasks that
+    /// set nothing of their own (#3072). Absent: they do.
+    #[serde(default = "fixes_itself")]
+    pub auto_fix: bool,
+}
+
+/// What `auto_fix` is where nobody said.
+fn fixes_itself() -> bool {
+    true
 }
 
 /// A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no
@@ -3072,6 +3103,10 @@ pub struct CoordinatorView {
     /// What its session and its workers start on (#2811).
     #[serde(default)]
     pub choices: CoordinatorChoicesWire,
+    /// Whether its workers fix failed checks and conflicts without being asked, for the tasks that
+    /// set nothing of their own (#3072). Absent: they do.
+    #[serde(default = "fixes_itself")]
+    pub auto_fix: bool,
     /// Its runtime, daemon-free.
     pub runtime: CoordinatorRuntime,
 }
@@ -3702,6 +3737,27 @@ pub struct TaskRow {
     /// It runs before the tasks without this mark (#2956).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first: Option<Box<TaskFirst>>,
+    /// Whether its worker fixes failed checks and conflicts without being asked (#3072).
+    #[serde(default)]
+    pub auto_fix: TaskAutoFix,
+}
+
+/// See [`TaskRow::auto_fix`]; the default is that of a task and a coordinator nobody set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskAutoFix {
+    /// What the task itself says.
+    pub value: AutoFix,
+    /// What holds for it: its own value, or the one of its coordinator.
+    pub in_force: bool,
+}
+
+impl Default for TaskAutoFix {
+    fn default() -> Self {
+        Self {
+            value: AutoFix::Default,
+            in_force: fixes_itself(),
+        }
+    }
 }
 
 /// The mark of a [`TaskRow`] that runs first (#2956 FR-025).
@@ -6271,6 +6327,7 @@ mod coordinator_wire_tests {
                     name: "api".into(),
                     projects: vec!["a".into(), "b".into()],
                     choices: Default::default(),
+                    auto_fix: true,
                 },
             },
         );
@@ -6279,7 +6336,7 @@ mod coordinator_wire_tests {
             json!({"id": 1, "type": "coordinator",
                 "coordinator": {"id": "c1", "name": "api", "projects": ["a", "b"],
                     "choices": {"model": null, "effort": null, "worker_model": null,
-                        "worker_effort": null}}})
+                        "worker_effort": null}, "auto_fix": true}})
         );
     }
 

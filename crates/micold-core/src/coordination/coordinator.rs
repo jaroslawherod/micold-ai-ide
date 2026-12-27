@@ -37,6 +37,8 @@ pub struct CoordinatorRecord {
     /// What its own session and its workers start on (#2811).
     #[serde(default)]
     pub choices: CoordinatorChoices,
+    /// Whether its workers fix failed checks and conflicts without being asked (#3072).
+    pub auto_fix: bool,
 }
 
 /// The model and effort one session starts on (#2811); a `Default` value adds nothing to the start.
@@ -234,6 +236,7 @@ impl From<CoordinatorRecord> for CoordinatorRow {
     fn from(record: CoordinatorRecord) -> Self {
         Self {
             choices: (&record.choices).into(),
+            auto_fix: record.auto_fix,
             id: record.id.to_string(),
             name: record.name,
             projects: record.projects,
@@ -533,6 +536,7 @@ mod tests {
             created_at: 1_700_000_000,
             projects: vec!["a".to_owned(), "b".to_owned()],
             choices: CoordinatorChoices::default(),
+            auto_fix: true,
         };
         let json = serde_json::to_string(&record).unwrap();
         assert!(json.contains(r#""created_at":1700000000"#), "{json}");
