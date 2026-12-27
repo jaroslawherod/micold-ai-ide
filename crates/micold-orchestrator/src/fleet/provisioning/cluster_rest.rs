@@ -11,6 +11,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
 
 use super::cluster::{Cluster, ClusterError, ObjectKind, ObjectView};
+use crate::fleet::edge_controller::parse_rfc3339;
 
 /// Where a pod finds its ServiceAccount token.
 pub const SERVICE_ACCOUNT_DIR: &str = "/var/run/secrets/kubernetes.io/serviceaccount";
@@ -144,29 +145,30 @@ impl Inner {
     }
 }
 
+/// The texts of the object `map`.
+fn texts(map: &Value) -> BTreeMap<String, String> {
+    let entries = map.as_object().into_iter().flatten();
+    entries
+        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+        .collect()
+}
+
 fn view_of(object: &Value) -> ObjectView {
+    let meta = &object["metadata"];
+    let text = |key: &str| meta[key].as_str().unwrap_or_default().to_owned();
+    let time = |key: &str| meta[key].as_str().and_then(parse_rfc3339);
     ObjectView {
-        name: object["metadata"]["name"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
-        uid: object["metadata"]["uid"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
-        labels: object["metadata"]["labels"]
-            .as_object()
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                    .collect::<BTreeMap<_, _>>()
-            })
-            .unwrap_or_default(),
+        name: text("name"),
+        uid: text("uid"),
+        labels: texts(&meta["labels"]),
+        annotations: texts(&meta["annotations"]),
+        created: time("creationTimestamp").unwrap_or(0),
         status: object["status"].clone(),
-        generation: object["metadata"]["generation"].as_i64(),
+        generation: meta["generation"].as_i64(),
         replicas: object["spec"]["replicas"].as_i64(),
         spec: object["spec"].clone(),
-        deleting: !object["metadata"]["deletionTimestamp"].is_null(),
+        deleting: !meta["deletionTimestamp"].is_null(),
+        gone_by: time("deletionTimestamp"),
     }
 }
 

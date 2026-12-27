@@ -44,8 +44,9 @@ if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
   # (it deletes the bare pod of a #2689 instance).
   grep -q 'verbs: \["get", "list", "watch", "create", "patch", "delete"\]' <<<"$(grep -A2 'resources: \["deployments"\]' "$c")" &&
     ok "listener deployments verbs" || fail "listener deployments verbs"
-  grep -q 'verbs: \["get", "list", "watch", "delete"\]$' <<<"$(grep -A1 'resources: \["pods"\]' "$c")" &&
-    ok "listener pods: read and delete, no create" || fail "listener pods: read and delete, no create"
+  # #2996: patch opens the scheduling gate of a worker's pod.
+  grep -q 'verbs: \["get", "list", "watch", "patch", "delete"\]$' <<<"$(grep -A1 'resources: \["pods"\]' "$c")" &&
+    ok "listener pods: read, patch and delete, no create" || fail "listener pods: read, patch and delete, no create"
   check "listener secrets verbs" "$c" 'verbs: \["get", "list", "create", "update", "delete"\]'
   check "listener status verbs" "$c" 'verbs: \["get", "patch", "update"\]'
   check "listener lease verbs" "$c" 'verbs: \["get", "list", "watch", "create", "update"\]'
@@ -56,6 +57,59 @@ if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
   check "the template's rolloutConcurrency" "$c" '^  rolloutConcurrency: 1$'
   grep -q 'verbs: \["get", "list", "watch"\]' <<<"$(grep -A1 'resources: \["daemoninstances", "daemontemplates"\]' "$c")" &&
     ok "listener watches templates" || fail "listener watches templates"
+  # #2996: the values of a project. The orchestrator writes them and still has no right on what a pod is made of; the
+  # listener reads them.
+  # The verbs of <resource> in the Role <name>, one rule a line.
+  verbs() {
+    awk -v name="  name: $1" -v res="\"$2\"" '
+      /^---$/ { role = 0; hit = 0 }
+      $0 == "kind: Role" { role = 1 }
+      role && $0 == name { hit = 1 }
+      hit && /^    resources:/ { on = index($0, res) }
+      hit && on && /^    verbs:/ { sub(/^ *verbs: /, ""); print }' "$c"
+  }
+  same() { [ "$2" = "$3" ] && ok "$1" || fail "$1: $2"; }
+  same "orchestrator worker settings verbs" "$(verbs micold-orchestrator-instances workersettings)" '["get", "list", "create", "patch", "delete"]'
+  same "listener worker settings verbs" "$(verbs micold-listener workersettings)" '["get", "list", "watch"]'
+  for k in pods persistentvolumeclaims secrets deployments; do
+    same "orchestrator has no right on $k" "$(verbs micold-orchestrator-instances "$k")" ''
+  done
+  same "orchestrator only reads templates" "$(verbs micold-orchestrator-instances daemontemplates)" '["get", "list"]'
+  limits() { grep -A6 '^  workerLimits:$' "$1" | tail -n +2 | tr -d ' "' | tr '\n' ' '; }
+  same "the default worker limits" "$(limits "$c")" 'memory: min:1Gi max:12Gi cpu: min:500m max:8 '
+  if render limits "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set workerLimits.memory.max=16Gi --set workerLimits.cpu.max=4; then
+    same "worker limits from the values" "$(limits "$work/limits.yaml")" 'memory: min:1Gi max:16Gi cpu: min:500m max:4 '
+  else
+    fail "worker limits render ($(cat "$work/limits.err"))"
+  fi
+  rejects "a worker limit that is no quantity is refused" badlimit 'workerLimits' \
+    "${ON[@]}" "${DIMG[@]}" --set workerLimits.memory.max=lots
+  # A values file has no quotes around a number, which Helm then reads as a float: 1.7179869184e+10 is no quantity.
+  printf 'workerLimits:\n  memory: {min: 1073741824, max: 17179869184}\n  cpu: {min: 0.5, max: 4}\n' >"$work/numbers-values.yaml"
+  if render numbers "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd -f "$work/numbers-values.yaml"; then
+    same "worker limits that are numbers" "$(limits "$work/numbers.yaml")" 'memory: min:1073741824 max:17179869184 cpu: min:0.5 max:4 '
+  else
+    fail "worker limits that are numbers render ($(cat "$work/numbers.err"))"
+  fi
+  # What the listener refuses (`limits_refusal`), and with it every daemon of the template, the chart does not install.
+  refused() {
+    rejects "refused worker limits: $1" "limit-$1" "$2" "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd "${@:3}"
+  }
+  refused memory-min-above-max 'workerLimits\.memory\.min must not be above max' --set workerLimits.memory.min=13Gi
+  refused memory-units 'workerLimits\.memory\.min must not be above max' --set workerLimits.memory.min=2G --set workerLimits.memory.max=1900Mi
+  refused memory-too-small 'workerLimits\.memory\.min must be at least 64Mi' --set workerLimits.memory.min=63Mi
+  refused memory-fraction 'workerLimits' --set-json workerLimits.memory.min=1073741824.5
+  refused memory-too-large 'workerLimits\.memory must be quantities like 8Gi' --set workerLimits.memory.max=99999999999Ti
+  refused cpu-min-above-max 'workerLimits\.cpu\.min must not be above max' --set-string workerLimits.cpu.min=1500m --set-string workerLimits.cpu.max=1
+  refused cpu-too-small 'workerLimits\.cpu must be 50m to 64' --set workerLimits.cpu.min=49m
+  refused cpu-too-large 'workerLimits\.cpu must be 50m to 64' --set workerLimits.cpu.max=65
+  if render bounds "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set workerLimits.memory.min=64Mi --set workerLimits.memory.max=65536Ki \
+    --set-string workerLimits.cpu.min=0.05 --set workerLimits.cpu.max=64; then
+    same "the outermost worker limits" "$(limits "$work/bounds.yaml")" 'memory: min:64Mi max:65536Ki cpu: min:0.05 max:64 '
+  else
+    fail "the outermost worker limits render ($(cat "$work/bounds.err"))"
+  fi
+  rejects "a cluster without scheduling gates is refused" oldkube '1\.30\.0' "${ON[@]}" "${DIMG[@]}" --kube-version 1.29.4
   check "the credential Secret" "$c" '^  name: micold-listener-credential$'
   [ "$(grep -c 'secretName: micold-listener-credential$' "$c")" = 2 ] && ok "credential mounted in both Deployments" || fail "credential mounted in both Deployments"
   for v in BACKEND CRD_TEMPLATE LISTENER_CREDENTIAL_FILE LISTENER_LEASE; do

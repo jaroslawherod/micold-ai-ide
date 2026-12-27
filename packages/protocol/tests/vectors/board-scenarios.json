@@ -2345,6 +2345,10 @@
          },
          {
           "cause": "unreachable"
+         },
+         {
+          "cause": "waiting_for_room",
+          "detail": "8Gi, 2 CPU"
          }
         ]
        }

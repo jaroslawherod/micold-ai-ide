@@ -105,6 +105,22 @@
                       "name"
                     ],
                     "type": "object"
+                  },
+                  "workerSettingsRef": {
+                    "description": "The project's values, for a worker only; may be set once.",
+                    "nullable": true,
+                    "properties": {
+                      "name": {
+                        "description": "The `WorkerSettings` object's name. There may be none: the project then has no value.",
+                        "maxLength": 253,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "type": "object"
                   }
                 },
                 "required": [
@@ -120,19 +136,123 @@
                     "rule": "self.role == 'worker' ? has(self.parent) : !has(self.parent)"
                   },
                   {
-                    "message": "only spec.suspended may change",
-                    "rule": "oldSelf.templateRef == self.templateRef && oldSelf.role == self.role && oldSelf.daemonId == self.daemonId && oldSelf.displayName == self.displayName && has(oldSelf.parent) == has(self.parent) && (!has(self.parent) || oldSelf.parent == self.parent)"
+                    "message": "workerSettingsRef is for a worker only",
+                    "rule": "self.role == 'worker' || !has(self.workerSettingsRef)"
+                  },
+                  {
+                    "message": "only spec.suspended may change, and spec.workerSettingsRef be set once",
+                    "rule": "oldSelf.templateRef == self.templateRef && oldSelf.role == self.role && oldSelf.daemonId == self.daemonId && oldSelf.displayName == self.displayName && has(oldSelf.parent) == has(self.parent) && (!has(self.parent) || oldSelf.parent == self.parent) && (!has(oldSelf.workerSettingsRef) || (has(self.workerSettingsRef) && oldSelf.workerSettingsRef == self.workerSettingsRef))"
                   }
                 ]
               },
               "status": {
                 "properties": {
+                  "applied": {
+                    "description": "Worker only: what the pod last bound to a node was made from; kept while there is none.",
+                    "nullable": true,
+                    "properties": {
+                      "cpu": {
+                        "description": "The pod's processor, a quantity.",
+                        "type": "string"
+                      },
+                      "memory": {
+                        "description": "The pod's memory, a quantity.",
+                        "type": "string"
+                      },
+                      "settingsHash": {
+                        "description": "The hash of the values, as the pod carries it.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "settingsHash",
+                      "memory",
+                      "cpu"
+                    ],
+                    "type": "object"
+                  },
                   "attempts": {
                     "default": 0,
                     "description": "Failed attempts so far.",
                     "format": "uint32",
                     "minimum": 0,
                     "type": "integer"
+                  },
+                  "countedPod": {
+                    "description": "The pod that `restarts` counted last.",
+                    "nullable": true,
+                    "properties": {
+                      "created": {
+                        "description": "When it was made, in Unix seconds: only a pod made later follows it.",
+                        "format": "uint64",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "name": {
+                        "description": "Its name.",
+                        "type": "string"
+                      },
+                      "restarts": {
+                        "description": "The restarts of its container that are counted.",
+                        "format": "uint32",
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "restarts",
+                      "created"
+                    ],
+                    "type": "object"
+                  },
+                  "lastTermination": {
+                    "description": "How the daemon's container ended last (#2996), kept over its pods.",
+                    "nullable": true,
+                    "properties": {
+                      "exitCode": {
+                        "description": "Its exit code, when the cluster told one.",
+                        "format": "int32",
+                        "nullable": true,
+                        "type": "integer"
+                      },
+                      "finishedAt": {
+                        "description": "When, RFC 3339.",
+                        "type": "string"
+                      },
+                      "memoryLimit": {
+                        "description": "The memory limit it ran with, a quantity.",
+                        "type": "string"
+                      },
+                      "podName": {
+                        "description": "Its pod.",
+                        "type": "string"
+                      },
+                      "reason": {
+                        "description": "Why.",
+                        "enum": [
+                          "OutOfMemory",
+                          "Error",
+                          "Evicted",
+                          "Other"
+                        ],
+                        "type": "string"
+                      },
+                      "restartCount": {
+                        "description": "The restarts of the container in that pod by then: the start this end explains.",
+                        "format": "uint32",
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "finishedAt",
+                      "memoryLimit",
+                      "podName",
+                      "restartCount"
+                    ],
+                    "type": "object"
                   },
                   "lastTransitionTime": {
                     "description": "When the phase last changed, RFC 3339.",
@@ -191,6 +311,13 @@
                     "nullable": true,
                     "type": "string"
                   },
+                  "restarts": {
+                    "description": "How often the container started again or the pod was replaced since the instance was made.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "nullable": true,
+                    "type": "integer"
+                  },
                   "templateGeneration": {
                     "description": "The template generation the pod was built from.",
                     "format": "int64",
@@ -201,6 +328,30 @@
                     "description": "The hash of the template inputs the Deployment's pod template was built from (#2794).",
                     "nullable": true,
                     "type": "string"
+                  },
+                  "wanted": {
+                    "description": "Worker only: what the next pod is made from, while no pod is bound to a node.",
+                    "nullable": true,
+                    "properties": {
+                      "cpu": {
+                        "description": "The pod's processor, a quantity.",
+                        "type": "string"
+                      },
+                      "memory": {
+                        "description": "The pod's memory, a quantity.",
+                        "type": "string"
+                      },
+                      "settingsHash": {
+                        "description": "The hash of the values, as the pod carries it.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "settingsHash",
+                      "memory",
+                      "cpu"
+                    ],
+                    "type": "object"
                   },
                   "workloadName": {
                     "description": "The instance's Deployment (#2794), once applied.",

@@ -266,7 +266,8 @@
             "state": "error"
           }
         ],
-        "tasks": []
+        "tasks": [],
+        "worker_settings": []
       }
     },
     {
@@ -508,7 +509,8 @@
             "state": "error"
           }
         ],
-        "tasks": []
+        "tasks": [],
+        "worker_settings": []
       }
     },
     {
@@ -816,7 +818,8 @@
             "state": "error"
           }
         ],
-        "tasks": []
+        "tasks": [],
+        "worker_settings": []
       }
     },
     {
@@ -1016,7 +1019,8 @@
             "state": "error"
           }
         ],
-        "tasks": []
+        "tasks": [],
+        "worker_settings": []
       }
     }
   ],

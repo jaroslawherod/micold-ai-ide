@@ -141,6 +141,10 @@ fn the_coordinator_prompt_matches_the_catalog() {
             "answer_question",
             "escalate_question",
             "report_plan_invalid",
+            "get_worker_diagnostics",
+            "list_worker_settings",
+            "propose_worker_setting",
+            "withdraw_worker_proposal",
         ],
     );
 }

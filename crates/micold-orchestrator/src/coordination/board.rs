@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 use super::beside_store::Beside;
 use super::holds::Told;
-use super::messages::{ask_bounces, clipped, pointer_of, store_event, store_event_for, Pointer};
+use super::messages::{ask_bounces, clipped, pointers_of, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
 use crate::coordination::board_store::{bounce_request, bounce_requests, Advanced, Loaded, Reads};
 use crate::coordination::queue_store::{Failure, StoredTask};
@@ -231,10 +231,8 @@ fn told(
 
 fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     let board = &done.after;
-    let stored = done.messages.iter();
-    let mut pointers: Vec<Pointer> = stored
-        .filter_map(|message| told(env, pointer_of(&env.message_env(), message)))
-        .collect();
+    let mut pointers = pointers_of(&env.message_env(), &done.messages)
+        .unwrap_or_else(|error| told(env, Err(error)).into_iter().collect());
     for (id, cause) in &done.blocked {
         if let Some(task) = board.task(id) {
             pointers.extend(told(env, tell_mark(env, board, task, *cause)));
@@ -532,11 +530,13 @@ fn tell_mark(
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
     let next = match cause {
         BlockCause::BounceLimit => return ask_about_bounces(env, task),
-        // The last is told with the change that sets it, as `worker_unreachable` (#2915).
+        // The last two are told with the change that sets them, as `worker_unreachable` (#2915) and
+        // `worker_waiting_for_room` (#2996).
         BlockCause::Question
         | BlockCause::ProjectUnselected
         | BlockCause::ProjectRemoved
-        | BlockCause::Unreachable => return Ok(None),
+        | BlockCause::Unreachable
+        | BlockCause::WaitingForRoom => return Ok(None),
         BlockCause::WorkspaceLost if told_lost(env, task)? => return Ok(None),
         BlockCause::Dependency => {
             "the task it comes after ended without being done: change or clear the edge with \
@@ -1091,7 +1091,7 @@ fn blocked_next(cause: BlockCause) -> &'static str {
             "a pull request of it was closed unmerged. Open it again, or report the one that \
              replaces it"
         }
-        BlockCause::Unreachable => {
+        BlockCause::Unreachable | BlockCause::WaitingForRoom => {
             "you could not be reached for a while. The mark goes by itself now that you are back; \
              end your turn"
         }

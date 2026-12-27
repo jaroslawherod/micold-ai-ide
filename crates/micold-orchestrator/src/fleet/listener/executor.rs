@@ -10,10 +10,16 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 
 use micold_core::fleet::daemon_instance::crd::{GROUP, INSTANCE_KIND, VERSION};
-use micold_core::fleet::daemon_instance::reconcile::{plan, Action, Claim, Observed, PodState};
+use micold_core::fleet::daemon_instance::reconcile::{
+    plan, Action, Claim, Observed, Place, PodStamp, PodState, ProjectValues,
+};
 use micold_core::fleet::daemon_instance::spec::Role;
+use micold_core::fleet::daemon_instance::termination::container_restarts;
+use micold_core::fleet::daemon_instance::worker_settings::PodValues;
 use micold_core::fleet::daemon_instance::{names, retry, room, workload};
-use micold_core::fleet::daemon_instance::{DaemonInstanceStatus, Phase, Reason, TemplateEnv};
+use micold_core::fleet::daemon_instance::{
+    DaemonInstanceStatus, Phase, Reason, TemplateEnv, Termination, WorkerSettingsSpec,
+};
 use micold_core::fleet::provisioning::pod::{self, EnrollInputs, PodInputs};
 use micold_core::fleet::provisioning::{FailureCause, KubernetesSettings};
 use serde_json::{json, Value};
@@ -120,22 +126,66 @@ fn pod_state(status: &Value) -> PodState {
     }
 }
 
-/// The state and view of the instance's current pod among the live `pods`: a failing one first,
-/// so its reason is reported.
+/// Whether the pod will not run again.
+fn ended(view: &ObjectView) -> bool {
+    matches!(view.status["phase"].as_str(), Some("Succeeded" | "Failed"))
+}
+
+/// The state and view of the instance's current pod among the `pods` that are not being deleted:
+/// the newest one (#2996 R2). Their times have whole seconds: of two in one, the one that lives.
 fn current_pod<'a>(
     pods: impl Iterator<Item = &'a ObjectView>,
 ) -> (PodState, Option<&'a ObjectView>) {
-    let mut found = (PodState::Absent, None);
-    for view in pods {
-        let state = pod_state(&view.status);
-        if found.1.is_none() || matches!(state, PodState::Failing(_)) {
-            found = (state, Some(view));
-        }
-        if matches!(state, PodState::Failing(_)) {
-            break;
-        }
+    match pods.max_by_key(|view| (view.created, !ended(view))) {
+        Some(view) => (pod_state(&view.status), Some(view)),
+        None => (PodState::Absent, None),
     }
-    found
+}
+
+/// How long after the time a pod had to be gone by it is no longer waited for: on a live node it is
+/// gone by then, on a lost one it stays `Terminating` (#2996 R2). It also has to cover how far this
+/// clock is ahead of the API server's, which set that time.
+const LOST_AFTER: u64 = 10;
+
+/// Whether `pod` may still run at `now` (Unix seconds), and so still use the volume.
+fn may_run(pod: &ObjectView, now: u64) -> bool {
+    let lost = pod.gone_by.is_some_and(|at| now > at + LOST_AFTER);
+    !ended(pod) && !lost
+}
+
+fn has_gate(gate: &Value) -> bool {
+    gate["name"] == workload::SETTINGS_GATE
+}
+
+fn gates(pod: &ObjectView) -> &[Value] {
+    let gates = pod.spec["schedulingGates"].as_array();
+    gates.map_or(&[], Vec::as_slice)
+}
+
+fn on_node(pod: &ObjectView) -> bool {
+    pod.spec["nodeName"].as_str().is_some_and(|n| !n.is_empty())
+}
+
+/// A pod that has ended (evicted) keeps its node's name, but nothing runs there.
+fn place_of(pod: Option<&ObjectView>) -> Place {
+    match pod.filter(|pod| !ended(pod)) {
+        Some(pod) if on_node(pod) => Place::Bound,
+        Some(pod) if gates(pod).iter().any(has_gate) => Place::Gated,
+        _ => Place::Nowhere,
+    }
+}
+
+fn end_of(pod: &ObjectView) -> Option<Termination> {
+    Termination::of_pod(&pod.name, &pod.spec, &pod.status, pod.deleting)
+}
+
+fn stamp_of(pod: &ObjectView) -> PodStamp<'_> {
+    let mark = |key: &str| pod.annotations.get(key).map(String::as_str);
+    PodStamp {
+        template: mark(workload::TEMPLATE_HASH),
+        settings: mark(workload::SETTINGS_HASH),
+        source: mark(workload::SETTINGS_SOURCE),
+    }
 }
 
 fn reason_of(error: &ClusterError) -> Reason {
@@ -240,12 +290,25 @@ impl Executor {
         // the instance's pod (#2794 B2).
         let (pod, current) =
             current_pod(pods.iter().filter(|p| p.name != objects.pod && !p.deleting));
+        // One that has ended no longer says why the daemon is away once the quota refuses the next.
+        let refused = workload.is_some_and(|w| w.quota_refused);
+        let replaced = refused && current.is_some_and(ended);
+        let pod = if replaced { PodState::Absent } else { pod };
         // Why it is not on a node, or was not made at all, in the cluster's own words.
-        let pod_detail = match (current, &deployment) {
+        let pod_detail = match (current.filter(|_| !replaced), &deployment) {
             (Some(view), _) => room::unscheduled(&view.status).map(|(_, said)| said),
             (None, Some(made)) => room::quota_refusal(&made.status),
             (None, None) => None,
         };
+        // Read after the pods: a pod that is seen and was made after a value was confirmed is so
+        // held against that value (#2996 FR-027).
+        let settings = self.project_values(instance).await;
+        let (place, now) = (place_of(current), (self.wall_secs)());
+        let others_run = pods
+            .iter()
+            .filter(|p| current.is_none_or(|c| c.name != p.name))
+            .any(|p| may_run(p, now));
+        let next_pod = deployment.as_ref().map(|v| &v.spec["template"]);
         let secrets = self
             .exists(ObjectKind::Secret, &objects.config, &instance.name)
             .await?
@@ -278,10 +341,28 @@ impl Executor {
             others_rolling,
             workload,
             workload_hash: deployment.as_ref().and_then(|v| workload::hash_of(&v.spec)),
+            workload_settings: next_pod
+                .and_then(|pod| pod["metadata"]["annotations"][workload::SETTINGS_HASH].as_str()),
+            wanted: next_pod.and_then(|pod| {
+                workload::settings_in(&pod["metadata"]["annotations"], &pod["spec"])
+            }),
+            settings: match &settings {
+                Ok(values) => ProjectValues::Known(values.as_ref()),
+                Err(()) => ProjectValues::Unreadable,
+            },
+            place,
+            pod_stamp: current.map(stamp_of).unwrap_or_default(),
+            applied: current
+                .filter(|pod| on_node(pod))
+                .and_then(|pod| workload::settings_in(&json!(pod.annotations), &pod.spec)),
+            others_run,
             claim,
             pod,
             pod_detail: pod_detail.as_deref(),
             pod_name: current.map(|view| view.name.as_str()),
+            pod_restarts: current.map_or(0, |view| container_restarts(&view.status)),
+            pod_created: current.map_or(0, |view| view.created),
+            last_end: pods.iter().map(end_of).fold(None, Termination::newest),
             bare_pod: bare.is_some(),
             bare_pod_deleting: bare.is_some_and(|p| p.deleting),
             secrets,
@@ -309,6 +390,10 @@ impl Executor {
                     }
                     wait = wait.min(Duration::from_secs(2));
                 }
+                Action::OpenGate => {
+                    let Some(pod) = current else { continue };
+                    self.open_gate(pod).await?;
+                }
                 Action::ScaleWorkload { replicas } => {
                     let patch = json!({"spec": {"replicas": replicas}});
                     self.cluster
@@ -321,28 +406,46 @@ impl Executor {
                     pvc,
                     replicas,
                     hash,
+                    values,
                 } => {
                     let env = template.map_or(&[][..], |t| t.spec.env.as_slice());
+                    let made = Made {
+                        settings: &settings,
+                        env,
+                        hash: &hash,
+                        values: values.as_ref(),
+                    };
                     let target = Target::Create { pvc, replicas };
-                    if let Err(reason) = self.apply(instance, &settings, env, &hash, target).await {
+                    if let Err(reason) = self.apply(instance, &made, target).await {
                         return self
-                            .apply_failed(instance, Phase::Pending, reason, written)
+                            .apply_failed(instance, &observed, Phase::Pending, reason, written)
                             .await;
                     }
                 }
-                Action::UpdateWorkload { settings, hash } => {
+                Action::UpdateWorkload {
+                    settings,
+                    hash,
+                    values,
+                    phase,
+                } => {
                     let env = template.map_or(&[][..], |t| t.spec.env.as_slice());
                     let old = deployment.as_ref().map_or(&Value::Null, |v| &v.spec);
+                    let made = Made {
+                        settings: &settings,
+                        env,
+                        hash: &hash,
+                        values: values.as_ref(),
+                    };
                     let target = Target::Update(old);
-                    if let Err(reason) = self.apply(instance, &settings, env, &hash, target).await {
+                    if let Err(reason) = self.apply(instance, &made, target).await {
                         return self
-                            .apply_failed(instance, Phase::Updating, reason, written)
+                            .apply_failed(instance, &observed, phase, reason, written)
                             .await;
                     }
                 }
                 Action::SetStatus(status) => {
-                    self.write_status(instance, status.clone()).await?;
-                    *written = Some(status);
+                    self.write_status(instance, (*status).clone()).await?;
+                    *written = Some(*status);
                 }
                 Action::RequeueAfter(after) => wait = wait.min(after),
             }
@@ -350,25 +453,55 @@ impl Executor {
         Ok(wait)
     }
 
+    /// The project's values for `instance`: none for one that names none. `Err` when they cannot be
+    /// read, which is logged here.
+    async fn project_values(
+        &self,
+        instance: &InstanceObject,
+    ) -> Result<Option<WorkerSettingsSpec>, ()> {
+        let Some(named) = &instance.spec.worker_settings_ref else {
+            return Ok(None);
+        };
+        self.store.worker_settings(&named.name).await.map_err(|e| {
+            let (instance, settings) = (&instance.name, &named.name);
+            tracing::warn!(%instance, %settings, "listener: the worker settings cannot be read: {e}");
+        })
+    }
+
+    /// Take the listener's gate from `pod`, and leave those of others.
+    async fn open_gate(&self, pod: &ObjectView) -> Result<(), String> {
+        let others: Vec<&Value> = gates(pod).iter().filter(|g| !has_gate(g)).collect();
+        let patch = json!({"spec": {"schedulingGates": others}});
+        match self.cluster.patch(ObjectKind::Pod, &pod.name, &patch).await {
+            // It has gone since: its replacement is looked at in its turn.
+            Ok(_) | Err(ClusterError::NotFound) => Ok(()),
+            Err(e) => Err(format!("the gate of pod {} stays shut: {e:?}", pod.name)),
+        }
+    }
+
     /// An apply or update that failed for `reason`: the instance stays in `phase` with the reason,
     /// one more attempt counted, and is tried again after the backoff.
     async fn apply_failed(
         &self,
         instance: &InstanceObject,
+        observed: &Observed<'_>,
         phase: Phase,
         reason: Reason,
         written: &mut Option<DaemonInstanceStatus>,
     ) -> Result<Duration, String> {
         let prev = instance.status.as_ref();
         let attempts = prev.map_or(0, |s| s.attempts) + 1;
-        let failed = DaemonInstanceStatus {
+        let mut failed = DaemonInstanceStatus {
             attempts,
             observed_generation: Some(instance.generation),
             workload_name: prev.and_then(|s| s.workload_name.clone()),
             template_generation: prev.and_then(|s| s.template_generation),
             template_hash: prev.and_then(|s| s.template_hash.clone()),
+            applied: prev.and_then(|s| s.applied.clone()),
+            wanted: prev.and_then(|s| s.wanted.clone()),
             ..DaemonInstanceStatus::new(phase).with_reason(reason)
         };
+        failed.has_ended(prev, observed);
         self.write_status(instance, failed.clone()).await?;
         *written = Some(failed);
         Ok(retry::backoff(attempts))
@@ -399,14 +532,11 @@ impl Executor {
     }
 
     /// Make the Secrets, then the claim and the Deployment ([`Target::Create`]) or the
-    /// Deployment's new pod template ([`Target::Update`]), labelled with `hash`; `Err` names why
-    /// not.
+    /// Deployment's new pod template ([`Target::Update`]), from `made`; `Err` names why not.
     async fn apply(
         &self,
         instance: &InstanceObject,
-        settings: &KubernetesSettings,
-        env: &[TemplateEnv],
-        hash: &str,
+        made: &Made<'_>,
         target: Target<'_>,
     ) -> Result<(), Reason> {
         // A claim made now is empty: an enrolled daemon has lost its certificate with the old one,
@@ -438,21 +568,23 @@ impl Executor {
             }),
             TokenAnswer::AlreadyEnrolled => None,
         };
+        let worker = instance.spec.role == Role::Worker;
         let mut manifest = pod::build(&PodInputs {
             daemon_id: &instance.spec.daemon_id,
             daemon_name: &instance.spec.display_name,
             namespace: &self.namespace,
-            settings,
+            settings: made.settings,
             advertise_url: &self.advertise_url,
             helper_image: &self.helper_image,
             enrollment,
+            worker,
         });
-        if instance.spec.role == Role::Worker {
+        if worker {
             // #2915 FR-003. A coordinator's pod still only requests its processor.
             let resources = &mut manifest.pod["spec"]["containers"][0]["resources"];
             resources["limits"]["cpu"] = resources["requests"]["cpu"].clone();
         }
-        add_template_env(&mut manifest.pod, env);
+        add_template_env(&mut manifest.pod, made.env);
         let labelled = |mut body: Value| {
             body["metadata"]["labels"][names::INSTANCE_LABEL] = json!(instance.name);
             body
@@ -484,7 +616,8 @@ impl Executor {
             &manifest.pod,
             &instance.name,
             replicas,
-            hash,
+            made.hash,
+            made.values,
         ));
         match target {
             Target::Create { .. } => bodies.push((ObjectKind::Deployment, deployment)),
@@ -536,6 +669,16 @@ impl Executor {
         }
         Ok(())
     }
+}
+
+/// What [`Executor::apply`] makes the pod from.
+struct Made<'a> {
+    settings: &'a KubernetesSettings,
+    env: &'a [TemplateEnv],
+    /// The template hash.
+    hash: &'a str,
+    /// A worker's.
+    values: Option<&'a PodValues>,
 }
 
 /// What [`Executor::apply`] does with the Deployment.
@@ -594,6 +737,10 @@ mod tests {
         assert!(rolling(&s(Phase::Creating, None)));
         assert!(!rolling(&s(Phase::Starting, Some(Reason::CrashLoop))));
         assert!(!rolling(&s(Phase::Creating, Some(Reason::StorageFailed))));
+        // #2996: a worker's pod at its gate, on its way or held by its template.
+        assert!(!rolling(&s(Phase::Starting, Some(Reason::TemplateMissing))));
+        assert!(!rolling(&s(Phase::Starting, Some(Reason::TemplateInvalid))));
+        assert!(!rolling(&s(Phase::Starting, Some(Reason::Unschedulable))));
         assert!(rolling(&s(Phase::Updating, None)));
         assert!(rolling(&s(Phase::Updating, Some(Reason::CrashLoop))));
         assert!(!rolling(&s(Phase::Updating, Some(Reason::RolloutPending))));
@@ -641,33 +788,49 @@ mod tests {
         );
     }
 
-    fn view(name: &str, status: Value) -> ObjectView {
+    fn made(name: &str, created: u64, status: Value) -> ObjectView {
         ObjectView {
             name: name.into(),
-            uid: String::new(),
-            labels: Default::default(),
+            created,
             status,
-            generation: None,
-            replicas: None,
-            spec: Value::Null,
-            deleting: false,
+            ..ObjectView::default()
+        }
+    }
+
+    /// #2996 R2: the newest pod is the instance's, whatever an older one that is still listed says;
+    /// of two made in one second, the one that has not ended.
+    #[test]
+    fn the_current_pod_is_the_newest() {
+        assert_eq!(current_pod([].iter()), (PodState::Absent, None));
+        let crash = json!({"phase": "Pending", "containerStatuses": [
+            {"state": {"waiting": {"reason": "CrashLoopBackOff"}}}]});
+        let old = made("a", 10, crash);
+        let new = made("b", 11, json!({"phase": "Running"}));
+        for pods in [[old.clone(), new.clone()], [new.clone(), old.clone()]] {
+            assert_eq!(current_pod(pods.iter()), (PodState::Running, Some(&new)));
+        }
+        let crashing = PodState::Failing(Reason::CrashLoop);
+        assert_eq!(current_pod([old.clone()].iter()), (crashing, Some(&old)));
+        let evicted = made("c", 11, json!({"phase": "Failed"}));
+        for pods in [[evicted.clone(), new.clone()], [new.clone(), evicted]] {
+            assert_eq!(current_pod(pods.iter()).1, Some(&new));
         }
     }
 
     #[test]
-    fn the_current_pod_is_a_failing_one_first() {
-        assert_eq!(current_pod([].iter()), (PodState::Absent, None));
-        let running = view("a", json!({"phase": "Running"}));
-        let failing = view(
-            "b",
-            json!({"phase": "Pending", "containerStatuses": [{"state": {"waiting": {"reason": "CrashLoopBackOff"}}}]}),
-        );
-        let pods = [running, failing];
-        assert_eq!(
-            current_pod(pods[..1].iter()),
-            (PodState::Running, Some(&pods[0]))
-        );
-        let crashing = PodState::Failing(Reason::CrashLoop);
-        assert_eq!(current_pod(pods.iter()), (crashing, Some(&pods[1])));
+    fn a_pod_holds_the_volume_until_it_ended_or_its_time_is_well_over() {
+        let mut pod = made("a", 1, json!({"phase": "Running"}));
+        assert!(may_run(&pod, 1_000));
+        pod.deleting = true;
+        assert!(may_run(&pod, 1_000), "without a time it is not known");
+        pod.gone_by = Some(990);
+        assert!(may_run(&pod, 1_000), "10 seconds are not over 10 seconds");
+        assert!(!may_run(&pod, 1_001));
+        pod.gone_by = Some(1_030);
+        assert!(may_run(&pod, 1_001));
+        for ended in ["Failed", "Succeeded"] {
+            pod.status = json!({"phase": ended});
+            assert!(!may_run(&pod, 1_000), "{ended}");
+        }
     }
 }

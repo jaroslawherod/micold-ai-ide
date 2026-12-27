@@ -579,6 +579,8 @@ pub enum Undelivered {
     /// The terminal has not asked for bracketed paste, so a multi-line text would arrive as several
     /// submissions.
     NoBracketedPaste,
+    /// The daemon keeps every turn from beginning (#2996).
+    Held,
     /// Writing to the terminal failed.
     WriteFailed(io::Error),
 }
@@ -601,6 +603,11 @@ impl Undelivered {
                  so nothing was typed",
                 session.0
             ),
+            Self::Held => format!(
+                "the workspace of session {} may be about to start again, so nothing was typed; \
+                 send it again when the session goes on",
+                session.0
+            ),
             Self::WriteFailed(err) => format!(
                 "the text could not be typed into session {}: {err}",
                 session.0
@@ -609,9 +616,12 @@ impl Undelivered {
     }
 }
 
-/// Type `text` into `pty` as one submission (research R12): bracketed when the terminal asked for
-/// it, and refused when it did not and `require_bracketed` says a plain one will not do.
+/// Type `text` into `pty`, the terminal of `session`, as one submission (research R12): bracketed
+/// when the terminal asked for it, and refused when it did not and `require_bracketed` says a plain
+/// one will not do, or while the daemon holds every turn (#2996).
 pub fn write_submission(
+    state: &DaemonState,
+    session: SessionId,
     pty: &PtySession,
     text: &str,
     require_bracketed: bool,
@@ -619,6 +629,9 @@ pub fn write_submission(
     let bracketed = pty.term().lock().mode().contains(TermMode::BRACKETED_PASTE);
     if require_bracketed && !bracketed {
         return Err(Undelivered::NoBracketedPaste);
+    }
+    if !state.may_submit(session) {
+        return Err(Undelivered::Held);
     }
     pty.write_input(&encode_submission(text, bracketed))
         .map_err(Undelivered::WriteFailed)
@@ -649,7 +662,7 @@ pub async fn type_submission(
     if !pty.is_alive() {
         return Err(Undelivered::NotRunning);
     }
-    write_submission(&pty, text, true)
+    write_submission(state, session, &pty, text, true)
 }
 
 /// Why the AI CLI a new session would run cannot run where it would (037, FR-012): the reason and
@@ -963,7 +976,7 @@ async fn type_first_prompt(
     let Some(pty) = state.primary_pty(session) else {
         return Err(FirstPromptUndelivered::Typing(Undelivered::NotRunning));
     };
-    write_submission(&pty, prompt.text, prompt.require_bracketed)
+    write_submission(state, session, &pty, prompt.text, prompt.require_bracketed)
         .map_err(FirstPromptUndelivered::Typing)
 }
 

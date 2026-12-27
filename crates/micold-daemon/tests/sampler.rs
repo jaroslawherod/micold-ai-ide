@@ -14,8 +14,10 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::memory::{CgroupSource, NoSource};
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::unix_time::unix_secs;
+use micold_daemon::fleet::facts_readings::facts;
 use micold_daemon::platform::catalog::Catalog;
-use micold_daemon::platform::memory::{read_last, Sampler};
+use micold_daemon::platform::memory::{count_start, read_last, Sampler};
 use micold_daemon::platform::state::DaemonState;
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -218,4 +220,76 @@ fn the_last_oom_kill_counter_is_kept_and_a_restart_logs_what_rose_meanwhile() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("oom_kill=2"), "{}", lines[0]);
     assert_eq!(read_last(data.path()), Some(2));
+}
+
+/// #2996 FR-001, FR-003: the report to the orchestrator has what the last sample measured.
+#[test]
+fn the_facts_carry_what_the_sampler_measured() {
+    let began = unix_secs();
+    let state = state();
+    let data = tempfile::tempdir().unwrap();
+    assert_eq!(
+        facts(&state).measured.memory_peak_mib,
+        None,
+        "no sample yet"
+    );
+    let root = cgroup(QUIET);
+    write(root.path(), "memory.stat", "inactive_file 1073741824\n");
+    write(root.path(), "cpu.stat", "usage_usec 0\n");
+    write(root.path(), "cpu.max", "200000 100000\n");
+    let mut s = sampler(root.path(), &state, Some(data.path()));
+    let ten = Duration::from_secs(10);
+    s.tick_at(Duration::ZERO, began);
+    write(root.path(), "memory.current", "1073741824\n");
+    write(root.path(), "memory.events", ONE_KILL);
+    write(root.path(), "cpu.stat", "usage_usec 19000000\n");
+    s.tick_at(ten, began + 10);
+
+    let got = facts(&state).measured;
+    assert_eq!(
+        (got.memory_peak_mib, got.memory_peak_at),
+        (Some(1024), Some(began))
+    );
+    assert_eq!(got.oom_kills, Some(1));
+    assert_eq!(
+        (got.cpu_use_milli, got.cpu_limit_milli),
+        (Some(1900), Some(2000))
+    );
+    assert_eq!(got.cpu_high_since, Some(began));
+    assert!(got.disk_free_mib.is_some());
+    let started = got.process_started_at.unwrap();
+    assert!((began..=unix_secs()).contains(&started), "{started}");
+    assert_eq!(got.pod_starts, None, "this daemon runs in no pod");
+    state.memory().started_in_pod(Some(2));
+    assert_eq!(facts(&state).measured.pod_starts, Some(2));
+}
+
+/// FR-003: a sample every 15 s and a report every 10 s at the latest are within 30 s.
+#[test]
+fn a_reported_value_is_at_most_thirty_seconds_old() {
+    let sample = micold_core::platform::memory::sample_interval(None);
+    let report = micold_core::fleet::facts::FACTS_INTERVAL;
+    assert!(sample + report <= Duration::from_secs(30));
+}
+
+#[test]
+fn the_starts_of_a_daemon_are_counted_in_its_pod() {
+    let pod = tempfile::tempdir().unwrap();
+    assert_eq!(
+        (count_start(pod.path()), count_start(pod.path())),
+        (Some(1), Some(2))
+    );
+    let next = tempfile::tempdir().unwrap();
+    assert_eq!(
+        count_start(next.path()),
+        Some(1),
+        "another pod has another volume"
+    );
+    std::fs::write(next.path().join("micold-daemon-starts"), "odd").unwrap();
+    assert_eq!(
+        count_start(next.path()),
+        Some(2),
+        "there was one, whatever it says"
+    );
+    assert_eq!(count_start(&next.path().join("gone")), None);
 }

@@ -39,7 +39,9 @@ use micold_orchestrator::fleet::provisioned_store::{
     Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
 };
 use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner, InstanceApi as _};
-use micold_orchestrator::fleet::provisioning::fake_instances::{FakeInstances, FakeTemplates};
+use micold_orchestrator::fleet::provisioning::fake_instances::{
+    FakeInstances, FakeTemplates, FakeWorkerSettings,
+};
 use micold_orchestrator::fleet::provisioning::{
     CoordinatorTemplate, FakeMinter, LinkOutcomeSink, ProvisioningService,
 };
@@ -59,7 +61,25 @@ mod away;
 mod done;
 mod hold;
 mod merged;
+mod resize;
 mod room;
+mod settings;
+#[path = "worker_tuning_changes.rs"]
+mod worker_tuning_changes;
+#[path = "worker_tuning_choice.rs"]
+mod worker_tuning_choice;
+#[path = "worker_tuning_diagnostics.rs"]
+mod worker_tuning_diagnostics;
+#[path = "worker_tuning_e2e.rs"]
+mod worker_tuning_e2e;
+#[path = "worker_tuning_evidence.rs"]
+mod worker_tuning_evidence;
+#[path = "worker_tuning_proposals.rs"]
+mod worker_tuning_proposals;
+#[path = "worker_tuning_resume.rs"]
+mod worker_tuning_resume;
+#[path = "worker_tuning_write.rs"]
+mod worker_tuning_write;
 
 const TEMPLATE: &str = "default";
 /// The project that workers work on; the played remotes have it.
@@ -79,7 +99,7 @@ enum Play {
     /// The listener does not run: no status.
     Silent,
     /// The status that the listener writes instead of making the pod.
-    Refuse(DaemonInstanceStatus),
+    Refuse(Box<DaemonInstanceStatus>),
 }
 
 /// The status of an instance that waits for `reason`.
@@ -97,6 +117,7 @@ struct Pod {
 /// local bare repositories. It outlives an orchestrator that is started again on the same socket.
 struct PlayedListener {
     instances: Arc<FakeInstances>,
+    settings: Arc<FakeWorkerSettings>,
     lease: Arc<MemoryLease>,
     socket: PathBuf,
     /// The bare repositories, and the base their URLs start with.
@@ -126,6 +147,7 @@ impl PlayedListener {
         let base = github_bare(remotes.path(), "acme", "a");
         let listener = Arc::new(Self {
             instances: Arc::new(FakeInstances::new()),
+            settings: Arc::new(FakeWorkerSettings::new()),
             lease,
             socket,
             remotes,
@@ -187,7 +209,7 @@ impl PlayedListener {
                 plays.1.get(&daemon).unwrap_or(&plays.0).clone()
             };
             let status = match play {
-                Play::Refuse(status) => status,
+                Play::Refuse(status) => *status,
                 Play::Silent => continue,
                 Play::HoldBack => DaemonInstanceStatus::new(Phase::Starting),
                 // An instance that was made again over a pod that is up has no status yet.
@@ -355,7 +377,7 @@ impl Stand {
     ) -> Self {
         let made = Arc::new(OnceLock::new());
         let slot = Arc::clone(&made);
-        let provisioner = Arc::new(CrdProvisioner::new(
+        let provisioner = CrdProvisioner::new(
             Arc::clone(&listener.instances) as _,
             Arc::clone(&listener.lease) as _,
             TEMPLATE,
@@ -365,9 +387,10 @@ impl Stand {
                 enrol: listener.enrol,
             },
             Arc::new(|| 1_700_000_000),
-        ));
+        );
         let api_templates = Arc::clone(&templates);
         let instances = Arc::clone(&listener.instances);
+        let settings = Arc::clone(&listener.settings);
         let options = ApiOptions {
             pod_poll: LOOK,
             // A client that waits for the clock to go on reads nothing meanwhile.
@@ -376,9 +399,10 @@ impl Stand {
         };
         let api = Api::start_provisioning_in(dir, options, move |handle| {
             let tenant = TenantId::default();
+            let of_worker = Arc::new(SqlWorkerPodStore::new(Arc::clone(handle), tenant.clone()));
             let service = Arc::new(ProvisioningService::new(
                 Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
-                vec![provisioner],
+                vec![Arc::new(provisioner.with_settings(of_worker))],
                 FakeMinter::new(),
                 Arc::new(LinkOutcomeSink::new()),
                 Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
@@ -387,6 +411,7 @@ impl Stand {
             service.set_coordinator_template(CoordinatorTemplate {
                 api: api_templates,
                 instances,
+                settings,
                 name: TEMPLATE.to_owned(),
                 relink_secs: 180,
                 on_unlinked: OnUnlinked::Replace,
@@ -511,7 +536,7 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
     assert!(!home.exists());
 
     let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
-    stand.listener.play(Play::Refuse(failed));
+    stand.listener.play(Play::Refuse(failed.into()));
     stand.service.insert(provisioned("p3")).await.unwrap();
     stand.service.supervisor().start("p3").await.unwrap();
     until("p3 fails", async || state("p3").await == StateKind::Failed).await;
@@ -685,7 +710,7 @@ impl Stand {
         .await;
         all.into_iter()
             .filter_map(|(m, _)| Some((m.message.event_type?, m.message.body)))
-            .filter(|(event, _)| event.starts_with("worker_"))
+            .filter(|(event, _)| event.starts_with("worker_") && event != "worker_setting")
             .map(|(event, body)| (event, serde_json::from_str(&body).unwrap()))
             .collect()
     }
@@ -1174,7 +1199,7 @@ async fn a_start_fails_after_three_pods_and_leaves_nothing() {
     );
     let creates = stand.listener.instances.creates();
     let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
-    stand.listener.play(Play::Refuse(failed));
+    stand.listener.play(Play::Refuse(failed.into()));
     let start = json!({"task": first});
     stand
         .call(&office, "start_task", start.clone())
@@ -2138,7 +2163,7 @@ async fn a_client_sees_how_far_a_workers_pod_is() {
     stand
         .listener
         .play_for(row.instance.as_ref().unwrap(), Play::Run);
-    stand.listener.play(Play::Refuse(failed));
+    stand.listener.play(Play::Refuse(failed.into()));
     let second = stand.enqueue(&office, "two").await;
     let start = json!({"task": second});
     stand.call(&office, "start_task", start).await.unwrap();

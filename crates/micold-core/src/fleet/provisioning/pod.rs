@@ -113,12 +113,14 @@ pub struct PodInputs<'a> {
     pub helper_image: &'a str,
     /// The enrollment to perform on first start; none when the volume already holds one.
     pub enrollment: Option<EnrollInputs<'a>>,
+    /// Whether it is a worker's pod (#2996): it gets a `worker.toml` beside `daemon.toml`.
+    pub worker: bool,
 }
 
 /// The objects of one start.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PodManifest {
-    /// The Secret holding `daemon.toml`.
+    /// The Secret holding `daemon.toml`, and a worker's `worker.toml`.
     pub config_secret: Value,
     /// The Secret holding the token, when there is an enrollment.
     pub enroll_secret: Option<Value>,
@@ -220,7 +222,7 @@ fn seed_container(inputs: &PodInputs<'_>) -> Value {
         "command": ["sh", "-ec",
             // The copy a first start left is read-only (the Secret's 0400): replace it, as a start
             // after a stop runs the seed again on the kept volume.
-            "mkdir -p \"$1/daemon\" \"$1/repos\" \"$1/home\" && rm -f \"$1/daemon.toml\" && cp /etc/micold/config/daemon.toml \"$1/daemon.toml\"",
+            "mkdir -p \"$1/daemon\" \"$1/repos\" \"$1/home\" && rm -f \"$1/daemon.toml\" \"$1/worker.toml\" && cp /etc/micold/config/*.toml \"$1/\"",
             "seed", DATA_DIR],
         "env": [{"name": "HOME", "value": "/tmp"}],
         "securityContext": container_security(),
@@ -346,9 +348,19 @@ fn main_container(inputs: &PodInputs<'_>) -> Value {
     })
 }
 
-fn secret_object(name: &str, inputs: &PodInputs<'_>, key: &str, value: &str) -> Value {
+fn secret_object(name: &str, inputs: &PodInputs<'_>, data: Value) -> Value {
     json!({"apiVersion": "v1", "kind": "Secret", "metadata": meta(name, inputs), "type": "Opaque",
-        "stringData": {key: value}})
+        "stringData": data})
+}
+
+/// The files of the config Secret. An older daemon image ignores `worker.toml`, while its
+/// `daemon.toml` refuses a key it does not know (#2996).
+fn config_files(inputs: &PodInputs<'_>) -> Value {
+    let mut files = json!({"daemon.toml": config_toml(inputs)});
+    if inputs.worker {
+        files["worker.toml"] = json!("hold_resume = true\n");
+    }
+    files
 }
 
 /// Build the objects of one start of `inputs`' daemon.
@@ -394,11 +406,11 @@ pub fn build(inputs: &PodInputs<'_>) -> PodManifest {
         pvc_spec["storageClassName"] = json!(class);
     }
     PodManifest {
-        config_secret: secret_object(&names.config, inputs, "daemon.toml", &config_toml(inputs)),
+        config_secret: secret_object(&names.config, inputs, config_files(inputs)),
         enroll_secret: inputs
             .enrollment
             .as_ref()
-            .map(|e| secret_object(&names.enroll, inputs, "token", e.token)),
+            .map(|e| secret_object(&names.enroll, inputs, json!({"token": e.token}))),
         pvc: json!({"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": meta(&names.pvc, inputs), "spec": pvc_spec}),
         pod: json!({"apiVersion": "v1", "kind": "Pod", "metadata": meta(&names.pod, inputs), "spec": spec}),
     }
@@ -421,6 +433,10 @@ mod tests {
     }
 
     fn manifest(settings: &KubernetesSettings, enrolled: bool) -> PodManifest {
+        manifest_of(settings, enrolled, false)
+    }
+
+    fn manifest_of(settings: &KubernetesSettings, enrolled: bool, worker: bool) -> PodManifest {
         build(&PodInputs {
             daemon_id: "d-42",
             daemon_name: "build box",
@@ -433,6 +449,7 @@ mod tests {
                 ca_sha256: "ab12",
                 token: "mce_secret_token",
             }),
+            worker,
         })
     }
 
@@ -560,7 +577,7 @@ mod tests {
         std::fs::create_dir_all(&config).unwrap();
         std::fs::create_dir_all(&data).unwrap();
         let source = config.join("daemon.toml");
-        let script = script.replace("/etc/micold/config/daemon.toml", source.to_str().unwrap());
+        let script = script.replace("/etc/micold/config", config.to_str().unwrap());
         let seed = |content: &str| {
             let _ = std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o600));
             std::fs::write(&source, content).unwrap();
@@ -582,6 +599,28 @@ mod tests {
             std::fs::read_to_string(data.join("daemon.toml")).unwrap(),
             "second"
         );
+        // #2996: a worker's second file is taken along, and goes when the pod has none.
+        std::fs::write(config.join("worker.toml"), "hold_resume = true\n").unwrap();
+        assert!(seed("third").status.success());
+        let copy = std::fs::read_to_string(data.join("worker.toml")).unwrap();
+        assert_eq!(copy, "hold_resume = true\n");
+        std::fs::remove_file(config.join("worker.toml")).unwrap();
+        assert!(seed("fourth").status.success());
+        assert!(!data.join("worker.toml").exists());
+    }
+
+    /// #2996: what is new for a worker stands in a file of its own, which an older daemon ignores:
+    /// `daemon.toml` refuses unknown keys, so it is the same for every daemon.
+    #[test]
+    fn a_workers_config_secret_has_a_second_file_and_the_same_first_one() {
+        let files =
+            |worker| manifest_of(&settings(), true, worker).config_secret["stringData"].clone();
+        let (plain, worker) = (files(false), files(true));
+        assert!(plain.get("worker.toml").is_none(), "{plain}");
+        assert_eq!(worker["worker.toml"], "hold_resume = true\n");
+        assert_eq!(worker["daemon.toml"], plain["daemon.toml"]);
+        let text = worker["daemon.toml"].as_str().unwrap();
+        crate::platform::daemon_config::parse(text, "daemon.toml").expect("no unknown key");
     }
 
     #[test]

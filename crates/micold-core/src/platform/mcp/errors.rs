@@ -349,6 +349,61 @@ pub const REFUSALS: &[Refusal] = &[
         "only a coordinator has a task queue",
         "ask your coordinator with ask_coordinator",
     ),
+    // A proposal to change how workers run (#2996).
+    row(
+        "out_of_range",
+        ErrorCategory::InvalidInput,
+        "the value is outside what can be proposed now",
+        "propose a value in the range the message names",
+    ),
+    row(
+        "needs_evidence",
+        ErrorCategory::Conflict,
+        "no evidence supports this change",
+        "name evidence ids from list_worker_settings, or wait until a worker needs it",
+    ),
+    row(
+        "declined_before",
+        ErrorCategory::Conflict,
+        "a user declined this change",
+        "leave it, until newer evidence or a user asks for it",
+    ),
+    row(
+        "unknown_value",
+        ErrorCategory::InvalidInput,
+        "the value is not one this setting can have",
+        "propose a value of the form the message names",
+    ),
+    row(
+        "not_changeable",
+        ErrorCategory::RefusedByPolicy,
+        "a coordinator cannot propose a change of this",
+        "tell the user; an owner or the administrator changes it",
+    ),
+    row(
+        "not_supported_yet",
+        ErrorCategory::RefusedByPolicy,
+        "this release cannot change this setting",
+        "propose memory, cpu, model or effort only",
+    ),
+    row(
+        "no_change",
+        ErrorCategory::Conflict,
+        "the next worker gets this value already",
+        "call list_worker_settings to see what is in force",
+    ),
+    row(
+        "no_worker_pods",
+        ErrorCategory::Conflict,
+        "the workers here have no pods of their own, so their settings cannot be changed",
+        "go on without; tell the user when a worker needs more",
+    ),
+    row(
+        "busy",
+        ErrorCategory::ServiceError,
+        "the settings of the project cannot be judged at this moment",
+        "repeat the call in a minute",
+    ),
     row(
         "worker_pr",
         ErrorCategory::RefusedByPolicy,
@@ -770,6 +825,15 @@ mod tests {
             "waits_for_room",
             "kept_for_first",
             "held_dependency",
+            "out_of_range",
+            "needs_evidence",
+            "declined_before",
+            "unknown_value",
+            "not_changeable",
+            "not_supported_yet",
+            "no_change",
+            "no_worker_pods",
+            "busy",
         ] {
             assert!(refusal(code).is_some(), "{code}");
         }
