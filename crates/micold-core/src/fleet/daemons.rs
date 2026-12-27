@@ -987,3 +987,26 @@ impl<'de> Deserialize<'de> for DaemonRuntime {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The match names every variant, so a new one stops this test from compiling until it is handled
+    /// here. It is in this file because `DaemonRuntime` is `#[non_exhaustive]` outside the crate.
+    #[test]
+    fn every_runtime_is_listed() {
+        let index = |runtime: &DaemonRuntime| match runtime {
+            DaemonRuntime::Kubernetes(_) => 0,
+            DaemonRuntime::Unsupported { .. } => 1,
+        };
+        let pod = crate::fleet::kube_settings::KubeSettings::new("kind", "micold", &[]);
+        let removed = DaemonRuntime::Unsupported {
+            kind: "host".into(),
+            raw: serde_json::Value::Null,
+        };
+        let labels = [DaemonRuntime::Kubernetes(pod), removed].map(|r| (index(&r), r.label()));
+        assert_eq!(labels, [(0, "Kubernetes"), (1, "Unsupported")]);
+        assert_eq!(DaemonRuntime::LABELS, labels.map(|(_, label)| label));
+    }
+}
