@@ -5,6 +5,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use crate::platform::client_api::worker_tuning::SizeRange;
+
 use super::termination::{CountedPod, Termination};
 use crate::fleet::provisioning::settings::is_quantity;
 use crate::fleet::provisioning::{AllowedSecret, KubernetesSettings};
@@ -155,31 +157,6 @@ fn default_rollout_concurrency() -> u32 {
 
 fn is_one(n: &u32) -> bool {
     *n == 1
-}
-
-/// The smallest and the largest size a project may give its workers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SizeRange {
-    /// The smallest, a Kubernetes quantity.
-    #[schemars(length(min = 1))]
-    pub min: String,
-    /// The largest, a Kubernetes quantity.
-    #[schemars(length(min = 1))]
-    pub max: String,
-}
-
-impl SizeRange {
-    fn new(min: &str, max: &str) -> Self {
-        Self {
-            min: min.into(),
-            max: max.into(),
-        }
-    }
-
-    /// Both sizes as `read` reads them; `None` when one is not a quantity.
-    pub(super) fn range(&self, read: impl Fn(&str) -> Option<u64>) -> Option<(u64, u64)> {
-        Some((read(&self.min)?, read(&self.max)?))
-    }
 }
 
 fn default_memory_limits() -> SizeRange {

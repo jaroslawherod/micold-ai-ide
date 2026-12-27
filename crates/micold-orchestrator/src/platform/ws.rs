@@ -23,6 +23,7 @@ use micold_core::platform::client_api::messages::{
     ServerMessage, SignedInUser,
 };
 use micold_core::platform::client_api::origin::OriginAllowList;
+use micold_core::platform::client_api::session_input::QueueChange;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -41,13 +42,12 @@ use crate::access::user_ops::wire_role;
 use crate::coordination::coordinator_runtime;
 use crate::coordination::coordinator_runtime::Removal;
 use crate::coordination::worker_loss::Accept;
-use crate::coordination::worker_proposals::confirm;
-use crate::coordination::worker_settings;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
-    QueueChange, ReviewedFile,
+    ReviewedFile,
 };
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
+use crate::platform::runtime;
 use crate::platform::runtime::Services;
 use crate::sessions::lifecycle::{
     self, record, LifecycleAudit, LifecycleCommand, Outcome, Refusal,
@@ -993,14 +993,6 @@ impl Connection {
                 .services()
                 .map(|s| Arc::clone(&s.coordination)),
             &*self.directory,
-            &request.body,
-        )
-        .await
-        .map_err(|e| Box::new(e.to_message(id)))?;
-        crate::coordination::worker_loss::refuse_on_coordinator(
-            self.directory
-                .services()
-                .map(|s| Arc::clone(&s.coordination)),
             &request.body,
         )
         .await
@@ -2119,10 +2111,12 @@ impl Connection {
                 let confirmed = match answer {
                     ProposalAnswer::Decline => None,
                     ProposalAnswer::Confirm => {
-                        let (services, id) = (self.services(id)?, proposal.clone());
+                        let services = self.services(id)?;
+                        let (coordination, id) =
+                            (Arc::clone(&services.coordination), proposal.clone());
                         Some(
-                            confirm(
-                                Arc::clone(&services.coordination),
+                            runtime::confirm_proposal(
+                                coordination,
                                 user.clone(),
                                 id,
                                 note.as_deref(),
@@ -2149,7 +2143,7 @@ impl Connection {
             }
             RequestBody::WorkerSettings { project, before } => {
                 let coordination = Arc::clone(&self.services(id)?.coordination);
-                let shown = worker_settings::view(&coordination, project, before).await;
+                let shown = runtime::worker_settings(&coordination, project, before).await;
                 let body = shown.map(|settings| ServerBody::WorkerSettings {
                     settings: Box::new(settings),
                 });
@@ -2157,7 +2151,8 @@ impl Connection {
             }
             RequestBody::RevertWorkerChange { change } => {
                 let coordination = Arc::clone(&self.services(id)?.coordination);
-                let came = worker_settings::revert(coordination, self.named_user(), change).await;
+                let came =
+                    runtime::revert_worker_change(coordination, self.named_user(), change).await;
                 let body = came.map(|outcome| ServerBody::WorkerChangeReverted { outcome });
                 body.map_err(|error| refused_call(id, error))?
             }

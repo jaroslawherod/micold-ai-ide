@@ -22,6 +22,29 @@ pub struct SessionInputView {
     pub queue: Vec<QueuedView>,
 }
 
+/// One change of a session's waiting messages (#3001).
+#[derive(Clone, PartialEq, Eq)]
+pub enum QueueChange {
+    /// Replace a message's text and keep the pictures at the indexes `keep`, unless it has not
+    /// `pictures` of them any more.
+    Edit {
+        /// The message.
+        entry: u64,
+        /// Its new text.
+        text: String,
+        /// The pictures that stay.
+        keep: Vec<u32>,
+        /// How many it had when the edit began.
+        pictures: u32,
+    },
+    /// Remove a message.
+    Remove(u64),
+    /// Take a message back into the prompt.
+    Take(u64),
+    /// Send the messages of a queue on hold.
+    Release,
+}
+
 /// Where a session's turn stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "phase", rename_all = "snake_case")]
@@ -181,8 +204,8 @@ impl From<&QueuedSummary> for QueuedView {
 mod tests {
     use super::*;
     use crate::platform::client_api::messages::ServerBody;
+    use crate::platform::protocol::messages::TurnId;
     use crate::platform::protocol::messages::{AttachmentMeta, ImageMedia, QueueEntryId};
-    use crate::sessions::structured::TurnId;
     use serde_json::json;
 
     fn waiting() -> SessionInputView {
