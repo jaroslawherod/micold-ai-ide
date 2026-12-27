@@ -53,6 +53,7 @@ use crate::sessions::attention::Views;
 use crate::sessions::framer::Framer;
 use crate::sessions::history::{self, Seed};
 use crate::sessions::input_queues::{InputQueues, Queues};
+use crate::sessions::live::LiveSessions;
 use crate::sessions::permission::{self, Prompts};
 use crate::sessions::structured::StructuredSession;
 use crate::sessions::supervision::{ExitOutcome, SupervisionAction};
@@ -111,6 +112,8 @@ const AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 *
 
 /// The daemon's shared, mutable runtime state.
 pub struct DaemonState {
+    /// The running sessions, with their own lock (#3006).
+    live: Arc<LiveSessions<LiveSession>>,
     inner: Mutex<Inner>,
     /// The discovered worktrees and their gates (#3006); `Inner` holds it too.
     worktrees: Arc<Worktrees>,
@@ -280,10 +283,8 @@ struct Inner {
     /// Projects added by URL whose clone is not ready (#2081).
     clones: crate::workspaces::project_clone::Clones,
     clients: HashMap<ClientId, ClientHandle>,
-    /// The live PTY-backed sessions the daemon is hosting, keyed by id (data-model §Session). Each
-    /// carries its own [`InputReceiver`] so the append-only input contract (G2) is enforced per
-    /// session, independent of which connection — or how many reconnects — drove it.
-    sessions: HashMap<SessionId, LiveSession>,
+    /// The live PTY-backed sessions the daemon is hosting, with their own lock (#3006).
+    live: Arc<LiveSessions<LiveSession>>,
     /// Shell instances already announced as dead (`012` FR-008, BUG-003). A shell that exits is not
     /// removed from `procs` — its PTY holds the final screen — so nothing else marks the moment it
     /// stopped being live. The supervision tick broadcasts once per instance and records it here;
@@ -381,10 +382,6 @@ struct Inner {
     /// filled cell whose attempt failed is reported, for as long as the cell is here. Projected
     /// into what is sent to clients only, never into the catalog file, like `start_failures`.
     env_include_cache: HashMap<PathBuf, EnvIncludeCell>,
-    /// One mutual-exclusion gate per session for starts (T125), for the same reason
-    /// the per-project worktree gate exists: spawning the work removed the serialization the connection
-    /// loop provided incidentally, and two concurrent starts would spawn two processes.
-    session_gates: HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>,
     /// The `(cols, rows)` a client last asked for per session — the size of its terminal pane —
     /// kept **whether or not the session is live** (BUG-003, `006-real-terminal-emulator`
     /// FR-014a). A `SessionResize` used to reach live PTYs only, so a size reported for a session
@@ -454,7 +451,7 @@ impl Inner {
         if self.catalog.process_started(id, unix_secs()) {
             tracing::info!(session = %id.0, "the session's process was replaced in a turn");
             // The new process is in no turn, and no hook will say that the old one's is over.
-            if let Some(live) = self.sessions.get_mut(&id) {
+            if let Some(live) = self.live.lock().get_mut(&id) {
                 live.activity = Activity::new();
                 live.turn = Turn::default();
                 live.state_since = unix_secs();
@@ -1284,12 +1281,13 @@ impl DaemonState {
         let worktrees = Arc::new(Worktrees::default());
         let prompts = permission::prompts();
         let queues = Arc::new(InputQueues::default());
+        let live = Arc::new(LiveSessions::default());
         Self {
             inner: Mutex::new(Inner {
                 catalog,
                 clones: crate::workspaces::project_clone::Clones::default(),
                 clients: HashMap::new(),
-                sessions: HashMap::new(),
+                live: Arc::clone(&live),
                 announced_dead_shells: std::collections::HashSet::new(),
                 worktrees: Arc::clone(&worktrees),
                 start_failures: HashMap::new(),
@@ -1307,7 +1305,6 @@ impl DaemonState {
                 event_bounds: crate::sessions::structured::StreamBounds::default(),
                 ended: HashMap::new(),
                 env_include_cache: HashMap::new(),
-                session_gates: HashMap::new(),
                 sizes: HashMap::new(),
                 carried: HashMap::new(),
                 confirmations: crate::platform::mcp::confirm::Registry::default(),
@@ -1332,6 +1329,7 @@ impl DaemonState {
             worktrees: Arc::clone(&worktrees),
             prompts: Arc::clone(&prompts),
             queues,
+            live,
             credentials: TaskCredentials::new(crate::access::task_tokens::TaskTokens::in_base(
                 &crate::access::task_tokens::TaskTokens::base_dir(),
             )),
@@ -1579,7 +1577,7 @@ impl DaemonState {
         if require_existing {
             let mut inner = self.lock();
             if let Some((ended, false)) = inner.catalog.occupant(area.repo(), WORKTREE) {
-                if !inner.sessions.contains_key(&ended) {
+                if !inner.live.lock().contains_key(&ended) {
                     inner
                         .catalog
                         .archive_session(ended)
@@ -4106,7 +4104,7 @@ impl DaemonState {
     /// minute later — so ten idle sessions do not push on every turn.
     pub fn note_plan_usage(&self, session: SessionId, reading: UsageReading) -> bool {
         let mut inner = self.lock();
-        if !inner.sessions.contains_key(&session) {
+        if !inner.live.lock().contains_key(&session) {
             return false;
         }
         let repeated = inner
@@ -4283,7 +4281,7 @@ impl DaemonState {
                 .get(&summary.id)
                 .filter(|_| summary.kind == SessionKind::Structured)
                 .cloned();
-            if let Some(live) = inner.sessions.get(&summary.id) {
+            if let Some(live) = inner.live.lock().get(&summary.id) {
                 // Unix seconds of the last activity change or input (#2286 M9): what the stuck
                 // rule reads. Output frames alone do not move it.
                 let idle = micold_core::platform::clock::now().saturating_sub(live.last_active);
@@ -4340,8 +4338,8 @@ impl DaemonState {
             // once the process exists, and a previous failure is no longer the latest news
             // (feature 034, US3 s1). Projected here rather than written to the record, because the
             // start reads the record's `InterruptedResumable` to decide how to resume.
-            if inner.queues.lock().is_starting(summary.id)
-                && !inner.sessions.contains_key(&summary.id)
+            if !inner.live.lock().contains_key(&summary.id)
+                && inner.queues.lock().is_starting(summary.id)
                 && matches!(
                     summary.lifecycle,
                     WireLifecycle::Idle
@@ -4829,9 +4827,9 @@ impl DaemonState {
 
     /// The sessions that are in a turn now.
     pub fn sessions_in_turn(&self) -> BTreeSet<SessionId> {
-        let guard = self.lock();
-        let working = guard
-            .sessions
+        let _core = self.lock();
+        let sessions = self.live.lock();
+        let working = sessions
             .iter()
             .filter(|(_, live)| live.activity.signal() == &ActivitySignal::Working);
         working.map(|(id, _)| *id).collect()
@@ -4854,8 +4852,9 @@ impl DaemonState {
         {
             let inner = self.lock();
             // Held over the check and the hold: a start marked meanwhile comes after it.
+            let sessions = inner.live.lock();
             let mut queues = inner.queues.lock();
-            if queues.releasing() || !queues.held() && Self::works(&inner, &queues) {
+            if queues.releasing() || !queues.held() && Self::works(&sessions, &queues) {
                 return HoldAnswer::Busy;
             }
             queues.hold();
@@ -4866,11 +4865,11 @@ impl DaemonState {
 
     /// Whether a session starts or is in a turn. A terminal's turn is known only once its CLI
     /// reports it, so what was typed a moment ago counts as one.
-    fn works(inner: &Inner, queues: &Queues) -> bool {
+    fn works(sessions: &HashMap<SessionId, LiveSession>, queues: &Queues) -> bool {
         let now = micold_core::platform::clock::now();
         queues.any_starting()
-            || inner.sessions.iter().any(|(id, live)| {
-                let in_turn = match Self::structured_primary(inner, *id) {
+            || sessions.iter().any(|(id, live)| {
+                let in_turn = match Self::structured_primary(sessions, *id) {
                     Some(child) => child.is_running() && !child.turn().is_idle(),
                     None => now.saturating_sub(live.last_active) < TYPED_BEFORE_A_TURN,
                 };
@@ -4896,7 +4895,7 @@ impl DaemonState {
                 };
                 // It reaches the CLI now, so its turn may begin now.
                 for (session, _) in &typed {
-                    if let Some(live) = inner.sessions.get_mut(session) {
+                    if let Some(live) = inner.live.lock().get_mut(session) {
                         live.last_active = micold_core::platform::clock::now();
                     }
                 }
@@ -4917,7 +4916,7 @@ impl DaemonState {
     /// lock, each with whether the catalog changed.
     fn end_hold(&self, inner: &mut Inner) -> Vec<(Delivery, bool)> {
         self.memory.set_resume_held(false);
-        let sessions: Vec<SessionId> = inner.sessions.keys().copied().collect();
+        let sessions: Vec<SessionId> = inner.live.lock().keys().copied().collect();
         let mut deliveries = Vec::new();
         for session in sessions {
             if let Some(delivery) = Self::pump_locked(inner, session) {
@@ -4932,11 +4931,11 @@ impl DaemonState {
     /// Whether a text may be submitted to `session`'s terminal now: not while turns are held. It
     /// counts as typed in the same lock section, so that a hold after it is answered busy.
     pub fn may_submit(&self, session: SessionId) -> bool {
-        let mut inner = self.lock();
+        let inner = self.lock();
         if inner.queues.lock().held() {
             return false;
         }
-        if let Some(live) = inner.sessions.get_mut(&session) {
+        if let Some(live) = inner.live.lock().get_mut(&session) {
             live.last_active = micold_core::platform::clock::now();
         }
         true
@@ -5437,7 +5436,8 @@ impl DaemonState {
         let workspace = inner.catalog.workspace();
         let starting = inner.queues.lock().starting_sessions();
         inner
-            .sessions
+            .live
+            .lock()
             .iter()
             .filter(|(id, live)| {
                 !starting.contains(id)
@@ -5470,7 +5470,7 @@ impl DaemonState {
         // A session still starting counts too, even before it has an entry in `sessions`.
         let starting = inner.queues.lock().starting_sessions();
         let mut ids: std::collections::BTreeSet<SessionId> = starting.iter().copied().collect();
-        ids.extend(inner.sessions.iter().filter_map(|(id, live)| {
+        ids.extend(inner.live.lock().iter().filter_map(|(id, live)| {
             live.procs
                 .get(&SessionProcess::Primary)
                 .is_some_and(|p| p.is_alive())
@@ -5846,7 +5846,7 @@ impl DaemonState {
     pub fn stop_session_gated(&self, session: SessionId) -> bool {
         let (removed, covered, owner) = {
             let mut inner = self.lock();
-            let removed = inner.sessions.remove(&session);
+            let removed = inner.live.lock().remove(&session);
             let covered = Self::covered(&inner, session);
             let owner = inner.catalog.mark_session_stopped(session);
             (removed, covered, owner)
@@ -6064,9 +6064,8 @@ impl DaemonState {
                 }
                 Some((_, s)) => s.model.clone(),
             };
-            let Some(child) = Self::structured_primary(inner, session)
-                .filter(|child| child.is_running())
-                .cloned()
+            let Some(child) =
+                Self::structured_child(inner, session).filter(|child| child.is_running())
             else {
                 drop(guard);
                 return ModelPick::Answered(self.keep_model(session, &model));
@@ -6265,9 +6264,8 @@ impl DaemonState {
             {
                 return;
             }
-            let Some(child) = Self::structured_primary(inner, session)
-                .filter(|child| child.is_running())
-                .cloned()
+            let Some(child) =
+                Self::structured_child(inner, session).filter(|child| child.is_running())
             else {
                 return;
             };
@@ -6453,9 +6451,7 @@ impl DaemonState {
                 }
                 Some((_, s)) => (s.kind, s.model.clone(), s.effort.clone()),
             };
-            let child = Self::structured_primary(inner, session)
-                .filter(|child| child.is_running())
-                .cloned();
+            let child = Self::structured_child(inner, session).filter(|child| child.is_running());
             // A pick stored here is the latest: an earlier idle pick answered late is not kept
             // over it (`finish_effort_pick`).
             if kind == SessionKind::Terminal || child.is_none() {
@@ -6643,8 +6639,8 @@ impl DaemonState {
                 }
                 Some(SessionKind::Structured) => {}
             }
-            match inner
-                .sessions
+            let sessions = inner.live.lock();
+            match sessions
                 .get(&session)
                 .and_then(|live| live.procs.get(&SessionProcess::Primary))
             {
@@ -7496,8 +7492,8 @@ impl DaemonState {
             let mut guard = self.lock();
             let inner = &mut *guard;
             let workspace = inner.catalog.workspace();
-            inner
-                .sessions
+            let mut sessions = inner.live.lock();
+            sessions
                 .iter_mut()
                 .filter(|(_, live)| live.name_stale)
                 .filter_map(|(id, live)| {
@@ -7617,7 +7613,7 @@ impl DaemonState {
             .catalog
             .worktree_session_ids(project, dir_name)
             .into_iter()
-            .filter(|id| inner.sessions.contains_key(id))
+            .filter(|id| inner.live.lock().contains_key(id))
             .collect()
     }
 
@@ -7645,7 +7641,7 @@ impl DaemonState {
                                     s.id,
                                     s.resume_handle(),
                                     s.location.cwd(project),
-                                    inner.sessions.contains_key(&s.id),
+                                    inner.live.lock().contains_key(&s.id),
                                 )
                             })
                     })
@@ -7769,7 +7765,7 @@ impl DaemonState {
     fn remove_live_by_ids(inner: &mut Inner, ids: Vec<SessionId>) -> Vec<Proc> {
         let mut removed = Vec::new();
         for id in ids {
-            if let Some(mut live) = inner.sessions.remove(&id) {
+            if let Some(mut live) = inner.live.lock().remove(&id) {
                 removed.extend(std::mem::take(&mut live.procs).into_values());
             }
             // Every caller here is an archive/forget path — the session is not coming back, so its
@@ -8111,7 +8107,7 @@ impl DaemonState {
     /// and waits for the user to ask.
     pub fn mark_live_sessions_interrupted(&self) -> usize {
         let mut inner = self.lock();
-        let ids: Vec<SessionId> = inner.sessions.keys().copied().collect();
+        let ids: Vec<SessionId> = inner.live.lock().keys().copied().collect();
         match inner.catalog.mark_sessions_interrupted(&ids) {
             Ok(marked) => marked,
             Err(err) => {
@@ -8127,7 +8123,7 @@ impl DaemonState {
     /// How many sessions are live on this daemon right now: what `status.json` reports, and so
     /// what decides whether a mismatched remote daemon may be replaced (feature 489, FR-011).
     pub fn live_session_count(&self) -> usize {
-        self.lock().sessions.len()
+        self.lock().live.lock().len()
     }
 
     /// Phase two of the idle unwind: drop the live session table, returning how many were dropped.
@@ -8139,7 +8135,7 @@ impl DaemonState {
     /// Taken out of the lock before being dropped, so the (possibly slow) process teardown does not
     /// happen with the state lock held.
     pub fn take_live_sessions(&self) -> usize {
-        let sessions = std::mem::take(&mut self.lock().sessions);
+        let sessions = std::mem::take(&mut *self.lock().live.lock());
         let count = sessions.len();
         drop(sessions);
         count
@@ -8214,7 +8210,7 @@ impl DaemonState {
         }
         let inner = self.lock();
         let mut hosted = inner.queues.lock().starting_sessions();
-        hosted.extend(inner.sessions.keys().copied());
+        hosted.extend(inner.live.lock().keys().copied());
         inner
             .catalog
             .workspace()
@@ -8240,7 +8236,7 @@ impl DaemonState {
     ) -> io::Result<()> {
         {
             let inner = self.lock();
-            if inner.sessions.contains_key(&id) {
+            if inner.live.lock().contains_key(&id) {
                 return Ok(()); // already running — Start is idempotent
             }
             if inner.queues.lock().held() {
@@ -9017,7 +9013,7 @@ impl DaemonState {
         let mut procs = HashMap::new();
         procs.insert(SessionProcess::Primary, proc);
         let mut inner = self.lock();
-        inner.sessions.insert(
+        inner.live.lock().insert(
             id,
             LiveSession {
                 procs,
@@ -9142,7 +9138,7 @@ impl DaemonState {
                         .filter(|s| s.mode == TerminalMode::AiCli)
                         .filter(|s| s.provider == which && s.id != id)
                         .filter(|s| s.location.cwd(project) == cwd)
-                        .filter(|s| inner.sessions.contains_key(&s.id))
+                        .filter(|s| inner.live.lock().contains_key(&s.id))
                         .map(|s| s.id)
                 })
                 .collect()
@@ -9234,7 +9230,7 @@ impl DaemonState {
             }
         }) {
             Ok(tail) => {
-                if let Some(live) = self.lock().sessions.get_mut(&id) {
+                if let Some(live) = self.lock().live.lock().get_mut(&id) {
                     live.event_log = Some(tail);
                 }
             }
@@ -9261,7 +9257,8 @@ impl DaemonState {
             // The grants of a session that is gone are not kept (feature 039).
             inner.env_received.remove(&session);
             inner.binding_notices.remove(&session);
-            inner.sessions.remove(&session)
+            let removed = inner.live.lock().remove(&session);
+            removed
         };
         // Its hook token and status-line relay file go with it (feature 490); a later start
         // prepares them afresh.
@@ -9315,13 +9312,14 @@ impl DaemonState {
         let mut to_respawn: Vec<(SessionId, PathBuf, TerminalMode, AiCli, Proc)> = Vec::new();
         // Phase 0: the gate of every session whose primary has exited, tried off the state lock.
         let dead: Vec<(SessionId, Arc<tokio::sync::Mutex<()>>)> = {
-            let mut inner = self.lock();
+            let inner = self.lock();
             let waiting = self
                 .deferred_respawns
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             let ids: Vec<SessionId> = inner
-                .sessions
+                .live
+                .lock()
                 .iter()
                 .filter(|(id, _)| !waiting.contains_key(id))
                 .filter(|(_, live)| {
@@ -9332,7 +9330,7 @@ impl DaemonState {
                 .map(|(id, _)| *id)
                 .collect();
             ids.into_iter()
-                .map(|id| (id, Arc::clone(inner.session_gates.entry(id).or_default())))
+                .map(|id| (id, inner.live.gate(id)))
                 .collect()
         };
         let mut gates: HashMap<SessionId, tokio::sync::OwnedMutexGuard<()>> = dead
@@ -9357,7 +9355,8 @@ impl DaemonState {
             let mut exited: Vec<(SessionId, ExitOutcome, Proc)> = Vec::new();
             let mut alive: Vec<(SessionId, Option<micold_core::platform::clock::Uptime>)> =
                 Vec::new();
-            for (id, live) in &inner.sessions {
+            let sessions = inner.live.lock();
+            for (id, live) in sessions.iter() {
                 let Some(proc) = live.procs.get(&SessionProcess::Primary) else {
                     continue;
                 };
@@ -9376,6 +9375,7 @@ impl DaemonState {
                 // Else its gate is not held: a stop or a start of it is in flight, or it exited
                 // after the gates were tried. The next tick sees it.
             }
+            drop(sessions);
             for (id, outcome, dead) in exited {
                 // Reported as the start refuses it, and settled like a stop: nothing counted.
                 let outcome = match gone.get(&id) {
@@ -9444,7 +9444,7 @@ impl DaemonState {
             // would go on reporting the same absence without ever announcing it. Announced once per
             // instance: the marker is what stops a dead shell re-broadcasting on every tick.
             let mut newly_dead: Vec<(SessionId, ShellInstanceId)> = Vec::new();
-            for (id, live) in &inner.sessions {
+            for (id, live) in inner.live.lock().iter() {
                 for (key, proc) in &live.procs {
                     if let SessionProcess::Shell(instance) = key {
                         if !proc.is_alive()
@@ -9487,7 +9487,8 @@ impl DaemonState {
                 // The grants of a session that is gone are not kept (feature 039).
                 inner.env_received.remove(&id);
                 inner.binding_notices.remove(&id);
-                inner.sessions.remove(&id)
+                let removed = inner.live.lock().remove(&id);
+                removed
             };
             self.end_processes(id, removed, covered);
             gates.remove(&id);
@@ -9538,7 +9539,9 @@ impl DaemonState {
     /// The FSM is still the producer — this applies [`ActivityEvent::Ended`] to it and keeps what
     /// it returns, so `Ended`'s absorbing rule decides the result rather than this function.
     fn note_ended(inner: &mut Inner, id: SessionId, reason: &str) {
-        let Some(live) = inner.sessions.get_mut(&id) else {
+        let live_sessions = Arc::clone(&inner.live);
+        let mut sessions = live_sessions.lock();
+        let Some(live) = sessions.get_mut(&id) else {
             return;
         };
         live.activity.apply(ActivityEvent::Ended {
@@ -9554,7 +9557,8 @@ impl DaemonState {
     /// W2). Only that session's live entry is touched.
     pub fn note_hook_activity(&self, session: SessionId, body: &serde_json::Value) -> bool {
         self.lock()
-            .sessions
+            .live
+            .lock()
             .get_mut(&session)
             .is_some_and(|live| live.hook_activity.apply(body))
     }
@@ -9594,7 +9598,9 @@ impl DaemonState {
     /// [`Self::note_activity`]'s change, under the state lock: whether the signal (or the pause)
     /// changed.
     fn apply_activity(inner: &mut Inner, session: SessionId, event: ActivityEvent) -> bool {
-        let Some(live) = inner.sessions.get_mut(&session) else {
+        let live_sessions = Arc::clone(&inner.live);
+        let mut sessions = live_sessions.lock();
+        let Some(live) = sessions.get_mut(&session) else {
             return false;
         };
         let first_turn_evidence = matches!(
@@ -9671,7 +9677,7 @@ impl DaemonState {
     /// Record that `session`'s CLI is ready for its first prompt (feature 034, FR-017). A no-op for
     /// a session that is not live.
     pub fn mark_ready_for_input(&self, session: SessionId) {
-        if let Some(live) = self.lock().sessions.get(&session) {
+        if let Some(live) = self.live.lock().get(&session) {
             live.ready.send_replace(true);
         }
     }
@@ -9694,7 +9700,8 @@ impl DaemonState {
         use micold_core::sessions::provider::InputReadiness;
         let (provider, signal) = {
             let inner = self.lock();
-            let Some(live) = inner.sessions.get(&session) else {
+            let sessions = inner.live.lock();
+            let Some(live) = sessions.get(&session) else {
                 return false;
             };
             let provider = inner
@@ -9785,7 +9792,7 @@ impl DaemonState {
         let mut guard = self.lock();
         let inner = &mut *guard;
         let workspace = inner.catalog.workspace();
-        for (id, live) in inner.sessions.iter_mut() {
+        for (id, live) in inner.live.lock().iter_mut() {
             // Any process of the session may copy: the primary or a shell tab (#1720).
             for proc in live.procs.values() {
                 if let Some(text) = proc.pty().and_then(|pty| pty.signals().take_clipboard()) {
@@ -9979,8 +9986,8 @@ impl DaemonState {
     /// The covered live terminals: the AI CLI of each live `AiCli` session (FR-014).
     pub(crate) fn covered_live_terminals(&self) -> Vec<(SessionId, Arc<PtySession>)> {
         let inner = self.lock();
-        inner
-            .sessions
+        let sessions = inner.live.lock();
+        let covered = sessions
             .iter()
             .filter(|(id, _)| Self::covered(&inner, **id))
             .filter_map(|(id, live)| {
@@ -9989,7 +9996,8 @@ impl DaemonState {
                     .and_then(Proc::pty)
                     .map(|pty| (*id, Arc::clone(pty)))
             })
-            .collect()
+            .collect();
+        covered
     }
 
     /// Save the history of every covered running terminal that is due at `now` (FR-003, FR-004,
@@ -10336,8 +10344,8 @@ impl DaemonState {
 
     /// Whether `process` is `id`'s primary process right now.
     fn is_primary(&self, id: SessionId, process: &Proc) -> bool {
-        self.lock()
-            .sessions
+        self.live
+            .lock()
             .get(&id)
             .and_then(|live| live.procs.get(&SessionProcess::Primary))
             .is_some_and(|proc| proc.same(process))
@@ -10356,12 +10364,15 @@ impl DaemonState {
         seeded: Option<&Arc<micold_core::sessions::terminal_history::HistorySnapshot>>,
     ) -> Option<Proc> {
         let mut inner = self.lock();
-        let live = inner.sessions.get_mut(&id).filter(|live| {
+        let live_sessions = Arc::clone(&inner.live);
+        let mut sessions = live_sessions.lock();
+        let live = sessions.get_mut(&id).filter(|live| {
             live.procs
                 .get(&SessionProcess::Primary)
                 .is_some_and(|proc| proc.same(dead))
         });
         let Some(live) = live else {
+            drop(sessions);
             drop(inner);
             // `session` drops here, now that the lock is released: its Drop kills + joins off-lock.
             return None;
@@ -10369,6 +10380,7 @@ impl DaemonState {
         live.respawned_at = Some(respawned_at);
         let structured = matches!(session, Proc::Structured(_));
         let old = live.procs.insert(SessionProcess::Primary, session);
+        drop(sessions);
         inner.note_process_started(id);
         if structured {
             Self::structured_process_started(&mut inner, id);
@@ -10394,7 +10406,7 @@ impl DaemonState {
     pub fn resumes_on_message(&self, session: SessionId) -> bool {
         use micold_core::sessions::session::SessionLifecycle;
         let inner = self.lock();
-        if inner.sessions.contains_key(&session) {
+        if inner.live.lock().contains_key(&session) {
             return false;
         }
         inner
@@ -10436,7 +10448,7 @@ impl DaemonState {
 
     /// Whether a process hosts `session` now.
     pub fn is_hosted(&self, session: SessionId) -> bool {
-        self.lock().sessions.contains_key(&session)
+        self.lock().live.lock().contains_key(&session)
     }
 
     fn kind_of(inner: &Inner, session: SessionId) -> Option<SessionKind> {
@@ -10470,9 +10482,16 @@ impl DaemonState {
     }
 
     /// `session`'s primary process when it is a structured one.
-    fn structured_primary(inner: &Inner, session: SessionId) -> Option<&Arc<StructuredSession>> {
-        match inner
-            .sessions
+    /// [`Self::structured_primary`] of the live sessions, held only for the look.
+    fn structured_child(inner: &Inner, session: SessionId) -> Option<Arc<StructuredSession>> {
+        Self::structured_primary(&inner.live.lock(), session).cloned()
+    }
+
+    fn structured_primary(
+        sessions: &HashMap<SessionId, LiveSession>,
+        session: SessionId,
+    ) -> Option<&Arc<StructuredSession>> {
+        match sessions
             .get(&session)?
             .procs
             .get(&SessionProcess::Primary)?
@@ -10485,7 +10504,7 @@ impl DaemonState {
     /// What every window is shown of `session`'s input (#941 contracts/wire.md
     /// *StructuredInput*), when the daemon holds input state for it.
     fn input_message(inner: &Inner, session: SessionId) -> Option<DaemonMsg> {
-        let phase = Self::structured_primary(inner, session)
+        let phase = Self::structured_child(inner, session)
             .map_or(TurnPhase::NotRunning, |child| child.phase());
         let (queue, hold) = inner.queues.lock().get(session)?.snapshot();
         Some(DaemonMsg::StructuredInput {
@@ -10515,11 +10534,13 @@ impl DaemonState {
     /// process runs and the queue is not on hold (#941 R2: called at the end of every lock section
     /// that changes the queue, the hold or the turn). The caller writes it off the lock.
     fn pump_locked(inner: &mut Inner, session: SessionId) -> Option<Delivery> {
+        // Before the queues: the live sessions are the earlier lock.
+        let child = Self::structured_child(inner, session);
         let mut queues = inner.queues.lock();
         if queues.held() {
             return None;
         }
-        let child = Arc::clone(Self::structured_primary(inner, session)?);
+        let child = child?;
         if !child.is_running() {
             return None;
         }
@@ -10546,7 +10567,7 @@ impl DaemonState {
     /// `TurnBegan` when this section opened a turn, `TurnEnded` when `ended` and the turn is idle
     /// now. Returns whether the catalog must be broadcast.
     fn follow_turn(inner: &mut Inner, session: SessionId, opened: bool, ended: bool) -> bool {
-        let idle = Self::structured_primary(inner, session)
+        let idle = Self::structured_child(inner, session)
             .is_some_and(|child| child.is_running() && child.turn().is_idle());
         if opened {
             Self::apply_activity(inner, session, ActivityEvent::TurnBegan)
@@ -10576,12 +10597,13 @@ impl DaemonState {
     ) -> Result<Option<Delivery>, UserMessageRefusal> {
         let mut guard = self.lock();
         let inner = &mut *guard;
-        let child = match inner
-            .sessions
+        let primary = inner
+            .live
+            .lock()
             .get(&session)
-            .and_then(|live| live.procs.get(&SessionProcess::Primary))
-        {
-            Some(Proc::Structured(child)) => Some(Arc::clone(child)),
+            .and_then(|live| live.procs.get(&SessionProcess::Primary).cloned());
+        let child = match primary {
+            Some(Proc::Structured(child)) => Some(child),
             Some(Proc::Pty { .. }) => return Err(UserMessageRefusal::NotStructured),
             None if Self::kind_of(inner, session) == Some(SessionKind::Terminal) => {
                 return Err(UserMessageRefusal::NotStructured)
@@ -10722,7 +10744,7 @@ impl DaemonState {
             let session = closed.session;
             if closed.by == crate::sessions::structured::ClosedBy::Exit {
                 // A late end of an earlier process leaves a running later one's queue alone.
-                let current = Self::structured_primary(inner, session)
+                let current = Self::structured_child(inner, session)
                     .is_none_or(|child| child.serial() == closed.process || !child.is_running());
                 if let Some(input) = inner.queues.lock().get_mut(session).filter(|_| current) {
                     input.on_process_end();
@@ -10735,9 +10757,8 @@ impl DaemonState {
             Self::broadcast_input(inner, session);
             // A model and an effort picked during the turn go out now (#943 FR-015, #1554 R1); a
             // delivery writes them first.
-            let flush = Self::structured_primary(inner, session)
-                .filter(|child| ended && child.serial() == closed.process)
-                .cloned();
+            let flush = Self::structured_child(inner, session)
+                .filter(|child| ended && child.serial() == closed.process);
             drop(guard);
             self.after_turn_activity(activity);
             if let Some(child) = flush {
@@ -10850,7 +10871,7 @@ impl DaemonState {
         let (child, ask) = {
             let mut guard = self.lock();
             let inner = &mut *guard;
-            let child = Arc::clone(Self::structured_primary(inner, session)?);
+            let child = Self::structured_child(inner, session)?;
             if !child.is_running() {
                 return None;
             }
@@ -10886,7 +10907,7 @@ impl DaemonState {
         session: SessionId,
     ) -> Option<(u64, micold_core::sessions::structured::TurnId)> {
         let inner = self.lock();
-        let child = Self::structured_primary(&inner, session)?;
+        let child = Self::structured_child(&inner, session)?;
         if !child.is_running() {
             return None;
         }
@@ -10913,14 +10934,14 @@ impl DaemonState {
 
     /// Whether structured session `session`'s primary process runs.
     pub fn structured_running(&self, session: SessionId) -> bool {
-        Self::structured_primary(&self.lock(), session).is_some_and(|child| child.is_running())
+        Self::structured_child(&self.lock(), session).is_some_and(|child| child.is_running())
     }
 
     /// The overdue bound of `asked` passed (#941 FR-015): when the same process's turn is still on
     /// that ask, it becomes `Overdue` and every window is told. Nothing is stopped.
     pub fn interrupt_went_overdue(&self, asked: AskedInterrupt) {
         let inner = self.lock();
-        let Some(child) = Self::structured_primary(&inner, asked.session) else {
+        let Some(child) = Self::structured_child(&inner, asked.session) else {
             return;
         };
         if child.serial() == asked.process && child.turn().overdue(asked.turn, asked.ask) {
@@ -10946,8 +10967,8 @@ impl DaemonState {
     /// The session's primary process PTY, whichever process is attached (feature 034: the first
     /// prompt is for the AI CLI, never a shell the user attached meanwhile).
     pub fn primary_pty(&self, session: SessionId) -> Option<Arc<PtySession>> {
-        let inner = self.lock();
-        let live = inner.sessions.get(&session)?;
+        let sessions = self.live.lock();
+        let live = sessions.get(&session)?;
         live.procs
             .get(&SessionProcess::Primary)
             .and_then(Proc::pty)
@@ -10957,8 +10978,8 @@ impl DaemonState {
     /// The session's primary process framer, whichever process is attached (feature 034, FR-012:
     /// `read_session_output` reads the AI CLI's terminal even while the user has a shell attached).
     pub fn primary_framer(&self, session: SessionId) -> Option<Arc<Mutex<Framer>>> {
-        let inner = self.lock();
-        let live = inner.sessions.get(&session)?;
+        let sessions = self.live.lock();
+        let live = sessions.get(&session)?;
         live.procs
             .get(&SessionProcess::Primary)
             .and_then(Proc::terminal)
@@ -10968,8 +10989,8 @@ impl DaemonState {
     /// Whether the daemon hosts any process of `session`, a structured one included (a PTY count
     /// misses it).
     pub fn session_has_process(&self, session: SessionId) -> bool {
-        self.lock()
-            .sessions
+        self.live
+            .lock()
             .get(&session)
             .is_some_and(|l| !l.procs.is_empty())
     }
@@ -10977,8 +10998,8 @@ impl DaemonState {
     /// Every one of a session's process PTY handles (for a resize that must reach all of them, not
     /// just the attached one). Empty if the session isn't live.
     pub fn session_ptys(&self, session: SessionId) -> Vec<Arc<PtySession>> {
-        self.lock()
-            .sessions
+        self.live
+            .lock()
             .get(&session)
             .map(|l| l.procs.values().filter_map(Proc::pty).cloned().collect())
             .unwrap_or_default()
@@ -11045,9 +11066,8 @@ impl DaemonState {
 
     /// One terminal's `(pty, framer)`, if the daemon hosts it (feature 484).
     pub fn terminal(&self, t: TerminalRef) -> Option<(Arc<PtySession>, Arc<Mutex<Framer>>)> {
-        let inner = self.lock();
-        inner
-            .sessions
+        self.live
+            .lock()
             .get(&t.session)?
             .procs
             .get(&t.process)?
@@ -11061,8 +11081,8 @@ impl DaemonState {
     pub fn open_shell(&self, session: SessionId, instance: ShellInstanceId) -> io::Result<()> {
         let key = SessionProcess::Shell(instance);
         if self
+            .live
             .lock()
-            .sessions
             .get(&session)
             .is_some_and(|l| l.procs.contains_key(&key))
         {
@@ -11102,8 +11122,9 @@ impl DaemonState {
             size,
             &self.terminal_colors,
         )?);
-        let mut inner = self.lock();
-        match inner.sessions.get_mut(&session) {
+        let inner = self.lock();
+        let mut sessions = inner.live.lock();
+        match sessions.get_mut(&session) {
             Some(live) => {
                 live.procs.insert(key, new_proc(pty, session));
             }
@@ -11124,7 +11145,7 @@ impl DaemonState {
             None => {
                 let mut procs = HashMap::new();
                 procs.insert(key, new_proc(pty, session));
-                inner.sessions.insert(
+                sessions.insert(
                     session,
                     LiveSession {
                         procs,
@@ -11179,16 +11200,16 @@ impl DaemonState {
         process: Option<SessionProcess>,
     ) {
         {
-            let mut inner = self.lock();
+            let mut sessions = self.live.lock();
             // The user typed into it: it is the session they are working with (feature 482, R5).
-            if let Some(live) = inner.sessions.get_mut(&session) {
+            if let Some(live) = sessions.get_mut(&session) {
                 live.last_active = micold_core::platform::clock::now();
             }
             let to_ai = process.unwrap_or(SessionProcess::Primary) == SessionProcess::Primary;
-            let has_ai = to_ai && inner.sessions.contains_key(&session);
+            let has_ai = to_ai && sessions.contains_key(&session);
             // One section: a start that ends or a hold that is released meanwhile sees this
             // input or comes before it.
-            let mut queues = inner.queues.lock();
+            let mut queues = self.queues.lock();
             if queues.hold_for_start(session, || (serial, bytes.to_vec(), process)) {
                 return;
             }
@@ -11244,11 +11265,11 @@ impl DaemonState {
     /// done. A removal of the session (archive, forget, kill) does not take it; the paths above
     /// re-check for that under the state lock.
     ///
-    /// Lock order: the gate first, the state lock inside it. Never waited for while the state lock
-    /// is held, and nothing that holds it calls a function that takes it again
+    /// Lock order: the gate first, the state's locks inside it. Never waited for while one is
+    /// held, and nothing that holds it calls a function that takes it again
     /// (`start_session`, `stop_session`; their `_gated` forms are for holders).
     pub fn session_gate(&self, session: SessionId) -> Arc<tokio::sync::Mutex<()>> {
-        Arc::clone(self.lock().session_gates.entry(session).or_default())
+        self.live.gate(session)
     }
 
     /// Wait for `session`'s gate from blocking code. `unconstrained`, since outside a task there
@@ -11266,8 +11287,8 @@ impl DaemonState {
         process: Option<SessionProcess>,
     ) {
         let resolved = {
-            let mut inner = self.lock();
-            inner.sessions.get_mut(&session).and_then(|live| {
+            let mut sessions = self.live.lock();
+            sessions.get_mut(&session).and_then(|live| {
                 // Classify against the *session-level* input log (matches the client's per-session
                 // stamper), then write to the process addressed.
                 let outcome = live.input.accept(serial);

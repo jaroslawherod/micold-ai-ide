@@ -31,6 +31,8 @@ pub mod ranks {
     pub const CORE: Rank = rank(20, "core");
     /// The live sessions.
     pub const SESSIONS: Rank = rank(30, "sessions");
+    /// The map of the sessions' start gates.
+    pub const SESSION_GATES: Rank = rank(35, "session gates");
     /// Held and queued input.
     pub const INPUT_QUEUES: Rank = rank(40, "input queues");
     /// Pending permission requests.
