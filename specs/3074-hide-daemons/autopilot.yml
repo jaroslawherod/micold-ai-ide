@@ -167,7 +167,13 @@ reviews:
     round: 1
     scope: design
     snapshot: "ac3c1b10006148e0307871063aef5e9a5bb60244:eba58d57f071f21bb252bb6d37e2b51190cbddd1"
-    head: eba58d57f071f21bb252bb6d37e2b51190cbddd1
+    head: 0c7eb8e5a7f9f47cd2c2381ffeaec6f5d11a9e8f
+    verdict: "CHANGES: 1 BLOCKER (F1), 3 MAJOR (F2 to F4), 1 MINOR (F5), 1 gap in contracts/ui.md; all fixed in this head, most by narrowing (D14 to D18)"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "e77c1fb2c1d4b42d867fe9232d5ad9621982400f:0c7eb8e5a7f9f47cd2c2381ffeaec6f5d11a9e8f"
+    head: 0c7eb8e5a7f9f47cd2c2381ffeaec6f5d11a9e8f
     verdict: "pending: prompt written, reviewer not dispatched yet"
 declined: []
 handover: None.
