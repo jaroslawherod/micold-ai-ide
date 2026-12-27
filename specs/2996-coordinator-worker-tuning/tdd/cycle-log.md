@@ -587,3 +587,10 @@ These tests were written with or after their code, so what follows proves that e
 - red, 4: `a_hook_cannot_write_to_the_output_of_the_guard` (the allow is in stdout and stderr; the test takes CAP_SYS_PTRACE from root, the worker's 65532 has none), `a_block_does_not_wait_for_what_the_hook_left_running` (20 s), `a_script_that_cannot_be_read_blocks_nothing` (`left: Some(2)`, `right: Some(1)`), `what_a_repository_has_by_the_name_…` (`skill:bench` and `skill:fmt` are left out)
 - green: `additions::` 9
 - F4 needs the errors of the hook in a pipe of the guard's too: what it leaves running had the CLI's open
+
+## M13
+
+### Cycle 73: review round 2 of M12, the forms of a header and of a path (N1 to N3; tests first)
+
+- red: `a_text_is_refused_for_what_it_holds_and_not_for_what_it_refers_to`, with the check only printed so that each text ran. Passed, though it holds a credential: `$HOME/${X-hunter22}`, `ApiKey`, `SSWS` and `Splunk` with `a1b2c3d4e5`. Refused, though it holds none: `Bearer <yourApiToken2>`, `Bearer {apiToken2}`, `Basic {{apiToken2}}`, the same in a sentence, `$HOME/${PROFILE}/id_ed25519`. The other new texts guard the change: a mark with a key in it, or with more written on after it, is no placeholder
+- green: `credential_shape` 5, `sessions::additions` 8

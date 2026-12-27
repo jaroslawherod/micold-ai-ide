@@ -179,8 +179,14 @@ fn line_holds_credential(line: &str) -> bool {
         if parts.clone().any(is_known_token) || has_password(word) {
             return true;
         }
-        if before.eq_ignore_ascii_case("bearer") && is_literal(word, None) && looks_made_up(word) {
-            return true;
+        let after_bearer = before.eq_ignore_ascii_case("bearer");
+        if after_bearer && is_literal(word, None) && looks_made_up(word) {
+            // `<` ends a word, so it is looked for before this one.
+            let at = word.as_ptr() as usize - line.as_ptr() as usize;
+            let from = at - usize::from(line[..at].ends_with('<'));
+            if !begins_with_placeholder(&line[from..]) {
+                return true;
+            }
         }
         before = word;
     }
@@ -208,8 +214,12 @@ fn given_to_a_name(line: &str) -> bool {
                 _ => value,
             };
             if name.to_ascii_lowercase().ends_with("authorization") {
-                if let Some(given) = after_scheme(value) {
-                    return is_literal(given, quote) && looks_encoded(given);
+                if let Some(rest) = after_scheme(value) {
+                    let end = rest.find([' ', '\t', '"', '\'', ',', ';']);
+                    let given = &rest[..end.unwrap_or(rest.len())];
+                    return is_literal(given, quote)
+                        && looks_encoded(given)
+                        && !begins_with_placeholder(rest);
                 }
             }
             let ends = [' ', '\t', ';', ',', '&', ')'];
@@ -233,15 +243,30 @@ fn given_to_a_name(line: &str) -> bool {
         })
 }
 
-/// The word after the scheme of an `Authorization` header, when `value` begins with a known one.
+/// The schemes of an `Authorization` header that are known, in small letters.
+const SCHEMES: [&str; 9] = [
+    "basic", "bearer", "token", "digest", "apikey", "api-key", "ssws", "splunk", "oauth",
+];
+
+/// What stands after the scheme of an `Authorization` header, when `value` begins with a known one.
 fn after_scheme(value: &str) -> Option<&str> {
     let (scheme, rest) = value.split_once(' ')?;
-    let is_known = ["basic", "bearer", "token", "digest"]
-        .iter()
-        .any(|known| scheme.eq_ignore_ascii_case(known));
-    let word = |rest: &'_ str| rest.find([' ', '\t', '"', '\'', ',', ';']);
-    let rest = rest.trim_start();
-    is_known.then(|| &rest[..word(rest).unwrap_or(rest.len())])
+    let is_known = SCHEMES.contains(&scheme.to_ascii_lowercase().as_str());
+    is_known.then(|| rest.trim_start())
+}
+
+/// Whether `text` begins with a mark for what is to be filled in: `<…>`, `{…}` or `{{…}}` with a
+/// name or a few words in it, and nothing written on right after it.
+fn begins_with_placeholder(text: &str) -> bool {
+    let marks = [("<", ">"), ("{{", "}}"), ("{", "}")];
+    let inside = marks.iter().find_map(|(open, close)| {
+        let (inside, after) = text.strip_prefix(open)?.split_once(close)?;
+        (!after.starts_with(char::is_alphanumeric)).then_some(inside.trim())
+    });
+    inside.is_some_and(|name| {
+        let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ');
+        name.chars().all(is_name) && !name.split(' ').any(|w| is_random(w) || is_known_token(w))
+    })
 }
 
 /// Whether `value` is itself what it stands for, not a reference to it: an expansion, a path or an
@@ -261,7 +286,7 @@ fn is_literal(value: &str, quote: Option<char>) -> bool {
     }
     if let Some(path) = after_directory(value, quote) {
         // `$HOME/.ssh/id_ed25519` is a path too.
-        return is_random(path.trim_start_matches('/'));
+        return is_random(without_expansions(path).trim_start_matches('/'));
     }
     let own = without_expansions(value);
     // `pre-$NAME` has a part of its own that is none of the credential.
@@ -285,7 +310,8 @@ fn after_directory(value: &str, quote: Option<char>) -> Option<&str> {
     };
     let is_plain = name.chars().all(is_name)
         && !(quote == Some('\'') && name.contains(|c: char| c.is_ascii_lowercase()));
-    let is_path = path.starts_with('/') && !path.contains("${");
+    let falls_back = |part: &str| fallback(part.split('}').next().unwrap_or_default()).is_some();
+    let is_path = path.starts_with('/') && !path.split("${").skip(1).any(falls_back);
     (is_plain && is_path).then_some(path)
 }
 
@@ -304,6 +330,14 @@ fn looks_made_up(value: &str) -> bool {
     value.contains(|c: char| c.is_ascii_digit()) || (value.len() >= 16 && capitals >= 3 && small)
 }
 
+/// The text that `inside`, what stands in a `${…}`, falls back to: `NAME:-text`, `NAME-text` and the
+/// same with `=`.
+fn fallback(inside: &str) -> Option<&str> {
+    let rest = inside.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    let rest = rest.strip_prefix(':').unwrap_or(rest);
+    rest.strip_prefix(['-', '='])
+}
+
 /// `value` without what a shell puts something else for: `$NAME`, `${…}`, `$(…)` and `` `…` ``.
 fn without_expansions(value: &str) -> String {
     let mut own = String::new();
@@ -317,8 +351,7 @@ fn without_expansions(value: &str) -> String {
             Some('{') => {
                 // What it falls back to is written there.
                 let inside = after[1..].split('}').next().unwrap_or_default();
-                let fallback = inside.split_once(":-").or_else(|| inside.split_once(":="));
-                own.push_str(fallback.map_or("", |(_, text)| text));
+                own.push_str(fallback(inside).unwrap_or_default());
                 end_of('}')
             }
             Some('(') => end_of(')'),
@@ -539,6 +572,14 @@ mod tests {
             "SIGNING_KEY=${X:-/hunter22x}",
             "SIGNING_KEY=$HOME/${X:-hunter22}",
             "SIGNING_KEY='$ecret/hunter22'",
+            "SIGNING_KEY=$HOME/${X-hunter22}",
+            "SIGNING_KEY=$HOME/${DIR}/wJalrXUtnFEMIzK7MDENGzbPxRfiCYEXAMPLE12KEY",
+            "Authorization: ApiKey a1b2c3d4e5",
+            "curl -H 'Authorization: SSWS a1b2c3d4e5' https://x.test",
+            "authorization: splunk a1b2c3d4e5",
+            "Authorization: Token {wJalrXUtnFEMIzK7MDENGzbPxRfiCYEXAMPLE12KEY}",
+            "Authorization: Bearer <id>a1b2c3d4e5",
+            "use Bearer {id}a1b2c3d4e5",
         ] {
             assert!(holds_credential(text), "{text}");
         }
@@ -566,6 +607,14 @@ mod tests {
             "# Token: rotated weekly",
             "## Secrets: handling",
             "- token: expires after an hour",
+            "Authorization: Bearer <yourApiToken2>",
+            "`Authorization: Token <your API token2>`",
+            "curl -H \"Authorization: Bearer {apiToken2}\" https://x.test",
+            "Authorization: Basic {{apiToken2}}",
+            "Authorization: ApiKey {{ secrets.apiToken2 }}",
+            "it sends Bearer <token-v2-é> or Bearer {apiToken2}",
+            "Authorization: ApiKey authentication is not used",
+            "SIGNING_KEY=$HOME/${PROFILE}/id_ed25519",
             "SIGNING_KEY=$dir/id_ed25519\nA_KEY=\"$(pwd)/keys/id_ed25519\"",
         ] {
             assert!(!holds_credential(text), "{text}");
