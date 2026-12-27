@@ -188,19 +188,7 @@ impl Beside {
         }
         let mut wrote = Wrote::default();
         for message in &self.messages {
-            let stored = super::messages_store::insert_in(&mut *conn, tenant, message, now).await?;
-            if let Some(stored) = &stored {
-                // Its pointer is typed after the commit: a boot types the one of a process that
-                // was stopped in between.
-                sqlx::query(
-                    "UPDATE message_state SET pointer_pending = 1 \
-                     WHERE tenant_id = $1 AND message_id = $2",
-                )
-                .bind(tenant.to_owned())
-                .bind(stored.id.clone())
-                .execute(&mut *conn)
-                .await?;
-            }
+            let stored = super::messages_store::tell_in(&mut *conn, tenant, message, now).await?;
             wrote.messages.extend(stored);
         }
         for entry in &self.audits {

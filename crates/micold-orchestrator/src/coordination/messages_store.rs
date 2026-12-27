@@ -258,6 +258,28 @@ pub(super) async fn insert_in(
     ))
 }
 
+/// [`insert_in`], with its pointer still to type: that happens after the commit, and a boot types the
+/// one of a process that was stopped in between.
+pub(super) async fn tell_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    message: &NewMessage,
+    now: i64,
+) -> Result<Option<StoredMessage>, sqlx::Error> {
+    let stored = insert_in(&mut *conn, tenant, message, now).await?;
+    if let Some(stored) = &stored {
+        sqlx::query(
+            "UPDATE message_state SET pointer_pending = 1 \
+             WHERE tenant_id = $1 AND message_id = $2",
+        )
+        .bind(tenant.to_owned())
+        .bind(stored.id.clone())
+        .execute(conn)
+        .await?;
+    }
+    Ok(stored)
+}
+
 impl MessageStore for SqlMessageStore {
     fn insert(&self, message: NewMessage, now: i64) -> Result<Insert, StoreError> {
         // A replay first; then the insert. A lost race (a concurrent insert of the same request or

@@ -80,6 +80,8 @@ function entity(e: Wire.Entity): Entity {
       return { type: "task", value: e.value };
     case "pr":
       return { type: "pr", value: e.value };
+    case "worker_settings":
+      return { type: "worker-settings", value: e.value };
   }
 }
 
@@ -109,6 +111,8 @@ function entityRef(e: Wire.EntityRef): EntityRef {
       return { type: "task", id: e.id };
     case "pr":
       return { type: "pr", id: e.id };
+    case "worker_settings":
+      return { type: "worker-settings", id: e.id };
   }
 }
 
@@ -128,6 +132,7 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     ...(s.children?.length ? { children: s.children } : {}),
     ...(s.tasks?.length ? { tasks: s.tasks } : {}),
     ...(s.prs?.length ? { prs: s.prs } : {}),
+    ...(s.worker_settings?.length ? { workerSettings: s.worker_settings } : {}),
     ...(s.default_models ? { defaultModels: s.default_models } : {}),
   };
 }

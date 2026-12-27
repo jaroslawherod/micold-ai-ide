@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::platform::memory::Measured;
 pub use crate::sessions::start_gate::MemoryFigures;
 use crate::sessions::start_gate::{self, Readings, StartGate, COORDINATOR_HALVES, WORKER_HALVES};
 use crate::workspaces::depth::Role;
@@ -40,6 +41,9 @@ pub struct DaemonFacts {
     /// daemon does not say, which reads as none.
     #[serde(default)]
     pub git_author: bool,
+    /// What it measured of its cgroup and volume (#2996).
+    #[serde(flatten)]
+    pub measured: Measured,
 }
 
 // `ClientMsg` is `Eq`. The floats are finite by construction: `from_readings` drops a non-finite
@@ -57,6 +61,8 @@ pub struct StructuralKey {
     load_limit_bits: u64,
     has_memory: bool,
     git_author: bool,
+    oom_kills: Option<u64>,
+    resume_held: Option<bool>,
 }
 
 impl DaemonFacts {
@@ -77,6 +83,7 @@ impl DaemonFacts {
             load1: readings.load1.filter(|load| load.is_finite()),
             cores: readings.cores,
             git_author: false,
+            measured: Measured::default(),
         }
     }
 
@@ -105,6 +112,8 @@ impl DaemonFacts {
             load_limit_bits: self.load_limit.to_bits(),
             has_memory: self.memory.is_some(),
             git_author: self.git_author,
+            oom_kills: self.measured.oom_kills,
+            resume_held: self.measured.resume_held,
         }
     }
 }
@@ -237,5 +246,29 @@ mod tests {
         let got = facts();
         let json = serde_json::to_string(&got).unwrap();
         assert_eq!(serde_json::from_str::<DaemonFacts>(&json).unwrap(), got);
+    }
+
+    /// #2996 FR-005: a kill is sent at once; the other measured values move all the time. An older
+    /// daemon's report has none of them.
+    #[test]
+    fn the_measured_values_are_optional_and_only_a_kill_is_sent_at_once() {
+        let mut got = facts();
+        got.measured.memory_peak_mib = Some(3000);
+        got.measured.cpu_use_milli = Some(900);
+        assert_eq!(got.structural_key(), facts().structural_key());
+        got.measured.oom_kills = Some(1);
+        assert_ne!(got.structural_key(), facts().structural_key());
+        let mut held = facts();
+        held.measured.resume_held = Some(true);
+        assert_ne!(held.structural_key(), facts().structural_key(), "at once");
+        let report = serde_json::to_value(got).unwrap();
+        assert_eq!(
+            (&report["memory_peak_mib"], &report["oom_kills"]),
+            (&3000.into(), &1.into())
+        );
+        assert_eq!(serde_json::from_value::<DaemonFacts>(report).unwrap(), got);
+        let old = serde_json::to_value(facts()).unwrap();
+        assert!(old.get("oom_kills").is_none(), "{old}");
+        assert_eq!(serde_json::from_value::<DaemonFacts>(old).unwrap(), facts());
     }
 }

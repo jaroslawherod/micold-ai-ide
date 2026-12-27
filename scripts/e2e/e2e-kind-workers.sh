@@ -18,6 +18,7 @@
 #       another image name in the template: the worker goes on in its own pod.
 #   W9  a worker's pod deleted in the middle of its turn (#2995, specs/2814-kanban-phase-capacity/bugs/BUG-2995.md): `list_queue`
 #       shows it idle and interrupted, its coordinator is told once, and the next prompt takes the mark away.
+#   T1  the values of a project (#2996): the CRD and its rules, the limits in the template, and the reference on a worker's instance.
 #
 #   R1  from the pods of a coordinator, a worker and a daemon a user added: what the network policy names opens, and nothing else (#3015).
 #   R2  the policy off, on and with an exception more, by `helm upgrade`: running pods follow and none restarts.

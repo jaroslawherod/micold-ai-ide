@@ -175,6 +175,7 @@ export const BLOCK_KEY: Record<BlockCause, MessageId> = {
   workspace_lost: "board.block.workspaceLost",
   pr_closed: "board.block.prClosed",
   unreachable: "board.block.unreachable",
+  waiting_for_room: "board.block.waitingForRoom",
 };
 
 /** Why a repository's token does not let its worker push, after a refused start (#2816 FR-018). */

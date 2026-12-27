@@ -70,6 +70,7 @@ fn readings_with_load(state: &DaemonState, loadavg: Option<&str>) -> Readings {
 pub fn facts(state: &DaemonState) -> DaemonFacts {
     DaemonFacts {
         git_author: state.has_own_author(),
+        measured: state.memory().measured(),
         ..DaemonFacts::from_readings(&readings(state), &gate(state))
     }
 }

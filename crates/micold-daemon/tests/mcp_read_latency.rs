@@ -49,8 +49,10 @@ const PRINTED: usize = 3_000;
 
 /// Read-only tools the orchestrator answers through the coordinator gateway: they have no daemon
 /// read to time here (without a gateway they answer `service_error`), and the kind e2e covers them.
-const GATEWAY_TOOLS: [&str; 5] = [
+const GATEWAY_TOOLS: [&str; 7] = [
     "list_queue",
+    "get_worker_diagnostics",
+    "list_worker_settings",
     "list_prs",
     "get_pr",
     "list_issues",

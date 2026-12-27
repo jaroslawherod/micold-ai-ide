@@ -966,7 +966,7 @@ jobs:
       && needs.classify.outputs.run_e2e == 'true'
       && needs.classify.outputs.e2e_kube == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # a shard runs ~10 to 17 min with the images and the suites prebuilt
+    timeout-minutes: 35 # a shard runs ~10 to 17 min with the images and the suites prebuilt; `workers` ~28 (#3015, #2996)
     strategy:
       fail-fast: false
       matrix:

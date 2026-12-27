@@ -31,7 +31,7 @@
 
 ## Notes
 
-- No marker is open. The answer in FR-020 (model and effort per start) is provisional until the user answers the card of 2026-12-25.
+- No marker is open. The user confirmed the answer in FR-020 (model and effort per start) on the card of 2026-12-25.
 - Custom resources as the place of confirmed values and as the only way to workers (FR-026, FR-037) are decisions of the user of 2026-12-25, so
   they are requirements. Which kind and how a value waits for the next pod are marked as choices for the plan.
 - After review round 1: requirements FR-003, FR-012, FR-013, FR-021, FR-022, FR-023, FR-028, FR-030, FR-035 and FR-038 were changed, FR-040 (evidence records) was added, and the

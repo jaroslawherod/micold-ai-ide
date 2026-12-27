@@ -79,6 +79,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_UNSAVED_WORK,
     // It stores the model and effort a session starts on before its first launch (#2811).
     micold_core::coordination::work_order::CAP_SESSION_PICKS,
+    // It keeps its sessions from working while the orchestrator decides about its pod (#2996).
+    micold_core::coordination::work_order::CAP_WORKER_HOLD,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
@@ -639,6 +641,9 @@ impl Link {
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
+                if let Some(state) = &self.state {
+                    crate::sessions::resume_hold::linked(state, &listed).await;
+                }
                 let ended = dial::steady_peer(
                     framed,
                     self.state.clone(),

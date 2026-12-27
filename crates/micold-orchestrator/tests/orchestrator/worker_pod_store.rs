@@ -15,6 +15,7 @@ use micold_core::coordination::unit::{CoordinatorId, NewUnit};
 use micold_core::coordination::worker_pod::{
     Accepted, Ended, Over, StartStep, WorkerRecord, WorkerState,
 };
+use micold_core::coordination::worker_resize::Resize;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{CoordinatorStore as _, UnitStore as _};
 use micold_orchestrator::access::audit_store::SqlAuditStore;
@@ -29,7 +30,7 @@ use micold_orchestrator::coordination::worker_pods_store::{
     Cluster, Inserted, PodWrite, SqlWorkerPodStore,
 };
 use micold_orchestrator::platform::store::StoreHandle;
-use micold_orchestrator::workspaces::projects_store::{RowDelete, SqlProjectStore};
+use micold_orchestrator::workspaces::projects_store::{Reconcile, RowDelete, SqlProjectStore};
 
 use crate::store_support::dialect_handles;
 
@@ -238,6 +239,9 @@ fn a_row_reads_back_as_it_was_written() {
             confirmed_by: Some("ada".into()),
             unsaved: Some("{}".into()),
             checked_at: Some(214),
+            resize: Resize::WaitingForRoom,
+            resize_memory: Some("8Gi".into()),
+            resize_cpu: Some("2".into()),
             updated_at: 215,
             ..rig.row("u1", None)
         };
@@ -587,4 +591,992 @@ fn the_quiet_time_doubles_and_ends_with_a_pod_that_had_a_node() {
         }
         assert_eq!(put(&placed, named("i2", false)), None);
     });
+}
+
+mod evidence {
+    //! #2996 T026: the evidence of the workers and what their rows keep of it.
+
+    use micold_core::coordination::message::StatePatch;
+    use micold_core::coordination::worker_tuning::{
+        EvidenceKind, Found, Health, Measurements, Sighting, WorkerFailure, KEPT_SECS,
+    };
+    use micold_orchestrator::coordination::worker_evidence_store::{SqlWorkerEvidenceStore, Tell};
+
+    use super::*;
+
+    impl Rig {
+        fn evidence(&self) -> SqlWorkerEvidenceStore {
+            SqlWorkerEvidenceStore::new(Arc::clone(&self.db), TenantId::default())
+        }
+
+        pub(super) fn worker(&self, unit: &str) -> WorkerRecord {
+            let row = self.row(unit, Some("t1"));
+            assert_eq!(self.pods.insert(&row, &places(9)).unwrap(), Inserted::Done);
+            row
+        }
+
+        fn write(&self, pod: PodWrite) {
+            let beside = Beside {
+                pods: vec![pod],
+                ..Beside::default()
+            };
+            let wrote = self.queue.change_beside(reads(300), &beside, |_| {});
+            assert!(wrote.unwrap().is_some());
+        }
+
+        pub(super) fn release(&self, row: &WorkerRecord) {
+            let going = WorkerRecord {
+                state: WorkerState::Releasing,
+                ..row.clone()
+            };
+            self.write(PodWrite::put(row, going));
+            self.write(PodWrite::Delete(row.unit.clone()));
+        }
+
+        fn failed(&self, row: &WorkerRecord, source: &str) -> Tell {
+            Tell {
+                message: NewMessage {
+                    coordinator: self.coordinator.clone(),
+                    kind: MessageKind::Event,
+                    from_session: "runtime".into(),
+                    to_session: None,
+                    unit: Some(row.unit.clone()),
+                    request_id: format!("worker_failed:{}:{source}", row.unit),
+                    reply_to: None,
+                    subject: "s".into(),
+                    body: "{}".into(),
+                    options: vec![],
+                    outcome: None,
+                    prs: vec![],
+                    event_type: Some("worker_failed".into()),
+                },
+                same: format!("worker_failed:{}:", row.unit),
+            }
+        }
+    }
+
+    fn killed(value: &str, at: i64, source: &str) -> Sighting {
+        Sighting {
+            kind: EvidenceKind::OutOfMemory,
+            measured: "1 killed".into(),
+            value_in_force: value.into(),
+            exit_code: Some(137),
+            at,
+            source: source.into(),
+        }
+    }
+
+    fn found(sightings: Vec<Sighting>) -> Found {
+        let last = sightings.last().cloned();
+        Found {
+            health: Health {
+                failure: last.map(|seen| WorkerFailure {
+                    kind: seen.kind,
+                    at: seen.at,
+                    limit: Some(seen.value_in_force),
+                    exit_code: seen.exit_code,
+                    source: seen.source,
+                    attempt: 0,
+                    told: true,
+                    why: None,
+                }),
+                memory_peak_mib: Some(3900),
+                memory_peak_at: Some(90),
+                measurements: Measurements {
+                    at: Some(95),
+                    memory_mib: Some(3000),
+                    ..Measurements::default()
+                },
+            },
+            sightings,
+            tell: vec![],
+        }
+    }
+
+    #[test]
+    fn repeats_are_one_record_and_another_value_kind_or_worker_is_another() {
+        each(|rig| {
+            let (one, two) = (rig.worker("u1"), rig.worker("u2"));
+            let store = rig.evidence();
+            let see = |row: &WorkerRecord, sighting: Sighting| {
+                let stored = store.record(row, &found(vec![sighting]), &[], 200).unwrap();
+                assert_eq!(stored, Some(vec![]));
+            };
+            see(&one, killed("4Gi", 100, "a"));
+            see(&one, killed("4Gi", 100, "a"));
+            see(&one, killed("4Gi", 150, "b"));
+            see(&one, killed("8Gi", 160, "c"));
+            see(&two, killed("4Gi", 170, "d"));
+            let used = Sighting {
+                kind: EvidenceKind::MemoryUse,
+                exit_code: None,
+                ..killed("4Gi", 180, "e")
+            };
+            see(&one, used.clone());
+            let all = store.of_project(PROJECT, 200).unwrap();
+            let shown: Vec<_> = all
+                .iter()
+                .map(|r| {
+                    (
+                        r.unit.as_str(),
+                        r.last.value_in_force.as_str(),
+                        r.count,
+                        r.first_at,
+                        r.last.at,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                shown,
+                [
+                    ("u1", "4Gi", 1, 180, 180),
+                    ("u2", "4Gi", 1, 170, 170),
+                    ("u1", "8Gi", 1, 160, 160),
+                    ("u1", "4Gi", 2, 100, 150)
+                ]
+            );
+            assert_eq!(all[0].last, used);
+            assert_eq!(all[3].last, killed("4Gi", 150, "b"));
+            assert_eq!(all[3].coordinator, rig.coordinator);
+            assert_eq!(all[3].task.as_deref(), Some("t1"));
+            assert_eq!(store.of_project("other", 200).unwrap(), []);
+        });
+    }
+
+    #[test]
+    fn the_row_keeps_the_failure_the_peak_and_the_measured_values() {
+        each(|rig| {
+            let row = rig.worker("u1");
+            let store = rig.evidence();
+            assert_eq!(store.health("u1").unwrap(), Some(Health::default()));
+            assert_eq!(store.health("u9").unwrap(), None);
+            let found = found(vec![killed("4Gi", 100, "a")]);
+            store.record(&row, &found, &[], 200).unwrap();
+            assert_eq!(store.health("u1").unwrap(), Some(found.health.clone()));
+            // The driver's own write of the row leaves them.
+            let mut next = row.clone();
+            next.attempts = 1;
+            rig.write(PodWrite::put(&row, next));
+            assert_eq!(store.health("u1").unwrap(), Some(found.health));
+        });
+    }
+
+    /// FR-040: kept over the unit's release, deleted after its time and with the project.
+    #[test]
+    fn a_record_outlives_its_worker_and_goes_after_thirty_days_or_with_the_project() {
+        each(|rig| {
+            let row = rig.worker("u1");
+            let store = rig.evidence();
+            store
+                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], 200)
+                .unwrap();
+            rig.release(&row);
+            assert_eq!(rig.pods.get("u1").unwrap(), None);
+            let late = found(vec![killed("4Gi", 190, "b")]);
+            assert_eq!(
+                store.record(&row, &late, &[], 200).unwrap(),
+                None,
+                "no row, no write"
+            );
+            let over = 100 + KEPT_SECS;
+            assert_eq!(store.of_project(PROJECT, over - 1).unwrap().len(), 1);
+            assert_eq!(
+                store.of_project(PROJECT, over).unwrap(),
+                [],
+                "not read, deleted or not"
+            );
+            assert_eq!(store.expire(over - 1).unwrap(), 0);
+            assert_eq!(store.expire(over).unwrap(), 1);
+
+            let row = rig.worker("u2");
+            store
+                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], 200)
+                .unwrap();
+            assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            rig.release(&row);
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            assert_eq!(store.of_project(PROJECT, 200).unwrap(), []);
+
+            // One that goes by itself.
+            rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+            let row = rig.worker("u3");
+            store
+                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], 200)
+                .unwrap();
+            rig.release(&row);
+            assert!(rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            assert_eq!(store.of_project(PROJECT, 200).unwrap(), []);
+        });
+    }
+
+    /// FR-005: while a message is unread, a repeat only counts.
+    #[test]
+    fn a_repeat_is_told_only_once_the_last_message_is_read() {
+        each(|rig| {
+            let row = rig.worker("u1");
+            let store = rig.evidence();
+            let messages = SqlMessageStore::new(Arc::clone(&rig.db), TenantId::default());
+            let see = |at: i64, source: &str| {
+                let told = store.record(
+                    &row,
+                    &found(vec![killed("4Gi", at, source)]),
+                    &[rig.failed(&row, source)],
+                    at,
+                );
+                told.unwrap().unwrap()
+            };
+            let first = see(100, "a");
+            assert_eq!(first.len(), 1);
+            assert_eq!(see(110, "b"), []);
+            let all = messages.list(&rig.coordinator).unwrap();
+            assert_eq!(all.len(), 1);
+            assert!(all[0].1.pointer_pending);
+            assert_eq!(store.of_project(PROJECT, 200).unwrap()[0].count, 2);
+            let read = StatePatch {
+                acked_at: Some(120),
+                ..StatePatch::default()
+            };
+            messages.patch(&first[0].id, &read).unwrap();
+            assert_eq!(see(130, "c").len(), 1);
+            // The same event, stored once whatever became of the message.
+            messages.patch(&first[0].id, &read).unwrap();
+            assert_eq!(see(130, "a"), []);
+        });
+    }
+}
+
+mod proposals {
+    //! #2996 T037: the proposals of coordinators and their questions.
+
+    use micold_core::coordination::message::{question_status, MessageState, QuestionStatus};
+    use micold_core::coordination::worker_settings_view::Setting;
+    use micold_core::coordination::worker_tuning::proposal::{Draft, Proposal, ProposalState};
+    use micold_orchestrator::coordination::worker_proposals_store::{
+        standing, Barred, End, SqlWorkerProposalStore, With,
+    };
+
+    use super::*;
+
+    /// [`super::each`], with the project in the coordinator's selection.
+    fn each(check: impl Fn(&Rig)) {
+        super::each(|rig| {
+            rig.selects(&[PROJECT]);
+            check(rig);
+        });
+    }
+
+    impl Rig {
+        pub(super) fn selects(&self, projects: &[&str]) {
+            let all = projects.iter().map(|project| (*project).to_owned());
+            SqlCoordinatorStore::new(Arc::clone(&self.db), TenantId::default())
+                .set_projects(&CoordinatorId::new(&self.coordinator), all.collect())
+                .unwrap();
+        }
+
+        pub(super) fn run(&self, sql: &str) {
+            let done = self
+                .db
+                .block_on(async { sqlx::query(sql).execute(self.db.pool()).await });
+            done.unwrap().unwrap();
+        }
+
+        /// What `call` came to, when it began while a transaction with the lock of the board, which
+        /// had done the statements of `sql` already, was not committed.
+        pub(super) fn during<T: Send>(&self, sql: &str, call: impl FnOnce() -> T + Send) -> T {
+            std::thread::scope(|scope| {
+                let (locked, begin) = std::sync::mpsc::channel();
+                let other = scope.spawn(move || {
+                    let done = self.db.block_on(async {
+                        let mut tx = self.db.pool().begin().await?;
+                        let lock = "INSERT INTO board_versions (tenant_id, version) \
+                                    VALUES ('default', 1) \
+                                    ON CONFLICT (tenant_id) DO UPDATE SET version = 2";
+                        for statement in std::iter::once(lock).chain(sql.split("; ")) {
+                            sqlx::query(statement).execute(&mut *tx).await?;
+                        }
+                        locked.send(()).unwrap();
+                        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                        tx.commit().await
+                    });
+                    done.unwrap().unwrap();
+                });
+                begin.recv().unwrap();
+                let came = call();
+                other.join().unwrap();
+                came
+            })
+        }
+
+        pub(super) fn proposals(&self) -> SqlWorkerProposalStore {
+            SqlWorkerProposalStore::new(Arc::clone(&self.db), TenantId::default())
+        }
+
+        pub(super) fn proposal(
+            &self,
+            id: &str,
+            setting: Setting,
+            replaces: Option<&str>,
+        ) -> Proposal {
+            Proposal {
+                id: id.into(),
+                project: PROJECT.into(),
+                setting,
+                coordinator: self.coordinator.clone(),
+                reason: "it ran out".into(),
+                draft: Draft {
+                    old_value: Some("6Gi".into()),
+                    new_value: Some("12Gi".into()),
+                    user_asked: true,
+                    above_limit: Some("8Gi".into()),
+                    ..Draft::default()
+                },
+                replaces: replaces.map(str::to_owned),
+                state: ProposalState::Open,
+                answered_by: None,
+                answered_at: None,
+                note: None,
+                created_at: 100,
+            }
+        }
+
+        fn said(&self, kind: MessageKind, request: &str) -> NewMessage {
+            NewMessage {
+                coordinator: self.coordinator.clone(),
+                kind,
+                from_session: "runtime".into(),
+                to_session: None,
+                unit: None,
+                request_id: request.into(),
+                reply_to: None,
+                subject: "s".into(),
+                body: "b".into(),
+                options: vec![],
+                outcome: None,
+                prs: vec![],
+                event_type: Some("worker_setting".into()),
+            }
+        }
+
+        /// Whether `new` was stored, with a message and an audit entry of its own.
+        pub(super) fn propose(&self, new: &Proposal) -> bool {
+            let question = self.said(MessageKind::Question, &new.id);
+            let stored = self
+                .proposals()
+                .propose(new, "web", &question, &self.with(&new.id));
+            stored.unwrap().is_some()
+        }
+
+        pub(super) fn with(&self, about: &str) -> With {
+            With {
+                tell: vec![self.said(MessageKind::Event, &format!("told:{about}"))],
+                audits: vec![NewAuditEntry::new(1, "a", "worker_setting", PROJECT, about).unwrap()],
+                ..With::default()
+            }
+        }
+
+        pub(super) fn question(&self, id: &str) -> MessageState {
+            let all = SqlMessageStore::new(Arc::clone(&self.db), TenantId::default())
+                .list(&self.coordinator)
+                .unwrap();
+            let mut its = all.into_iter().filter(|(m, _)| {
+                m.message.kind == MessageKind::Question && m.message.request_id == id
+            });
+            its.next().unwrap().1
+        }
+
+        pub(super) fn states(&self) -> Vec<(String, ProposalState)> {
+            let all = self.proposals().of_project(PROJECT).unwrap();
+            all.into_iter().map(|p| (p.id, p.state)).collect()
+        }
+
+        pub(super) fn audited(&self) -> usize {
+            let audit = SqlAuditStore::new(Arc::clone(&self.db), TenantId::default());
+            let all = audit.recent(50, None).unwrap();
+            all.iter().filter(|e| e.action == "worker_setting").count()
+        }
+    }
+
+    #[test]
+    fn a_proposal_reads_back_and_asks_the_user_at_once() {
+        each(|rig| {
+            let new = rig.proposal("p1", Setting::Memory, None);
+            assert!(rig.propose(&new));
+            let store = rig.proposals();
+            assert_eq!(store.get("p1").unwrap(), Some(new.clone()));
+            assert_eq!(store.of_coordinator(&rig.coordinator).unwrap(), [new]);
+            assert_eq!(store.get("p2").unwrap(), None);
+            let asked = rig.question("p1");
+            assert_eq!(question_status(&asked), QuestionStatus::Pending);
+            assert_eq!((asked.escalated_at, asked.acked_at), (Some(100), Some(100)));
+            assert!(!asked.pointer_pending, "its coordinator made it");
+        });
+    }
+
+    /// FR-011: a newer one takes the place of the open one, all of it or nothing.
+    #[test]
+    fn a_newer_proposal_takes_the_place_of_the_one_it_names() {
+        each(|rig| {
+            assert!(rig.propose(&rig.proposal("p1", Setting::Memory, None)));
+            assert!(rig.propose(&rig.proposal("cpu", Setting::Cpu, None)));
+            let blind = rig.proposal("p2", Setting::Memory, None);
+            assert!(!rig.propose(&blind), "another one is open");
+            assert_eq!(
+                (rig.states().len(), rig.audited()),
+                (2, 2),
+                "nothing of it is stored"
+            );
+            assert!(rig.propose(&rig.proposal("p2", Setting::Memory, Some("p1"))));
+            let late = rig.proposal("p3", Setting::Memory, Some("p1"));
+            assert!(!rig.propose(&late), "p1 is open no more");
+            let (open, replaced) = (ProposalState::Open, ProposalState::Replaced);
+            let mut states = rig.states();
+            states.sort_by(|a, b| a.0.cmp(&b.0));
+            let expected = [("cpu", open), ("p1", replaced), ("p2", open)];
+            assert_eq!(states, expected.map(|(id, state)| (id.to_owned(), state)));
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Dismissed
+            );
+            assert_eq!(
+                question_status(&rig.question("p2")),
+                QuestionStatus::Pending
+            );
+            assert_eq!(
+                rig.proposals().successor("p1").unwrap().as_deref(),
+                Some("p2")
+            );
+            assert_eq!(rig.audited(), 3);
+        });
+    }
+
+    /// FR-011: of calls at the same moment one is stored; the others judge again.
+    #[test]
+    fn calls_at_the_same_moment_leave_one_open() {
+        each(|rig| {
+            for replaces in [None, Some("p0")] {
+                let round = replaces.unwrap_or("p");
+                let stored = std::thread::scope(|scope| {
+                    let calls: Vec<_> = (0..4)
+                        .map(|n| {
+                            let id = if replaces.is_none() && n == 0 {
+                                "p0".to_owned()
+                            } else {
+                                format!("{round}-{n}")
+                            };
+                            let new = rig.proposal(&id, Setting::Memory, replaces);
+                            scope.spawn(move || rig.propose(&new))
+                        })
+                        .collect();
+                    let done = calls.into_iter().map(|call| call.join().unwrap());
+                    done.filter(|stored| *stored).count()
+                });
+                assert_eq!(stored, 1);
+                let all = rig.proposals().of_project(PROJECT).unwrap();
+                let (open, _) = standing(&all, Setting::Memory);
+                let open = open.unwrap().id.clone();
+                if replaces.is_none() && open != "p0" {
+                    // The second round replaces p0, whichever came first here.
+                    let new = rig.proposal("p0", Setting::Memory, Some(&open));
+                    assert!(rig.propose(&new));
+                }
+            }
+            let open = |s: &(String, ProposalState)| s.1 == ProposalState::Open;
+            assert_eq!(rig.states().iter().filter(|s| open(s)).count(), 1);
+        });
+    }
+
+    #[test]
+    fn a_proposal_ends_once() {
+        each(|rig| {
+            for id in ["p1", "p2"] {
+                assert!(rig.propose(&rig.proposal(id, Setting::Memory, None)));
+                let declined = End::Declined {
+                    by: "ada".into(),
+                    note: Some("no".into()),
+                };
+                let (end, other) = if id == "p1" {
+                    (declined, End::Withdrawn)
+                } else {
+                    (End::Withdrawn, declined)
+                };
+                let store = rig.proposals();
+                let with = rig.with(&format!("end {id}"));
+                let told = store.end(id, &end, &with, 150).unwrap().unwrap();
+                assert_eq!(told.len(), 1);
+                assert_eq!(store.end(id, &other, &rig.with("late"), 160).unwrap(), None);
+            }
+            let declined = rig.proposals().get("p1").unwrap().unwrap();
+            assert_eq!(declined.state, ProposalState::Declined);
+            assert_eq!(declined.answered_by.as_deref(), Some("ada"));
+            assert_eq!(
+                (declined.answered_at, declined.note.as_deref()),
+                (Some(150), Some("no"))
+            );
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Answered
+            );
+            assert_eq!(
+                question_status(&rig.question("p2")),
+                QuestionStatus::Dismissed
+            );
+            let all = rig.proposals().of_project(PROJECT).unwrap();
+            let (open, declines) = standing(&all, Setting::Memory);
+            assert_eq!((open, declines.len(), declines[0].at), (None, 1, 150));
+            assert_eq!(standing(&all, Setting::Cpu), (None, vec![]));
+            assert_eq!(rig.audited(), 4);
+        });
+    }
+
+    #[test]
+    fn a_users_prompt_is_known_to_its_coordinator() {
+        each(|rig| {
+            let store = rig.proposals();
+            assert_eq!(store.last_user_prompt(&rig.coordinator).unwrap(), None);
+            store.user_wrote(&rig.coordinator, 70).unwrap();
+            assert_eq!(store.last_user_prompt(&rig.coordinator).unwrap(), Some(70));
+            assert_eq!(store.last_user_prompt("nobody").unwrap(), None);
+        });
+    }
+
+    #[test]
+    fn the_proposals_of_a_project_go_with_it() {
+        each(|rig| {
+            assert!(rig.propose(&rig.proposal("p1", Setting::Memory, None)));
+            let worker = rig.worker("u1");
+            assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            rig.release(&worker);
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            assert_eq!(rig.states(), []);
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Dismissed
+            );
+
+            // One that goes by itself.
+            rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+            assert!(rig.propose(&rig.proposal("p2", Setting::Memory, None)));
+            rig.selects(&[]);
+            assert!(rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            assert_eq!(rig.states(), []);
+            assert_eq!(
+                question_status(&rig.question("p2")),
+                QuestionStatus::Dismissed
+            );
+        });
+    }
+
+    /// FR-011: only for a project that is there, of a coordinator that has it and stays.
+    #[test]
+    fn nothing_is_proposed_for_a_project_or_a_coordinator_that_went() {
+        each(|rig| {
+            let store = rig.proposals();
+            let barred = || store.barred(&rig.coordinator, (PROJECT, "web")).unwrap();
+            let new = |id| rig.proposal(id, Setting::Memory, None);
+            assert_eq!(barred(), None);
+            assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            assert_eq!(barred(), Some(Barred::Unregistered), "still selected");
+            assert!(!rig.propose(&new("p1")));
+
+            rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+            rig.selects(&["github.com/acme/other"]);
+            assert_eq!(barred(), Some(Barred::NotSelected));
+            assert!(!rig.propose(&new("p1")));
+
+            rig.selects(&["web"]);
+            assert_eq!(barred(), None, "by its name");
+            for state in [PodState::Removing, PodState::Removed] {
+                rig.coordinator_is(state, Some("prov-c"));
+                assert_eq!(barred(), Some(Barred::Removed));
+                assert!(!rig.propose(&new("p1")));
+            }
+            assert_eq!((rig.states(), rig.audited()), (vec![], 0));
+            rig.coordinator_is(PodState::Running, Some("prov-c"));
+            assert!(rig.propose(&new("p1")));
+        });
+    }
+
+    /// The same when both happen at one moment, whichever is first.
+    #[test]
+    fn a_proposal_does_not_outlive_what_goes_at_the_same_moment() {
+        each(|rig| {
+            let new = |id| rig.proposal(id, Setting::Memory, None);
+            for gone in [
+                "DELETE FROM coordinator_projects",
+                "UPDATE coordinator_runtime SET state = 'removing'",
+                "DELETE FROM project_placements; DELETE FROM project_repositories; \
+                 DELETE FROM project_registry",
+            ] {
+                assert!(!rig.during(gone, || rig.propose(&new("p1"))), "{gone}");
+                rig.selects(&[PROJECT]);
+                rig.coordinator_is(PodState::Running, Some("prov-c"));
+                rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+            }
+
+            // A proposal that is being stored is seen by what ends it.
+            let being_stored = "UPDATE worker_proposals SET project = 'github.com/acme/web', \
+                                state = 'open'";
+            let store = rig.proposals();
+            let elsewhere = |id| {
+                assert!(rig.propose(&new(id)));
+                rig.run("UPDATE worker_proposals SET project = 'x', state = 'withdrawn'");
+            };
+            elsewhere("p1");
+            let open = rig.during(being_stored, || store.open_of(&rig.coordinator).unwrap());
+            assert_eq!(open.len(), 1);
+            rig.selects(&[]);
+            type Goes<'a> = (&'a str, Box<dyn Fn() + Send + Sync + 'a>);
+            let goes: [Goes<'_>; 5] = [
+                (
+                    "drop_placement",
+                    Box::new(|| {
+                        assert!(rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+                    }),
+                ),
+                (
+                    "drop_daemon",
+                    Box::new(|| {
+                        assert_eq!(rig.projects.drop_daemon("d1").unwrap(), 1);
+                    }),
+                ),
+                (
+                    "reconcile",
+                    Box::new(|| {
+                        rig.projects.reconcile("d1", &[], Reconcile::Full).unwrap();
+                    }),
+                ),
+                (
+                    "delete",
+                    Box::new(|| {
+                        rig.projects.delete(PROJECT).unwrap();
+                    }),
+                ),
+                (
+                    "prune",
+                    Box::new(|| {
+                        assert_eq!(rig.projects.prune_empty_unplaced().unwrap(), 1);
+                    }),
+                ),
+            ];
+            for (name, go) in &goes {
+                rig.run("UPDATE worker_proposals SET project = 'x', state = 'withdrawn'");
+                if ["delete", "prune"].contains(name) {
+                    rig.run("DELETE FROM project_placements");
+                }
+                rig.during(being_stored, go);
+                assert_eq!(rig.states(), [], "{name}");
+                rig.selects(&[PROJECT]);
+                rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+                elsewhere(name);
+                rig.selects(&[]);
+            }
+        });
+    }
+
+    /// FR-011: who answers one that was replaced twice is shown the last one.
+    #[test]
+    fn the_successor_is_the_last_of_the_chain() {
+        each(|rig| {
+            for (id, replaces) in [("p1", None), ("p2", Some("p1")), ("p3", Some("p2"))] {
+                assert!(rig.propose(&rig.proposal(id, Setting::Memory, replaces)));
+            }
+            for id in ["p1", "p2"] {
+                let last = rig.proposals().successor(id).unwrap();
+                assert_eq!(last.as_deref(), Some("p3"), "{id}");
+            }
+            assert_eq!(rig.proposals().successor("p3").unwrap(), None);
+        });
+    }
+}
+
+mod changes {
+    //! #2996 T044, T046: the writes to the cluster that are under way, and the changes they end as.
+
+    use micold_core::coordination::message::{question_status, QuestionStatus};
+    use micold_core::coordination::worker_settings_view::Setting;
+    use micold_core::coordination::worker_tuning::proposal::ProposalState;
+    use micold_orchestrator::coordination::worker_evidence_store::SqlWorkerEvidenceStore;
+    use micold_orchestrator::coordination::worker_proposals_store::{Barred, End};
+    use micold_orchestrator::coordination::worker_settings_store::{
+        Begun, SqlWorkerSettingsStore, Value, Write,
+    };
+
+    use super::*;
+
+    fn each(check: impl Fn(&Rig)) {
+        super::each(|rig| {
+            rig.selects(&[PROJECT]);
+            assert!(rig.propose(&rig.proposal("p1", Setting::Memory, None)));
+            check(rig);
+        });
+    }
+
+    fn write(change: &str, setting: Setting, proposal: &str) -> Write {
+        Write {
+            change: change.into(),
+            project: PROJECT.into(),
+            setting,
+            proposal: Some(proposal.into()),
+            reverts: None,
+            by: ("u-1".into(), "jo".into()),
+            old: Value::default(),
+            new: Value {
+                value: Some("12Gi".into()),
+                above_limit: Some("8Gi".into()),
+            },
+            at: 200,
+        }
+    }
+
+    impl Rig {
+        fn changes(&self) -> SqlWorkerSettingsStore {
+            SqlWorkerSettingsStore::new(Arc::clone(&self.db), TenantId::default())
+        }
+
+        fn begin(&self, write: &Write) -> Begun {
+            let begun = self.changes().begin(write, &self.coordinator, "web");
+            begun.unwrap()
+        }
+
+        fn finish(&self, change: &str) -> bool {
+            let of = ("it ran out", Some(self.coordinator.as_str()));
+            let done = self.changes().finish(change, of, &self.with(change), 210);
+            done.unwrap().is_some()
+        }
+
+        fn count(&self, table: &str) -> i64 {
+            let count = self.db.block_on(async {
+                sqlx::query_scalar::<_, i64>(&format!("SELECT count(*) FROM {table}"))
+                    .fetch_one(self.db.pool())
+                    .await
+            });
+            count.unwrap().unwrap()
+        }
+
+        fn last(&self, setting: Setting) -> (String, Option<String>, Option<String>) {
+            let store = SqlWorkerEvidenceStore::new(Arc::clone(&self.db), TenantId::default());
+            let last = store.last_changes(PROJECT).unwrap();
+            let last = last.get(setting.as_str()).unwrap().clone();
+            (last.id, last.value, last.above_limit)
+        }
+    }
+
+    /// A write is under way exactly while its proposal is `applying`, and ends as one change.
+    #[test]
+    fn a_write_ends_as_a_change_with_its_proposal() {
+        each(|rig| {
+            let new = write("w1", Setting::Memory, "p1");
+            assert_eq!(rig.begin(&new), Begun::Yes);
+            assert_eq!(rig.changes().under_way().unwrap(), [new]);
+            assert_eq!(rig.states(), [("p1".into(), ProposalState::Applying)]);
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Pending
+            );
+            let audited = rig.audited();
+            assert!(rig.finish("w1"));
+            assert_eq!(rig.changes().under_way().unwrap(), []);
+            assert_eq!(rig.audited() - audited, 1);
+            let stored = rig.proposals().get("p1").unwrap().unwrap();
+            assert_eq!(stored.state, ProposalState::Confirmed);
+            assert_eq!(
+                (stored.answered_by.as_deref(), stored.answered_at),
+                (Some("jo"), Some(210))
+            );
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Answered
+            );
+            let value = Some("12Gi".to_owned());
+            assert_eq!(
+                rig.last(Setting::Memory),
+                ("w1".into(), value, Some("8Gi".into()))
+            );
+            assert!(!rig.finish("w1"), "once");
+            assert!(!rig.changes().give_up("w1").unwrap());
+            assert_eq!(rig.count("worker_changes"), 1);
+            assert_eq!(rig.audited() - audited, 1);
+        });
+    }
+
+    /// One write of a setting at a time, of the first who confirms; what is not open has none.
+    #[test]
+    fn a_setting_has_one_write_at_a_time() {
+        each(|rig| {
+            assert_eq!(rig.begin(&write("w1", Setting::Memory, "p1")), Begun::Yes);
+            assert_eq!(
+                rig.begin(&write("w2", Setting::Memory, "p1")),
+                Begun::NotOpen
+            );
+            // A revert under way has no proposal, but the setting.
+            assert!(rig.changes().give_up("w1").unwrap());
+            rig.run(&format!(
+                "INSERT INTO worker_settings_writes (tenant_id, project, setting, change_id, \
+                 reverts, by_user, at) VALUES ('default', '{PROJECT}', 'memory', 'r1', 'w0', 'u', 1)"
+            ));
+            assert_eq!(
+                rig.begin(&write("w3", Setting::Memory, "p1")),
+                Begun::Settling
+            );
+            assert_eq!(rig.states(), [("p1".into(), ProposalState::Open)]);
+            assert!(rig.propose(&rig.proposal("p2", Setting::Cpu, None)));
+            assert_eq!(
+                rig.begin(&write("w4", Setting::Cpu, "p2")),
+                Begun::Yes,
+                "another setting"
+            );
+        });
+    }
+
+    /// A write that did not land leaves an open proposal, which is answered as before; one that is
+    /// `applying` takes no other end.
+    #[test]
+    fn a_write_that_is_given_up_leaves_the_proposal_open() {
+        each(|rig| {
+            assert_eq!(rig.begin(&write("w1", Setting::Memory, "p1")), Begun::Yes);
+            let end = |end| {
+                let ended = rig.proposals().end("p1", &end, &rig.with("end"), 220);
+                ended.unwrap().is_some()
+            };
+            assert!(!end(End::Withdrawn));
+            assert!(rig.changes().give_up("w1").unwrap());
+            assert_eq!(rig.count("worker_changes"), 0);
+            let stored = rig.proposals().get("p1").unwrap().unwrap();
+            assert_eq!(stored, rig.proposal("p1", Setting::Memory, None));
+            assert!(!rig.finish("w1"), "it is over");
+            assert!(end(End::Outdated {
+                why: "it is 5Gi now".into()
+            }));
+            let stored = rig.proposals().get("p1").unwrap().unwrap();
+            assert_eq!(stored.state, ProposalState::Outdated);
+            assert_eq!(stored.note.as_deref(), Some("it is 5Gi now"));
+            assert_eq!(
+                question_status(&rig.question("p1")),
+                QuestionStatus::Dismissed
+            );
+        });
+    }
+
+    /// D56: a confirmation looks, under the lock of the board, whether the coordinator still has the
+    /// project.
+    #[test]
+    fn nothing_is_confirmed_for_a_coordinator_that_lost_the_project() {
+        each(|rig| {
+            let new = write("w1", Setting::Memory, "p1");
+            rig.selects(&["github.com/acme/other"]);
+            assert_eq!(rig.begin(&new), Begun::Barred(Barred::NotSelected));
+            rig.selects(&[PROJECT]);
+            rig.coordinator_is(PodState::Removing, Some("prov-c"));
+            assert_eq!(rig.begin(&new), Begun::Barred(Barred::Removed));
+            rig.coordinator_is(PodState::Running, Some("prov-c"));
+            assert_eq!(rig.changes().under_way().unwrap(), []);
+            assert_eq!(rig.states(), [("p1".into(), ProposalState::Open)]);
+            let begun = rig.during("DELETE FROM coordinator_projects", || rig.begin(&new));
+            assert_eq!(begun, Begun::Barred(Barred::NotSelected));
+        });
+    }
+
+    /// The newest change of a setting is the last one, also of two in one second.
+    #[test]
+    fn a_later_change_is_the_newest_also_within_a_second() {
+        each(|rig| {
+            for (change, proposal) in [("z", "p1"), ("a", "p2"), ("m", "p3")] {
+                if proposal != "p1" {
+                    assert!(rig.propose(&rig.proposal(proposal, Setting::Memory, None)));
+                }
+                assert_eq!(
+                    rig.begin(&write(change, Setting::Memory, proposal)),
+                    Begun::Yes
+                );
+                assert!(rig.finish(change));
+                assert_eq!(rig.last(Setting::Memory).0, change);
+            }
+        });
+    }
+
+    /// Spec, *Edge Cases*: a project with confirmed changes stays when its coordinator and its last
+    /// placement go; one that a user deletes takes them along, and a write that is under way.
+    #[test]
+    fn a_project_with_changes_stays_until_it_is_deleted() {
+        each(|rig| {
+            let memory = write("w1", Setting::Memory, "p1");
+            assert_eq!(rig.begin(&memory), Begun::Yes);
+            rig.selects(&[]);
+            assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            assert!(rig.finish("w1"));
+            assert_eq!(rig.projects.prune_empty_unplaced().unwrap(), 0);
+            rig.selects(&[PROJECT]);
+            assert!(rig.propose(&rig.proposal("p2", Setting::Cpu, None)));
+            assert_eq!(rig.begin(&write("w2", Setting::Cpu, "p2")), Begun::Yes);
+            rig.selects(&[]);
+
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            for table in [
+                "worker_changes",
+                "worker_settings_writes",
+                "worker_proposals",
+            ] {
+                assert_eq!(rig.count(table), 0, "{table}");
+            }
+            assert!(!rig.finish("w2"), "it went with the project");
+        });
+    }
+
+    /// FR-031, FR-032: the changes of a project are listed in the order in which they were made, also
+    /// those of several settings within a second, in pages; one is reverted while it is there.
+    #[test]
+    fn changes_are_paged_and_a_revert_needs_the_one_it_takes_back() {
+        each(|rig| {
+            let store = rig.changes();
+            let made = [
+                ("z", "p1", Setting::Memory),
+                ("a", "p2", Setting::Cpu),
+                ("m", "p3", Setting::Memory),
+            ];
+            for (change, proposal, setting) in made {
+                if proposal != "p1" {
+                    assert!(rig.propose(&rig.proposal(proposal, setting, None)));
+                }
+                assert_eq!(rig.begin(&write(change, setting, proposal)), Begun::Yes);
+                assert!(rig.finish(change));
+            }
+            let page = |before: Option<&str>, count| {
+                let (all, more) = store.changes(PROJECT, before, count).unwrap();
+                (all.into_iter().map(|c| c.id).collect::<Vec<_>>(), more)
+            };
+            let ids = |all: &[&str]| all.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+            assert_eq!(page(None, 3), (ids(&["m", "a", "z"]), false));
+            assert_eq!(page(None, 2), (ids(&["m", "a"]), true));
+            assert_eq!(page(Some("a"), 2), (ids(&["z"]), false));
+            assert_eq!(page(Some("gone"), 2), (ids(&[]), false));
+            assert_eq!(store.counts().unwrap()[PROJECT], 3);
+            let last = store.change("m").unwrap().unwrap();
+            assert_eq!((last.setting, last.by.as_str()), (Setting::Memory, "jo"));
+            assert_eq!(last.coordinator.as_deref(), Some(rig.coordinator.as_str()));
+            assert_eq!(last.new.above_limit.as_deref(), Some("8Gi"));
+
+            let back = |id: &str, of: &str| Write {
+                proposal: None,
+                reverts: Some(of.into()),
+                ..write(id, last.setting, "")
+            };
+            assert_eq!(store.begin_revert(&back("r1", "m")).unwrap(), Begun::Yes);
+            let twice = store.begin_revert(&back("r2", "m")).unwrap();
+            assert_eq!(twice, Begun::Settling);
+            let done = store.finish("r1", ("back", None), &rig.with("r1"), 210);
+            assert!(done.unwrap().is_some());
+            let made = store.change("r1").unwrap().unwrap();
+            assert_eq!(
+                (made.reverts.as_deref(), made.coordinator),
+                (Some("m"), None)
+            );
+            rig.selects(&[]);
+            rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap();
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            let gone = store.begin_revert(&back("r3", "m")).unwrap();
+            assert_eq!(gone, Begun::Barred(Barred::Unregistered));
+            assert_eq!(rig.count("worker_settings_writes"), 0);
+        });
+    }
 }

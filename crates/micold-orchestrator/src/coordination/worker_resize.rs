@@ -1,0 +1,207 @@
+//! The hands of a worker's change to a pod of another size (#2996, FR-028 to FR-030, plan *Design* 3):
+//! what the driver of its pod reads for the rules of [`micold_core::coordination::worker_resize`], and
+//! how it asks the worker's daemon and suspends its instance. Every step is in the worker's row, so
+//! the driver goes on from it after a restart.
+
+use micold_core::coordination::message::NewMessage;
+use micold_core::coordination::worker_pod::{Seen, SessionSeen, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_resize::{
+    Confirmed, HeldSeen, HoldSeen, Resize, Size, SizesSeen,
+};
+use micold_core::coordination::worker_tuning::{memory_mib_of, EvidenceKind, WorkerFailure};
+use micold_core::fleet::daemon_instance::names::instance_name;
+use micold_core::fleet::daemon_instance::worker_settings::{effective_cpu, effective_memory};
+use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
+use micold_core::platform::protocol::messages::HoldAnswer;
+use serde_json::json;
+
+use super::worker_diagnostics::Cluster;
+use super::worker_pods::{of_worker, ref_of, text, WorkerPods, WAITING_EVENT};
+use crate::trackers::tokens::TokenService;
+
+impl Cluster {
+    /// The size that a worker's pod made now gets; `None` when one of both was not read.
+    pub(super) fn in_force(&self) -> Option<Size> {
+        self.values.as_ref()?;
+        let template = self.template.as_ref()?;
+        Some(Size {
+            memory_mib: effective_memory(self.spec(), template)?.size >> 20,
+            cpu_milli: effective_cpu(self.spec(), template)?.size,
+        })
+    }
+
+    /// Which sizes of [`Self::in_force`] the project confirmed.
+    fn confirmed(&self) -> Confirmed {
+        let Some(template) = &self.template else {
+            return Confirmed::default();
+        };
+        let (memory, cpu) = (
+            effective_memory(self.spec(), template),
+            effective_cpu(self.spec(), template),
+        );
+        Confirmed {
+            memory: memory.is_some_and(|size| size.from_project),
+            cpu: cpu.is_some_and(|size| size.from_project),
+        }
+    }
+}
+
+/// Whether the size of its pods can decide something about `row` now.
+fn is_of_interest(row: &WorkerRecord) -> bool {
+    match row.state {
+        WorkerState::Running | WorkerState::Unreachable => true,
+        WorkerState::Checking | WorkerState::Kept => {
+            matches!(row.resize, Resize::Suspending | Resize::Starting)
+        }
+        WorkerState::Starting | WorkerState::Releasing => false,
+    }
+}
+
+impl WorkerPods {
+    /// Add to what was `seen` of `row`'s worker what its size decides on; the status of its instance,
+    /// when that was read for it. One that runs well is looked at when `age` is zero. Whether its
+    /// daemon holds is read in every state: no other call releases it.
+    pub(super) async fn size_up(
+        &self,
+        row: &WorkerRecord,
+        seen: &mut Seen,
+        age: u32,
+    ) -> Option<DaemonInstanceStatus> {
+        let id = row.instance.as_deref()?;
+        let facts = self.shared.upgrade()?.facts().of(id).map(|f| f.facts);
+        let linked = seen.linked == Some(true);
+        let holds = facts.filter(|f| linked && f.measured.resume_held == Some(true));
+        seen.held = holds.map(|facts| HeldSeen {
+            starts: facts.measured.pod_starts,
+        });
+        if !is_of_interest(row) {
+            return None;
+        }
+        seen.killed_mib = self.killed_under(row).await;
+        let is_due = row.resize != Resize::None
+            || seen.held.is_some()
+            || seen.linked == Some(false)
+            || seen.killed_mib.is_some() && age == 0;
+        if !is_due {
+            return None;
+        }
+        let view = self.hands.template.instances.get(&instance_name(id)).await;
+        let view = match view {
+            Ok(view) => view?,
+            Err(error) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: its instance was not read");
+                return None;
+            }
+        };
+        let mut sizes = SizesSeen::of(None, view.spec.suspended, view.status.as_ref());
+        let killed = seen.killed_mib.is_some() || sizes.end.is_some_and(|end| end.out_of_memory);
+        // What waits for room already goes by what its next pod asks for.
+        let no_room = sizes.no_room && row.resize != Resize::WaitingForRoom;
+        if killed || no_room || seen.held.is_some() {
+            let tokens = self.hands.tokens().ok()?;
+            let cluster = Cluster::read(self, &tokens, &row.project).await;
+            sizes.in_force = cluster.in_force();
+            sizes.confirmed = cluster.confirmed();
+        }
+        sizes.limit_mib = facts.and_then(|facts| Some(facts.memory?.limit_mib));
+        seen.sizes = Some(sizes);
+        if row.resize == Resize::Holding && linked && seen.session.is_none() {
+            seen.session = self.sessions(id).await;
+        }
+        view.status
+    }
+
+    /// The limit under which `row`'s worker was killed for want of memory, when that is what it
+    /// failed of last.
+    async fn killed_under(&self, row: &WorkerRecord) -> Option<u64> {
+        let unit = row.unit.clone();
+        let health = self
+            .db(move |tokens| tokens.worker_evidence.health(&unit).map_err(text))
+            .await;
+        match health {
+            Ok(health) => killed_mib(health?.failure.as_ref()?),
+            Err(error) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: its last failure was not read");
+                None
+            }
+        }
+    }
+
+    /// Ask `row`'s daemon to begin no turn; `None` when it did not answer.
+    pub(super) async fn hold_turns(&self, row: &WorkerRecord) -> Option<HoldSeen> {
+        let daemon = row.instance.as_deref()?;
+        match self.hands.directory().ok()?.hold_worker(daemon).await {
+            Ok(Some(HoldAnswer::Held)) => Some(HoldSeen::Held),
+            Ok(Some(HoldAnswer::Busy)) => Some(HoldSeen::Busy),
+            // One from before #2996 cannot hold: what shows of its sessions has to do.
+            Ok(None) => self.sessions(daemon).await.map(|session| match session {
+                SessionSeen::InTurn => HoldSeen::Busy,
+                SessionSeen::Idle | SessionSeen::Ended => HoldSeen::Held,
+            }),
+            Err(error) => {
+                tracing::warn!(unit = row.unit, error = %error.message, "worker pod: it was not held");
+                None
+            }
+        }
+    }
+
+    /// Tell `row`'s daemon that its sessions may work. It is asked again while it says that it holds.
+    pub(super) async fn release_turns(&self, row: &WorkerRecord) {
+        let (Some(daemon), Ok(directory)) = (row.instance.as_deref(), self.hands.directory())
+        else {
+            return;
+        };
+        if let Err(error) = directory.resume_worker(daemon).await {
+            tracing::warn!(unit = row.unit, error = %error.message, "worker pod: it was not released");
+        }
+    }
+
+    /// Suspend `row`'s instance, or take that back. It is asked again until the cluster has it.
+    pub(super) async fn suspend(&self, row: &WorkerRecord, is: bool) {
+        let Some(id) = row.instance.as_deref() else {
+            return;
+        };
+        let instances = &self.hands.template.instances;
+        if let Err(error) = instances.set_suspended(&instance_name(id), is).await {
+            tracing::warn!(
+                unit = row.unit,
+                is,
+                ?error,
+                "worker pod: not suspended or resumed"
+            );
+        }
+    }
+}
+
+/// The limit of `failure`, in MiB, when it is a kill for want of memory.
+pub(super) fn killed_mib(failure: &WorkerFailure) -> Option<u64> {
+    let limit = failure.limit.as_deref()?;
+    (failure.kind == EvidenceKind::OutOfMemory).then(|| memory_mib_of(limit))?
+}
+
+/// The one message that the next workspace of `new`'s worker, away since `old`, finds no room.
+pub(super) fn waits_for_room(
+    tokens: &TokenService,
+    old: &WorkerRecord,
+    new: &WorkerRecord,
+) -> NewMessage {
+    let since = old.unlinked_since.unwrap_or(new.updated_at);
+    let size = new.cause_detail.as_deref().unwrap_or("more");
+    let body = json!({
+        "task": new.task,
+        "ref": ref_of(tokens, new),
+        "cause": format!(
+            "its workspace has to start again and asks for more than before ({size}), for which the \
+             cluster has no room now; nothing in it is lost"
+        ),
+        "next": "wait: you are told when it is back, and its conversation goes on then. Do not start \
+                 its work again; tell the user, who can make room, take the value back or discard it",
+    });
+    of_worker(
+        new,
+        &format!("{WAITING_EVENT}:{}:{since}", new.unit),
+        WAITING_EVENT,
+        "a worker waits for room for its larger workspace",
+        &body,
+    )
+}

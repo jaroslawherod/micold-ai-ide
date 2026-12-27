@@ -10,12 +10,13 @@ use micold_core::coordination::board::{
     BlockCause, DecisionKind, HostNeed, ItemState, Outside, Pool, PoolRoom, PrResult, Slot,
     WaitCause,
 };
-use micold_core::coordination::coordinator::SessionPicks;
+use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::message::{
     AnsweredBy, MessageKind, MessageStore, NewMessage, StatePatch,
 };
 use micold_core::coordination::pr_monitor::{Ci, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
+use micold_core::coordination::worker_pod::{Accepted, WorkerRecord};
 use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
@@ -51,8 +52,10 @@ use micold_orchestrator::coordination::unit_supervision::{
     About, Telling, UnitAction, UnitSupervisor,
 };
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
+use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
 use micold_orchestrator::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
 use micold_orchestrator::platform::store::StoreHandle;
+use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
 use super::store_support::{dialect_handles, text_rows};
@@ -477,6 +480,33 @@ impl World {
         assert!(self.unit(&unit).is_parked());
         let session = format!("s-{task}");
         (task, unit, session, monitor)
+    }
+
+    /// The worker of `unit` has a pod of its own and was started on `picks`.
+    fn in_pod(&self, task: &str, unit: &str, picks: SessionPicks) {
+        let projects = SqlProjectStore::new(self.db.clone(), TenantId::default());
+        projects.ensure("a", "d1", "/a").unwrap();
+        let start = Accepted {
+            unit: unit.to_owned(),
+            coordinator: C.to_owned(),
+            project: "a".to_owned(),
+            branch: task_branch(task),
+            worktree: task.to_owned(),
+            task: Some(task.to_owned()),
+            start_id: format!("start-{unit}"),
+            has_prompt: true,
+            session: WorkerSession {
+                picks,
+                ..WorkerSession::default()
+            },
+        };
+        let cluster = Cluster {
+            limit: 9,
+            ..Cluster::default()
+        };
+        let pods = SqlWorkerPodStore::new(self.db.clone(), TenantId::default());
+        let row = WorkerRecord::accepted(start, self.now);
+        assert_eq!(pods.insert(&row, &cluster).unwrap(), Inserted::Done);
     }
 
     fn waiting(&self, task: &str) -> Value {
@@ -1429,6 +1459,7 @@ impl World {
             load1: None,
             cores: 1,
             git_author: false,
+            measured: Default::default(),
         };
         let machine = Machine {
             facts: Some(facts),
@@ -2133,6 +2164,29 @@ fn default_models_are_for_a_replacement_whose_session_is_not_known() {
             let on = w.fake.on.lock().unwrap().clone();
             let want = (want.0.map(str::to_owned), want.1.map(str::to_owned));
             assert_eq!(on, [want], "{known:?}");
+        });
+    }
+}
+
+/// #2996 (FR-020): where the replaced session is not known any more, the new one runs on what the
+/// worker in its own pod was started on, which are the values a user confirmed for the project then.
+#[test]
+fn a_replacement_in_a_pod_keeps_the_picks_of_its_worker() {
+    for (model, effort) in [(Some("opus"), Some("high")), (None, None)] {
+        each(|mut w| {
+            let (task, unit, session, monitor) = w.parked();
+            let picks = (model.map(str::to_owned), effort.map(str::to_owned));
+            w.in_pod(
+                &task,
+                &unit,
+                SessionPicks::stored(picks.0.clone(), picks.1.clone()),
+            );
+            w.read(&monitor, "h1", Ci::Failing);
+            w.give_up();
+            let gone = |s: &Session| s.id != session;
+            w.fake.snapshot.lock().unwrap().sessions.retain(gone);
+            w.look();
+            assert_eq!(*w.fake.on.lock().unwrap(), [picks]);
         });
     }
 }
