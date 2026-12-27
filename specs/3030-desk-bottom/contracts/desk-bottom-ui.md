@@ -20,8 +20,9 @@ wide and centred.
   while its request runs; Send also without text. The field stays writable while disconnected.
 - Gone: `composer-bar`, `composer-pill`.
 
-- **While a turn runs** (#3001): `turn-stop` before expand and Send, with its word from `COMPOSER_STOP_MIN`, else its icon named "Stop";
-  then `turn-stopping` in its place, or in the status line where a wide row has no room for it. The box keeps its height. The queue
+- **While a turn runs** (#3001): `turn-stop` before expand and Send, with its word from `COMPOSER_STOP_MIN` where a row of one line has room for it, else its icon named "Stop";
+  then `turn-stopping` in its place, or in the status line where a wide row has no room for it. The box keeps its height at any width of the words: in the wide form
+  Stop takes no width of the row, and the model chip is cut with an ellipsis where the icon needs its place. The queue
   card (`queue-card`) and the notice of a turn that does not stop (`turn-notice`) are above the notes, as wide as the box.
 
 ## "+" menu (narrow)

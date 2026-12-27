@@ -127,6 +127,8 @@ row of controls. Attach, Commands, Mode, Effort and Model are `AppChip`s (a choi
 then come the large-editor icon button and Send. In a box narrower than `COMPOSER_ROW_MIN` the row is `+` (an `OverflowMenu`), Model and
 Send. The command list, the pictures, the refusals, the disconnected message and the key hint are above the box. The hint's line keeps its
 height while the field is unfocused, so a blur moves nothing. `e2e/geometry.spec.ts` pins the row.
+While a turn runs, Stop is over the end of the wide row's last line and takes no width of it, so that it wraps nothing in any font or language;
+the model chip gives way to it (`e2e/desk-bottom.spec.ts`).
 
 The composer is two scroll areas: `composer-notes`, what it has to say, above `composer-scroll` with the box. When height is
 short they give way in this order, so that the whole box stays in view: the conversation (no least height while there are notes,

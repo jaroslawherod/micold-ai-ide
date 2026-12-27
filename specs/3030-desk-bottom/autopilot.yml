@@ -112,6 +112,9 @@ tasks:
       - gate: "the fifth merge of main (#3001, a turn and its queue): tsc, eslint, Jest, Playwright"
         status: run
         result: "tsc and eslint clean, the whole client; Jest 287 suites, 3104 tests; Chromium, the whole suite, 526 passed and 1 failed: smoke 'within 100 ms' measured 138 ms with the machine loaded, 2 of 4 again with two workers, 6 of 6 passed with one; after the last changes (the short notice, the shares of what gives way, 8 new cases) turn-queue, geometry, desk, desk-bottom and composer* 157 passed, phone, rtl, pseudo, md3, transcript* and coordinator-approval 85; WebKit 157 on the same five; Firefox not run; the pixel spec's baselines are made in CI"
+      - gate: "red CI on 83a7ccc62 (Stop wrapped the row at 1280x800): tsc, eslint, Jest, Playwright"
+        status: run
+        result: "tsc clean, eslint clean on the changed directories; Jest 73 suites, 942 tests (sessions, ui, theme); Chromium 179 passed on desk-bottom, composer*, turn-queue, desk, geometry and phone; WebKit 25 and Firefox 25 on the row's cases of desk-bottom; not yet reviewed"
 decisions:
   - id: D1
     phase: spec

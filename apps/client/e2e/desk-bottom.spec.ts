@@ -636,6 +636,45 @@ for (const size of [WIDE, { width: 1280, height: 800 }, PHONE, { width: 320, hei
     expect(await fits(page)).toBe(true);
   });
 
+// A machine's font, a language or a model's name makes the row's words wider: no width of them lets a turn add a line.
+for (const size of [WIDE, { width: 1280, height: 800 }, { width: 1024, height: 768 }, PHONE])
+  test(`#3001: with words of any width a turn moves nothing of the box, and Stop covers no choice, at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await desk(page);
+    const boxed = page.getByTestId("composer-box");
+    const model = page.getByTestId("model-chip");
+    const control = page.getByTestId("composer-actions").locator('[data-testid="turn-stop"], [data-testid="turn-stopping"]');
+    const chips = async () => Promise.all((await page.getByTestId("composer-actions").getByRole("button").all()).slice(0, phone(page) ? 1 : 4).map(box));
+    await whole(boxed);
+    for (const name of ["", "claude-with-a-long-name", "claude-a-model-with-a-very-long-name-20991231".repeat(3)]) {
+      if (name) {
+        await push(page, "session", { id: "d1-p1-l1-s1", locationId: "d1-p1-l1", name: "session 1", kind: "structured", state: "working", model: name });
+        await expect(model).toHaveAccessibleName(new RegExp(name));
+      }
+      for (let spacing = 0; spacing <= 3; spacing += 0.25) {
+        await page.evaluate((px) => {
+          const style = document.getElementById("wider") ?? document.head.appendChild(Object.assign(document.createElement("style"), { id: "wider" }));
+          style.textContent = `[data-testid="composer-actions"] * { letter-spacing: ${px}px !important; }`;
+        }, spacing);
+        const at = `${spacing}px between the letters, model "${name}"`;
+        await input(page, null);
+        await expect(control).toHaveCount(0);
+        const rest = [await box(boxed), await box(page.getByTestId("composer-send")), ...(await chips())];
+        for (const stop of ["none", "asked"] as const) {
+          await input(page, stop);
+          await expect(control).toHaveCount(1);
+          await expect(async () => {
+            expect([await box(boxed), await box(page.getByTestId("composer-send")), ...(await chips())], at).toEqual(rest);
+            const [m, c] = [await box(model), await box(control)];
+            expect(m.x + m.width, at).toBeLessThanOrEqual(c.x);
+            expect(m.width, at).toBeGreaterThan(30);
+          }).toPass({ timeout: 2000 });
+        }
+      }
+    }
+    expect(await fits(page)).toBe(true);
+  });
+
 for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 1024, height: 420 }])
   test(`#3001: in a window as low as a phone on its side a queue or an overdue turn leaves Send whole, at ${size.width}x${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);

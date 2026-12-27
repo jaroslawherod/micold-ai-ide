@@ -23,7 +23,7 @@ import { shape, spacing } from "../../../theme/tokens.generated";
 import { AppBanner, AppChip, AppText, AppTextField, type TextTone } from "../../../ui";
 import type { AppTextFieldProps } from "../../../ui/AppTextField";
 import { BUTTON_HEIGHT } from "../../../ui/AppButton";
-import { ICON_TARGET, IconAction } from "../../../ui/IconAction";
+import { COMPACT_TARGET, ICON_TARGET, IconAction } from "../../../ui/IconAction";
 import { OverflowMenu } from "../../../ui/OverflowMenu";
 import { SplitSendButton } from "./SplitSendButton";
 import { fieldCaret } from "../../../platform/caretLines";
@@ -57,6 +57,8 @@ type Caret = { start: number; end: number };
 const NO_ENTRIES: readonly ContentEntry[] = [];
 /** Between the notes and the box. */
 const GAP = spacing.xs;
+/** Stop's icon in the wide row, with the gap before it. */
+const STOP_ROOM = COMPACT_TARGET + spacing.xs;
 /** The box's row of controls with the padding and the border under it, in its highest form: "+" on a phone. */
 const ROW_HEIGHT = ICON_TARGET + spacing.xs + 1;
 
@@ -322,7 +324,18 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   }, [typesCommand]);
   // The status line keeps its height where Enter sends, so a blur (a click on Send) moves nothing.
   // A row without room for Stop's words has "Stopping…" here (#3001).
-  const shortStop = (box?.width ?? windowWidth) < COMPOSER_STOP_MIN;
+  // Stop takes no width from the wide row, so that a turn wraps nothing, however wide the words are: it is over the end of the
+  // row's last line, which is the model chip's. The chip gives way to Stop's icon, and Stop has its word only where the
+  // measured widths leave it room. What is measured here does not depend on the turn, or it would go back and forth.
+  const [line, setLine] = useState<{ width: number; chip: number; wraps: boolean }>({ width: 0, chip: 0, wraps: false });
+  const measured = (next: Partial<typeof line>) => setLine((now) => ({ ...now, ...next }));
+  const [wordWidth, setWordWidth] = useState<Record<string, number>>({});
+  const word = t(turn?.stopping ? "turn.stopping" : "turn.stop");
+  const wordFits = !line.wraps && (line.width === 0 || line.width - line.chip >= (wordWidth[word] ?? 0) + spacing.xs);
+  const shortStop = (box?.width ?? windowWidth) < COMPOSER_STOP_MIN || !wordFits;
+  const overStop = turn !== null && turn.stop !== "overdue" && line.width > STOP_ROOM;
+  // A share, not px: a browser leaves it out of the chip's own width, by which the row wraps.
+  const modelMax = overStop ? (`${(100 * (line.width - STOP_ROOM)) / line.width}%` as const) : "100%";
   const stopping = turn !== null && turn.stopping && turn.stop !== "overdue" && shortStop && compact;
   const status = sendsOnEnter || !connected || stopping;
   // The notes keep their least height as long as the box has its own (a reported height is rounded: 1 px less),
@@ -415,7 +428,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
             {...(placed ? { selection: placed } : {})}
           />
           <View testID="composer-actions" style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.xs }}>
-            <View style={{ flex: 1, minWidth: 0, minHeight: rowHeight, flexDirection: "row", flexWrap: wide ? "wrap" : "nowrap", alignItems: "center", alignContent: "center", gap: spacing.xs }}>
+            <View onLayout={(e) => measured({ wraps: e.nativeEvent.layout.height > rowHeight + 1 })} style={{ flex: 1, minWidth: 0, minHeight: rowHeight, flexDirection: "row", flexWrap: wide ? "wrap" : "nowrap", alignItems: "center", alignContent: "center", gap: spacing.xs }}>
               {wide ? (
                 <>
                   <AppChip testID="composer-attach" label={t("composer.attach")} accessibilityLabel={t("attach.action")} onPress={choosePicture} disabled={idle} />
@@ -439,10 +452,27 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
                   ]}
                 />
               )}
-              <Choice testID="model-chip" choice={modelChoice} short={!wide} />
+              {wide ? (
+                <View onLayout={(e) => measured({ width: e.nativeEvent.layout.width })} style={{ flexDirection: "row", flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: "100%" }}>
+                  <View onLayout={(e) => measured({ chip: e.nativeEvent.layout.width })} style={{ flexDirection: "row", flexShrink: 1, minWidth: 0, maxWidth: modelMax }}>
+                    <Choice testID="model-chip" choice={modelChoice} />
+                  </View>
+                </View>
+              ) : (
+                <Choice testID="model-chip" choice={modelChoice} short />
+              )}
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", minHeight: rowHeight, gap: spacing.xs }}>
-              {turn ? <TurnControl turn={turn} short={shortStop} compact={compact} /> : null}
+              {turn && wide ? (
+                // Of no width: its content ends where the chips' lines do.
+                <View style={{ width: 0, marginEnd: -spacing.xs, flexDirection: "row", justifyContent: "flex-end" }}>
+                  <View onLayout={(e) => (shortStop ? undefined : setWordWidth((now) => ({ ...now, [word]: e.nativeEvent.layout.width })))} style={{ flexShrink: 0, marginEnd: spacing.xs }}>
+                    <TurnControl turn={turn} short={shortStop} compact={compact} />
+                  </View>
+                </View>
+              ) : turn ? (
+                <TurnControl turn={turn} short compact={compact} />
+              ) : null}
               {wide ? <IconAction plain compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={expand} disabled={idle || taking} /> : null}
               <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy || taking} disabled={!canSend} />
             </View>

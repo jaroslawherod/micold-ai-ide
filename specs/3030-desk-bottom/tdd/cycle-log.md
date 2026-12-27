@@ -69,3 +69,9 @@ Browser red: the merged build at each step, Chromium. The cases named "#3001:" o
 | "Stopping…" wrapped the row at 1280x800, the box 25 px higher | measured; its case not seen failing | the word in the status line |
 | Send cut to 31 and 25 px at 667x375 by a queue on hold and an overdue turn | measured; its case not seen failing | the queue's header and the notice scroll |
 | Review round 10: Save and Cancel of an edited waiting message out of view in a desk view that is low only by its height | the new case "a waiting message is edited with its Save…", written first: Save 0.025 in view at 1280x720 and 1366x650, 0.75 at 1280x800 | `listMost` in `QueueCard`, `queueEditing` in `TranscriptView` |
+
+## CI round on 83a7ccc62
+
+| Finding | Red | Green |
+|---|---|---|
+| Stop's icon wrapped the row at 1280x800 in CI, the box 127 to 152 px | CI, "#3001: Stop is in the box's row…" at 1280x800; here the new case "with words of any width…", written first: the same 127 to 152 at 1280x800 (0.25 px between the letters), 1024x768 (0.75) and 1440x900 (2); 390x844 held before | Stop out of the wide row's flow, the model chip gives way (`Composer`); the three browsers |

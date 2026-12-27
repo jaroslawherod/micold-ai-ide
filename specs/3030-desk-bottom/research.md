@@ -83,6 +83,10 @@
   1. **Stop** is in the row beside Send, so a turn takes no height: `TURN_STRIP_HEIGHT` is gone. The row's usual values take 473 px, so
      Stop has its word from a box of 656 px (`COMPOSER_STOP_MIN`), else the icon alone. "Stopping…" (61 px) wrapped the row of a 610 px box (1280x800,
      the box 25 px higher), so it is then in the status line.
+     In CI the icon (36 px with its gap) wrapped that row too (127 to 152 px), most likely as its words are wider; the same happens here with 0.25 px
+     between the letters.
+     Stop so takes no width of the wide row: it is over the end of its last line, where the model chip gives way to it, and the word also needs the
+     measured room. Rejected: a gap kept for Stop at rest (it wraps such a row at rest too); a row that never wraps (Polish values are cut).
   2. The queue card and the turn's notice are above the notes and not in their scroll area: a reader has them without a message box, and the queue has a
      list of its own, whose header stays. The notes' room is the view less what these two keep.
   3. The queue's list gives way before the conversation's last lines. With a refused send and 20 waiting messages at 1280x800 the lines had 0 px beside

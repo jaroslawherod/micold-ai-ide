@@ -45,8 +45,9 @@ export const YIELDS = 1_000_000;
 /** The message box (#3030). From this box width its whole row of controls shows; below it the rest is in "+": the
  * row's usual English values fit in one line of it, longer ones wrap to a second. */
 export const COMPOSER_ROW_MIN = 600;
-/** From this width Stop has its word in that row (#3001): the row's 473 with its values, Stop (76), expand, Send, the gaps
- * and the padding. Below it the icon alone, so that a turn wraps nothing. */
+/** From this width Stop has its word in that row (#3001), where the measured widths leave it room: the row's 473 with its
+ * values, Stop (76), expand, Send, the gaps and the padding. Else the icon alone. Neither wraps the row, however wide the
+ * words are (Composer). */
 export const COMPOSER_STOP_MIN = 656;
 /** The message box with its status line (127 and 23), and the least of it: its row of controls and the gap above. */
 export const COMPOSER_HEIGHT = 150;
