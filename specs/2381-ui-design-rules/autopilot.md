@@ -75,12 +75,11 @@ Done:
 
 PR #3087 opened and reported (report_pr). Reviews done and fixed. Screenshots not captured (memory), said in the PR.
 
-Left: CI green (fix if `returned`); then handoff: tick M5.8 in #2381, Tokens comment, file the PR body's follow-ups,
-report_done. Never merge.
+Left: CI green (fix if `returned`), then report_done. Handoff comment posted on #2381; follow-ups #3088-#3091 filed.
 
 ### Follow-ups (not filed)
 
-- Desk: the count badges are Paper's `Badge`. Its error fill makes a waiting count read as an error (R-COLOR-2); the kit needs a badge.
+- Filed as #3088-#3091.
 - Desk: the header's tabs are Paper's `SegmentedButtons`. Its radius is off the shape scale; restyle it or move it to the kit.
 - Settings: `ProjectKanbanGroup` still imports Paper's components. It is shown in Settings, so it was outside this unit.
 
