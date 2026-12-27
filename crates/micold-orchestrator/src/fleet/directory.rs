@@ -26,7 +26,7 @@ use micold_core::platform::client_api::messages::{
 };
 use micold_core::platform::client_api::models::ModelTracker;
 use micold_core::platform::client_api::permission::PermissionChoice;
-use micold_core::platform::client_api::session_input::{TakenMessage, WholeInput};
+use micold_core::platform::client_api::session_input::{QueueChange, TakenMessage, WholeInput};
 use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
 use micold_core::sessions::plan_usage::UsageReading;
 use micold_core::trackers::issue_types::LabelTypeEntry;
@@ -85,6 +85,7 @@ use crate::sessions::host::{find_session, no_session, SessionHost};
 use crate::sessions::prompt_session::{structured_session, PromptHost};
 use crate::sessions::rename_session::RenameHost;
 use crate::sessions::restart_session::{summary_is_hosted, RestartHost};
+use crate::sessions::stop_session::StopHost;
 use crate::sessions::terminal::{InputSerial, Relay, TerminalHandle};
 use crate::sessions::transcript::{self, TranscriptHandle};
 use crate::workspaces::setup::{self, SetupHandle};
@@ -1148,6 +1149,34 @@ impl RenameHost for InProcess {
     }
 }
 
+impl StopHost for InProcess {
+    async fn runs_a_coordinator(&self, session: &str) -> Result<bool, ApiError> {
+        let Some(tokens) = self.tokens.clone() else {
+            return Ok(false);
+        };
+        let session = session.to_owned();
+        let found = tokio::task::spawn_blocking(move || {
+            tokens
+                .coordinator_runtime
+                .live()
+                .map(|live| live.iter().any(|r| r.session.as_ref() == Some(&session)))
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string());
+        found
+            .and_then(|found| found)
+            .map_err(|e| ApiError::new(ErrorCode::Internal, e))
+    }
+
+    async fn stop(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        self.tell(daemon, session, true, |session| ClientMsg::SessionStop {
+            session,
+        })
+        .await
+    }
+}
+
 impl PromptHost for InProcess {
     async fn hold_before_resume(
         &self,
@@ -1371,29 +1400,6 @@ fn unanswered(error: ApiError) -> ApiError {
         },
         _ => error,
     }
-}
-
-/// One change of a session's waiting messages (#3001).
-#[derive(Clone, PartialEq, Eq)]
-pub enum QueueChange {
-    /// Replace a message's text and keep the pictures at the indexes `keep`, unless it has not
-    /// `pictures` of them any more.
-    Edit {
-        /// The message.
-        entry: u64,
-        /// Its new text.
-        text: String,
-        /// The pictures that stay.
-        keep: Vec<u32>,
-        /// How many it had when the edit began.
-        pictures: u32,
-    },
-    /// Remove a message.
-    Remove(u64),
-    /// Take a message back into the prompt.
-    Take(u64),
-    /// Send the messages of a queue on hold.
-    Release,
 }
 
 fn snake(name: &str) -> String {
@@ -5708,10 +5714,7 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.tell(daemon, session, true, |session| ClientMsg::SessionStop {
-            session,
-        })
-        .boxed()
+        crate::sessions::stop_session::run(self, daemon, session).boxed()
     }
 
     fn change_queue<'a>(

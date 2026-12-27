@@ -23,6 +23,7 @@ use micold_core::platform::client_api::messages::{
     SignedInUser,
 };
 use micold_core::platform::client_api::origin::OriginAllowList;
+use micold_core::platform::client_api::session_input::QueueChange;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -43,7 +44,7 @@ use crate::coordination::coordinator_runtime::Removal;
 use crate::coordination::worker_loss::Accept;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
-    QueueChange, ReviewedFile,
+    ReviewedFile,
 };
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::sessions::lifecycle::{
@@ -986,12 +987,6 @@ impl Connection {
         crate::coordination::worker_loss::refuse_on_worker(
             self.directory.github_token_store(),
             &*self.directory,
-            &request.body,
-        )
-        .await
-        .map_err(|e| Box::new(e.to_message(id)))?;
-        crate::coordination::worker_loss::refuse_on_coordinator(
-            self.directory.github_token_store(),
             &request.body,
         )
         .await
