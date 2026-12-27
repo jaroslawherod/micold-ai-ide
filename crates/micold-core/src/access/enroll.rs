@@ -19,7 +19,8 @@ use x509_parser::prelude::FromDer;
 
 use super::audit::{AuditStore, NewAuditEntry};
 use super::auth::{
-    AuthStore, EnrollmentRow, RedeemError, RedeemRefusal, Redemption, TokenHash, UserId,
+    AuthStore, EnrollmentRow, RedeemError, RedeemRefusal, Redemption, RenewedFrom, TokenHash,
+    UserId,
 };
 use super::auth::{CertSerial, EnrolledDaemon};
 use super::ca::{
@@ -52,6 +53,8 @@ pub mod action {
     pub const DAEMON_ENROLLED: &str = "daemon.enrolled";
     /// A daemon renewed its certificate over its link.
     pub const DAEMON_RENEWED: &str = "daemon.renewed";
+    /// A provisioned daemon came back after its certificate expired (#3064).
+    pub const DAEMON_REENROLLED: &str = "daemon.reenrolled";
     /// An Owner revoked a daemon.
     pub const DAEMON_REVOKED: &str = "daemon.revoked";
     /// A linked daemon announced an id other than its certificate's (FR-016).
@@ -93,6 +96,15 @@ pub enum EnrollRefusal {
     UnknownDaemon,
     /// The link's certificate is not halfway through its lifetime: too early to renew again.
     NotDue,
+    /// A return after an expiry (#3064) with a certificate still in force: it links with that one.
+    NotExpired,
+    /// A return after an expiry (#3064) with a certificate that is not the daemon's last: a copy.
+    Superseded,
+    /// A return after an expiry (#3064) signed too long ago, or sent before: a captured request.
+    Stale,
+    /// A return after an expiry (#3064) of a daemon this orchestrator did not provision, or that is
+    /// asked to stop: it enrolls again with a token.
+    NotProvisioned,
 }
 
 impl EnrollRefusal {
@@ -114,6 +126,10 @@ impl EnrollRefusal {
             Self::BadProof => "bad_proof",
             Self::UnknownDaemon => "unknown_daemon",
             Self::NotDue => "not_due",
+            Self::NotExpired => "not_expired",
+            Self::Superseded => "superseded",
+            Self::Stale => "stale_request",
+            Self::NotProvisioned => "not_provisioned",
         }
     }
 }
@@ -231,6 +247,8 @@ pub struct EnrollmentService {
     ca: Arc<dyn CertificateAuthority>,
     lifetime: CertLifetime,
     nonces: Mutex<HashMap<[u8; NONCE_LEN], u64>>,
+    /// The CSRs of the returns taken (#3064), by the last second their signature is fresh.
+    returns: Mutex<HashMap<String, u64>>,
     watch: RevocationWatch,
     endpoints: Option<Endpoints>,
 }
@@ -313,6 +331,7 @@ impl EnrollmentService {
             ca,
             lifetime,
             nonces: Mutex::default(),
+            returns: Mutex::default(),
             watch: RevocationWatch::default(),
             endpoints: None,
         }
@@ -579,6 +598,59 @@ impl LinkIdentity {
     }
 }
 
+/// What the daemon's expired key signs to come back (#3064), before the orchestrator id, the time and
+/// the CSR.
+pub const READMISSION_CONTEXT: &[u8] = b"micold-reenroll-v1";
+/// How far a return's signing time may be from the orchestrator's clock, in seconds. Within it each
+/// request is taken once, so a captured one is worth nothing.
+pub const READMISSION_FRESH_SECS: u64 = 300;
+
+/// Sign a return at `signed_at` with the expired certificate's key `key_pem`: it binds the new key's
+/// `csr_pem` and the orchestrator, so what is caught of it gives a certificate to nobody else.
+pub fn sign_readmission(
+    key_pem: &str,
+    csr_pem: &str,
+    orchestrator_id: &str,
+    signed_at: u64,
+) -> Result<Vec<u8>, String> {
+    use rcgen::SigningKey as _;
+    let key = rcgen::KeyPair::from_pem(key_pem).map_err(|e| e.to_string())?;
+    key.sign(&readmission_message(csr_pem, orchestrator_id, signed_at))
+        .map_err(|e| e.to_string())
+}
+
+fn readmission_message(csr_pem: &str, orchestrator_id: &str, signed_at: u64) -> Vec<u8> {
+    [
+        READMISSION_CONTEXT,
+        orchestrator_id.as_bytes(),
+        &signed_at.to_be_bytes(),
+        csr_pem.as_bytes(),
+    ]
+    .concat()
+}
+
+/// What a daemon whose certificate expired sends to come back (#3064).
+#[derive(Debug, Clone, Copy)]
+pub struct Readmission<'a> {
+    /// The expired certificate, PEM.
+    pub certificate_pem: &'a str,
+    /// The CSR of a fresh key, PEM.
+    pub csr_pem: &'a str,
+    /// When it was signed, Unix seconds by the daemon's clock.
+    pub signed_at: u64,
+    /// [`sign_readmission`] of the CSR and that time.
+    pub signature: &'a [u8],
+}
+
+/// Which certificates a check accepts by their dates.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dates {
+    /// In force now: everything but a return.
+    InForce,
+    /// Expired: a return only (#3064).
+    Expired,
+}
+
 /// A certificate that passed every check but the proof of possession.
 struct Verified {
     identity: LinkIdentity,
@@ -619,11 +691,17 @@ impl EnrollmentService {
         if issued.saturating_add(NONCE_TTL_SECS) < now {
             return Err(EnrollRefusal::BadProof);
         }
-        let verified = self.verify_certificate(cert, now)?;
+        let verified = self.verify_certificate(cert, Dates::InForce, now)?;
         let message = proof_message(nonce, self.ca.fingerprint());
         if !verify_signature(verified.key_kind, &verified.public_key, &message, signature) {
             return Err(EnrollRefusal::BadProof);
         }
+        // Not known to be shown, its previous certificate may still come back and its unlinked
+        // daemon is not given up (#3064): no reason to refuse the link.
+        let LinkIdentity {
+            daemon_id, serial, ..
+        } = &verified.identity;
+        let _ = self.store.record_shown(daemon_id, serial);
         Ok(verified.identity)
     }
 
@@ -631,7 +709,112 @@ impl EnrollmentService {
     /// it chains to the CA, is valid at `now`, names exactly one daemon and no other tenant, and
     /// neither it nor its daemon is revoked.
     pub fn check_connect_tls(&self, cert: &[u8], now: u64) -> Result<LinkIdentity, EnrollRefusal> {
-        self.verify_certificate(cert, now).map(|v| v.identity)
+        self.verify_certificate(cert, Dates::InForce, now)
+            .map(|v| v.identity)
+    }
+
+    /// The one way back in for a daemon whose certificate expired (#3064): a new certificate, for a
+    /// fresh key and the same id. The link never accepts the expired one. Refused unless the
+    /// certificate is of this CA and tenant and expired, neither it nor its daemon is revoked, the
+    /// request is signed with its key, just now and not sent before, `provisioned` says that this
+    /// orchestrator made the daemon and wants it to run, and the certificate is the daemon's newest, or
+    /// the one it asked for the newest with while no link has shown that: the reply may have been lost.
+    /// A copy of any older one gets nothing. Each return is in the audit log.
+    pub fn readmit(
+        &self,
+        request: Readmission<'_>,
+        provisioned: impl FnOnce(&WireDaemonId) -> bool,
+        now: u64,
+    ) -> Result<Enrolled, EnrollError> {
+        let refused = |refusal| Err(EnrollError::Refused(refusal));
+        let Verified {
+            identity: LinkIdentity {
+                daemon_id, serial, ..
+            },
+            key_kind,
+            public_key,
+        } = self
+            .verify_certificate(request.certificate_pem.as_bytes(), Dates::Expired, now)
+            .map_err(EnrollError::Refused)?;
+        let message =
+            readmission_message(request.csr_pem, self.ca.fingerprint(), request.signed_at);
+        if !verify_signature(key_kind, &public_key, &message, request.signature) {
+            return refused(EnrollRefusal::BadProof);
+        }
+        if !self.first_sent(&request, now) {
+            return refused(EnrollRefusal::Stale);
+        }
+        if !provisioned(&daemon_id) {
+            return refused(EnrollRefusal::NotProvisioned);
+        }
+        let Some(row) = self.enrolled(&daemon_id)? else {
+            return refused(EnrollRefusal::UnknownDaemon);
+        };
+        if serial != row.current_serial && Some(&serial) != row.previous_serial.as_ref() {
+            return refused(EnrollRefusal::Superseded);
+        }
+        let csr = ValidCsr::parse(request.csr_pem.as_bytes())
+            .map_err(|e| EnrollError::Refused(e.into()))?;
+        let issued = self
+            .ca
+            .sign(&csr, &daemon_id, Some(&self.tenant), self.lifetime, now)
+            .map_err(|e| EnrollError::Failed(e.to_string()))?;
+        self.store
+            .record_renewal(
+                &daemon_id,
+                RenewedFrom::Expired(&serial),
+                &issued.serial,
+                issued.not_before,
+                issued.not_after,
+            )
+            .map_err(|error| match error {
+                // Revoked, or let back in by another request, since it was looked up.
+                StoreError::Refused { .. } => EnrollError::Refused(EnrollRefusal::Superseded),
+                other => other.into(),
+            })?;
+        let detail = format!(
+            "certificate {} expired, serial {}",
+            serial.as_str(),
+            issued.serial.as_str()
+        );
+        self.audit_row(
+            now,
+            action::SYSTEM_ACTOR,
+            action::DAEMON_REENROLLED,
+            daemon_id.as_str(),
+            &detail,
+        )?;
+        Ok(Enrolled {
+            daemon_id,
+            certificate_pem: issued.pem,
+            not_before: issued.not_before,
+            not_after: issued.not_after,
+        })
+    }
+
+    /// Whether `daemon` enrolled, is not revoked and has, for all this orchestrator knows, only an
+    /// expired certificate at `now`: its newest is expired, or was given for an expired one and no link
+    /// has shown it yet. It cannot link until it is let back in (#3064).
+    pub fn is_expired(&self, daemon: &WireDaemonId, now: u64) -> Result<bool, StoreError> {
+        Ok(self.enrolled(daemon)?.is_some_and(|row| {
+            row.revoked_at.is_none() && (now > row.current_expires_at || row.returned_at.is_some())
+        }))
+    }
+
+    /// Whether a correctly signed return is fresh at `now` and was not sent before; it is noted.
+    fn first_sent(&self, request: &Readmission<'_>, now: u64) -> bool {
+        if request.signed_at.abs_diff(now) > READMISSION_FRESH_SECS {
+            return false;
+        }
+        let mut returns = self
+            .returns
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        returns.retain(|_, fresh_until| *fresh_until >= now);
+        let fresh_until = request.signed_at.saturating_add(READMISSION_FRESH_SECS);
+        returns
+            .insert(request.csr_pem.to_owned(), fresh_until)
+            .is_none()
     }
 
     /// Renew the certificate of the link `identity` names (FR-011): a new serial for the same
@@ -658,8 +841,13 @@ impl EnrollmentService {
             .ca
             .sign(&csr, &daemon, Some(&self.tenant), self.lifetime, now)
             .map_err(|e| EnrollError::Failed(e.to_string()))?;
-        self.store
-            .record_renewal(&daemon, &issued.serial, issued.not_before, issued.not_after)?;
+        self.store.record_renewal(
+            &daemon,
+            RenewedFrom::Link(&identity.serial),
+            &issued.serial,
+            issued.not_before,
+            issued.not_after,
+        )?;
         self.audit_row(
             now,
             action::SYSTEM_ACTOR,
@@ -766,7 +954,12 @@ impl EnrollmentService {
         )
     }
 
-    fn verify_certificate(&self, cert: &[u8], now: u64) -> Result<Verified, EnrollRefusal> {
+    fn verify_certificate(
+        &self,
+        cert: &[u8],
+        dates: Dates,
+        now: u64,
+    ) -> Result<Verified, EnrollRefusal> {
         let der = certificate_der(cert).ok_or(EnrollRefusal::BadChain)?;
         let (_, parsed) = X509Certificate::from_der(&der).map_err(|_| EnrollRefusal::BadChain)?;
         let ca_der =
@@ -779,10 +972,13 @@ impl EnrollmentService {
         }
         let validity = parsed.validity();
         let now_signed = i64::try_from(now).unwrap_or(i64::MAX);
-        if now_signed < validity.not_before.timestamp()
-            || now_signed > validity.not_after.timestamp()
-        {
-            return Err(EnrollRefusal::CertExpired);
+        let expired = now_signed > validity.not_after.timestamp();
+        match dates {
+            Dates::InForce if expired || now_signed < validity.not_before.timestamp() => {
+                return Err(EnrollRefusal::CertExpired);
+            }
+            Dates::Expired if !expired => return Err(EnrollRefusal::NotExpired),
+            _ => {}
         }
         let daemon_id = self.certificate_daemon(&parsed)?;
         let serial = CertSerial::new(&serial_hex(parsed.raw_serial()))
@@ -1389,6 +1585,185 @@ mod tests {
                 .unwrap();
             let actions: Vec<_> = k.rig.audit.recent(20, None).unwrap();
             assert!(actions.iter().any(|r| r.action == action::DAEMON_RENEWED));
+        }
+
+        /// #3064: the daemon `daemon` asks to come back with its key, at `now`.
+        fn come_back(
+            rig: &Rig,
+            daemon: &Daemon,
+            signer: &KeyPair,
+            provisioned: bool,
+            now: u64,
+        ) -> Result<(Enrolled, KeyPair), EnrollError> {
+            let fresh = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+            let csr = csr_for(&fresh);
+            let ca = rig.service.ca().fingerprint();
+            let signature = sign_readmission(&signer.serialize_pem(), &csr, ca, now).unwrap();
+            let request = Readmission {
+                certificate_pem: &daemon.cert,
+                csr_pem: &csr,
+                signed_at: now,
+                signature: &signature,
+            };
+            rig.service
+                .readmit(request, |_| provisioned, now)
+                .map(|enrolled| (enrolled, fresh))
+        }
+
+        #[test]
+        fn a_provisioned_daemon_comes_back_after_its_expiry_with_its_id_and_an_audit_row() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let later = NOW + 30 * 24 * 3600;
+            assert!(k.rig.service.is_expired(&daemon.id, later).unwrap());
+            let (back, fresh) = come_back(&k.rig, &daemon, &daemon.key, true, later).unwrap();
+            assert_eq!(back.daemon_id, daemon.id);
+            assert!(
+                k.rig.service.is_expired(&daemon.id, later).unwrap(),
+                "the reply may be lost: it is not back before a link shows the new certificate"
+            );
+            link_with(&k.rig, &back.certificate_pem, &fresh, later).unwrap();
+            assert!(!k.rig.service.is_expired(&daemon.id, later).unwrap());
+            assert_eq!(
+                link_with(&k.rig, &daemon.cert, &daemon.key, later).unwrap_err(),
+                EnrollRefusal::CertExpired,
+                "the expired certificate itself never links"
+            );
+            let rows: Vec<_> = k.rig.audit.recent(20, None).unwrap();
+            let returns: Vec<_> = rows
+                .iter()
+                .filter(|r| r.action == action::DAEMON_REENROLLED)
+                .collect();
+            assert_eq!(returns.len(), 1);
+            assert_eq!(returns[0].target, daemon.id.as_str());
+        }
+
+        #[test]
+        fn nobody_else_comes_back_after_an_expiry() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let later = NOW + 2 * 24 * 3600;
+            let back = |signer: &KeyPair, provisioned, now| {
+                refused(come_back(&k.rig, &daemon, signer, provisioned, now).map(|_| ()))
+            };
+            assert_eq!(back(&daemon.key, true, NOW + 5), EnrollRefusal::NotExpired);
+            assert_eq!(
+                back(&daemon.key, false, later),
+                EnrollRefusal::NotProvisioned
+            );
+            let other = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+            assert_eq!(back(&other, true, later), EnrollRefusal::BadProof);
+            k.rig
+                .service
+                .revoke_daemon(&k.rig.owner, &daemon.id, "gone", later)
+                .unwrap();
+            assert_eq!(back(&daemon.key, true, later), EnrollRefusal::Revoked);
+            let rows = k.rig.audit.recent(20, None).unwrap();
+            assert!(rows.iter().all(|r| r.action != action::DAEMON_REENROLLED));
+        }
+
+        /// Renew `daemon` over its link at `now`; the certificate and key it has then.
+        fn renewed(rig: &Rig, daemon: &Daemon, now: u64) -> Daemon {
+            let identity = link_with(rig, &daemon.cert, &daemon.key, now).unwrap();
+            let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+            let (done, _) = rig
+                .service
+                .renew(&identity, csr_for(&key).as_bytes(), now)
+                .unwrap();
+            Daemon {
+                key,
+                cert: done.certificate_pem,
+                id: done.daemon_id,
+            }
+        }
+
+        const DAY: u64 = 24 * 3600;
+
+        /// A volume snapshot or a backup holds an older key: it never comes back, not even once the
+        /// newest certificate has expired too.
+        #[test]
+        fn a_certificate_superseded_twice_does_not_come_back() {
+            let k = keyed(CertLifetime::default());
+            let first = enrolled(&k.rig, NOW);
+            let second = renewed(&k.rig, &first, NOW + DAY * 3 / 4);
+            let third = renewed(&k.rig, &second, NOW + DAY * 3 / 2);
+            let later = NOW + 5 * DAY;
+            let back = |daemon: &Daemon| {
+                come_back(&k.rig, daemon, &daemon.key, true, later).map(|(back, _)| back)
+            };
+            assert_eq!(refused(back(&first)), EnrollRefusal::Superseded);
+            back(&third).unwrap();
+            assert_eq!(refused(back(&second)), EnrollRefusal::Superseded);
+        }
+
+        /// The reply to a renewal was lost and the daemon was off until its certificate expired.
+        #[test]
+        fn a_daemon_that_never_got_its_renewed_certificate_comes_back_with_the_one_before() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            renewed(&k.rig, &daemon, NOW + DAY * 3 / 4);
+            come_back(&k.rig, &daemon, &daemon.key, true, NOW + DAY + 60).unwrap();
+        }
+
+        /// However many replies to a return are lost, also over a restart of the orchestrator, the
+        /// daemon still counts as expired and comes back; once a link has shown the new certificate
+        /// the expired one is over for good.
+        #[test]
+        fn a_return_whose_reply_was_lost_is_repeated_until_a_link_shows_the_new_certificate() {
+            let mut k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let mut now = NOW + 2 * DAY;
+            let mut last = None;
+            for _ in 0..3 {
+                last = Some(come_back(&k.rig, &daemon, &daemon.key, true, now).unwrap());
+                assert!(k.rig.service.is_expired(&daemon.id, now).unwrap());
+                k.rig.service.returns = Mutex::default();
+                now += 3_600;
+            }
+            let (back, key) = last.unwrap();
+            link_with(&k.rig, &back.certificate_pem, &key, now).unwrap();
+            assert!(!k.rig.service.is_expired(&daemon.id, now).unwrap());
+            for at in [now, now + 10 * DAY] {
+                assert_eq!(
+                    refused(come_back(&k.rig, &daemon, &daemon.key, true, at).map(|_| ())),
+                    EnrollRefusal::Superseded
+                );
+            }
+        }
+
+        /// A captured request is worth nothing: it is taken once, and only when it was just signed.
+        #[test]
+        fn a_return_is_taken_once_and_only_freshly_signed() {
+            let k = keyed(CertLifetime::default());
+            let daemon = enrolled(&k.rig, NOW);
+            let signed_at = NOW + 2 * DAY;
+            let (service, daemon) = (&k.rig.service, &daemon);
+            let send = |now: u64, claimed: u64| {
+                let csr = csr_for(&KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap());
+                let ca = service.ca().fingerprint();
+                let key = daemon.key.serialize_pem();
+                let signature = sign_readmission(&key, &csr, ca, signed_at).unwrap();
+                move || {
+                    let request = Readmission {
+                        certificate_pem: &daemon.cert,
+                        csr_pem: &csr,
+                        signed_at: claimed,
+                        signature: &signature,
+                    };
+                    service.readmit(request, |_| true, now).map(|_| ())
+                }
+            };
+            for now in [
+                signed_at - READMISSION_FRESH_SECS - 1,
+                signed_at + READMISSION_FRESH_SECS + 1,
+            ] {
+                assert_eq!(refused(send(now, signed_at)()), EnrollRefusal::Stale);
+            }
+            let other_time = send(signed_at + 1, signed_at + 1);
+            assert_eq!(refused(other_time()), EnrollRefusal::BadProof);
+            let captured = send(signed_at + READMISSION_FRESH_SECS, signed_at);
+            captured().unwrap();
+            assert_eq!(refused(captured()), EnrollRefusal::Stale);
         }
 
         #[test]

@@ -22,6 +22,7 @@ fn target(port: u16, pki: &Pki, pair: &Pair) -> tls::TlsTarget {
         ca_file: pki.ca_file.clone(),
         cert_file: pair.cert.clone(),
         key_file: pair.key.clone(),
+        enroll_url: None,
     }
 }
 

@@ -11,8 +11,8 @@ use std::sync::Arc;
 use micold_core::access::auth::{
     AuthStore, Bootstrap, CertSerial, ClaimError, EnrolledDaemon, EnrollmentRow, GuardError,
     Identity, Invite, NewEnrollment, NewInvite, NewUser, Provider, RedeemError, RedeemRefusal,
-    Redemption, RefreshToken, ResetError, Revocation, RevokedCert, Role, TokenHash, UnlinkError,
-    User, UserId,
+    Redemption, RefreshToken, RenewedFrom, ResetError, Revocation, RevokedCert, Role, TokenHash,
+    UnlinkError, User, UserId,
 };
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
@@ -50,7 +50,7 @@ const INVITE: &str = "id, token_hash, role, email, created_by, created_at, expir
 const ENROLLMENT: &str = "token_id, label, bound_daemon_id, created_by, created_at, expires_at, \
     redeemed_daemon_id, redeemed_at, revoked_at";
 const ENROLLED: &str = "daemon_id, enrolled_at, token_id, current_serial, current_expires_at, \
-    revoked_at, revoke_reason";
+    previous_serial, returned_at, revoked_at, revoke_reason";
 const REFRESH: &str = "token_hash, user_id, family, issued_at, expires_at, revoked_at";
 
 /// The auth state of one tenant.
@@ -235,6 +235,10 @@ fn enrolled_of(row: &AnyRow) -> Result<EnrolledDaemon, Fail> {
         token_id: text(row, "token_id")?,
         current_serial: CertSerial::new(&text(row, "current_serial")?).map_err(corrupt)?,
         current_expires_at: time(row, "current_expires_at")?,
+        previous_serial: opt_text(row, "previous_serial")?
+            .map(|serial| CertSerial::new(&serial).map_err(corrupt))
+            .transpose()?,
+        returned_at: opt_time(row, "returned_at")?,
         revoked_at: opt_time(row, "revoked_at")?,
         revoke_reason: opt_text(row, "revoke_reason")?,
     })
@@ -1458,24 +1462,36 @@ impl AuthStore for SqlAuthStore {
     fn record_renewal(
         &self,
         id: &WireDaemonId,
+        from: RenewedFrom<'_>,
         serial: &CertSerial,
         issued: u64,
         expires: u64,
     ) -> Result<(), StoreError> {
+        let (from, returned_at) = match from {
+            RenewedFrom::Link(from) => (from, None),
+            RenewedFrom::Expired(from) => (from, Some(to_i64(issued))),
+        };
         self.run(async {
             let mut tx = self.db.begin_write().await?;
             let done = sqlx::query(
-                "UPDATE enrolled_daemons SET current_serial = $1, current_expires_at = $2 \
-                 WHERE tenant_id = $3 AND daemon_id = $4 AND revoked_at IS NULL",
+                "UPDATE enrolled_daemons SET current_serial = $1, current_expires_at = $2, \
+                 previous_serial = $3, returned_at = $4 \
+                 WHERE tenant_id = $5 AND daemon_id = $6 AND revoked_at IS NULL \
+                 AND ($7 = 0 OR current_serial = $8 OR previous_serial = $9)",
             )
             .bind(serial.as_str().to_owned())
             .bind(to_i64(expires))
+            .bind(from.as_str().to_owned())
+            .bind(returned_at)
             .bind(self.t())
             .bind(id.as_str().to_owned())
+            .bind(i64::from(returned_at.is_some()))
+            .bind(from.as_str().to_owned())
+            .bind(from.as_str().to_owned())
             .execute(&mut *tx)
             .await?;
             if done.rows_affected() == 0 {
-                return refuse("the daemon never enrolled or is revoked");
+                return refuse("the daemon never enrolled, is revoked or has a newer certificate");
             }
             insert_serial(
                 &mut tx,
@@ -1487,6 +1503,22 @@ impl AuthStore for SqlAuthStore {
             )
             .await?;
             tx.commit().await?;
+            Ok(Ok(()))
+        })
+    }
+
+    fn record_shown(&self, id: &WireDaemonId, serial: &CertSerial) -> Result<(), StoreError> {
+        self.run(async {
+            sqlx::query(
+                "UPDATE enrolled_daemons SET previous_serial = NULL, returned_at = NULL \
+                 WHERE tenant_id = $1 AND daemon_id = $2 AND current_serial = $3 \
+                 AND previous_serial IS NOT NULL",
+            )
+            .bind(self.t())
+            .bind(id.as_str().to_owned())
+            .bind(serial.as_str().to_owned())
+            .execute(self.db.pool())
+            .await?;
             Ok(Ok(()))
         })
     }

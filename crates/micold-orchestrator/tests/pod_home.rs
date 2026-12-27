@@ -24,6 +24,7 @@ fn pod_home() -> PathBuf {
         namespace: "sessions",
         settings: &settings,
         advertise_url: "https://link:8443",
+        enroll_url: "https://enroll:8444/v1/enroll",
         helper_image: "helper:1",
         enrollment: None,
         worker: false,

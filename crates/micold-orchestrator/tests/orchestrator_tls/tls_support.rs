@@ -39,6 +39,7 @@ pub fn unix_now() -> u64 {
 pub struct Pki {
     pub dir: tempfile::TempDir,
     ca: BuiltinCa,
+    ca_key: String,
     pub ca_file: PathBuf,
     next: Mutex<u8>,
 }
@@ -55,7 +56,7 @@ pub struct Pair {
 impl Pki {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let (ca, _) = BuiltinCa::generate(unix_now()).unwrap();
+        let (ca, ca_key) = BuiltinCa::generate(unix_now()).unwrap();
         let ca_file = dir.path().join("ca.pem");
         std::fs::write(
             &ca_file,
@@ -65,12 +66,19 @@ impl Pki {
         Self {
             dir,
             ca,
+            ca_key: BuiltinCa::key_pem(&ca_key),
             ca_file,
             next: Mutex::new(1),
         }
     }
 
-    fn write(&self, name: &str, cert: &str, key: &str) -> (PathBuf, PathBuf) {
+    /// The same CA again, for a service that owns one.
+    pub fn ca(&self) -> BuiltinCa {
+        let pem = std::fs::read_to_string(&self.ca_file).unwrap();
+        BuiltinCa::load(&pem, &self.ca_key).unwrap()
+    }
+
+    pub fn write(&self, name: &str, cert: &str, key: &str) -> (PathBuf, PathBuf) {
         let (c, k) = (
             self.dir.path().join(format!("{name}.crt")),
             self.dir.path().join(format!("{name}.key")),

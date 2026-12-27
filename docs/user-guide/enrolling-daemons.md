@@ -57,7 +57,17 @@ Certificates are short-lived (24 hours by default, see `--cert-lifetime`). Two t
 lifetime the daemon asks for a new one over the open link, with a new key: the link and every
 session stay up, and the new key and certificate replace the files. When the orchestrator is down
 the daemon tries again when it links back, then after 1, 2, 4 … seconds, at most 5 minutes apart.
-A certificate that expired while the daemon was away cannot be renewed: enroll the daemon again.
+A certificate that expired while the daemon was away cannot be renewed, and the link refuses it:
+
+- **A daemon that the orchestrator provisioned** comes back by itself. At its next dial it asks the
+  enrollment listener for a new certificate, with a new key, and proves with the key of the expired
+  certificate that it is that daemon. It keeps its id and its volume. The orchestrator agrees only for a
+  daemon that it provisioned and that is meant to run, that is not revoked, and only for its newest
+  certificate, or the one before while no link has shown the newest (its reply may have been lost). An older
+  copy, from a snapshot or a backup, is refused, and so is a request signed more than 5 minutes ago: keep the
+  clocks in step. The audit trail records a return as `daemon.reenrolled`. Whoever holds a copy of the last key
+  can come back as the daemon after the expiry too: revoke a daemon whose volume or key may have been copied.
+- **A daemon that you added yourself** stays refused: enroll it again.
 
 ## Creating and revoking tokens in Settings
 
@@ -86,7 +96,8 @@ afterwards it is refused as `token_revoked`. A used, revoked or expired token ca
 Each enrolled daemon's row also says **Certificate valid until …**, **expired** or **revoked**. A
 valid certificate in the last hours of its lifetime shows **renewing**: the daemon asks for a new one
 over its link by itself, so that is a hint, not a state you can set. **Expired** means the daemon was
-away past its expiry: enroll it again. The settings screen is in English and Polish.
+away past its expiry: a provisioned daemon that is started again gets a new certificate by itself, any
+other you enroll again. The settings screen is in English and Polish.
 
 ## Revoking a daemon
 

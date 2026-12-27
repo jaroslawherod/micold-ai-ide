@@ -912,6 +912,10 @@ impl PodPorts for Ports {
         Box::pin(self.0.linked(id))
     }
 
+    fn expired<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(self.0.expired(id))
+    }
+
     fn session_listed<'a>(
         &'a self,
         daemon: &'a str,

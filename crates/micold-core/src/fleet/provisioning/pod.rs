@@ -109,6 +109,9 @@ pub struct PodInputs<'a> {
     pub settings: &'a KubernetesSettings,
     /// The in-cluster URL the daemon dials (FR-015).
     pub advertise_url: &'a str,
+    /// The enrollment URL, where the daemon asks for a new certificate when its own expired while it
+    /// was off (#3064).
+    pub enroll_url: &'a str,
     /// The image of the `seed` and `clone` init containers.
     pub helper_image: &'a str,
     /// The enrollment to perform on first start; none when the volume already holds one.
@@ -144,10 +147,11 @@ pub fn config_toml(inputs: &PodInputs<'_>) -> String {
         "schema = 1\n\n[daemon]\nname = {name}\nid = {id}\nkind = \"kubernetes\"\ndata_dir = \"{DATA_DIR}/daemon\"\n\n\
          [storage]\nclone_root = \"{DATA_DIR}/repos\"\n\n[orchestrator]\nurl = {url}\n\
          ca_file = \"{DATA_DIR}/enrollment/ca.crt\"\ncert_file = \"{DATA_DIR}/enrollment/daemon.crt\"\n\
-         key_file = \"{DATA_DIR}/enrollment/daemon.key\"\n",
+         key_file = \"{DATA_DIR}/enrollment/daemon.key\"\nenroll_url = {enroll}\n",
         name = toml_string(inputs.daemon_name),
         id = toml_string(inputs.daemon_id),
         url = toml_string(inputs.advertise_url),
+        enroll = toml_string(inputs.enroll_url),
     );
     // #2722: the Claude sign-in Secret holds a long-lived token (`claude setup-token`, key
     // `token`), which the daemon reads into CLAUDE_CODE_OAUTH_TOKEN at each session start.
@@ -443,6 +447,7 @@ mod tests {
             namespace: "sessions",
             settings,
             advertise_url: "https://micold-link.micold.svc:7443",
+            enroll_url: "https://micold-enroll.micold.svc:8444/v1/enroll",
             helper_image: "helper:1",
             enrollment: enrolled.then_some(EnrollInputs {
                 enroll_url: "https://orch/enroll",
@@ -485,6 +490,23 @@ mod tests {
             "{text}"
         );
         crate::platform::daemon_config::parse(&text, "daemon.toml").expect("a valid config");
+    }
+
+    /// #3064: also a daemon that enrolled long ago, whose pod gets no token, knows where to ask for a
+    /// new certificate.
+    #[test]
+    fn an_enrolled_daemons_config_says_where_it_comes_back_after_an_expiry() {
+        for first_start in [true, false] {
+            let m = manifest(&settings(), first_start);
+            let text = m.config_secret["stringData"]["daemon.toml"]
+                .as_str()
+                .unwrap();
+            let config = crate::platform::daemon_config::parse(text, "daemon.toml").unwrap();
+            assert_eq!(
+                config.orchestrator.unwrap().enroll_url.as_deref(),
+                Some("https://micold-enroll.micold.svc:8444/v1/enroll")
+            );
+        }
     }
 
     fn config_toml_of(settings: &KubernetesSettings) -> String {

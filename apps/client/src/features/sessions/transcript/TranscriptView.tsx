@@ -297,6 +297,8 @@ export interface TranscriptViewProps {
   coordinator?: string;
   /** How much taller the view wants to be, in px, while `tight`: for the turn and the waiting messages (#3001). */
   onWantsHeight?: (height: number) => void;
+  /** Whether the open transcript holds no more than its first message, which starts it (#3064); false until it is read. */
+  onFresh?: (fresh: boolean) => void;
 }
 
 const NO_AGENTS: readonly AgentRow[] = [];
@@ -323,7 +325,7 @@ const JUMP_ROOM = 70;
 /** Whether the app's own banner says that the connection is lost (ConnectionBanner.tsx): not in a rollout's redial. */
 const bannerSays = (c: ConnectionState): boolean => c.kind !== "connected" && !(c.kind === "reconnecting" && c.rollout);
 
-export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false, coordinator, onWantsHeight }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false, coordinator, onWantsHeight, onFresh }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -405,6 +407,11 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const low = height !== undefined && height < TRANSCRIPT_LOW_HEIGHT + (overdue ? TURN_OVERDUE_HEIGHT : waiting ? QUEUE_FOLDED_HEIGHT : 0);
   const wants = queueWants + (tight && overdue ? TURN_OVERDUE_HEIGHT : 0);
   useEffect(() => onWantsHeight?.(wants), [onWantsHeight, wants]);
+  const fresh = state.connection === "live" && state.entries.filter((e) => e.kind === "text" && e.role === "user").length <= 1;
+  useEffect(() => {
+    onFresh?.(fresh);
+    return () => onFresh?.(false);
+  }, [onFresh, fresh]);
   // What stops the conversation shows above it (R-STATE-3): the lost connection, or why it was refused.
   // In a low view the app's own banner says the lost connection for both.
   const trouble =
