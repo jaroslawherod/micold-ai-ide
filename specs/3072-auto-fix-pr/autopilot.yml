@@ -13,15 +13,15 @@ model: sonnet
 supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
-phase: implement
-next_step: "finish M1 (T008, T009, then T004; see handover). Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
+phase: milestones
+next_step: "implement M2 (T010-T016). Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T009
     tier: full
     deliverable: "ON without gaps: a conflict returns the task or reaches the worker"
-    state: running
+    state: done
   - id: M2
     tasks: T010-T016
     tier: full
@@ -173,24 +173,10 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M1 done: T001-T003, T005, T006 (core); `--test orchestrator pr_monitors` is green (10). T007: tests written and red for the right reason (9 in tests/orchestrator/auto_fix.rs, `a_conflict_during_a_hold_is_named_by_the_resume_alone` in board_sessions.rs).
-  Next: T008 and T009 together, until these are green: `cargo test -p micold-orchestrator --test orchestrator -- auto_fix a_conflict_during_a_hold`, then `board::`, `board_sessions::`. Then T004, then tasks/verify.md as the orchestrator says. No code of T008, T009 or T004 is written. The design below is decided; read only the places it names.
-  T008, store (orch/coordination):
-  - queue_store.rs: `StoredTask.trouble: TroubleRecord`; `trouble` in COLUMNS (line 28) and `json_of(row, "trouble")?` beside `evidence` (334). board_store.rs `store_task` (1464): `trouble = $42`, last bind `json_text(&t.trouble, t.trouble == TroubleRecord::default())`.
-  - `facts_in` (1077): `trouble: t.trouble.clone()`. In `step` (331), just before `observe`: `facts.resuming` = the stored task's `hold_note` has `untold().is_some()`.
-  - `step`, after `observe`: on the stored task `evidence.forget(&seen.forget)`, `evidence.add(seen.tell_conflict)`, `trouble = seen.record`; keep `(seen.evidence, seen.trouble)` by id for `moved` (384), which calls `t.trouble.moved(to, cause, trouble)` also in its RejectedToTodo branch (returns early). `write_back` compares the whole task, so a changed record counts by itself.
-  - New `Loaded::trouble_left(id) -> Trouble`: open ones of `pulls(id)` (PrFacts, decisions_store.rs:256) that are failing (`checks`, `checks_key`), or conflict, or are `conflict_unknown` with the head in `task.evidence.0[key].conflicts`. Use the task's evidence, not `facts`: those are stale after `step`.
-  - `Loaded::report` (275): refuse StillFailed and StillConflicts alike (put the old `reported_at` back), `Err(self.trouble_left(id))` instead of `Vec<Failure>`.
-  - `Advanced.conflicts: Vec<String>`: in `change_beside` (1287) push the task when `t.trouble.told` is Some and differs from `old.trouble.told`. `PrReport.base` from `details.base`.
-  T009, messages (orch/coordination/board.rs):
-  - `returned_body(board, task, cause, &Trouble)`: `prs` = first each PR of the trouble (head, checks, conflict, base from it; review and behind from the report of the same pr), then the reports with a review, or behind with cause `behind`, that are not in it (checks [], conflict false, base of the report). Sources: `tell_move` gives `trouble.returned` (none and cause checks_failed/conflict, as before the upgrade: `trouble_left`); a told conflict gives `told.trouble`; the still causes give `trouble_left`.
-  - `next` from steps joined with ", and ": cause (note, review, behind, planned as today; plan_invalid returns alone), "fix what failed" for checks, "merge <base> into your branch (no rebase, no force push), resolve the conflict" for a conflict; then ", push, then call report_pr again", and the clause on checks without a name when checks failed. One helper gives the method, also to the refusal. `<base>`: `origin/<base>` or `its base branch`; for different bases name each with its pull request. `planned` and `goes_on` without trouble keep today's text.
-  - `tell` (234): the loop at 268 takes StillConflicts too, cause `conflict_not_resolved`, same `:still:<at>` key. For `done.conflicts`: new `tell_conflict`, key `returned:<task>:conflict:<n>`, cause `conflict`, not when on hold. A conflict told in this very run is left out of the still message (one message per trouble). `tell_again` (816 loop) tells `told` again for a task in IMPLEMENT whose judged is not Unread; the key keeps it single.
-  - `tell_resumed` (413): still = both causes. With GOES_ON and a conflict of `trouble.returned` that is still in `trouble_left` at the same head: cause `conflict` with those PRs, else `goes_on` with no trouble. `Told.report` as for StillFailed. At its end also call `tell_conflict`: a told one that a crash left untold before the hold.
-  - `still_failed` (1006) takes the Trouble: with checks `checks_still_failed` as today, plus the conflicts with the method; without, `conflict_not_resolved` naming `repo#12 at h1` and the method. `reported` (1114) maps it. Row beside `checks_still_failed` in crates/micold-core/src/platform/mcp/errors.rs:316 and docs/user-guide/agent-tools.md:810, and the text at :563-570.
-  - `rule`, `go_ahead`, `cleared` belong to later milestones.
-  T004: helpers are in tests/orchestrator/worker_pods.rs (`Stand`) and worker_pods/done.rs (`with_pull_request`, `worker_calls`). Reads go over HTTP to MICOLD_GITHUB_API_URL, read at each call, and `no_github()` (557) sets it once for the whole test process to a closed port; there is no fake `gh` program. A loopback fake must keep other tests unanswered. MICOLD_PR_POLL_SECS sets the poll interval.
-  Running cargo: the variables of the prompt, `timeout 220` in a call of 245 s. Third-party crates are built now; a change of the orchestrator tests builds and runs in under 220 s. No OOM in part 5.
+  M1 verified, next M2 (T010-T016).
+  Green (after the last commit, a rename of one e2e helper, only clippy, fmt, the catalog and the auto_fix e2e ran again): core `--lib coordination` (352) and `--test main mcp_tools_catalog` (74); orchestrator `--test orchestrator` with auto_fix and pr_monitors (19) and with board (128), `--test hold_and_first` (10, the T004 e2e among them); `cargo fmt --check`; clippy `--all-targets -D warnings` for micold-core, micold-orchestrator, micold-e2e.
+  Not done for M1: review A (code-review high) and review B (conformance), as the unit ran without subagents and its scope was the checks; the PostgreSQL half of the store tests, as MICOLD_TEST_POSTGRES_URL is not set here; the merge of origin/main (1 commit behind).
+  Running cargo: CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, one target at a time, `timeout 235` in a call of 245 s. A core change rebuilds the orchestrator tests in about 7 minutes (one timeout, then run it again); a change of the tests alone is quick. The e2e rig for T010 is `Rig` in tests/hold_and_first.rs.
 escalation: None.
 followups: []
 tokens:
@@ -643,4 +629,274 @@ tokens:
     wall_s: 37248
     tool_calls: 72
     rebuilds: 2
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 58
+    cache_read: 2698240
+    cache_write: 25797
+    output: 12734
+    cost_eq: 385146
+    wall_s: 4750
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 5 [a1149f]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 1571410
+    cache_write: 175545
+    output: 25849
+    cost_eq: 505845
+    wall_s: 9667
+    tool_calls: 33
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "general-purpose [a33e16]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 447467
+    cache_write: 85209
+    output: 12999
+    cost_eq: 216269
+    wall_s: 6879
+    tool_calls: 16
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 6 [a3cef0]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 406844
+    cache_write: 114163
+    output: 19440
+    cost_eq: 280604
+    wall_s: 9824
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Review tasks 3072 [a4107b]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 217358
+    cache_write: 90294
+    output: 9313
+    cost_eq: 181178
+    wall_s: 7011
+    tool_calls: 13
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 4 [a42615]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 807948
+    cache_write: 165943
+    output: 11130
+    cost_eq: 343894
+    wall_s: 8385
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Tasks 3072 [a53920]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 56
+    cache_read: 2136313
+    cache_write: 121951
+    output: 31394
+    cost_eq: 523096
+    wall_s: 7126
+    tool_calls: 29
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 [a63236]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 986070
+    cache_write: 212157
+    output: 8288
+    cost_eq: 405261
+    wall_s: 7210
+    tool_calls: 35
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 7 [a684b8]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 693908
+    cache_write: 101855
+    output: 8769
+    cost_eq: 240577
+    wall_s: 10888
+    tool_calls: 19
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Re-review tasks 3072 round 3 [a77367]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 116910
+    cache_write: 35118
+    output: 2446
+    cost_eq: 67828
+    wall_s: 7106
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Plan 3072 part 2 [a790a3]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 229230
+    cache_write: 1039
+    output: 735
+    cost_eq: 27901
+    wall_s: 10
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 2 [a7e7c9]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 24
+    cache_read: 1500101
+    cache_write: 196001
+    output: 10848
+    cost_eq: 449275
+    wall_s: 7401
+    tool_calls: 23
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 verify [a9291e]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 691768
+    cache_write: 58912
+    output: 8538
+    cost_eq: 185537
+    wall_s: 11388
+    tool_calls: 22
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 3 [aa89de]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 623132
+    cache_write: 157431
+    output: 28379
+    cost_eq: 401017
+    wall_s: 7958
+    tool_calls: 27
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Re-review tasks 3072 round 2 [af0a41]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 200368
+    cache_write: 57018
+    output: 4459
+    cost_eq: 113616
+    wall_s: 7072
+    tool_calls: 8
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 618
+    cache_read: 22043572
+    cache_write: 2801274
+    output: 357766
+    cost_eq: 7662954
+    wall_s: 186876
+    tool_calls: 499
+    rebuilds: 10
+    review_rounds: "9"
+  - phase: M1
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 338
+    cache_read: 13079837
+    cache_write: 2049045
+    output: 245003
+    cost_eq: 5094643
+    wall_s: 116695
+    tool_calls: 344
+    rebuilds: 6
+    review_rounds: -
+  - phase: M1
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 280
+    cache_read: 8963735
+    cache_write: 752229
+    output: 112763
+    cost_eq: 2568311
+    wall_s: 70181
+    tool_calls: 155
+    rebuilds: 4
     review_rounds: -
