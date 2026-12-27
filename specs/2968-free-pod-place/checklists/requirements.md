@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,5 +31,5 @@
 
 ## Notes
 
-- One marker is open, in FR-004 (parked workers); clarify settles it.
+- FR-004 (parked workers) is written on the recommended answer and is provisional until jaro answers.
 - Pods, places, certificates and the coordinator's tools are what the operator sees and what the specifications this one changes name.

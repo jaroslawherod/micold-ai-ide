@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-cngpjj
 started: 2026-12-27
-phase: spec
-next_step: "Run the spec review (round 1, opus) and act on it; then the clarify unit settles the marker in FR-004 and the finding notes in D2, D3"
+phase: clarify
+next_step: "Round 2 spec review (sonnet, fix diff) from snapshot 6aa1946b74a03764d5e9e62ea5298aae06f76d04; act on it, then plan. If jaro answers the FR-004 card differently, change FR-004 first"
 prs: []
 milestones: []
 tasks:
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -57,7 +57,25 @@ decisions:
     answer: "Given back again after 10 minutes without a turn, else the place is taken as before (FR-010)"
     by: agent-resolved
     evidence: "#2915 FR-017 uses 10 minutes for a last turn; issue #2968 acceptance 2"
-reviews: []
+  - id: D6
+    phase: clarify
+    question: "Do parked workers of paused tasks give up their pod? (FR-004)"
+    answer: "PROVISIONAL, asked to jaro on a card, unanswered: held, finished (kept) and Paused tasks (phase place, dependency, machine room) free it; tasks waiting for checks or review keep it"
+    by: agent-resolved
+    evidence: "jaro 2026-12-27 'on hold/paused'; apps/client/src/i18n/en.json board.wait.*"
+  - id: D7
+    phase: clarify
+    question: "Review round 1: failed come-back, its bound and the retry action"
+    answer: "#2915 FR-008 attempts, three, then BLOCKED with neither slot nor place; Start session clears it; over once linked and the session runs"
+    by: agent-resolved
+    evidence: "specs/2915-worker-pods/spec.md FR-008, FR-009, FR-034"
+reviews:
+  - review: spec
+    round: 1
+    scope: design
+    snapshot: "6aa1946b74a03764d5e9e62ea5298aae06f76d04:c5672cd93bcc9a4d2040eb24e5873f99e4c504a9"
+    head: c5672cd93bcc9a4d2040eb24e5873f99e4c504a9
+    verdict: "CHANGES: F1-F4 major, F5-F7 minor"
 declined: []
 handover: None.
 escalation: None.
