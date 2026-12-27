@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M11: review round 2 of the fixes (prompt in the handover), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
+next_step: "M12: fix N1-N3 of M11 review round 2 first, then T089-T093; then M13 and the delivery 2 PR."
 prs:
   - pr: 2997
     purpose: Design
@@ -83,7 +83,7 @@ milestones:
     tasks: T080-T088
     tier: full
     deliverable: "a confirmed script runs before each worker session and a confirmed variable reaches it."
-    state: running
+    state: done
   - id: M12
     tasks: T089-T093
     tier: full
@@ -1372,6 +1372,12 @@ reviews:
     snapshot: "eb03d0abdf94acbb40b47a8dd8fea7a93dfab3f6:97665e2c3f1b0cf3196a4934749f2ac8f5042c1d"
     head: c84528230393116b65fdfb4947a10f25ebfdce13
     verdict: "CHANGES: 1 MAJOR (F11: no red run logged for T081 to T085, T087, T088; each shown to fail on a fault, cycle 61), 1 MINOR (F10), both fixed"
+  - review: Review M11
+    round: 2
+    scope: M11
+    snapshot: "08e9f84166c995246abee0414a8ec1f6dfa82012:5adaa321957ae3279a8e1d258809cd3cb8e3abc9"
+    head: 5adaa321957ae3279a8e1d258809cd3cb8e3abc9
+    verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 3 MINOR (N1-N3, fixed at the start of M12)"
 declined: []
 tokens:
   - phase: M1
