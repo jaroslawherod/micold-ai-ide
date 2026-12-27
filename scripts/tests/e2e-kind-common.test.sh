@@ -100,7 +100,7 @@ image_pull_failed "$work/pull.log" && ! image_pull_failed "$work/other.log" && !
 # breaking one thing.
 kept="$(sed -n '/^kept_miss() {/,/^}/p; /^state_kept() {/,/^}/p; /^c_unlinked() {/,/^}/p' "$ROOT/scripts/e2e/e2e-kind-local.sh")"
 looks() {
-  local broken="$1" signins=0 NS=n co_id=c1 co_daemon=d1 co_worker=w1 CO_HOME=/h CO_TALK=t1 co_talk=p1
+  local broken="$1" signins=0 NS=n co_id=c1 co_users=u1 co_daemon=d1 co_worker=w1 CO_HOME=/h CO_TALK=t1 co_talk=p1
   local CO_RECORDS=/r CO_WORKER_DIR=/w CO_TALK_FILE=/t.jsonl
   eval "$kept"
   sleep() { SECONDS=$((SECONDS + 60)); }; say() { echo "$*"; }; phase_note() { :; }; co_diagnose() { :; }
@@ -108,7 +108,8 @@ looks() {
   co_runtime() { case "$1" in state) echo running ;; *) echo 0 ;; esac; }
   co_daemon_now() { if [ "$broken" = daemon ] || { [ "$broken" = second-look ] && [ "$signins" = 2 ]; }; then echo d2; else echo d1; fi; }
   co_daemon_status() { if [ "$broken" = offline ]; then echo offline; else echo online; fi; }
-  k() { echo one; }
+  # The user's daemon (#3074) and the coordinator's.
+  k() { printf 'daemoninstance.micold.dev/micold-%s\n' u1 d1; [ "$broken" != instance ] || echo daemoninstance.micold.dev/micold-d2; }
   co_exec() {
     case "$broken $1" in
       "record "*/r/w1.json) return 1 ;;
@@ -126,7 +127,7 @@ got="$(looks none | tail -1)"
 [ "$got" = "rc=0 signins=2" ] && ok "each look of parts c and d signs in in the main shell" || fail "the sign-ins of parts c and d: $got"
 got="$(looks second-look | tail -1)"
 [ "$got" = "rc=0 signins=4" ] && ok "a change on the second look starts the two looks again" || fail "the second look: $got"
-for broken in daemon offline login record talk; do
+for broken in daemon instance offline login record talk; do
   got="$(looks "$broken" 2>&1)"
   grep -q '^rc=1' <<<"$got" && grep -q '^test: ' <<<"$got" && ok "a lost $broken fails the row" || fail "a lost $broken: $got"
 done

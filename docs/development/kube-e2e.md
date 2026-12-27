@@ -290,14 +290,15 @@ other ports) to the NodePorts 30730 and 30731; the web Service takes 30731 (`web
 `orchestrator.api.nodePort` adds an `api-relay` container (`micold-daemon relay`) that carries 30730 to the API on the
 pod's loopback. Mappings are fixed at cluster creation, so a kept cluster without them is refused. The database is CloudNativePG,
 the web client is `packaging/web/Dockerfile`, and there are **no fixed daemons** (#2838): every daemon is a provisioned pod
-`micold-<id>` (container `daemon`, from a `DaemonInstance` the listener makes, #2689), added through the owner's client API.
+`micold-<id>` (container `daemon`, from a `DaemonInstance` the listener makes, #2689): one that the orchestrator makes by itself (#3074),
+and those that a coordinator needs or the owner adds through the client API.
 `MICOLD_LOCAL_DAEMONS` is refused. A daemon's requests and limits come from its `DaemonTemplate`
 (`daemonTemplates.<name>.roles` in the chart). `chart-local.test.sh` renders the production values with and without the overlay
 and fails on any difference outside the allowed groups; the `local` shard asserts the running pods. The local stack's script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
-the `local-a` to `local-d` shards of `kube-prod-e2e` (`scripts/e2e/e2e-kind-local.sh`). It adds a provisioned daemon through
-the client API (L16, L06) and also runs the black-box
+the `local-a` to `local-d` shards of `kube-prod-e2e` (`scripts/e2e/e2e-kind-local.sh`). It uses the daemon that the orchestrator made (L16) and stops it, since the runner's memory holds
+one pod of the `coordinator` entry at a time. It adds a provisioned daemon through the client API and runs the black-box
 session probe (L06, #2115, `scripts/local-stack/local-stack-session-probe.sh`) on it, with `MICOLD_PROBE_POD` and `MICOLD_PROBE_DAEMON`: with `MICOLD_LOCAL_FAKES=1`
 (`deploy/environments/local/fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
 (`deploy/e2e/fake-github/`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads

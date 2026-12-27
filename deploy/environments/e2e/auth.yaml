@@ -13,3 +13,7 @@ orchestrator:
   env:
     - name: MICOLD_AUTH_TEST_CONTROL
       value: 127.0.0.1:9199
+    # #3074: the suites count daemons and a template's places, so the install makes no daemon by itself. scripts/e2e/e2e-kind-local.sh
+    # covers the daemon that an install makes.
+    - name: MICOLD_E2E_NO_USER_DAEMON
+      value: "1"
