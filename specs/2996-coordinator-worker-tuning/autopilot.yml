@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M10: round 2 of the reviews A and B on the fix diff, then the follow-up PR of M9 and M10 with the label run-e2e, which is the first run of tuning::t3 to t6."
+next_step: "Follow-up PR of M9 and M10 (label run-e2e): CI green, merge, then M11-M13."
 prs:
   - pr: 2997
     purpose: Design
@@ -74,7 +74,7 @@ milestones:
     tasks: T074-T079
     tier: full
     deliverable: "the end-to-end test of delivery 1 passes on kind, with #2995's status and interrupted notice."
-    state: running
+    state: done
   - id: M11
     tasks: T080-T088
     tier: full
@@ -1259,6 +1259,18 @@ reviews:
     snapshot: "b5f2e2241b2fc277a19afd7f2297d3e729bd38d0:ecc04c2e580f4b4a8c434d9bc4b06dc6e0e2f59d"
     head: 5a1cf808197f1a6c6b88b0cc9b59dd144f660979
     verdict: "CHANGES: 1 MAJOR (B1: drift-M10.md left paths out), 1 MINOR (B2); both fixed: B1 in 5a1cf8081, B2 as D88. plan-drift.sh M10 reports no drift"
+  - review: Review A M10
+    round: 2
+    scope: M10
+    snapshot: "87f1a447aabcdbdcaeac61610644bf877ec1d134:e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc"
+    head: e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR kept as a followup"
+  - review: Review B M10
+    round: 2
+    scope: M10
+    snapshot: "87f1a447aabcdbdcaeac61610644bf877ec1d134:e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc"
+    head: e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR kept as a followup"
 declined: []
 tokens:
   - phase: M1
@@ -1729,6 +1741,7 @@ tokens:
 handover: None.
 escalation: None.
 followups:
+  - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."
   - 'M10: tuning::t3 to t6 have never run. Watch on the first run with run-e2e: the time of the shard workers2 (cap 35 min), a 6Gi pod on the runner (t4), and the forwards after the kubelet of the only node was stopped (t6).'
   - "M8 (review A round 2): a terminal session's first prompt can be refused by a hold taken while its CLI gets ready, and is not typed again (workspaces/ops.rs type_first_prompt)."
   - "M8 (review A round 2): shell input of a session applied during a hold moves the serial past the held AI input, which is then dropped (state.rs session_input_to)."
