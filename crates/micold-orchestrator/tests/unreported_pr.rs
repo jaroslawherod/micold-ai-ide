@@ -77,9 +77,9 @@ impl Rig {
         let repo = home.path().join("p");
         std::fs::create_dir(&repo).unwrap();
         mcp::init_repo(&repo);
-        // Each message is one turn, which ends once the test makes `turn-<n>`.
+        // No turn ends before the test makes `go`; then each message is one turn that ends at once.
         let turn = fixture("text-turn.jsonl");
-        let script = format!("initialize\non-message-gated {}\n", turn.display());
+        let script = format!("initialize\nawait-file go\non-message {}\n", turn.display());
         structured::stream_script(&repo, &script);
         mcp::git(&repo, &["add", "-f", ".fake-stream"]);
         mcp::git(&repo, &["commit", "-q", "-m", "the stand-in's turns"]);
@@ -87,9 +87,19 @@ impl Rig {
         mcp::git(&repo, &["remote", "add", "origin", origin]);
 
         let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+        // The orchestrator's clock stands still by itself, and the idle notice waits for 30 s of it.
+        let clock = Arc::clone(&api.orchestrator.clock);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                clock.advance(Duration::from_secs(1));
+            }
+        });
         let state = mcp::state_over(vec![(repo, true, vec![])], home.path());
         let room = "id = \"d1\"\n[session.start_gate]\nmax_load = 1000000.0\n";
         state.set_config(mcp::host_config(room));
+        // It reads what the workers' processes write, as the daemon's own server does.
+        micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
         let daemon = Daemon::link_state(&api.orchestrator, "d1", state);
         daemon.listed_online(&api.orchestrator).await;
         until("the gateway is installed", 10, async || {
@@ -221,10 +231,10 @@ impl Rig {
         assert_eq!(status, 200, "{body}");
     }
 
-    /// Ends turn `n` of the worker.
-    fn end_turn(&self, n: u32) {
+    /// Ends the worker's turn, and every later one as soon as it starts.
+    fn end_turns(&self) {
         let folder: PathBuf = worktree(&self.home.path().join("p"), &self.branch);
-        std::fs::write(folder.join(format!("turn-{n}")), "").unwrap();
+        std::fs::write(folder.join("go"), "").unwrap();
     }
 
     /// The events of kind `kind` that the agent of `session` has to read.
@@ -273,7 +283,7 @@ async fn until(what: &str, secs: u64, mut done: impl AsyncFnMut() -> bool) {
 async fn a_ready_pull_request_is_monitored_and_only_a_report_moves_the_task() {
     let rig = Rig::start().await;
     rig.pull_request(41, false).await;
-    rig.end_turn(1);
+    rig.end_turns();
     until("the worker is told to report", 120, async || {
         !rig.events(&rig.worker, "unreported_pr").await.is_empty()
     })
@@ -282,7 +292,6 @@ async fn a_ready_pull_request_is_monitored_and_only_a_report_moves_the_task() {
     assert_eq!(rig.item().await.phase_text(), "implement");
 
     // It ignores the reminder: the coordinator is told, the worker not again.
-    rig.end_turn(2);
     until("the coordinator is told", 120, async || {
         !rig.events(SESSION, "worker_idle").await.is_empty()
     })
@@ -302,7 +311,7 @@ async fn a_ready_pull_request_is_monitored_and_only_a_report_moves_the_task() {
 async fn a_draft_is_monitored_without_a_word_to_the_worker() {
     let rig = Rig::start().await;
     rig.pull_request(42, true).await;
-    rig.end_turn(1);
+    rig.end_turns();
     until("the coordinator is told", 120, async || {
         !rig.events(SESSION, "worker_idle").await.is_empty()
     })
