@@ -12,7 +12,7 @@ import {
   type CoordinatorRemoveResult,
   type WorkerDiscardResult,
   type TaskPlan,
-  type DecidedHead, type TaskDecision, type TaskRow, type FirstRoom,
+  type AutoFix, type DecidedHead, type TaskDecision, type TaskRow, type FirstRoom,
   type PrRow,
   type CoordinatorChoicesWire,
   type DefaultModelRole, CoordinatorRow,
