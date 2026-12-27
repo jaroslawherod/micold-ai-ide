@@ -1893,6 +1893,7 @@ handover: |
   For M13: Setting::is_long says which settings have a diff in WorkerProposal (script, instructions, each addition). Repository names: skills and commands in .claude/, scripts in .claude/hooks/ (hooks have no other name), servers in .mcp.json. T097 extends workers/additions.rs a1.
 escalation: None.
 followups:
+  - "M13 part 0: orchestrator_route link_drop::a_request_in_flight_across_a_link_drop_is_answered_unknown_every_time fails in 5 of 8 runs at a load of 15, also on main (7a2cbf6ec): it links again at once after it dropped a link. Not touched by #2996; it can turn the PR's CI red."
   - "M12 (review round 1, F1): the guard closes its own output to a hook, not the CLI's side: a hook runs as the CLI's user, so it may reach the CLI's own descriptors and files (/proc/<cli>/fd, its settings). Not tried with the pinned CLI. Closing it needs another user for the hooks."
   - "M12: workers::additions::a1 has never run; watch it on the first run with run-e2e, with the time of the shard that has it."
   - "M11 (review round 1): the_newest_report_of_the_values_in_force_... polls the client's socket, so when a mark never comes it fails by the rate limit (20/s) and not by its deadline."
