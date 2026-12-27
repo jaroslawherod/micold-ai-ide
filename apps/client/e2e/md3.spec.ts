@@ -95,7 +95,7 @@ test("each pane header and Overview card shows at most one text button", async (
   await signIn(page);
   for (let i = 0; i < 5; i++) expect(await textButtonsIn(page, "overview-card").then((n) => n)).toBeLessThanOrEqual(1);
   await page.getByTestId("session-row").first().click();
-  expect(await textButtonsIn(page, "session-header")).toBeLessThanOrEqual(1);
+  expect(await textButtonsIn(page, "top-app-bar")).toBeLessThanOrEqual(1);
   await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click();
   await expect(page.getByTestId("changes-view")).toBeVisible();
   expect(await textButtonsIn(page, "changes-pane-header")).toBeLessThanOrEqual(1);

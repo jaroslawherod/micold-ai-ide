@@ -63,8 +63,8 @@ test("a restart with refresh whose relay is unavailable shows the notice naming 
   await expect(notice).not.toContainText("upstream_E2E_SECRET");
   await expect(notice).toBeInViewport({ ratio: 1 });
 
-  // It sits under the header without overlapping it, and the menu item is still fully visible.
-  const header = await page.getByTestId("session-header").boundingBox();
+  // It sits under the top bar without overlapping it, and the menu item is still fully visible.
+  const header = await page.getByTestId("top-app-bar").boundingBox();
   const line = await notice.boundingBox();
   expect(line!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1);
   expect(await notice.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true);

@@ -1,31 +1,33 @@
 // An opened session: a structured session's live transcript and composer (#2061 T053), or a terminal
-// session's terminal, under a header with the session's name and actions (a terminal's Paste among
-// them, 2174 FR-029).
+// session's terminal. The top bar says which session it is and holds its actions (3069; a terminal's
+// Paste among them, 2174 FR-029).
 import React, { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
-import { BACK_ICON, IconAction } from "../../ui/IconAction";
-import { OverflowMenu } from "../../ui/OverflowMenu";
+import { View } from "react-native";
+import { Text } from "react-native-paper";
+import { AppBanner } from "../../ui/AppBanner";
+import { AppText } from "../../ui/AppText";
+import type { OverflowMenuItem } from "../../ui/OverflowMenu";
+import { sessionMark } from "../../ui/StateIndicator";
+import { useBarPart } from "../platform/shell/barSlot";
+import { choiceLabel, DEFAULT_EFFORT, effortLabel } from "./transcript/sessionChoices";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
 import type { MessageId } from "../../i18n/catalog";
-import { useFocusRing } from "../../platform/focusRing";
 import type { BindingNotice, LocationId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
-import { SESSION_LOW_HEIGHT } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../../platform/api/errors";
 import { useViewReport } from "./attention/useViewReport";
 import { breadcrumb } from "../platform/navigation/matches";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { locationTitle } from "../workspaces/worktreeLabel";
-import { TerminalPasteAction } from "./terminal/paste";
+import { pasteInto, usePasteReady } from "./terminal/paste";
 import { TranscriptView } from "./transcript/TranscriptView";
 import { EndSessionDialog } from "./EndSessionDialog";
 import { useKeptTerminals } from "./keptTerminals";
 import { sessionLabel } from "./label";
 import { RenameDialog } from "./RenameDialog";
-import { companionOf, SideBySideAction, sessionDaemon, TerminalPanes, usePanePair } from "./TerminalPanes";
+import { companionOf, sessionDaemon, useSideBySide, TerminalPanes, usePanePair } from "./TerminalPanes";
 
 export function SessionContent({
   sessionId,
@@ -38,9 +40,10 @@ export function SessionContent({
   tight = false,
   onWantsHeight,
   onFresh,
+  inDesk = false,
 }: {
   sessionId: SessionId;
-  /** The header's back arrow, and the breadcrumb's project part: up to the list (2174 FR-006). */
+  /** The bar's back arrow, and the breadcrumb's project part: up to the list (2174 FR-006). */
   onBack?: () => void;
   /** The breadcrumb's worktree part: that worktree's Changes. */
   onOpenChanges?: (location: LocationId) => void;
@@ -55,11 +58,12 @@ export function SessionContent({
   /** See TranscriptView. */
   onWantsHeight?: (height: number) => void;
   onFresh?: (fresh: boolean) => void;
+  /** In the coordinator desk, which names what is shown and holds the way back itself (3069). */
+  inDesk?: boolean;
 }) {
   const t = useT();
   const mayChange = useMayChange();
   const { orchestrator } = useApi();
-  const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   // The terminal sessions shown since sign-in stay kept, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
@@ -110,71 +114,77 @@ export function SessionContent({
   const coordinator = snapshot?.coordinators?.find((c) => c.runtime.session === sessionId)?.name;
   const place = snapshot && session ? breadcrumb(snapshot, sessionId, (l) => locationTitle(l, t)) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
-  // In very little height the desk's own header says where one is, and the row's actions are in All sessions,
-  // whose header has the way back and stays. By this view's height, which its parent gives it, so it cannot flip.
-  const [height, setHeight] = useState<number | undefined>(undefined);
-  const headless = height !== undefined && height < SESSION_LOW_HEIGHT && !onBack && session?.kind === "structured" && session.reachable !== false;
   const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];
+  const pasteReady = usePasteReady(sessionId);
+  const split = useSideBySide({ offered: !!terminal && wide, others, split: !!companion, onPick: (other) => setPair([sessionId, other]), onClose: () => setPair(null) });
+
+  // The session's part of the top bar (3069 FR-003, FR-006, FR-008).
+  const menu: OverflowMenuItem[] = [
+    ...(terminal && mayChange && pasteReady ? [{ id: "terminal-paste", label: t("terminal.paste"), icon: "content-paste", onPress: () => pasteInto(sessionId) }] : []),
+    ...split.items,
+    ...(daemon && mayChange
+      ? [
+          ...(location && !location.isDefault ? [{ id: "rename-session-action", label: t("session.rename.action"), icon: "pencil-outline", onPress: () => setAsking("rename") }] : []),
+          { id: "restart-session-action", label: t("session.restart.action"), icon: "restart", onPress: () => restart() },
+          { id: "end-session-action", label: t("session.end.action"), icon: "stop-circle-outline", destructive: true, onPress: () => setAsking("end") },
+        ]
+      : []),
+  ];
+  // A coordinator's own session on the desk runs on what the desk already says it runs on.
+  const choices = session?.kind === "structured" && !(inDesk && coordinator !== undefined) ? t("session.details.choices", { model: choiceLabel(t, session.model, undefined), effort: effortLabel(t, session.effort ?? DEFAULT_EFFORT) }) : null;
+  const env = session?.envReceived?.length ? t("session.envReceived", { names: session.envReceived.join(", ") }) : null;
+  const mark = session ? sessionMark(session.state) : null;
+  const name = session ? sessionLabel(session, t) : "";
+  useBarPart("session", {
+    subject: sessionId,
+    ...(onBack && !inDesk ? { back: { label: t("session.back"), testID: "session-back", onPress: onBack } } : {}),
+    ...(session && !inDesk
+      ? {
+          identity: {
+            title: name,
+            titleTestID: "session-title",
+            ...(place ? { pathLabel: t("session.breadcrumb", { path: place }) } : {}),
+            path: [
+              ...(project ? [{ label: project.name, testID: "breadcrumb-project", icon: "folder-outline", ...(onBack ? { onPress: onBack } : {}) }] : []),
+              ...(location ? [{ label: locationTitle(location, t), testID: "breadcrumb-worktree", menuLabel: t("changes.actionLabel", { name: locationTitle(location, t) }), icon: "file-compare", ...(onOpenChanges ? { onPress: () => onOpenChanges(location.id) } : {}) }] : []),
+            ],
+          },
+        }
+      : {}),
+    ...(mark ? { state: { ...mark, label: t(mark.label) } } : {}),
+    ...(session?.reachable === false ? { notes: [{ testID: "session-unreachable", text: t("session.unreachable"), icon: "lan-disconnect", tone: "danger" as const }] } : {}),
+    ...(choices || env
+      ? {
+          details: (
+            <View style={{ gap: spacing.xs }}>
+              {choices ? (
+                <AppText role="caption" tone="muted" testID="session-choices">
+                  {choices}
+                </AppText>
+              ) : null}
+              {env ? (
+                <AppText role="caption" tone="muted" testID="session-env-received">
+                  {env}
+                </AppText>
+              ) : null}
+            </View>
+          ),
+        }
+      : {}),
+    ...(menu.length ? { menu, menuLabel: t("session.menu") } : {}),
+  });
+  const notices = [
+    restartFailure ? <AppBanner key="restart" testID="session-restart-failure" tone="error" text={t(restartFailure)} /> : null,
+    // The daemon's own sentence: it names what is missing (the CLI, the folder) better than any
+    // translated summary could, so it is shown after a translated lead (#2205).
+    session?.state === "error" && session.startFailure ? <AppBanner key="start" testID="session-start-failure" tone="error" text={t("session.startFailure", { reason: session.startFailure })} /> : null,
+    session?.bindingNotice ? <AppBanner key="binding" testID="session-binding-notice" tone="info" text={bindingNoticeText(session.bindingNotice, t)} /> : null,
+  ];
 
   return (
-    <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap: spacing.xs }}>
-      {headless ? null : <View testID="session-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-        {onBack ? <IconAction icon={BACK_ICON} mirrored label={t("session.back")} onPress={onBack} testID="session-back" /> : null}
-        <View
-          testID="breadcrumb"
-          role="navigation"
-          accessibilityLabel={place ? t("session.breadcrumb", { path: place }) : undefined}
-          style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.xs }}
-        >
-          {project ? <Crumb testID="breadcrumb-project" label={project.name} onPress={onBack} /> : null}
-          {project ? <Separator /> : null}
-          {location ? <Crumb testID="breadcrumb-worktree" label={locationTitle(location, t)} onPress={onOpenChanges ? () => onOpenChanges(location.id) : undefined} /> : null}
-          {location ? <Separator /> : null}
-          <Text testID="session-title" variant="titleMedium" accessibilityRole="header" numberOfLines={1} style={{ flexShrink: 1, minWidth: 0 }}>
-            {session ? sessionLabel(session, t) : ""}
-          </Text>
-        </View>
-        {session?.reachable === false ? (
-          <Text testID="session-unreachable" variant="labelMedium" style={{ color: theme.colors.error }}>
-            {t("session.unreachable")}
-          </Text>
-        ) : null}
-        {terminal && mayChange ? <TerminalPasteAction sessionId={sessionId} /> : null}
-        {terminal && wide ? <SideBySideAction others={others} split={!!companion} onPick={(other) => setPair([sessionId, other])} onClose={() => setPair(null)} /> : null}
-        {daemon && mayChange ? (
-          <OverflowMenu
-            label={t("session.menu")}
-            testID="session-menu"
-            items={[
-              ...(location && !location.isDefault ? [{ id: "rename-session-action", label: t("session.rename.action"), icon: "pencil-outline", onPress: () => setAsking("rename") }] : []),
-              { id: "restart-session-action", label: t("session.restart.action"), icon: "restart", onPress: () => restart() },
-              { id: "end-session-action", label: t("session.end.action"), icon: "stop-circle-outline", destructive: true, onPress: () => setAsking("end") },
-            ]}
-          />
-        ) : null}
-      </View>}
-      {restartFailure ? (
-        <Text testID="session-restart-failure" accessibilityRole="alert" variant="bodyMedium" style={{ color: theme.colors.error }}>
-          {t(restartFailure)}
-        </Text>
-      ) : null}
-      {session?.state === "error" && session.startFailure ? (
-        // The daemon's own sentence: it names what is missing (the CLI, the folder) better than any
-        // translated summary could, so it is shown after a translated lead (#2205).
-        <Text testID="session-start-failure" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
-          {t("session.startFailure", { reason: session.startFailure })}
-        </Text>
-      ) : null}
-      {session?.envReceived?.length ? (
-        <Text testID="session-env-received" variant="labelSmall">
-          {t("session.envReceived", { names: session.envReceived.join(", ") })}
-        </Text>
-      ) : null}
-      {session?.bindingNotice ? (
-        <Text testID="session-binding-notice" variant="labelSmall">
-          {bindingNoticeText(session.bindingNotice, t)}
-        </Text>
-      ) : null}
+    <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ flex: 1, minHeight: 0, gap: spacing.xs }}>
+      {notices}
+      {split.dialog}
       {daemon && mayChange && asking === "end" ? (
         <EndSessionDialog
           visible
@@ -202,41 +212,12 @@ export function SessionContent({
       />
       {!terminal && daemon && projectId && session ? (
         online ? (
-          <TranscriptView key={sessionId} tight={tight} {...(onWantsHeight ? { onWantsHeight } : {})} {...(onFresh ? { onFresh } : {})} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} {...(coordinator !== undefined ? { coordinator } : {})} />
+          <TranscriptView key={sessionId} tight={tight} {...(onWantsHeight ? { onWantsHeight } : {})} {...(onFresh ? { onFresh } : {})} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} {...(coordinator !== undefined ? { coordinator } : {})} />
         ) : (
           <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )
       ) : null}
     </View>
-  );
-}
-
-/** A breadcrumb part that opens what it names, as a link. */
-function Crumb({ label, onPress, testID }: { label: string; onPress?: () => void; testID: string }) {
-  const theme = useTheme();
-  const ring = useFocusRing(theme.colors.primary);
-  if (!onPress) {
-    return (
-      <Text testID={testID} variant="labelLarge" numberOfLines={1} style={{ flexShrink: 2, minWidth: 0, color: theme.colors.onSurfaceVariant }}>
-        {label}
-      </Text>
-    );
-  }
-  return (
-    <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={label} onPress={onPress} onFocus={ring.onFocus} onBlur={ring.onBlur} style={[{ flexShrink: 2, minWidth: 0, borderRadius: 4 }, ring.style]}>
-      <Text variant="labelLarge" numberOfLines={1} style={{ color: theme.colors.primary }}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function Separator() {
-  const theme = useTheme();
-  return (
-    <Text variant="labelLarge" aria-hidden style={{ color: theme.colors.onSurfaceVariant }}>
-      ›
-    </Text>
   );
 }
 

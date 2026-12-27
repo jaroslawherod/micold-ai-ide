@@ -1,6 +1,7 @@
 // #3030: the bottom of the main screen, against the mock: one message box as wide as its pane with nothing
 // below it, the status under the coordinator list, and what waits elsewhere. The rows E1 to E15 are those of
 // specs/3030-desk-bottom/plan.md. The mock holds two daemons and thirteen waiting sessions.
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { menuHasFocus, openAllSessions, openDeskPart, pushChange, startInLocale } from "./helpers";
 
@@ -220,117 +221,158 @@ for (const size of [WIDE, PHONE])
     });
   });
 
+// 3069 US2: the status is one line under All sessions; a press opens the connection, the daemons and each
+// plan reading once.
+const line = (page: Page) => page.getByTestId("desk-status-line");
+const panel = (page: Page) => page.getByTestId("desk-status-panel");
+const readings = (page: Page) => panel(page).locator('[data-testid^="desk-status-plan-"]');
+/** Eight daemons online of 27, all with one reading; the two of the fixture stay without one. */
+async function eightOnOnePlan(page: Page): Promise<void> {
+  const reading = plan(420);
+  for (let i = 0; i < 25; i += 1) {
+    await daemon(page, `x${i}`, i < 6 ? "online" : "offline", `daemon ${i}`);
+    if (i < 6) await mock(page, "setPlanUsage", `x${i}`, reading);
+  }
+  for (const id of ["d1", "d2"]) await mock(page, "setPlanUsage", id, reading);
+}
+/** What axe finds in the open panel. */
+const axePanel = async (page: Page) => (await new AxeBuilder({ page }).include('[data-testid="desk-status-popover"]').analyze()).violations.map((v) => v.id);
+
 for (const size of [WIDE, PHONE])
-  test(`E4 the list says the connection, the daemons online and each plan with its reset, and warns in words, at ${size.width}`, async ({ page }) => {
+  test(`US2.1-2 SC-004 eight daemons on one plan: one line, and the panel says the plan once, at ${size.width}`, async ({ page }) => {
     await page.setViewportSize(size);
-    await desk(page, async (p) => {
-      await mock(p, "setPlanUsage", "d1", plan(420));
-      await mock(p, "setPlanUsage", "d2", plan(850));
-      await daemon(p, "d2", "offline");
-    });
+    await desk(page, eightOnOnePlan);
     if (phone(page)) {
       await expect(page.getByTestId("desk-status")).toHaveCount(0);
       await openMenu(page);
     }
-    const status = page.getByTestId("desk-status");
-    await whole(status);
+    await whole(line(page));
     await expect(page.getByTestId("desk-status-connection")).toHaveText("Connected");
-    await expect(page.getByTestId("desk-status-daemons")).toHaveText("1 of 2 daemons");
-    await expect(page.getByTestId("desk-status-plan-d1")).toHaveText(/^Plan: 5-hour 42% · resets .+/);
-    await expect(page.getByTestId("desk-status-plan-d2")).toHaveCount(0);
+    await expect(page.getByTestId("desk-status-daemons")).toHaveText("8 of 27");
+    await expect(page.getByTestId("desk-status-plan")).toHaveText("Plan 42%");
+    expect((await box(line(page))).height).toBeLessThanOrEqual(40);
     const entry = await box(page.getByTestId("all-sessions-entry"));
-    expect((await box(status)).y).toBeGreaterThanOrEqual(entry.y + entry.height);
-    await daemon(page, "d2", "online");
-    await expect(page.getByTestId("desk-status-daemons")).toHaveText("2 of 2 daemons");
-    await expect(page.getByTestId("desk-status-plan-d1")).toContainText("workstation");
-    await expect(page.getByTestId("desk-status-plan-d2")).toContainText(/build-box.*Plan: 5-hour 85% · near the limit · resets/);
-    await expect(page.getByTestId("desk-status-plan-d2")).toHaveAccessibleName(/weekly/);
-    await whole(status);
+    expect((await box(line(page))).y).toBeGreaterThanOrEqual(entry.y + entry.height);
+    await expect(panel(page)).toHaveCount(0);
+    await line(page).click();
+    await expect(page.getByTestId("desk-status-panel-connection")).toHaveText("Connected");
+    await expect(page.getByTestId("desk-status-panel-daemons")).toHaveText("8 of 27 daemons online");
+    await expect(readings(page)).toHaveCount(1);
+    await expect(readings(page)).toContainText("Plan, shared by 8 daemons");
+    await expect(readings(page)).toContainText(/5-hour: 42% · resets .+/);
+    await expect(readings(page)).toContainText("weekly: 10%");
+    await expect(readings(page)).toHaveAccessibleName(/workstation.*daemon 5|daemon 0.*workstation/);
+    await whole(panel(page));
     expect(await fits(page)).toBe(true);
   });
 
-test("E5 many daemons in a low window scroll the plan lines; the connection, All sessions and a coordinator stay in view", async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 420 });
-  const ids = Array.from({ length: 8 }, (_, i) => `x${i}`);
-  await desk(page, async (p) => {
-    for (const id of ids) {
-      await daemon(p, id, "online", `daemon number ${id} with a long name`);
-      await mock(p, "setPlanUsage", id, plan(420));
-    }
-  });
-  const plans = page.getByTestId("desk-status-plans");
-  await expect(page.getByTestId("desk-status-plan-x7")).toBeAttached();
-  expect(await plans.evaluate((n) => n.scrollHeight > n.clientHeight)).toBe(true);
-  expect((await box(plans)).height).toBeLessThanOrEqual(420 * 0.15 + 1);
-  for (const id of ["desk-status-connection", "desk-status-daemons", "all-sessions-entry", "coordinator-row-alpha"]) await whole(page.getByTestId(id));
-  await plans.focus();
-  await page.keyboard.press("End");
-  await expect(page.getByTestId("desk-status-plan-x7")).toBeInViewport();
-  await whole(page.getByTestId("desk-status-connection"));
+test("A6 the open status panel stays in the window as readings arrive", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await desk(page);
+  await line(page).click();
+  await expect(panel(page)).toBeVisible();
+  // Each hands its reading over as it comes online: four plans, so the panel grows well past its first height.
+  for (let i = 0; i < 4; i += 1) {
+    await mock(page, "setPlanUsage", `x${i}`, plan(420 + i * 100));
+    await daemon(page, `x${i}`, "online", `daemon ${i}`);
+  }
+  await expect(readings(page)).toHaveCount(4);
+  const dialog = page.getByTestId("desk-status-popover");
+  await expect.poll(async () => (await box(dialog)).y + (await box(dialog)).height).toBeLessThanOrEqual(WIDE.height);
+  expect((await box(dialog)).y).toBeGreaterThanOrEqual(0);
+  // It stands on its line, and does not cover it.
+  const top = (await box(line(page))).y;
+  expect((await box(dialog)).y + (await box(dialog)).height).toBeLessThanOrEqual(top);
 });
 
-test("E6 a lost connection says only Not connected, and the rest returns without a reload", async ({ page }) => {
+test("US2.3-4 two readings give two entries and the higher percentage; a warning is said in words", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await desk(page, async (p) => {
+    await mock(p, "setPlanUsage", "d1", plan(420));
+    await mock(p, "setPlanUsage", "d2", plan(610));
+  });
+  const closed = page.getByTestId("desk-status-plan");
+  await expect(closed).toHaveText("Plan 61%");
+  await line(page).click();
+  await expect(readings(page)).toHaveCount(2);
+  await expect(page.getByTestId("desk-status-plan-d1")).toContainText("Plan, workstation");
+  await expect(page.getByTestId("desk-status-plan-d2")).toContainText("Plan, build-box");
+  await page.keyboard.press("Escape");
+  const muted = await closed.evaluate((n) => getComputedStyle(n).color);
+  // The mock hands a reading over as the daemon comes online.
+  await mock(page, "setPlanUsage", "d1", plan(850));
+  await daemon(page, "d1", "offline");
+  await daemon(page, "d1", "online");
+  await expect(closed).toHaveText("Plan 85% · near the limit");
+  expect(await closed.evaluate((n) => getComputedStyle(n).color)).not.toBe(muted);
+  await expect(line(page)).toHaveAccessibleName(/Plan 85% · near the limit/);
+  // An offline daemon's reading is not one of them.
+  await daemon(page, "d1", "offline");
+  await expect(closed).toHaveText("Plan 61%");
+  await expect(page.getByTestId("desk-status-daemons")).toHaveText("1 of 2");
+});
+
+test("US2.5 a lost connection says only Not connected, and the rest returns without a reload", async ({ page }) => {
   await page.setViewportSize(WIDE);
   await desk(page, (p) => mock(p, "setPlanUsage", "d1", plan(420)));
-  await expect(page.getByTestId("desk-status-plan-d1")).toBeVisible();
+  await expect(page.getByTestId("desk-status-plan")).toBeVisible();
   await mock(page, "dropConnection");
-  await expect(page.getByTestId("desk-status")).toHaveText(/^\W*Not connected$/);
+  await expect(page.getByTestId("desk-status-connection")).toHaveText("Not connected");
   await expect(page.getByTestId("desk-status-daemons")).toHaveCount(0);
-  await expect(page.getByTestId("desk-status-plan-d1")).toHaveCount(0);
+  await expect(page.getByTestId("desk-status-plan")).toHaveCount(0);
+  await line(page).click();
+  await expect(page.getByTestId("desk-status-panel-connection")).toHaveText("Not connected");
+  await expect(page.getByTestId("desk-status-panel-daemons")).toHaveCount(0);
+  await expect(readings(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await field(page).fill("written while away");
   await expect(page.getByTestId("composer-send")).toBeDisabled();
   await expect(page.getByTestId("composer-notes")).toContainText("Prompts cannot be sent while disconnected.");
   await mock(page, "restoreConnection");
-  await expect(page.getByTestId("desk-status-daemons")).toHaveText("2 of 2 daemons");
-  await expect(page.getByTestId("desk-status-plan-d1")).toBeVisible();
+  await expect(page.getByTestId("desk-status-daemons")).toHaveText("2 of 2");
+  await expect(page.getByTestId("desk-status-plan")).toBeVisible();
   await expect(field(page)).toHaveValue("written while away");
 });
 
-test("E7 the collapsed list has a mark that tells its state on hover, focus and press, and All sessions keeps its count", async ({ page }) => {
+for (const scheme of ["light", "dark"] as const)
+  test(`US2.2 US2.6 the line works by keyboard, Escape and a press outside close the panel (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize(WIDE);
+    await desk(page, (p) => mock(p, "setPlanUsage", "d1", plan(850)));
+    await line(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel(page)).toBeVisible();
+    await expect(line(page)).toHaveAttribute("aria-expanded", "true");
+    // The panel has faded in before its colours are read.
+    await expect.poll(() => axePanel(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(line(page)).toBeFocused();
+    await line(page).click();
+    await expect(panel(page)).toBeVisible();
+    await page.mouse.click(700, 300);
+    await expect(panel(page)).toHaveCount(0);
+    await expect(line(page)).toBeFocused();
+  });
+
+test("US2.7 the collapsed list's mark says all of it and opens the same panel, and All sessions keeps its count", async ({ page }) => {
   await page.setViewportSize(WIDE);
   await desk(page, (p) => mock(p, "setPlanUsage", "d1", plan(420)));
   await page.getByTestId("nav-toggle").click();
   const mark = page.getByTestId("desk-status-mark");
-  const tip = page.getByTestId("tooltip");
   await whole(mark);
   await expect(page.getByTestId("rail-badge-all-sessions")).toHaveText("13");
   await expect(page.getByTestId("rail-destination-all-sessions")).toHaveAccessibleName("All sessions, 13 wait for you");
   await expect(mark).toHaveAccessibleName(/Connected.*2 of 2 daemons[\s\S]*Plan.*42%/);
   await mark.hover();
-  await expect(tip).toContainText("2 of 2 daemons");
-  await expect(tip).toContainText("42%");
-  await whole(tip);
-  await page.mouse.move(700, 300);
-  await expect(tip).toHaveCount(0);
-  await mark.focus();
-  await expect(tip).toContainText("Connected");
-  await mark.evaluate((n) => (n as HTMLElement).blur());
-  await expect(tip).toHaveCount(0);
-  // A press keeps it until the next one, a press elsewhere, or Escape.
+  await expect(page.getByTestId("tooltip")).toContainText("2 of 2 daemons");
   await mark.click();
-  await page.mouse.move(700, 300);
-  await expect(tip).toBeVisible();
-  await mark.click();
-  await page.mouse.move(700, 300);
-  await expect(tip).toHaveCount(0);
-  await mark.click();
-  await page.mouse.click(700, 300);
-  await expect(tip).toHaveCount(0);
-  await mark.click();
+  await expect(page.getByTestId("desk-status-panel-daemons")).toHaveText("2 of 2 daemons online");
+  await expect(readings(page)).toContainText("5-hour: 42%");
+  await whole(panel(page));
   await page.keyboard.press("Escape");
-  await expect(tip).toHaveCount(0);
-  // Kept by the keyboard, it goes with the focus, and the shortcuts work again.
-  await mark.focus();
-  await page.keyboard.press("Enter");
-  await page.mouse.move(700, 300);
-  await expect(tip).toBeVisible();
-  await page.getByTestId("rail-expand").focus();
-  await page.getByTestId("rail-expand").evaluate((n) => (n as HTMLElement).blur());
-  await expect(tip).toHaveCount(0);
-  await page.keyboard.press("?");
-  await expect(page.getByTestId("shortcut-sheet")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("shortcut-sheet")).toHaveCount(0);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(mark).toBeFocused();
   await mock(page, "setPlanUsage", "d1", plan(850));
   await mock(page, "dropConnection");
   await expect(mark).toHaveAccessibleName(/Not connected$/);
@@ -350,7 +392,10 @@ for (const [size, presses] of [[WIDE, 1], [{ width: 1024, height: 800 }, 2], [PH
     await expect(page.getByTestId("question-q9")).toBeInViewport({ ratio: 1 });
     if (phone(page)) await openMenu(page);
     await page.getByTestId("all-sessions-entry").click();
-    await expect(page.getByTestId("triage-counts")).toContainText("Needs you: 13");
+    // A phone's bar has the filters in one control (3069 FR-012).
+    if (phone(page)) await page.getByTestId("session-filter").click();
+    await expect(page.getByTestId("session-filter-needs-you")).toHaveText("Needs you 13");
+    if (phone(page)) await page.keyboard.press("Escape");
     await expect(page.getByTestId("overview-session").first()).toBeInViewport();
   });
 
@@ -515,7 +560,7 @@ for (const size of [WIDE, { width: 1920, height: 1080 }, PHONE])
   });
 
 test("E14 a full desk in a low window keeps the whole message box in view", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 500 });
+  await page.setViewportSize({ width: 1440, height: 420 });
   await desk(page);
   const boxed = page.getByTestId("composer-box");
   await expect(page.getByTestId("desk-side")).toBeVisible();
@@ -545,10 +590,11 @@ for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { 
     await page.setViewportSize(size);
     await desk(page);
     const send = page.getByTestId("composer-send");
-    // A running worker: its row above the chat gives its room up, and the tab still opens the list.
+    // A running worker: its row above the chat has room here since the header rows went (3069), and the
+    // message box stays whole under it.
     await worker(page, "u1");
     await expect(page.getByTestId("coordinator-tab-children")).toBeVisible();
-    await expect(page.getByTestId("desk-workers-summary")).toHaveCount(0);
+    await whole(page.getByTestId("desk-workers-summary"));
     // At rest.
     await whole(page.getByTestId("composer-box"));
     await mock(page, "refuseNextPrompt");

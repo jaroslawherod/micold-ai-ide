@@ -141,7 +141,7 @@ ok "event --pr '#78' is stored as a number" "$(field 'type(d["events"][-1]["pr"]
 ok "restarts counts only that unit's restart events" "$(bl restarts bot-w u10):$(bl restarts bot-w u11):$(bl restarts bot-w u12)" "1:1:0"
 refused_same "an event of an unknown unit is refused" "refused: no unit u1O" bl event bot-w restart u1O
 nev="$(field 'len(d["events"])')"
-refused_same "an unknown event is refused" "refused: would invalidate the ledger: invalid events[$nev].event: expected one of started, merged, done, answered, restart, reset, deleted, left" bl event bot-w exploded u10
+refused_same "an unknown event is refused" "refused: would invalidate the ledger: invalid events[$nev].event: expected one of started, merged, done, answered, restart, reset, deleted, left, failure" bl event bot-w exploded u10
 
 ok "row sets fields" "$(bl row bot-w u10 state=asking 'question=which one?' recommended=A pr=42 && field '[d["units"][0][k] for k in ("state","question","recommended","pr")]')" "['asking', 'which one?', 'A', 42]"
 ok "text and string fields stay as given" "$(bl row bot-w u10 recommended=1 'question=[a, b] or "c"?' news=null && field '[d["units"][0][k] for k in ("recommended","question","news")]')" "['1', '[a, b] or \"c\"?', 'null']"

@@ -16,8 +16,9 @@ const scrollTop = (page: Page) => list(page).evaluate((el) => el.scrollTop);
 
 test("a tapped session's header is at the top with no scrolling, and the detail level has no FAB", async ({ page }) => {
   await page.getByTestId("overview-session").first().click();
-  const header = (await page.getByTestId("session-header").boundingBox())!;
-  expect(header.y).toBeLessThan(112);
+  // The session's title is in the top bar itself (3069).
+  const title = (await page.getByTestId("top-app-bar").getByTestId("session-title").boundingBox())!;
+  expect(title.y + title.height).toBeLessThanOrEqual(48);
   await expect(page.getByTestId("overview-grid")).toHaveCount(0);
   await expect(page.getByTestId("new-session-fab")).toHaveCount(0);
 });
@@ -49,7 +50,7 @@ for (const how of ["back arrow", "browser Back"] as const) {
     });
     expect(onScreen).toBeGreaterThanOrEqual(0);
     await rows.nth(onScreen).click();
-    await expect(page.getByTestId("session-header")).toBeVisible();
+    await expect(page.getByTestId("session-title")).toBeVisible();
     if (how === "back arrow") await page.getByTestId("session-back").click();
     else await page.goBack();
     await expect(page.getByTestId("overview-grid")).toBeVisible();
@@ -111,7 +112,7 @@ test("a session chosen in the modal drawer closes it and opens the session", asy
   await page.getByTestId("nav-toggle").click();
   await page.getByTestId("modal-drawer").getByTestId("session-row").first().click();
   await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("session-title")).toBeVisible();
 });
 
 test("in Changes a tapped file opens as its own level, and its back arrow returns to the list", async ({ page }) => {
@@ -130,13 +131,13 @@ test("in Changes a tapped file opens as its own level, and its back arrow return
 // 2174 M3b review A round 1.
 test("F1: the back arrow from a session opened over another session returns to the list", async ({ page }) => {
   await page.getByTestId("overview-session").first().click();
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("session-title")).toBeVisible();
   await page.getByTestId("nav-toggle").click();
   await page.getByTestId("modal-drawer").getByTestId("session-row").nth(1).click();
   await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
   await page.getByTestId("session-back").click();
   await expect(page.getByTestId("overview-grid")).toBeVisible();
-  await expect(page.getByTestId("session-header")).toHaveCount(0);
+  await expect(page.getByTestId("session-title")).toHaveCount(0);
 });
 
 test("F4: a file the Changes list does not hold shows the list, not an empty diff level", async ({ page }) => {

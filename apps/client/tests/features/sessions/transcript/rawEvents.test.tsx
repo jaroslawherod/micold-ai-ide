@@ -6,6 +6,7 @@ import { daemonId, projectId, sessionId, type ContentEntry, type TranscriptEvent
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
 import { localeStore } from "../../../../src/i18n/localeStore";
+import { openDetails, WithBar } from "../../../support/bar";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
@@ -31,9 +32,10 @@ function scripted() {
 }
 
 async function show(mock: ReturnType<typeof createMockApi>, id = ref.session) {
-  const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={id} />, mock);
+  const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={id} /></WithBar>, mock);
   await view;
   await act(async () => {});
+  await openDetails();
 }
 
 const flip = (value: boolean, name = "Raw events") => act(async () => fireEvent(screen.getByRole("switch", { name }), "valueChange", value));

@@ -28,7 +28,7 @@ test("start from the picker: a branch fragment, Down, Enter, then Start, no poin
   await expect(dialog.getByTestId("new-session-start")).toBeVisible();
   await expect(dialog.getByText("project-11 / feature-3")).toBeVisible();
   await dialog.getByTestId("new-session-start").click();
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("session-title")).toBeVisible();
   await expect(page.getByTestId("breadcrumb")).toContainText("feature-3");
 });
 
@@ -110,6 +110,6 @@ test("a model picked in the New session dialog is the new session's model", asyn
   await expect(dialog.getByTestId("new-session-model-select")).toHaveCount(0);
   await dialog.getByRole("radio", { name: "claude_code" }).click();
   await dialog.getByTestId("new-session-start").click();
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("session-title")).toBeVisible();
   await expect(page.getByTestId("composer-actions").getByTestId("model-chip")).toHaveAccessibleName("Model: Opus");
 });

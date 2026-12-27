@@ -5,6 +5,8 @@ import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import type { LocationId, SessionId } from "@micold/protocol";
+import { WithBar } from "../../../support/bar";
+import { useSessionFilter } from "../../../../src/features/platform/sidebar/sidebarState";
 import { Overview } from "../../../../src/features/platform/overview/Overview";
 import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
 import type { LocationRowModel } from "../../../../src/features/platform/sidebar/store";
@@ -19,6 +21,7 @@ async function board(mock = createMockApi()) {
   const newSession = jest.fn();
   const { view } = renderWithApi(
     <SnapshotProvider>
+      <WithBar>
       <Overview
         wide
         estimatedWidth={1000}
@@ -28,6 +31,7 @@ async function board(mock = createMockApi()) {
         onAddProject={addProject}
         onNewSession={newSession}
       />
+      </WithBar>
     </SnapshotProvider>,
     mock,
   );
@@ -55,7 +59,7 @@ describe("Overview triage board", () => {
     await board();
     // The mock's 60 sessions (and four more on one worktree) cycle working, waiting, idle, error, stopped, two per worktree: every
     // card holds a waiting, error or working session, so no card sits in idle and its group is omitted.
-    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 13.*Errors: 12.*Working: 14.*Idle: 25/);
+    expect(screen.getByTestId("session-filters")).toHaveTextContent(/All 64.*Needs you 13.*Errors 12.*Working 14.*Idle 25/);
     const groups = order().filter((x) => x.startsWith("triage-group-"));
     expect(groups).toEqual(["triage-group-needs-you", "triage-group-errors", "triage-group-working"]);
     expect(screen.getAllByTestId("overview-card")).toHaveLength(30);
@@ -93,7 +97,7 @@ describe("Overview triage board", () => {
     await act(async () => mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[1]!.id, state: "idle" }));
     const now = order();
     expect(now.indexOf(label)).toBeGreaterThan(now.indexOf("triage-group-working"));
-    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 12/);
+    expect(screen.getByTestId("session-filters")).toHaveTextContent(/Needs you 12/);
     expect(screen.getByRole("button", { name: "Open session 1, Working" })).toBe(line);
   });
 
@@ -102,7 +106,7 @@ describe("Overview triage board", () => {
     const snap = await mock.api.orchestrator.getSnapshot();
     mock.api.orchestrator.getSnapshot = async () => ({ ...snap, sessions: [] });
     const { addProject, newSession } = await board(mock);
-    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 0.*Errors: 0.*Working: 0.*Idle: 0/);
+    expect(screen.getByTestId("session-filters")).toHaveTextContent(/All 0.*Needs you 0.*Errors 0.*Working 0.*Idle 0/);
     expect(screen.getByText("No sessions yet.")).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Add project" })));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "New session" })));
@@ -115,7 +119,7 @@ describe("Overview triage board", () => {
     const snap = await mock.api.orchestrator.getSnapshot();
     mock.control.pushChange({ kind: "daemon-status", daemonId: snap.daemons[1]!.id, status: "offline" });
     await board(mock);
-    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Needs you: 7/);
+    expect(screen.getByTestId("session-filters")).toHaveTextContent(/Needs you 7/);
     expect(screen.getByTestId("triage-offline")).toHaveTextContent("30 sessions on offline daemons are not counted.");
   });
 
@@ -168,7 +172,7 @@ describe("Overview triage board", () => {
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await board();
-    expect(screen.getByTestId("triage-counts")).toHaveTextContent(/Czekają na ciebie: 13/);
+    expect(screen.getByTestId("session-filters")).toHaveTextContent(/Czekają na ciebie 13/);
   });
 });
 
@@ -185,5 +189,35 @@ describe("Overview idle group", () => {
     await board(mock);
     const now = order();
     expect(now.slice(-2)).toEqual(["triage-group-idle", "project-11: default worktree, 2 sessions"]);
+  });
+});
+
+// 3069 FR-004: the bar's filters list one group; the choice is kept while a session is open.
+describe("Overview filters", () => {
+  beforeEach(() => {
+    localeStore.getState().setLocale("en");
+    useSessionFilter.getState().pick("all");
+  });
+  const filter = (name: string) => act(async () => fireEvent.press(screen.getByTestId(`session-filter-${name}`)));
+
+  it("lists the chosen group's sessions only, on their cards, and keeps the choice", async () => {
+    await board();
+    await filter("errors");
+    expect(order().filter((x) => x.startsWith("triage-group-"))).toEqual(["triage-group-errors"]);
+    expect(screen.getAllByTestId("overview-session")).toHaveLength(12);
+    await screen.unmount();
+    await board();
+    expect(screen.getAllByTestId("overview-session")).toHaveLength(12);
+    expect(screen.getByTestId("session-filter-errors").props.accessibilityState.selected).toBe(true);
+  });
+
+  it("says an empty filter is empty and stays chosen", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    mock.api.orchestrator.getSnapshot = async () => ({ ...snap, sessions: snap.sessions.filter((s) => s.state !== "error") });
+    await board(mock);
+    await filter("errors");
+    expect(screen.getByTestId("filter-empty")).toHaveTextContent(/Nothing here\..*Choose another filter to see more sessions\./);
+    expect(screen.queryByTestId("overview-card")).toBeNull();
   });
 });

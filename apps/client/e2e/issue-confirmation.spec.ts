@@ -17,7 +17,7 @@ async function openDesk(page: Page): Promise<void> {
   await createCoordinator(page, "Planner");
   await openAllSessions(page);
   await page.getByTestId("coordinators-destination").click();
-  await expect(page.getByTestId("desk-header")).toBeVisible();
+  await expect(page.getByTestId("coordinator-name")).toBeVisible();
 }
 
 const answers = (page: Page) => page.evaluate(() => (globalThis as unknown as { __micoldMock: { confirmationAnswers(): unknown } }).__micoldMock.confirmationAnswers());
@@ -79,7 +79,7 @@ for (const where of ["overview", "desk", "Settings"] as const) {
 }
 
 // The dialog covers the page, so the user moves by the browser's history.
-for (const [where, pageId] of [["desk", "desk-header"], ["Settings", "settings-page"]] as const) {
+for (const [where, pageId] of [["desk", "coordinator-name"], ["Settings", "settings-page"]] as const) {
   test(`a request open on the ${where} stays on screen, once, while the user goes to the overview and back`, async ({ page }) => {
     await signIn(page);
     if (where === "desk") await openDesk(page);

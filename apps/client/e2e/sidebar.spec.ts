@@ -3,7 +3,7 @@
 // nest under their mock parents; project names stay readable; axe passes on the tree in both themes.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { signIn, openFromOverview } from "./helpers";
 
 const focused = (page: Page) => page.evaluate(() => ({ testId: document.activeElement?.getAttribute("data-testid"), label: document.activeElement?.getAttribute("aria-label"), role: document.activeElement?.getAttribute("role") }));
 
@@ -53,7 +53,7 @@ test("one Tab enters the tree and one more leaves it; arrows, Home, End and Ente
   // Down to main's first session, then Enter opens it.
   for (let i = 0; i < 3; i += 1) await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("session-header").or(page.getByTestId("breadcrumb")).first()).toBeVisible();
+  await expect(page.getByTestId("breadcrumb")).toBeVisible();
 });
 
 test("worktrees nest under their mock parents, the unlisted parent's under main", async ({ page }) => {
@@ -139,10 +139,8 @@ test("the open session's worktree and its ancestors open by themselves", async (
   // feature-3 sits under feature-2, closed by default: its sessions are not shown.
   await expect(row(/^feature-2, branch/)).toHaveAttribute("aria-expanded", "false");
   await expect(tree.getByRole("treeitem", { name: /^session 5, / })).toHaveCount(0);
-  await page.getByTestId("quick-switcher-open").click();
-  await page.getByTestId("quick-switcher-field").fill("project-11 feature-3 session 5");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await openFromOverview(page, "feature-3", "session 5");
+  await expect(page.getByTestId("session-title")).toBeVisible();
   await expect(row(/^feature-2, branch/)).toHaveAttribute("aria-expanded", "true");
   await expect(row(/^feature-3, branch/)).toHaveAttribute("aria-expanded", "true");
   const session = tree.getByRole("treeitem", { name: /^session 5, / });

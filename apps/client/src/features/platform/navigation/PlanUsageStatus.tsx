@@ -85,6 +85,8 @@ export interface PlanReading {
   all: string;
   /** A window is at or over the daemon's warning level. */
   warning: boolean;
+  /** Each window not past its reset. */
+  windows: { percent: number; warning: boolean; line: string }[];
 }
 
 /** `usage` in words, without the windows past their reset; null when none is left. */
@@ -106,7 +108,8 @@ export function planReading(t: Translate, locale: string, usage: PlanUsage): Pla
     const after = [warns(w) ? t("status.plan.warn") : null, resets(w)].filter((x) => x !== null);
     return { window, percent, after, line: [t("status.plan.window", { window, percent }), ...after].join(" · ") };
   };
-  return { headline: read(windows[Math.min(usage.headline, windows.length - 1)]!), all: windows.map((w) => read(w).line).join("; "), warning: windows.some(warns) };
+  const each = windows.map((w) => ({ percent: percentOf(w), warning: warns(w), line: read(w).line }));
+  return { headline: read(windows[Math.min(usage.headline, windows.length - 1)]!), all: each.map((w) => w.line).join("; "), warning: windows.some(warns), windows: each };
 }
 
 /** The label that lists every window, after the daemon's name where there are several. */
