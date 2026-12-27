@@ -138,8 +138,8 @@ reviews:
   - review: Plan 3060
     round: 1
     scope: design
-    snapshot: "7cd6a875fda35085d3f65e274dd807b4ee951008:126ba350bbb0eac2e2125d88567d0ef7e73d7889"
-    head: 126ba350bbb0eac2e2125d88567d0ef7e73d7889
+    snapshot: "d17aef7dadcf00cd4f965f3515191c611d65c879:4ebe333800ec23f4a6036abe7abb6487819797a0"
+    head: 4ebe333800ec23f4a6036abe7abb6487819797a0
     verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: None.
