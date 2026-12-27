@@ -63,11 +63,24 @@ None. Plan unit done (plan.md, research.md, data-model.md, contracts/, quickstar
 - T064-T066 done. `speckit-tdd-run`: no `tdd/` list for 2381, so red was taken from `tests/features/coordination/restyle.test.tsx`
   (4 of 4 failed on the old look) before the change.
 
-### Handover notes (resume after OOM restart)
+### Handover notes (resume after restarts)
 
-- Done: e396109a5 (restyle + tests), main merged (incl. M5.7 #3070). Workspace limit 2 GiB: one heavy step at a time,
-  `NODE_OPTIONS=--max-old-space-size=900` for eslint, `jest -i` in shards, no subagents alongside.
-- Left: lint, typecheck, Jest, review + ui-review, screenshots (scratchpad `shoot.js`), PR (#2381, `visual-update`), report_pr.
+Task: micold runtime worker, phase implement. Brief: restyle desk, All sessions, board on the kit (#2381 M5.8); no layout
+or behaviour change; never merge; before report_done update #2381, Tokens comment, file follow-ups.
+
+Done:
+- e396109a5 restyle + tests; f9f135b12 merged origin/main (incl. M5.7 #3070).
+- tsc and `eslint .` clean on f9f135b12.
+- Jest: shards 1-4 of 8 passed (448, 342, 324, 358 tests); 5-8 not confirmed (session restarted).
+
+Left:
+- Jest shards 5-8, from the worktree root:
+  `NODE_OPTIONS=--max-old-space-size=900 apps/client/node_modules/.bin/jest --config apps/client/jest.config.js -i --shard=N/8`
+- Fresh-context diff review + ui-review (no subagents alongside heavy steps).
+- Before/after screenshots (wide/narrow, light/dark) if memory allows (/tmp scratch is lost on restart), else say so in the PR.
+- Push, PR titled "(#2381)", `Refs #2381`, label `visual-update`; `report_pr`; then handoff.
+
+Memory: one heavy step at a time; no export/playwright alongside eslint/jest; commit early.
 
 ### Follow-ups (not filed)
 
