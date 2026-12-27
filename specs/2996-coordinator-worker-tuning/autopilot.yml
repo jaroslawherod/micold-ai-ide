@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M11 from T086 (T080 to T085 are done), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
+next_step: "M11: reviews A and B (T080 to T088 are done), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
 prs:
   - pr: 2997
     purpose: Design
@@ -412,19 +412,19 @@ tasks:
     gates:
       - gate: fmt-clippy
         status: run
-        result: "pending; so far (T083): fmt and clippy of core, orchestrator and daemon green"
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-daemon and micold-orchestrator, all targets"
       - gate: core-tests
         status: run
-        result: "pending; so far (T082): --lib credential_shape, coordination::worker, text_diff (70), provisioning, worker_settings, workload (80)"
+        result: "green: the whole crate up to --test main, but two tests of an unreadable settings file, which fail as root (1795 passed there)"
       - gate: daemon-tests
         status: run
-        result: "pending: the whole of the crate; so far (T085): worker_startup_script (5), hold_resume (8), session_env (2), startup_script (12), config_load"
+        result: "green: the whole crate, but two tests that fail as root (settings_service_write_refuses_failed_read, worktree_delete_blocked_by_an_unremovable_path) and hold_terminal::input_that_waited_counts_as_typed_when_the_hold_ends, once; 6 of 6 green alone"
       - gate: orchestrator-tests
         status: run
-        result: "pending (T083, T086 to T088); so far: worker_tuning and worker_pod_store (112, T082), listener_reconcile (51, T083)"
+        result: "green with SQLite: --lib (368), --test orchestrator worker_pods:: and ws_facts (182) and the rest (1106), orchestrator_dial (27). listener_reconcile (51) is of T083"
       - gate: client
         status: run
-        result: "pending: generated types of T087; those of T082 are written"
+        result: "green: the types of T087 are generated; scripts/tests/api-types, agent-tools-parent-docs, check-doc-set-complete, documentation-set"
       - gate: kind-e2e
         status: excluded
         reason: "no kind here; T088 is a real orchestrator and a real daemon over sockets, and the proof on kind is M13"
@@ -999,6 +999,18 @@ decisions:
     answer: "In passed_env_for, the one place for a terminal, a structured session and a worktree's setup script, behind what the daemon sets itself. At each start the daemon reads .claude/settings.json in the session's directory and reports the names; it says `repository`, since only the orchestrator knows its name. session_exec.rs needs no change."
     by: agent-resolved
     evidence: "daemon/platform/state.rs passed_env_for; core/sessions/session_env.rs set_by_repository; research R12"
+  - id: D96
+    phase: milestones
+    question: "How is a failure of the script told once per change of the script, also when somebody changes it in the cluster or the orchestrator restarts (T086)?"
+    answer: "Only a failure of the script in force is told. A confirmed change or a revert deletes the project's rows of worker_script_told, and each look at the project's values deletes the rows of every script but the one in the cluster, instead of the rows with the new script's hash: that needs no memory of the script before. The data model says so now. A failed script is evidence and has a message of its own; it is no last_failure, since it would hide what the pod failed of."
+    by: agent-resolved
+    evidence: "FR-021; data-model.md worker_script_told; worker_evidence_store.rs script_is, forget_in"
+  - id: D97
+    phase: milestones
+    question: "How does a report of a setting end when the value is changed in the cluster (T087)?"
+    answer: "worker_setting_reports has a column value_hash more: a row about another value than the one in force is not shown. A pod's report is written only when its settings_source is that of the values in force, read once for each new report. The diagnostics show what that worker's pod was made with, and unknown with the waiting value when its source differs."
+    by: agent-resolved
+    evidence: "FR-022; worker_diagnostics.rs texts_of, project_settings; worker_evidence.rs reports_of"
 reviews:
   - review: Spec review
     round: 1
@@ -1804,24 +1816,16 @@ tokens:
     rebuilds: 0
     review_rounds: "-"
 handover: |
-  Milestone M11, unit part 3. Done: T080 to T085, each committed and pushed. Next: T086 to T088, then verify.md (scoped gate, review A high, review B). No review of M11 has run. No PR: delivery 2 is one PR after M13.
-  What T084 and T085 made, to build on:
-  - core/fleet/worker_report.rs: WorkerReport {settings_source?, script?: ScriptReport {hash, result, exit_code?, duration_ms, tail}, not_in_effect?: [NotInEffect {setting, because: repository}]}, the wire form of T086. not_in_effect is None until a session has started. NOTHING SENDS IT YET.
-  - daemon/sessions/startup_script.rs: begin(state, file, limit), run(..); state.worker_start().report() gives the WorkerReport. Holds: state.script_begins/script_ended/script_runs/script_over beside turns_held (resume_hold.rs).
-  - A message to a worker whose script runs is refused start_blocked; the driver (worker_pod.rs running) asks SendPrompt again at each look, so the brief comes after the script.
-  T086, as far as it was read:
-  - Add `#[serde(flatten)] pub worker: WorkerReport` to DaemonFacts (core/fleet/facts.rs); it stops being Copy, and so does StoredFacts (orchestrator/fleet/facts.rs, `of` copies it; views clones). Fill it in daemon/fleet/facts_readings.rs facts(). StructuralKey is Copy and says what is sent at once: put a hash of the report in it.
-  - The daemon masks only shapes (redact::scrub). The orchestrator has to mask the secrets that it knows in the tail before it stores or shows it (SC-007); see worker_tuning_secrecy.rs for the test.
-  - coordination/worker_evidence.rs measure() is the look: it reads facts and calls worker_tuning::look, then worker_evidence_store.rs record() writes evidence, columns and messages in one transaction (keep_in: the columns of worker_pods; tell_in: a message). EvidenceKind::ScriptFailed exists; worker_tuning::look makes the Sightings (source: what an event is counted once by; use the script's hash with process_started_at).
-  - Migration 0041_worker_script.sql in migrations/sqlite and migrations/postgres (they differ in the first line only): worker_pods.script_result and .not_in_effect, tables worker_script_told and worker_setting_reports (data-model.md lines 88 to 91). Look first that main has no 0041. The rows go with the project: workspaces/projects_store.rs, EVIDENCE_DELETE.
-  - The rows of worker_script_told and worker_setting_reports of a changed setting go in worker_settings.rs finish (line 546, a confirmation and a revert) and where a change in the cluster is seen (settle, about line 146).
-  - The hash of a script is sha256_hex of its text (core/platform/protocol/hashing.rs).
-  T087: SettingView.setting and .because are String, so the reason names the repository (docs: "set by the repository <name>"). A report counts only when its settings_source is worker_settings::source_hash of the values in force. get_worker_diagnostics lists four settings before `"settings": settings` (worker_diagnostics.rs) and shows neither script nor variables yet. Then regenerate the client's types.
-  T088: worker_tuning_e2e.rs has daemon_process(stand, row, pod), which writes daemon.toml and worker.toml and starts the real binary; its worker.toml is fixed (`hold_resume = true`) and has to be the one that the listener made (WorkerFile::of, listener_reconcile.rs w.worker_file(name)). stand.confirmed(&office, &mut ws, json) confirms a proposal.
-  To look at in review A: a stop or a release of a worker while its script runs waits for the end of the script (the start holds the session's gate).
-  The local CLI is /opt/node22/bin/claude, the pinned 2.1.358. checkpoint.sh cannot measure the context here (no transcript). A Bash call needs its `timeout` parameter for a build over 120 s.
+  Milestone M11, unit part 4. Done: T080 to T088, committed and pushed, and the scoped gate, green. Next: review A (code-review, high) and review B (conformance.md) of M11, their fixes, state done, then M12. No review of M11 has run: this unit had no tool to start a subagent. The diff of M11 is fbb75eeaf..HEAD. No PR: delivery 2 is one PR after M13. visual-change.sh exits 1, so no visual pass.
+  To look at in review A:
+  - a stop or a release of a worker while its script runs waits for the end of the script (the start holds the session's gate).
+  - a daemon cuts the output to its last 4 KiB before the orchestrator masks the secrets that it knows, so the end of one that is cut at the begin of the tail stays readable (worker_report.rs masked, startup_script.rs run).
+  - worker_evidence.rs measure: a report is judged once, by the values in force at that look; a value that comes back later does not bring the row back until the next report.
+  For M12: WorkerReport.not_in_effect takes any setting name; reports_of drops one that Setting::parse does not know, so the names of the additions have to be known there. NotInEffectCause has words() for each cause. For M13 (T094): WorkerSettingRow.script is on the wire and not shown by the client yet.
+  The local CLI is /opt/node22/bin/claude, the pinned 2.1.358. checkpoint.sh cannot measure the context here (no transcript). A Bash call needs its `timeout` parameter for a build over 120 s; the orchestrator test executable takes 2 to 5 minutes to build.
 escalation: None.
 followups:
+  - "M11: hold_terminal::input_that_waited_counts_as_typed_when_the_hold_ends (micold-daemon, of M8) failed once in a whole run of the crate, with a log line of its count missing, and is green 6 of 6 alone."
   - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."
   - 'M10: tuning::t3 to t6 have never run. Watch on the first run with run-e2e: the time of the shard workers2 (cap 35 min), a 6Gi pod on the runner (t4), and the forwards after the kubelet of the only node was stopped (t6).'
   - "M8 (review A round 2): a terminal session's first prompt can be refused by a hold taken while its CLI gets ready, and is not typed again (workspaces/ops.rs type_first_prompt)."

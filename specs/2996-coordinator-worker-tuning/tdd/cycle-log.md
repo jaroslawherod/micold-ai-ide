@@ -479,3 +479,14 @@ within the revert reaches it.
 
 - the tests were written with the code, no red run: `a_confirmed_variable_reaches_a_session_and_is_reported_where_the_repository_sets_it` and the unit test of `set_by_repository`
 - green: daemon `--test session_env` 2, `--test startup_script` 12; core `--lib session_env env_include worker_report` 27; clippy of core and daemon with all targets
+
+### Cycle 54: how the script and the variables went (T086, T087)
+
+- red: the three tests of T086 in `worker_tuning_script.rs` failed before the orchestrator read the report (nothing told). The test of T087 was written with the code, no red run
+- `a_failed_script_...` and `the_newest_report_...` failed once each for a race of the test: which of two workers is looked at first, and two reads around one change
+- green: `worker_tuning_script` 4, three times
+
+### Cycle 55: from the confirmation to the session (T088)
+
+- the parts were there, so the test had no red run for the product; it failed once on a process of the pod before
+- green: `worker_tuning_e2e` 7
