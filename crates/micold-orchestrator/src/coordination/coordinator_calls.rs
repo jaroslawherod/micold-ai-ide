@@ -650,12 +650,19 @@ pub async fn answer(
     let store = std::sync::Arc::clone(&tokens);
     let who = session.clone();
     // A token an agent puts in a message, a plan or a brief is kept nowhere (#2816, FR-017).
+    let asked_for = tool.clone();
     let (caller, rows, args) = tokio::task::spawn_blocking(move || {
-        let args = store.files.mask().apply(&args).into_owned();
-        (role_of(&store, &who), store.projects.list(), args)
+        let kept = store.files.mask().apply(&args).into_owned();
+        let whole = super::worker_proposals::is_whole(&asked_for, &args, &kept);
+        (
+            role_of(&store, &who),
+            store.projects.list(),
+            whole.map(|()| kept),
+        )
     })
     .await
     .map_err(internal)?;
+    let args = args?;
     let rows = rows.map_err(store_error)?;
     if let CallerRole::Coordinator(id) = &caller {
         // A worker whose start is under way has no session and no unit yet (#2915).

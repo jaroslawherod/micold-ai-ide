@@ -15458,7 +15458,7 @@
           ]
         },
         "setting": {
-          "description": "`memory`, `cpu`, `model` or `effort`.",
+          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.",
           "type": "string"
         }
       },
@@ -15631,6 +15631,17 @@
           "format": "int64",
           "type": "integer"
         },
+        "diff": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FileDiff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The difference between the two, of a start-up script."
+        },
         "evidence": {
           "description": "The measurements it rests on, as they were then.",
           "items": {
@@ -15679,7 +15690,7 @@
           ]
         },
         "setting": {
-          "description": "`memory`, `cpu`, `model` or `effort`.",
+          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.",
           "type": "string"
         },
         "state": {
@@ -15742,7 +15753,7 @@
           "description": "How the project's value stands to the administrator's limits."
         },
         "setting": {
-          "description": "`memory`, `cpu`, `model` or `effort`.",
+          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.",
           "type": "string"
         },
         "source": {
@@ -15757,7 +15768,7 @@
           "description": "Where it comes from; `cluster` when it was changed there. Absent when that is not known."
         },
         "value": {
-          "description": "The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot\nbe read now; `unavailable`: this installation makes no pods for workers.",
+          "description": "The value that the next worker gets. `default`: the CLI's own; `none`: no script or no\nvariable that a worker can get; `unknown`: the cluster cannot\nbe read now; `unavailable`: this installation makes no pods for workers.",
           "type": "string"
         }
       },

@@ -11,7 +11,7 @@ use micold_core::coordination::worker_resize::{
     answer as resize_answer, Answer, HeldSeen, Resize, SizesSeen,
 };
 use micold_core::coordination::worker_settings_view::{
-    in_session, name, size, untold, Project, Setting, SettingView, Source, UNKNOWN,
+    in_session, name, size, texts, untold, Project, Setting, SettingView, Source, UNKNOWN,
 };
 use micold_core::coordination::worker_tuning::{
     cpu_of, cpu_value, memory_of, memory_value, EvidenceKind, EvidenceRecord, Health, WorkerFailure,
@@ -131,7 +131,7 @@ impl Cluster {
     /// that nobody told.
     fn size(
         &self,
-        which: Setting,
+        which: &Setting,
         running: Option<&str>,
         changes: &LastChanges,
         not_read: &str,
@@ -160,7 +160,7 @@ impl Cluster {
         size(which, running, &now, of_template, project, allowed)
     }
 
-    fn project<'a>(&'a self, changes: &'a LastChanges, which: Setting) -> Project<'a> {
+    fn project<'a>(&'a self, changes: &'a LastChanges, which: &Setting) -> Project<'a> {
         Project {
             spec: self.spec(),
             last: changes.get(which.as_str()),
@@ -298,10 +298,10 @@ async fn diagnostics(
         }
         let (memory, cpu) = running(row, status.as_ref(), &health);
         let settings = [
-            cluster.size(Setting::Memory, memory.as_deref(), &known.changes, word),
-            cluster.size(Setting::Cpu, cpu.as_deref(), &known.changes, word),
-            in_session(Setting::Model, &model, of_project.0),
-            in_session(Setting::Effort, &effort, of_project.1),
+            cluster.size(&Setting::Memory, memory.as_deref(), &known.changes, word),
+            cluster.size(&Setting::Cpu, cpu.as_deref(), &known.changes, word),
+            in_session(&Setting::Model, &model, of_project.0),
+            in_session(&Setting::Effort, &effort, of_project.1),
         ];
         let (last, m) = (&health.measurements, &health.measurements.measured);
         let mib = |mib: Option<u64>| or(mib.map(memory_value), word);
@@ -469,22 +469,26 @@ pub(super) async fn project_settings(
     tokens: &TokenService,
     project: &str,
     last: &LastChanges,
-) -> (Cluster, [SettingView; 4]) {
+) -> (Cluster, Vec<SettingView>) {
     let word = no_word(tokens);
     let cluster = match tokens.worker_service() {
         Some(pods) => Cluster::read(pods, tokens, project).await,
         None => Cluster::NOTHING,
     };
-    let named = |which| match (&cluster.values, word) {
+    let named = |which: &Setting| match (&cluster.values, word) {
         (None, UNKNOWN) => untold(which, UNKNOWN),
         _ => name(which, cluster.project(last, which)),
     };
-    let settings = [
-        cluster.size(Setting::Memory, None, last, word),
-        cluster.size(Setting::Cpu, None, last, word),
-        named(Setting::Model),
-        named(Setting::Effort),
+    let mut settings = vec![
+        cluster.size(&Setting::Memory, None, last, word),
+        cluster.size(&Setting::Cpu, None, last, word),
+        named(&Setting::Model),
+        named(&Setting::Effort),
     ];
+    match (&cluster.values, word) {
+        (Some(_), _) => settings.extend(texts(cluster.spec(), last)),
+        (None, word) => settings.push(untold(&Setting::StartupScript, word)),
+    }
     (cluster, settings)
 }
 

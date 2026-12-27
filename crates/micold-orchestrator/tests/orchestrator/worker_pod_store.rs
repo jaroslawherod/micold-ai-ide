@@ -1073,7 +1073,7 @@ mod proposals {
                 });
                 assert_eq!(stored, 1);
                 let all = rig.proposals().of_project(PROJECT).unwrap();
-                let (open, _) = standing(&all, Setting::Memory);
+                let (open, _) = standing(&all, &Setting::Memory);
                 let open = open.unwrap().id.clone();
                 if replaces.is_none() && open != "p0" {
                     // The second round replaces p0, whichever came first here.
@@ -1122,9 +1122,9 @@ mod proposals {
                 QuestionStatus::Dismissed
             );
             let all = rig.proposals().of_project(PROJECT).unwrap();
-            let (open, declines) = standing(&all, Setting::Memory);
+            let (open, declines) = standing(&all, &Setting::Memory);
             assert_eq!((open, declines.len(), declines[0].at), (None, 1, 150));
-            assert_eq!(standing(&all, Setting::Cpu), (None, vec![]));
+            assert_eq!(standing(&all, &Setting::Cpu), (None, vec![]));
             assert_eq!(rig.audited(), 4);
         });
     }
@@ -1537,7 +1537,7 @@ mod changes {
             ];
             for (change, proposal, setting) in made {
                 if proposal != "p1" {
-                    assert!(rig.propose(&rig.proposal(proposal, setting, None)));
+                    assert!(rig.propose(&rig.proposal(proposal, setting.clone(), None)));
                 }
                 assert_eq!(rig.begin(&write(change, setting, proposal)), Begun::Yes);
                 assert!(rig.finish(change));
@@ -1553,14 +1553,14 @@ mod changes {
             assert_eq!(page(Some("gone"), 2), (ids(&[]), false));
             assert_eq!(store.counts().unwrap()[PROJECT], 3);
             let last = store.change("m").unwrap().unwrap();
-            assert_eq!((last.setting, last.by.as_str()), (Setting::Memory, "jo"));
+            assert_eq!((&last.setting, last.by.as_str()), (&Setting::Memory, "jo"));
             assert_eq!(last.coordinator.as_deref(), Some(rig.coordinator.as_str()));
             assert_eq!(last.new.above_limit.as_deref(), Some("8Gi"));
 
             let back = |id: &str, of: &str| Write {
                 proposal: None,
                 reverts: Some(of.into()),
-                ..write(id, last.setting, "")
+                ..write(id, last.setting.clone(), "")
             };
             assert_eq!(store.begin_revert(&back("r1", "m")).unwrap(), Begun::Yes);
             let twice = store.begin_revert(&back("r2", "m")).unwrap();

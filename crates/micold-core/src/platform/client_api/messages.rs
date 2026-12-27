@@ -3304,7 +3304,7 @@ pub struct WorkerProposal {
     pub id: String,
     /// The project's registry identity.
     pub project: String,
-    /// `memory`, `cpu`, `model` or `effort`.
+    /// `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
     pub setting: String,
     /// The value in force when it was made; absent for the default of the CLI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3312,6 +3312,9 @@ pub struct WorkerProposal {
     /// The new value; absent to go back to the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_value: Option<String>,
+    /// The difference between the two, of a start-up script.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<FileDiff>,
     /// Why, in the coordinator's words: plain text.
     pub reason: String,
     /// The measurements it rests on, as they were then.
@@ -3340,9 +3343,10 @@ pub struct WorkerProposal {
 /// One setting of a project's workers as the client shows it (#2996 FR-031).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerSettingRow {
-    /// `memory`, `cpu`, `model` or `effort`.
+    /// `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
     pub setting: String,
-    /// The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot
+    /// The value that the next worker gets. `default`: the CLI's own; `none`: no script or no
+    /// variable that a worker can get; `unknown`: the cluster cannot
     /// be read now; `unavailable`: this installation makes no pods for workers.
     pub value: String,
     /// Where it comes from; `cluster` when it was changed there. Absent when that is not known.
@@ -3362,11 +3366,11 @@ pub struct WorkerSettingRow {
 impl From<SettingView> for WorkerSettingRow {
     fn from(view: SettingView) -> Self {
         Self {
-            setting: view.setting.to_owned(),
+            setting: view.setting,
             value: view.value,
             source: view.source,
             mark: view.mark,
-            because: view.because.map(str::to_owned),
+            because: view.because,
             allowed: view.allowed,
         }
     }
@@ -3378,7 +3382,7 @@ impl From<SettingView> for WorkerSettingRow {
 pub struct WorkerChangeRow {
     /// Its id.
     pub id: String,
-    /// `memory`, `cpu`, `model` or `effort`.
+    /// `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
     pub setting: String,
     /// The project's value before it; absent when it had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

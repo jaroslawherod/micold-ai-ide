@@ -26,6 +26,8 @@ the refusal says so. Evidence speaks for a raise as FR-013 has it, also after a 
 `model: "default"` is another one too. A start that names none, `start_task` too, gets the project's value, and its diagnostics say `project` for it. A terminal session (`structured: false`) takes none and is not refused. `create_session` for a worker that runs is refused alike, and without a model or effort it changes none.
 While the values cannot be read from the cluster nothing starts: the refusal is `no_capacity`, and a queued task stays in its queue.
 
+`startup_script` and `env:<name>` are taken as they are, blanks too, up to 64 KiB. `secret_refused` is also for a name that the product sets, for a reason that holds a credential, and for a value with a secret that the runtime knows; `unknown_value` for an empty script, a name that no variable has, and a NUL. `settings[]` of `list_worker_settings` has the script and each variable that the project has, or that was removed in the cluster, then with the value `none`. A value written in the cluster that a proposal could not have is `none` and `not_in_effect`, with the reason and without the value; no worker gets it. Messages, questions and reasons name a script by its number of lines.
+
 `changes[]` of `list_worker_settings` are the rows of `worker_settings` in [client-api.md](client-api.md), with `before` and `more_changes`. The efforts that can be proposed are those that a start takes.
 A call that names none gets the project value, before the worker default of the coordinator (#2811) and that of Settings (#2992), which count only without a project value. A session that takes no model or effort (#2811 FR-004a) skips both and is not refused.
 

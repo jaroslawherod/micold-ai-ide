@@ -180,7 +180,7 @@ pub enum Mark {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SettingView {
     /// Which.
-    pub setting: &'static str,
+    pub setting: String,
     /// The value in force.
     pub value: String,
     /// Where it comes from; `None` when that could not be read or is not known any more.
@@ -194,7 +194,7 @@ pub struct SettingView {
     pub mark: Option<Mark>,
     /// Why it is not in effect.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub because: Option<&'static str>,
+    pub because: Option<String>,
     /// The range the administrator allows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed: Option<SizeRange>,

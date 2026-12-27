@@ -17,6 +17,7 @@ pub mod prompt;
 pub mod pull_request;
 pub mod store;
 pub mod target;
+pub mod text_diff;
 
 use std::num::NonZeroU32;
 

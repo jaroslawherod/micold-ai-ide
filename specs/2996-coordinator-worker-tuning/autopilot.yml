@@ -412,19 +412,19 @@ tasks:
     gates:
       - gate: fmt-clippy
         status: run
-        result: "pending; so far (T081): fmt green"
+        result: "pending; so far (T082): fmt green"
       - gate: core-tests
         status: run
-        result: "pending; so far (T081): --lib credential_shape (5)"
+        result: "pending; so far (T082): --lib credential_shape, coordination::worker, text_diff (70)"
       - gate: daemon-tests
         status: run
         result: "pending (T083 to T085)"
       - gate: orchestrator-tests
         status: run
-        result: "pending (T083, T086 to T088)"
+        result: "pending (T083, T086 to T088); so far (T082): worker_tuning and worker_pod_store (112)"
       - gate: client
         status: run
-        result: "pending: generated types of T082 and T087"
+        result: "pending: generated types of T087; those of T082 are written"
       - gate: kind-e2e
         status: excluded
         reason: "no kind here; T088 is a real orchestrator and a real daemon over sockets, and the proof on kind is M13"
@@ -975,6 +975,12 @@ decisions:
     answer: "Whole families (ANTHROPIC_, CLAUDE_, OPENAI_, AWS_, GIT_, GH_, LD_ and so on), proxies, trust stores, and every name that a session gets from the daemon anyway. A family is safer than a list: a new release of a CLI adds names. A harmless one of a family (CLAUDE_CODE_MAX_OUTPUT_TOKENS) is refused with them."
     by: agent-resolved
     evidence: "crates/micold-core/src/access/credential_shape.rs"
+  - id: D92
+    phase: milestones
+    question: "What becomes of a script or a variable that an administrator wrote in the cluster and that no proposal could have?"
+    answer: "No worker gets it, and the settings show it as not in effect with the reason and without the value. One rule, Setting::unfit, for the proposal, the view and the pod's config. A change over it keeps `no value` as the one before, so its revert does not bring it back."
+    by: agent-resolved
+    evidence: "FR-022, FR-039 (resources hold no secret); core/coordination/worker_settings_view.rs"
 reviews:
   - review: Spec review
     round: 1

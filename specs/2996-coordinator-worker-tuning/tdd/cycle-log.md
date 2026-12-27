@@ -459,3 +459,8 @@ within the revert reaches it.
 
 - T080 is an experiment, not a test: its results are in research.md R12
 - T081: `access/credential_shape.rs` and its five tests were written together, so there is no red run; the first run that compiled was green (5 passed). Each list has names and values that must pass beside those that must be refused
+
+### Cycle 50: a script and variables are proposed (T082)
+
+- the tests were written with the code (`Setting` had to change first for either to compile), so there is no red run of them. `a_known_secret_is_in_no_diagnostics_message_proposal_audit_entry_or_log` got its case before the code was right: the gateway masks a known secret in the arguments, so a script that holds one would have been proposed with `****` in its place
+- green: `--lib coordination::worker text_diff credential_shape` 70, `worker_tuning worker_pod_store` 112

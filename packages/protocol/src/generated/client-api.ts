@@ -3068,6 +3068,41 @@ export type PrReview = "none" | "approved" | "changes_requested";
  */
 export type PrState = "open" | "merged" | "closed";
 /**
+ * One file's diff (#2098).
+ */
+export type FileDiff =
+  | {
+      /**
+       * The unified hunks.
+       */
+      hunks: Hunk[];
+      kind: "text";
+    }
+  | {
+      kind: "binary";
+    }
+  | {
+      kind: "not_utf8";
+    }
+  | {
+      kind: "mode_only";
+    }
+  | {
+      /**
+       * Lines added.
+       */
+      added: number;
+      kind: "too_large";
+      /**
+       * Lines removed.
+       */
+      removed: number;
+    };
+/**
+ * Which side a [`DiffLine`] belongs to (#2098).
+ */
+export type DiffLineKind = "context" | "added" | "removed";
+/**
  * What a record is evidence of.
  */
 export type EvidenceKind =
@@ -3549,41 +3584,6 @@ export type ChangeBaseUnknown = "no_default_branch" | "no_common_history";
  * How a file changed (#2098).
  */
 export type ChangedFileStatus = "added" | "modified" | "deleted" | "renamed" | "mode_only";
-/**
- * One file's diff (#2098).
- */
-export type FileDiff =
-  | {
-      /**
-       * The unified hunks.
-       */
-      hunks: Hunk[];
-      kind: "text";
-    }
-  | {
-      kind: "binary";
-    }
-  | {
-      kind: "not_utf8";
-    }
-  | {
-      kind: "mode_only";
-    }
-  | {
-      /**
-       * Lines added.
-       */
-      added: number;
-      kind: "too_large";
-      /**
-       * Lines removed.
-       */
-      removed: number;
-    };
-/**
- * Which side a [`DiffLine`] belongs to (#2098).
- */
-export type DiffLineKind = "context" | "added" | "removed";
 /**
  * What a review comment's state means to the user (#2061 M5e2).
  */
@@ -5505,6 +5505,10 @@ export interface WorkerProposal {
    */
   created_at: number;
   /**
+   * The difference between the two, of a start-up script.
+   */
+  diff?: FileDiff | null;
+  /**
    * The measurements it rests on, as they were then.
    */
   evidence: Cited[];
@@ -5537,7 +5541,7 @@ export interface WorkerProposal {
    */
   replaces_value?: string | null;
   /**
-   * `memory`, `cpu`, `model` or `effort`.
+   * `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
    */
   setting: string;
   /**
@@ -5561,6 +5565,64 @@ export interface ProposalAffects {
    * The workers of the project now: each has the new value from its next pod on.
    */
   workers: number;
+}
+/**
+ * One hunk of a unified diff (#2098).
+ */
+export interface Hunk {
+  /**
+   * The lines, in order.
+   */
+  lines: DiffLine[];
+  /**
+   * New lines covered.
+   */
+  new_len: number;
+  /**
+   * The new side's last line has no newline.
+   */
+  new_no_newline: boolean;
+  /**
+   * The first new line (0 when the new side is empty).
+   */
+  new_start: number;
+  /**
+   * Old lines covered.
+   */
+  old_len: number;
+  /**
+   * The old side's last line has no newline.
+   */
+  old_no_newline: boolean;
+  /**
+   * The first old line (0 when the old side is empty).
+   */
+  old_start: number;
+  /**
+   * The text after the second `@@`.
+   */
+  section: string;
+}
+/**
+ * One line of a hunk, without its line ending (#2098).
+ */
+export interface DiffLine {
+  /**
+   * Context, added or removed.
+   */
+  kind: DiffLineKind;
+  /**
+   * The new line number; absent for a removed line.
+   */
+  new?: number | null;
+  /**
+   * The old line number; absent for an added line.
+   */
+  old?: number | null;
+  /**
+   * The text.
+   */
+  text: string;
 }
 /**
  * A record of evidence as a proposal keeps it: a copy, which outlives the record.
@@ -6312,64 +6374,6 @@ export interface ChangedFile {
   untracked: boolean;
 }
 /**
- * One hunk of a unified diff (#2098).
- */
-export interface Hunk {
-  /**
-   * The lines, in order.
-   */
-  lines: DiffLine[];
-  /**
-   * New lines covered.
-   */
-  new_len: number;
-  /**
-   * The new side's last line has no newline.
-   */
-  new_no_newline: boolean;
-  /**
-   * The first new line (0 when the new side is empty).
-   */
-  new_start: number;
-  /**
-   * Old lines covered.
-   */
-  old_len: number;
-  /**
-   * The old side's last line has no newline.
-   */
-  old_no_newline: boolean;
-  /**
-   * The first old line (0 when the old side is empty).
-   */
-  old_start: number;
-  /**
-   * The text after the second `@@`.
-   */
-  section: string;
-}
-/**
- * One line of a hunk, without its line ending (#2098).
- */
-export interface DiffLine {
-  /**
-   * Context, added or removed.
-   */
-  kind: DiffLineKind;
-  /**
-   * The new line number; absent for a removed line.
-   */
-  new?: number | null;
-  /**
-   * The old line number; absent for an added line.
-   */
-  old?: number | null;
-  /**
-   * The text.
-   */
-  text: string;
-}
-/**
  * A pull request as `pr_file_diff` read it (#2061 M5e6b).
  */
 export interface PrHead {
@@ -6759,7 +6763,7 @@ export interface WorkerChangeRow {
    */
   reverts?: string | null;
   /**
-   * `memory`, `cpu`, `model` or `effort`.
+   * `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
    */
   setting: string;
 }
@@ -6780,7 +6784,7 @@ export interface WorkerSettingRow {
    */
   mark?: Mark | null;
   /**
-   * `memory`, `cpu`, `model` or `effort`.
+   * `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
    */
   setting: string;
   /**
@@ -6788,7 +6792,8 @@ export interface WorkerSettingRow {
    */
   source?: Source | null;
   /**
-   * The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot
+   * The value that the next worker gets. `default`: the CLI's own; `none`: no script or no
+   * variable that a worker can get; `unknown`: the cluster cannot
    * be read now; `unavailable`: this installation makes no pods for workers.
    */
   value: string;

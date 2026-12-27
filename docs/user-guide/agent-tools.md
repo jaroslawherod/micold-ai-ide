@@ -679,7 +679,7 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 |---|---|
 | `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, and each setting with its source. `unknown` was never measured, `unavailable` cannot be told here |
 | `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
-| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model` or `effort` before the user and returns at once. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
+| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>` before the user and returns at once. A script or a variable that holds a credential, and a variable that the product sets, are refused. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
 | `withdraw_worker_proposal {proposal}` | takes back its own open proposal |
 
 | Event | Means |

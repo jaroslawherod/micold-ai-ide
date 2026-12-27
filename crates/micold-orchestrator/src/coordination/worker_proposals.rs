@@ -22,6 +22,7 @@ use micold_core::platform::client_api::messages::{
     ProposalAffects, ProposalOutcome, QuestionRow, WorkerProposal,
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::review::text_diff::text_diff;
 use serde_json::{json, Value};
 
 use super::coordinator_calls::{
@@ -101,6 +102,27 @@ pub(super) async fn answer(
         Ok(answer.to_string())
     })
     .await
+}
+
+/// Refuses a proposal whose value lost a secret of the runtime when its arguments, `given`, were
+/// masked to `kept`: a user would confirm a script that is not the one that was meant (FR-022).
+pub(super) fn is_whole(tool: &str, given: &str, kept: &str) -> Result<(), CoordinatorCallError> {
+    if tool != "propose_worker_setting" || given == kept {
+        return Ok(());
+    }
+    let part = |args: &str, name: &str| {
+        let args: Option<Value> = serde_json::from_str(args).ok();
+        args.and_then(|args| args.get(name).cloned())
+    };
+    if ["setting", "value"]
+        .iter()
+        .all(|name| part(given, name) == part(kept, name))
+    {
+        return Ok(());
+    }
+    let message =
+        "it holds a secret that the runtime knows; what is stored and shown must hold none";
+    Err(refusal("secret_refused", message))
 }
 
 /// A call of `propose_worker_setting`.
@@ -190,8 +212,8 @@ impl Asked {
                 Some(pods) => Cluster::read(pods, tokens, &self.project.identity).await,
                 None => Cluster::NOTHING,
             };
-            let asked = self.clone();
-            let look = blocking(tokens, move |tokens| asked.look(tokens, setting, &cluster));
+            let (asked, wanted) = (self.clone(), setting.clone());
+            let look = blocking(tokens, move |tokens| asked.look(tokens, &wanted, &cluster));
             if let Look::Done(answer, told) = look.await? {
                 return Ok((answer, told));
             }
@@ -206,7 +228,7 @@ impl Asked {
     fn look(
         &self,
         tokens: &TokenService,
-        setting: Setting,
+        setting: &Setting,
         cluster: &Cluster,
     ) -> Result<Look, CoordinatorCallError> {
         let store = &*tokens.coordinators;
@@ -240,9 +262,9 @@ impl Asked {
         let now = tokens.now();
         let evidence = tokens.worker_evidence.of_project(project, now);
         let evidence = evidence.map_err(internal)?;
-        let on_request = all
-            .iter()
-            .filter(|p| p.setting == setting && p.coordinator == coordinator && p.draft.user_asked);
+        let on_request = all.iter().filter(|p| {
+            p.setting == *setting && p.coordinator == coordinator && p.draft.user_asked
+        });
         let ask = Ask {
             setting,
             value: self.value.as_deref(),
@@ -270,7 +292,7 @@ impl Asked {
         let new = Proposal {
             id: uuid::Uuid::new_v4().to_string(),
             project: project.clone(),
-            setting,
+            setting: setting.clone(),
             coordinator: coordinator.to_owned(),
             reason: self.reason.clone(),
             draft,
@@ -317,7 +339,7 @@ impl Asked {
             new_value,
             ..
         } = &new.draft;
-        let value = |value: &Option<String>| value.clone().unwrap_or_else(|| CLI_DEFAULT.into());
+        let value = |value: &Option<String>| new.setting.in_words(value.as_deref());
         let subject = format!(
             "Change {} of the workers of {} from {} to {}?",
             new.setting.as_str(),
@@ -372,7 +394,13 @@ fn told(proposal: &Proposal, project: &str, said: Value) -> NewMessage {
         "proposal": proposal.id,
         "project": project,
         "setting": proposal.setting.as_str(),
-        "value": proposal.draft.new_value,
+        // Its coordinator knows the script; the message only says which it was.
+        "value": match (&proposal.setting, &proposal.draft.new_value) {
+            (Setting::StartupScript, Some(script)) => {
+                Some(proposal.setting.in_words(Some(script)))
+            }
+            (_, value) => value.clone(),
+        },
     });
     let outcome = said["outcome"].as_str().unwrap_or_default().to_owned();
     if let (Some(body), Value::Object(said)) = (body.as_object_mut(), said) {
@@ -780,8 +808,8 @@ async fn try_confirm(
                 .map(|told| (ProposalOutcome::Outdated { why }, told)));
         }
     };
-    let (setting, new_value) = (proposal.setting, proposal.draft.new_value.clone());
-    let old = spec.and_then(|spec| setting.written(spec));
+    let (setting, new_value) = (proposal.setting.clone(), proposal.draft.new_value.clone());
+    let old = spec.and_then(|spec| setting.usable(spec));
     let write = Write {
         change: uuid::Uuid::new_v4().to_string(),
         project: proposal.project.clone(),
@@ -840,12 +868,16 @@ fn view(
 ) -> WorkerProposal {
     let draft = proposal.draft;
     let replaced = replaced.map(|old| old.draft.new_value);
+    let text = |value: &Option<String>| value.clone().unwrap_or_default();
+    let is_script = proposal.setting == Setting::StartupScript;
+    let diff = is_script.then(|| text_diff(&text(&draft.old_value), &text(&draft.new_value)));
     WorkerProposal {
         id: proposal.id,
         project: proposal.project,
         setting: proposal.setting.as_str().to_owned(),
         old_value: draft.old_value,
         new_value: draft.new_value,
+        diff,
         reason: proposal.reason,
         evidence: draft.evidence,
         user_asked: draft.user_asked,
