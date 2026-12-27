@@ -2,7 +2,7 @@
 // list marked stale; each refusal reason has its own message; a refused project read says so as the
 // other project reads do.
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, type ChangeList, type FileDiff, type Location, type Project } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { ChangesView } from "../../../src/features/review/ChangesView";
@@ -80,7 +80,7 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     sequence(mock, [listOf([file("a.ts")]), new ApiError("daemon_unreachable"), listOf([file("a.ts")])]);
     await open(mock);
     await refresh();
-    expect(screen.getByTestId("changes-stale")).toHaveTextContent("The daemon is offline. This is the last list read and may be out of date.");
+    expect(within(screen.getByTestId("changes-stale")).getByText("The daemon is offline. This is the last list read and may be out of date.")).toBeTruthy();
     expect(screen.getAllByTestId("changed-file")).toHaveLength(1);
     await refresh();
     expect(screen.queryByTestId("changes-stale")).toBeNull();
@@ -90,7 +90,7 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     const mock = createMockApi();
     sequence(mock, [new ApiError("daemon_unreachable")]);
     await open(mock);
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent("The daemon is offline: the changes cannot be read.");
+    expect(within(screen.getByTestId("changes-failed")).getByText("The daemon is offline: the changes cannot be read.")).toBeTruthy();
   });
 
   it.each([
@@ -103,14 +103,14 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     const mock = createMockApi();
     sequence(mock, [err]);
     await open(mock);
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent(`Changes could not be read: ${text}`);
+    expect(within(screen.getByTestId("changes-failed")).getByText(`Changes could not be read: ${text}`)).toBeTruthy();
   });
 
   it("shows the standard refusal to a user without access to the project", async () => {
     const mock = createMockApi();
     sequence(mock, [new ApiError("refused", "not_authorized")]);
     await open(mock);
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: You may not use this daemon.");
+    expect(within(screen.getByTestId("changes-failed")).getByText("Changes could not be read: You may not use this daemon.")).toBeTruthy();
   });
 
   it("words an invalid path, an offline diff and anything else", () => {
@@ -153,7 +153,7 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     await open(mock);
     await refresh();
     expect(screen.getAllByTestId("changed-file")).toHaveLength(1);
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: the daemon took too long to answer.");
+    expect(within(screen.getByTestId("changes-failed")).getByText("Changes could not be read: the daemon took too long to answer.")).toBeTruthy();
     expect(screen.queryByTestId("changes-stale")).toBeNull();
   });
 
@@ -228,6 +228,6 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     await open(mock);
     expect(screen.getByTestId("changes-refresh")).toHaveProp("accessibilityLabel", "Odczytaj zmiany ponownie");
     await refresh();
-    expect(screen.getByTestId("changes-stale")).toHaveTextContent("Demon jest offline. To ostatnio odczytana lista i może być nieaktualna.");
+    expect(within(screen.getByTestId("changes-stale")).getByText("Demon jest offline. To ostatnio odczytana lista i może być nieaktualna.")).toBeTruthy();
   });
 });

@@ -460,7 +460,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <WhenMayChange>
         <ScrollView testID="composer-scroll" style={{ ...COLUMN, flexGrow: 0, flexShrink: 1 }}>
-          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} />
+          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} tight={tight} />
         </ScrollView>
       </WhenMayChange>
     </View>

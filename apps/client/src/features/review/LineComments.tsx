@@ -4,12 +4,14 @@
 // re-read that moves the line or the comment; the writes come from `useReview` through `CommentTools`.
 import React, { useEffect, useRef } from "react";
 import { Pressable, View } from "react-native";
-import { Button, Text, TextInput, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import type { CommentStatus, DiffLine, ReviewComment, ReviewSide } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { useFocusRing } from "../../platform/focusRing";
-import { spacing } from "../../theme/tokens.generated";
+import type { AppTheme } from "../../theme/buildTheme";
+import { shape, spacing } from "../../theme/tokens.generated";
+import { AppButton, AppText, AppTextField } from "../../ui";
 
 /** One line of a diff a comment is written on: its side, its number on that side, its text.
  *  `range`: the comment starts on an earlier line (#2061 M5f3): `line` and `text` are its last line,
@@ -117,11 +119,11 @@ export function AddCommentButton({ at, onPress }: { at: CommentLine; onPress: (s
       onPress={(e) => onPress(shiftOf(e))}
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
-      style={[{ width: 24, alignItems: "center", borderRadius: 4, flexShrink: 0 }, ring.style]}
+      style={[{ width: 24, alignItems: "center", borderRadius: shape.small, flexShrink: 0 }, ring.style]}
     >
-      <Text variant="labelSmall" style={{ color: theme.colors.primary }}>
+      <AppText role="code" tone="accent">
         +
-      </Text>
+      </AppText>
     </Pressable>
   );
 }
@@ -131,18 +133,15 @@ export function CommentEditor({ value, onChange, busy, onSave, onCancel, caption
   return (
     <View testID="comment-editor" style={{ gap: spacing.xs, paddingVertical: spacing.xs }}>
       {caption ? (
-        <Text testID="comment-editor-range" variant="labelSmall">
+        <AppText testID="comment-editor-range" role="caption">
           {caption}
-        </Text>
+        </AppText>
       ) : null}
-      <TextInput testID="comment-input" mode="outlined" dense multiline autoFocus label={t("review.comment.input")} accessibilityLabel={t("review.comment.input")} value={value} onChangeText={onChange} editable={!busy} />
+      <AppTextField testID="comment-input" multiline autoFocus label={t("review.comment.input")} value={value} onChangeText={onChange} disabled={busy} />
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
-        <Button mode="contained" compact testID="comment-save" disabled={busy || value.trim() === ""} onPress={onSave}>
-          {t("review.comment.save")}
-        </Button>
-        <Button mode="text" compact testID="comment-cancel" onPress={onCancel}>
-          {t("review.comment.cancel")}
-        </Button>
+        {/* Tonal: the view's one primary button is Send (R-BTN-1). */}
+        <AppButton emphasis="tonal" testID="comment-save" label={t("review.comment.save")} disabled={busy || value.trim() === ""} onPress={onSave} />
+        <AppButton testID="comment-cancel" label={t("review.comment.cancel")} onPress={onCancel} />
       </View>
     </View>
   );
@@ -172,7 +171,7 @@ export function EditorFor({ target, control, busy, save }: { target: CommentLine
 
 export function CommentCard({ comment, tools, control }: { comment: ReviewComment; tools: CommentTools; control: EditorControl }) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme<AppTheme>();
   const at = commentAt(t, comment);
   const focused = tools.focus === comment.id;
   const node = useRef<{ scrollIntoView?: (o: object) => void } & React.ElementRef<typeof View>>(null);
@@ -187,28 +186,24 @@ export function CommentCard({ comment, tools, control }: { comment: ReviewCommen
     <View
       ref={node}
       testID="review-comment"
-      style={{ gap: spacing.xs, padding: spacing.sm, marginVertical: spacing.xs, borderRadius: 8, borderWidth: focused ? 2 : 1, borderColor: focused ? theme.colors.primary : theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant }}
+      style={{ gap: spacing.xs, padding: spacing.md, marginVertical: spacing.xs, borderRadius: shape.medium, borderWidth: focused ? 2 : 1, borderColor: focused ? theme.colors.primary : theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow }}
     >
       {/* One element for a screen reader; the buttons below stay reachable on their own. */}
       <View accessible accessibilityLabel={t("review.comment.label", { status, at, text: comment.text })} style={{ gap: spacing.xs }}>
-        <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+        <AppText role="caption" tone="muted">
           {`${status} · ${at}`}
-        </Text>
-        <Text variant="bodySmall">{comment.text}</Text>
+        </AppText>
+        <AppText>{comment.text}</AppText>
         {comment.reply ? (
-          <Text testID="review-comment-reply" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+          <AppText testID="review-comment-reply" role="caption" tone="muted">
             {t("review.comment.reply", { reply: comment.reply })}
-          </Text>
+          </AppText>
         ) : null}
       </View>
       {comment.status === "draft" ? (
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          <Button mode="text" compact testID="comment-edit" disabled={tools.busy} onPress={() => control.set({ kind: "edit", id: comment.id, draft: comment.text })} accessibilityLabel={t("review.comment.editLabel", { at })}>
-            {t("review.comment.edit")}
-          </Button>
-          <Button mode="text" compact testID="comment-delete" disabled={tools.busy} onPress={() => void tools.onDelete(comment.id)} accessibilityLabel={t("review.comment.deleteLabel", { at })}>
-            {t("review.comment.delete")}
-          </Button>
+          <AppButton testID="comment-edit" label={t("review.comment.edit")} disabled={tools.busy} onPress={() => control.set({ kind: "edit", id: comment.id, draft: comment.text })} accessibilityLabel={t("review.comment.editLabel", { at })} />
+          <AppButton testID="comment-delete" label={t("review.comment.delete")} disabled={tools.busy} onPress={() => void tools.onDelete(comment.id)} accessibilityLabel={t("review.comment.deleteLabel", { at })} />
         </View>
       ) : null}
     </View>

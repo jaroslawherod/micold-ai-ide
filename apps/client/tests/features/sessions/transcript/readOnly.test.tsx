@@ -79,7 +79,7 @@ describe("a viewer's transcript view", () => {
     expect(screen.getByTestId("transcript-view")).toBeTruthy();
     expect(screen.queryByTestId("composer-input")).toBeNull();
     expect(screen.queryByLabelText("Prompt")).toBeNull();
-    for (const chip of ["model-chip", "effort-chip", "mode-chip", "composer-menu"]) expect(screen.queryByTestId(chip)).toBeNull();
+    for (const chip of ["model-chip", "effort-chip", "mode-chip", "composer-attach"]) expect(screen.queryByTestId(chip)).toBeNull();
   });
 
   it.each(CHANGERS)("keeps the composer for %s", async (role) => {
