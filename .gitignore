@@ -65,3 +65,6 @@ specs/2381-ui-design-rules/**/*.png
 e2e-bin/
 target-e2e-images/
 apps/client/e2e/visual-baseline/
+
+# Ledgers left behind by the removed script coordinator (#3021).
+/.orchestrator/
