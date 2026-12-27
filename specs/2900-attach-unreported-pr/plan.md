@@ -104,7 +104,7 @@ A guard ends the lookup as not attached when the job returns early or panics, so
 | FR-011 | 4 | end to end: the fake GitHub saw no write |
 | FR-012 | 6 | docs checks in CI; review |
 
-The service tests inject the repository source and the runner as `poll_once` does. The end-to-end test is `crates/micold-orchestrator/tests/unreported_pr.rs`, its own target like `bounce_limit.rs` because it sets process-wide variables; it needs its `Cargo.toml` entry if the wiring test asks for one. It waits out the real 30 s, so its cases run at the same time. No Kubernetes, visual or browser test: nothing there changes.
+The service tests inject the repository source and the runner as `poll_once` does. The end-to-end test is `crates/micold-orchestrator/tests/unreported_pr.rs`, its own target like `bounce_limit.rs` because it sets process-wide variables, with its `[[test]]` entry in `Cargo.toml` (`autotests = false`). It waits out the real 30 s, so its cases run at the same time. No Kubernetes, visual or browser test: nothing there changes.
 
 ## Project Structure
 
