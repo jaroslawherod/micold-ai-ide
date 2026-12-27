@@ -677,3 +677,24 @@ test("#3001: beside a refused send a long queue gives way before the conversatio
   await expect(page.getByTestId("queue-row").first()).toBeInViewport();
   expect((await box(page.getByTestId("transcript-scroll"))).height).toBeGreaterThanOrEqual(95);
 });
+
+for (const size of [{ width: 1280, height: 720 }, { width: 1280, height: 800 }, { width: 1366, height: 650 }])
+  test(`#3001: a waiting message is edited with its Save and the message box whole, at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await desk(page);
+    await input(page, "none", false, WAITS);
+    const fold = page.getByRole("button", { name: "20 messages wait" });
+    const edit = page.getByRole("button", { name: "Edit message: waiting 2", exact: true });
+    // A low view starts with the queue folded.
+    await expect(fold.or(edit)).toBeVisible();
+    if (await fold.isVisible()) await fold.click();
+    await edit.click();
+    await whole(page.getByLabel("Waiting message"));
+    await whole(page.getByTestId("queue-edit-save"));
+    await whole(page.getByTestId("queue-edit-cancel"));
+    await whole(page.getByTestId("composer-box"));
+    await page.getByLabel("Waiting message").fill("better");
+    await page.getByTestId("queue-edit-save").click();
+    await expect(page.getByTestId("queue-row").nth(1)).toContainText("better");
+    await whole(page.getByTestId("composer-box"));
+  });

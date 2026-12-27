@@ -48,6 +48,10 @@ export interface QueueCardProps {
   opened: number;
   /** Little height is left for the view: the card starts folded to its header. */
   tight?: boolean;
+  /** It is `tight` by its own height alone, nothing above it gives way: a message is edited in the full form there. */
+  low?: boolean;
+  /** Told while a message is edited: the form with its Save goes before the conversation's last lines. */
+  onEditing?: (editing: boolean) => void;
   /** While true the folded card gives its place to a notice that needs it. */
   giveWay?: boolean;
   /** The height the card needs in a `tight` view; 0 without it. */
@@ -62,7 +66,7 @@ export interface QueueCardProps {
   reopen(): void;
 }
 
-export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = false, giveWay = false, onWantsHeight, onLeastHeight, room = Infinity, focusComposer, reopen }: QueueCardProps) {
+export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = false, low = false, onEditing, giveWay = false, onWantsHeight, onLeastHeight, room = Infinity, focusComposer, reopen }: QueueCardProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -249,6 +253,9 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
   const foldedReason = tight && !open && hold === "stopped";
   const wants = !tight || !showCard ? 0 : QUEUE_FOLDED_HEIGHT + (open ? QUEUE_MAX_HEIGHT_TIGHT : foldedReason ? QUEUE_HOLD_REASON_HEIGHT : 0);
   useEffect(() => onWantsHeight?.(wants), [onWantsHeight, wants]);
+  const editing = edit !== null;
+  useEffect(() => onEditing?.(editing), [onEditing, editing]);
+  const listMost = editing && (low || !tight) ? QUEUE_EDIT_MAX_HEIGHT : tight ? QUEUE_MAX_HEIGHT_TIGHT : QUEUE_MAX_HEIGHT;
   const own = (showNotice ? noticeHeight : 0) + (showNotice && showCard ? spacing.sm : 0) + (showCard ? headerHeight : 0);
   const least = Math.min(own, Math.max(0, room));
   useEffect(() => onLeastHeight?.(least), [onLeastHeight, least]);
@@ -298,7 +305,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
                 ) : null}
               </View>
               {open ? (
-                <ScrollView ref={list} testID="queue-list" style={{ flexGrow: 0, flexShrink: 1, minHeight: 0, maxHeight: tight ? QUEUE_MAX_HEIGHT_TIGHT : edit ? QUEUE_EDIT_MAX_HEIGHT : QUEUE_MAX_HEIGHT }}>
+                <ScrollView ref={list} testID="queue-list" style={{ flexGrow: 0, flexShrink: 1, minHeight: 0, maxHeight: listMost }}>
                   {tight ? holdHint : null}
                   {queue.map(row)}
                   {form && !queue.some((q) => q.id === edit?.entry) ? form : null}

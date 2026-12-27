@@ -341,6 +341,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const reopen = useRef(() => {});
   const [queueWants, setQueueWants] = useState(0);
   const [queueLeast, setQueueLeast] = useState(0);
+  const [queueEditing, setQueueEditing] = useState(false);
   const [noticeHeight, setNoticeHeight] = useState(0);
   const [showRaw, setShowRaw] = useState(false);
   // How many pages of older entries are open, and the seq of the first main-flow entry drawn: the
@@ -421,10 +422,11 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const room = height === undefined ? undefined : height - gap - parts;
   // A folded queue gives its place to a notice where both do not fit; on the desk always to the turn's (#3001).
   const giveWay = (overdue && (tight || (low && height < QUEUE_AND_TURN_HEIGHT))) || (notes && low && height < QUEUE_AND_NOTE_HEIGHT);
-  // The queue's list gives way before the last lines of the conversation do; these only for the composer.
+  // The queue's list gives way before the last lines of the conversation do; these only for the composer, and for
+  // the form of a waiting message, whose Save would be out of view.
   const lines = low || tight ? TRANSCRIPT_MIN_HEIGHT_TIGHT : TRANSCRIPT_MIN_HEIGHT;
   const left = (room ?? 0) - (low ? 0 : HEADER_HEIGHT + gap) - (trouble ? BANNER_HEIGHT + gap : 0) - COMPOSER_HEIGHT - (notes ? COMPOSER_NOTES_MIN : 0);
-  const areaLeast = parts > 0 ? Math.max(0, Math.min(lines, left)) : low || notes || trouble ? 0 : lines;
+  const areaLeast = queueEditing ? 0 : parts > 0 ? Math.max(0, Math.min(lines, left)) : low || notes || trouble ? 0 : lines;
   // Each prompt under its tool call; one whose call is not shown (yet) after the entries.
   const card = (h: (typeof state.prompts)[number]) => <PermissionCard key={`prompt-${h.prompt.id}`} daemon={daemon} sessionId={sessionId} held={h} enabled={answerable} />;
   const promptsOf = (toolUseId: string) => state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId);
@@ -531,7 +533,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         </View>
       ) : null}
       </View>
-      <QueueCard key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} opened={opened} tight={tight || low} giveWay={giveWay} onWantsHeight={setQueueWants} onLeastHeight={setQueueLeast} room={spare - (noticed ? noticeLeast + gap : 0)} focusComposer={focusComposer} reopen={() => reopen.current()} />
+      <QueueCard key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} opened={opened} tight={tight || low} low={low && !tight} onEditing={setQueueEditing} giveWay={giveWay} onWantsHeight={setQueueWants} onLeastHeight={setQueueLeast} room={spare - (noticed ? noticeLeast + gap : 0)} focusComposer={focusComposer} reopen={() => reopen.current()} />
       {noticed ? (
         <ScrollView testID="turn-notice" onContentSizeChange={(_, h) => setNoticeHeight(h)} style={{ flexGrow: 0, flexShrink: 0, height: noticeLeast || undefined }}>
           <TurnNotice turn={turn} brief={low || (phone && waiting)} coordinator={coordinator !== undefined} />

@@ -68,3 +68,4 @@ Browser red: the merged build at each step, Chromium. The cases named "#3001:" o
 | The box 0.9991 in view beside a long queue and a refused send | the new case at 1280x800 | `YIELDS`, one share for the notes and the queue |
 | "Stopping…" wrapped the row at 1280x800, the box 25 px higher | measured; its case not seen failing | the word in the status line |
 | Send cut to 31 and 25 px at 667x375 by a queue on hold and an overdue turn | measured; its case not seen failing | the queue's header and the notice scroll |
+| Review round 10: Save and Cancel of an edited waiting message out of view in a desk view that is low only by its height | the new case "a waiting message is edited with its Save…", written first: Save 0.025 in view at 1280x720 and 1366x650, 0.75 at 1280x800 | `listMost` in `QueueCard`, `queueEditing` in `TranscriptView` |

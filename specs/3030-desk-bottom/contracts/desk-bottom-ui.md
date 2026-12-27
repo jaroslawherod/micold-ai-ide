@@ -45,7 +45,8 @@ command stays in view above it. On the desk `session-header` is not drawn while 
 `desk-workers-summary` while `desk-centre` is lower than `DESK_WORKERS_MIN_HEIGHT`.
 
 With waiting messages or a turn that does not stop (#3001) the view is low from `QUEUE_FOLDED_HEIGHT` or `TURN_OVERDUE_HEIGHT` more.
-The queue's list gives way first, then the transcript's last lines (40 px, 96 in a view that is not low), as far as the box fits. In a low
+The queue's list gives way first, then the transcript's last lines (40 px, 96 in a view that is not low), as far as the box fits. While a
+waiting message is edited the lines go first, and the list has its edit limit unless the view is under a waiting item: Save stays in view. In a low
 view the queue is folded to its header, which gives its place to a notice that needs it; where even these and the row with Send do not fit,
 the queue's header and the turn's notice scroll, and Send stays whole.
 

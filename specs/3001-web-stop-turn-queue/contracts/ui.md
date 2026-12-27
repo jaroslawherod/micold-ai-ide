@@ -30,7 +30,7 @@ One column of `COLUMN_WIDTH` under the transcript: queue card, turn strip, compo
 `QUEUE_EDIT_MAX_HEIGHT` = 320 px and the form is scrolled to the top of the list, so that Save and Cancel are in view. The card gives way before the composer
 does. When the view is `tight` (the desk on a phone) the card starts folded to its header; `FoldToggle` opens it, at most 96 px of list.
 The transcript keeps its floor in every state: `TRANSCRIPT_MIN_HEIGHT_TIGHT` (40) and `TRANSCRIPT_MIN_HEIGHT` (96) in
-`TranscriptView.tsx` do not change. What changes is that the queue list's wrapper takes `flexShrink: 1, minHeight: 0` and scrolls
+`TranscriptView.tsx` do not change; only while a message is edited does it give way to the form (#3030). What changes is that the queue list's wrapper takes `flexShrink: 1, minHeight: 0` and scrolls
 in what is left. On the desk under a waiting item, the chat
 keeps its `DESK_CHAT_HEIGHT` (304) while nothing runs or waits; a turn, its overdue notice, the folded card and an opened list each
 add their own height (`theme/layout.ts`), which the item above gives, down to `DESK_ITEM_MIN_HEIGHT`. There the count is the fold
