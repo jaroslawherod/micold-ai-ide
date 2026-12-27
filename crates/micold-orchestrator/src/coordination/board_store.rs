@@ -163,6 +163,20 @@ impl Loaded {
             .is_some_and(|i| wants_session(i, self.judged(id)))
     }
 
+    /// Whether the item `id` is in IMPLEMENT, needs its worker and has no open pull request that was
+    /// reported: the end of a turn then looks for one that was not (#2900 FR-001).
+    pub fn awaits_report(&self, id: &str) -> bool {
+        self.wants_session(id)
+            && self
+                .board
+                .item(id)
+                .is_some_and(|i| i.open().is_some_and(|o| o.phase == Phase::Implement))
+            && !self
+                .facts
+                .get(id)
+                .is_some_and(|f| f.prs.iter().any(|p| p.state == PrState::Open))
+    }
+
     /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again: then its
     /// workspace is there too, and every mark of the worker goes.
     pub fn wants_session_again(&self, id: &str) -> bool {
@@ -1010,7 +1024,7 @@ impl SqlQueueStore {
              m.merge_state, m.draft, m.review_required \
              FROM pr_monitor_units u JOIN pr_monitors m \
              ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
-             WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version",
+             WHERE u.tenant_id = $1 AND u.only_monitored = 0 ORDER BY m.created_at, m.version",
         )
         .bind(self.tenant())
         .fetch_all(&mut *conn)

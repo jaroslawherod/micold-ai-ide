@@ -172,7 +172,7 @@ pub fn readiness(
     units: &[StoredUnit],
 ) -> BTreeMap<String, bool> {
     let mut linked: BTreeMap<&str, Vec<LinkedPr>> = BTreeMap::new();
-    for link in links {
+    for link in links.iter().filter(|l| !l.only_monitored) {
         if let Some(m) = monitors.iter().find(|m| m.id == link.monitor) {
             linked.entry(&link.unit).or_default().push(LinkedPr {
                 repository: m.repository.clone(),
