@@ -49,8 +49,8 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 ## Phase 5: User Story 4, wide content (P3, M2)
 
-- [ ] T025 [US4] Browser test SC-201 (table and tool card at content width, prose at most 720 px, start-aligned, long code scrolls) in `e2e/markdown.spec.ts`
-- [ ] T026 [US4] Per-block width in `src/features/sessions/transcript/TranscriptView.tsx` and the markdown blocks
+- [x] T025 [US4] Browser test SC-201 (table and tool card at content width, prose at most 720 px, start-aligned, long code scrolls) in `e2e/markdown.spec.ts`
+- [x] T026 [US4] Per-block width in `src/features/sessions/transcript/TranscriptView.tsx` and the markdown blocks
 
 ## Phase 6: User Story 5, hide the side column (P3, M2)
 

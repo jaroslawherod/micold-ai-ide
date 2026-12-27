@@ -201,8 +201,10 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ### Transcript cards
 - **R-TCARD-1** Tool cards are folded by default and show a one-line summary (`bodySmall`, mono for
-  commands); a failing card opens itself. Same card rules as R-CARD-1. Message text uses `bodyLarge`
-  in a column of about 720 px.
+  commands); a failing card opens itself. Same card rules as R-CARD-1. Message text uses `bodyLarge`.
+  The conversation spans its pane: tables, code blocks and tool cards take its width, a wider one
+  scrolls on its own, and prose (paragraphs, lists, headings, quotes) is at most `COLUMN_WIDTH` (720),
+  start-aligned.
 
 ## Coordinator desk
 

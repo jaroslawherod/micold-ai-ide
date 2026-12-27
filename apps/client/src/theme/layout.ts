@@ -82,3 +82,6 @@ export function gridColumns(width: number, wide: boolean): number {
   if (!wide) return 1;
   return Math.min(MAX_COLUMNS, Math.max(1, Math.floor((width + CARD_GAP) / (CARD_MIN_WIDTH + CARD_GAP))));
 }
+
+/** The widest prose is drawn in a conversation, in px (R-TCARD-1); tables, code and cards take the pane (3069 FR-201). */
+export const COLUMN_WIDTH = 720;

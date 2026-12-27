@@ -229,12 +229,14 @@ describe("TranscriptView", () => {
     expect(screen.getByText("broken")).toBeTruthy();
   });
 
-  it("centres the conversation at a readable width and gives the composer the whole width", async () => {
+  it("gives the conversation and the composer the whole width (3069 FR-201)", async () => {
     const { mock, send } = scripted();
     await show(mock);
     await send({ type: "opened", entries: [e(1, "text", "hello")] });
-    const column = { width: "100%", maxWidth: 720, alignSelf: "center" };
-    expect(StyleSheet.flatten(screen.getByTestId("transcript-scroll").props.contentContainerStyle)).toMatchObject(column);
+    const column = StyleSheet.flatten(screen.getByTestId("transcript-scroll").props.contentContainerStyle) as Record<string, unknown>;
+    expect(column.width).toBe("100%");
+    expect(column.maxWidth).toBeUndefined();
+    expect(column.alignSelf).toBeUndefined();
     for (const id of ["composer", "composer-notes", "composer-scroll", "composer-box"]) {
       const style = StyleSheet.flatten(screen.getByTestId(id).props.style) as Record<string, unknown>;
       expect(style.maxWidth).toBeUndefined();

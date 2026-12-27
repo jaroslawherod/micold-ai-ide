@@ -240,9 +240,9 @@ already had keep the kind they were created with.
 - **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
   Your prompts sit in a bubble at the end of the line; the agent's replies start at the other end
   beside one Micold avatar for each run of replies, with no "You" or "Assistant" caption lines
-  (screen readers still hear whose message it is). In a wide window the conversation is one
-  centered column of a readable width; in a narrow one it uses the full width, as the prompt box always does. Status
-  lines are muted. A long entry may be shortened, and the client says so.
+  (screen readers still hear whose message it is). The conversation is as wide as its pane, as the
+  prompt box is: tables, code blocks and tool cards use all of it, while paragraphs and lists keep a
+  readable width at the start side. Status lines are muted. A long entry may be shortened, and the client says so.
 - **Formatting**: the agent's replies, your own prompts and the plan on a permission card render
   markdown: headings, bold, italic, strikethrough, inline code, code blocks, quotes, nested and
   numbered lists, task lists with their checked state, and tables. A wide table or a long code line

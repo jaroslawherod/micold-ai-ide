@@ -30,3 +30,14 @@ export of that source, Chromium. Green: the same tests after the fixes. Jest: `n
 | Round 2: status panel stands on its line; collapsed control on Queue | none: not run before the change (panel), it held before (control) | `desk-bottom.spec` A6, `deskNarrow` pass |
 
 U3 and U5 are words and captures: no test.
+
+# Cycle log, M2 (US4, US5, US8)
+
+Red: each story's tests over `9062562`'s `src/`, before any of it was written (Jest: `npx jest`; browser:
+a mock export of that source, Chromium). Green: the same tests after the story's change.
+
+| Story | Red | Green |
+|---|---|---|
+| US4, wide blocks (T025, T026) | `Markdown.test` widths (2 failed), `TranscriptView.test` column; `markdown.spec` SC-201: content 720, wanted over 1000. The 40-column table test passed before: a guard | all pass |
+| US5, side column (T027, T028) | `preferences.test` (2), `desk.test` (3): no `desk-side-toggle`; `desk.spec`: no toggle to click | see its commit |
+| US8, waiting list (T033, T034) | `attention.test`: five rows, not three; `sidebar.spec`: 45 rows, wanted 3 | see its commit |

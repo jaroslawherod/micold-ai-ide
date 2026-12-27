@@ -19,7 +19,7 @@ import { AppIcon } from "../../../ui/AppIcon";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { COMPOSER_COMMAND_MIN, COMPOSER_HEIGHT, COMPOSER_LEAST_HEIGHT, COMPOSER_NOTES_MIN, isWide, QUEUE_FOLDED_HEIGHT, TRANSCRIPT_LOW_HEIGHT, TURN_OVERDUE_HEIGHT } from "../../../theme/layout";
+import { COMPOSER_COMMAND_MIN, COMPOSER_HEIGHT, COMPOSER_LEAST_HEIGHT, COMPOSER_NOTES_MIN, isWide, QUEUE_FOLDED_HEIGHT, TRANSCRIPT_LOW_HEIGHT, TURN_OVERDUE_HEIGHT, COLUMN_WIDTH } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AvatarMark } from "./AvatarMark";
 import { ToolCard } from "./ToolCard";
@@ -72,9 +72,11 @@ function noteLabel(kind: ContentEntry["kind"]): MessageId | null {
 /** A quiet one-line marker of the transcript: a status, a model change. */
 function Marker({ children, testID }: { children: string; testID?: string }) {
   return (
-    <AppText role="caption" tone="muted" italic selectable {...(testID ? { testID } : {})}>
-      {children}
-    </AppText>
+    <View style={{ maxWidth: COLUMN_WIDTH }}>
+      <AppText role="caption" tone="muted" italic selectable {...(testID ? { testID } : {})}>
+        {children}
+      </AppText>
+    </View>
   );
 }
 
@@ -268,9 +270,8 @@ function Empty() {
 const ICON_SIZE = 16;
 const EMPTY_ICON_SIZE = 24;
 
-/** The conversation's readable width, in px (R-TCARD-1), centred; the composer below it spans the pane (#3030). */
-export const COLUMN_WIDTH = 720;
-const COLUMN = { width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const;
+/** The conversation spans the pane (3069 FR-201); its prose alone keeps the readable width (markdown/blocks.tsx). */
+const COLUMN = { width: "100%" } as const;
 
 export interface TranscriptViewProps {
   daemon: DaemonId;

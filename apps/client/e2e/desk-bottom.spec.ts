@@ -513,7 +513,7 @@ for (const size of [{ width: 375, height: 667 }, PHONE])
   });
 
 for (const size of [WIDE, { width: 1920, height: 1080 }, PHONE])
-  test(`E13 the message box fills its pane, the text keeps its reading width, at ${size.width}x${size.height}`, async ({ page }) => {
+  test(`E13 the message box fills its pane, prose keeps its reading width, at ${size.width}x${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     await desk(page);
     // WebKit can give no box for an element that is not steady yet. Polled, not `toBeVisible`: the notes can be empty.
@@ -532,7 +532,8 @@ for (const size of [WIDE, { width: 1920, height: 1080 }, PHONE])
       }
       // The pane less its padding, on the desk 15 px at each side.
       expect(Math.abs(view.width - (around.width - padding))).toBeLessThanOrEqual(1);
-      expect(await page.getByTestId("transcript-scroll").evaluate((n) => n.firstElementChild!.getBoundingClientRect().width)).toBeLessThanOrEqual(720);
+      // The reading width is the prose's alone (3069 FR-201).
+      for (const block of await page.getByTestId("transcript-scroll").getByTestId("md-prose").all()) expect((await block.boundingBox())?.width ?? 0).toBeLessThanOrEqual(720);
       return view.width;
     };
     const open = await filled("coordinator-chat");
