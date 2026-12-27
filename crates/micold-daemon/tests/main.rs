@@ -30,3 +30,4 @@ mod relay;
 mod state_area;
 mod unsaved_work;
 mod upstream_holdings;
+mod worker_startup_script;

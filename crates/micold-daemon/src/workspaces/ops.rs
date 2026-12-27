@@ -455,6 +455,8 @@ pub fn start_session(
     let state = Arc::clone(state);
     tokio::spawn(async move {
         let _serialized = gate.await;
+        // Waits, and is not refused: this is how a worker's first session starts (#2996).
+        state.script_over().await;
         // The user (or an agent) starting a session is an action that clears the resume budget
         // (#2383, research D7); the startup sweep starts through `start_holding_gate` instead.
         if state.resume_attempts_spent(session) {

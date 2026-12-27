@@ -987,6 +987,12 @@ decisions:
     answer: "Into worker.toml. The seed container copies *.toml by name, so another file would need a change of the pod's template, and one file is replaced as a whole."
     by: agent-resolved
     evidence: "core/fleet/provisioning/worker_file.rs; pod.rs seed_container"
+  - id: D94
+    phase: milestones
+    question: "How does a session wait for the start-up script (T084)?"
+    answer: "The script has a hold of its own beside the orchestrator's; each ends only itself. A start waits for it and is answered at once, so the 30 s of a create do not count; the session shows as starting. A message is refused start_blocked meanwhile, since its sender repeats it. The program is the one of the script's first line, else /bin/sh; what the script exports stays in it. Only the masked end of the output is kept, in the report, and none of it goes to the log."
+    by: agent-resolved
+    evidence: "FR-021; core/platform/mcp/peer.rs CREATE_DEADLINE; coordination/worker_pod.rs running (SendPrompt is asked for at each look)"
 reviews:
   - review: Spec review
     round: 1

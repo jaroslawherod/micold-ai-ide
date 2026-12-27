@@ -18,6 +18,7 @@ pub mod resume_hold;
 pub mod session_exec;
 pub mod session_extras;
 pub mod session_records;
+pub mod startup_script;
 pub mod status_relay;
 pub mod structured;
 pub mod supervision;

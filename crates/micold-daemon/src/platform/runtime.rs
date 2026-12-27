@@ -17,6 +17,15 @@ pub(super) fn hold_resume_on_another_start(state: &DaemonState, starts: Option<u
     }
 }
 
+/// Start the start-up script of the project's workers, if the pod was made with one (#2996).
+pub(super) fn begin_startup_script(state: &Arc<DaemonState>) {
+    use crate::sessions::startup_script::{begin, TIME_LIMIT};
+    if let Some(config) = &crate::platform::settings::current().config_path {
+        let file = crate::platform::config_load::worker_file(config);
+        begin(state, file, TIME_LIMIT);
+    }
+}
+
 /// The orchestrator said to go on: the held sessions work again.
 pub(super) async fn release_held_resume(state: &Arc<DaemonState>) {
     crate::sessions::resume_hold::release(state).await;
@@ -25,7 +34,8 @@ pub(super) async fn release_held_resume(state: &Arc<DaemonState>) {
 /// The startup resume sweep (#2383, FR-010): resume what was running, and keep planning for the
 /// sessions queued behind the memory gate until none waits.
 pub(super) async fn resume_after_restart(state: Arc<DaemonState>) {
-    let held = state.turns_held();
+    let after_script = state.script_runs();
+    let held = state.turns_held() || after_script;
     let config =
         crate::sessions::resume::ResumeConfig::from_settings(&crate::platform::settings::current());
     let source = memory_source();
@@ -38,13 +48,22 @@ pub(super) async fn resume_after_restart(state: Arc<DaemonState>) {
     let Some(oom_lost) = begun else {
         return;
     };
+    let shown = if after_script {
+        crate::sessions::startup_script::show_starting(&state)
+    } else {
+        Vec::new()
+    };
     let resuming = async move {
         use crate::sessions::resume::first_pass;
+        if after_script {
+            state.turns_free().await;
+            shown.into_iter().for_each(|id| state.finish_start(id));
+        }
         let waiting = first_pass(&state, config, source.as_ref(), oom_lost, &launch).await;
         keep_waiting(state, config, source, waiting);
     };
     if held {
-        // Not awaited: the link that brings the answer comes up after it.
+        // Not awaited: the link that brings the answer comes up after it, and tells of the script.
         tokio::spawn(resuming);
     } else {
         resuming.await;

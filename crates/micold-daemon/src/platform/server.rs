@@ -423,6 +423,7 @@ pub async fn run() -> io::Result<()> {
         let starts = crate::platform::memory::count_start(&std::env::temp_dir());
         state.memory().started_in_pod(starts);
         runtime::hold_resume_on_another_start(&state, starts);
+        runtime::begin_startup_script(&state);
         tokio::spawn(crate::workspaces::unsaved_work::keep(Arc::clone(&state)));
     }
     spawn_history_saver(Arc::clone(&state));
@@ -1624,8 +1625,13 @@ where
                 } else {
                     let message =
                         micold_core::sessions::structured::input::Message { text, images };
+                    // Refused, not kept waiting for minutes behind the start (#2996): who sent it
+                    // would send it again.
+                    if state.script_runs() {
+                        let why = "its worker's start-up script has not ended".to_owned();
+                        state.send(id, start_refused(req, "start_blocked", why));
                     // Behind a message still waiting for its session's resume, never ahead of it.
-                    if state.resume_waiting(session) {
+                    } else if state.resume_waiting(session) {
                         resume_then_submit(state, id, req, session, message);
                     } else {
                         match state.submit_user_message(id, session, message.clone()) {
@@ -3877,10 +3883,23 @@ fn spawn_session_start(
     reply: Option<(crate::platform::state::ClientId, u64, OperationResult)>,
     first_prompt: Option<String>,
 ) {
-    let asked = tokio::time::Instant::now();
+    let mut asked = tokio::time::Instant::now();
+    let mut reply = reply;
+    // The start waits for the start-up script, for minutes (#2996): who asked does not wait along.
+    let after_script = state.script_runs();
+    if after_script {
+        if let Some((client, req, result)) = reply.take() {
+            state.send(client, DaemonMsg::OperationOk { req, result });
+        }
+        state.broadcast_catalog();
+    }
     let started = ops::start_session(state, session, launch, additional);
     let task_state = Arc::clone(state);
     tokio::spawn(async move {
+        if after_script {
+            task_state.script_over().await;
+            asked = tokio::time::Instant::now();
+        }
         // `ops::start_session` announces the finished start to every connection loop.
         let running = started.await.unwrap_or(false);
         if let Some(text) = first_prompt.filter(|_| running) {

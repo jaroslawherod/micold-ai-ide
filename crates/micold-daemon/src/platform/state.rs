@@ -186,8 +186,10 @@ pub struct DaemonState {
     claude_state: Arc<crate::sessions::claude_state::ClaudeStateHub>,
     /// What the resume sweeps of this run share (#2479).
     sweeps: crate::sessions::resume::Sweeps,
-    /// Told when [`Inner::turns_held`] ends (#2996).
+    /// Told when [`Inner::turns_held`] or [`Inner::script_runs`] ends (#2996).
     turns_released: tokio::sync::Notify,
+    /// What this daemon got from the settings of its project's workers (#2996).
+    worker_start: crate::sessions::startup_script::WorkerStart,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
     /// Its own mutex rather than a field on `Inner`, because it is read on a timer by the idle
@@ -478,6 +480,8 @@ struct Inner {
     /// No session may start or begin a turn (#2996). Under this lock, so that a turn begins either
     /// before a hold, which then answers busy, or not at all.
     turns_held: bool,
+    /// A worker's start-up script runs: the same, until it ended (#2996).
+    script_runs: bool,
     /// The hold ends: what was typed meanwhile is being written.
     turns_releasing: bool,
     /// What was typed for a terminal's AI process while they are held, in the order it came.
@@ -507,6 +511,11 @@ struct Inner {
 }
 
 impl Inner {
+    /// Whether the sessions are kept from working, by the orchestrator or by the start-up script.
+    fn is_held(&self) -> bool {
+        self.turns_held || self.script_runs
+    }
+
     /// The catalog holds a change that must not wait for the supervisor's tick (BUG-2995):
     /// [`DaemonState::persist_attention`] writes it as soon as the lock is released, off the async
     /// runtime. The tick stays the retry.
@@ -1427,6 +1436,7 @@ impl DaemonState {
                 model_picks: HashMap::new(),
                 effort_picks: HashMap::new(),
                 turns_held: false,
+                script_runs: false,
                 turns_releasing: false,
                 typed_while_held: Vec::new(),
                 views: Views::default(),
@@ -1461,6 +1471,7 @@ impl DaemonState {
             claude_state: Arc::default(),
             sweeps: crate::sessions::resume::Sweeps::default(),
             turns_released: tokio::sync::Notify::new(),
+            worker_start: Default::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::platform::clock::now())),
@@ -5245,6 +5256,42 @@ impl DaemonState {
         self.lock().turns_held
     }
 
+    /// What this daemon got from the settings of its project's workers (#2996).
+    pub fn worker_start(&self) -> &crate::sessions::startup_script::WorkerStart {
+        &self.worker_start
+    }
+
+    /// Whether the start-up script of the project's workers runs now (#2996).
+    pub fn script_runs(&self) -> bool {
+        self.lock().script_runs
+    }
+
+    /// The start-up script runs from now on: no session starts before [`Self::script_ended`]. Called
+    /// before anything starts.
+    pub fn script_begins(&self) {
+        self.lock().script_runs = true;
+    }
+
+    /// The start-up script ended: the sessions may work, unless the orchestrator holds them.
+    /// **Blocking**, as [`Self::release_turns`].
+    pub fn script_ended(&self) {
+        {
+            let mut inner = self.lock();
+            if inner.turns_held && !inner.turns_releasing {
+                inner.script_runs = false;
+                drop(inner);
+                self.turns_released.notify_waiters();
+                return;
+            }
+        }
+        self.release();
+    }
+
+    /// Resolves once no start-up script runs.
+    pub async fn script_over(&self) {
+        self.until_released(|inner| !inner.script_runs).await;
+    }
+
     /// Hold the resume of what ran before this start of the daemon, until the orchestrator answers.
     /// Called before anything starts.
     pub fn hold_resume(&self) {
@@ -5256,7 +5303,7 @@ impl DaemonState {
     pub fn hold_turns(&self) -> HoldAnswer {
         {
             let mut inner = self.lock();
-            if inner.turns_releasing || !inner.turns_held && Self::works(&inner) {
+            if inner.turns_releasing || !inner.is_held() && Self::works(&inner) {
                 return HoldAnswer::Busy;
             }
             inner.turns_held = true;
@@ -5285,7 +5332,20 @@ impl DaemonState {
     pub fn release_turns(&self) {
         {
             let mut inner = self.lock();
-            if !inner.turns_held || std::mem::replace(&mut inner.turns_releasing, true) {
+            if inner.turns_held && inner.script_runs && !inner.turns_releasing {
+                inner.turns_held = false;
+                self.memory.set_resume_held(false);
+                return;
+            }
+        }
+        self.release();
+    }
+
+    /// End the one hold that is left.
+    fn release(&self) {
+        {
+            let mut inner = self.lock();
+            if !inner.is_held() || std::mem::replace(&mut inner.turns_releasing, true) {
                 return;
             }
         }
@@ -5320,6 +5380,7 @@ impl DaemonState {
     /// lock, each with whether the catalog changed.
     fn end_hold(&self, inner: &mut Inner) -> Vec<(Delivery, bool)> {
         inner.turns_held = false;
+        inner.script_runs = false;
         inner.turns_releasing = false;
         self.memory.set_resume_held(false);
         let sessions: Vec<SessionId> = inner.sessions.keys().copied().collect();
@@ -5338,7 +5399,7 @@ impl DaemonState {
     /// counts as typed in the same lock section, so that a hold after it is answered busy.
     pub fn may_submit(&self, session: SessionId) -> bool {
         let mut inner = self.lock();
-        if inner.turns_held {
+        if inner.is_held() {
             return false;
         }
         if let Some(live) = inner.sessions.get_mut(&session) {
@@ -5349,11 +5410,15 @@ impl DaemonState {
 
     /// Resolves once the sessions may work.
     pub async fn turns_free(&self) {
+        self.until_released(|inner| !inner.is_held()).await;
+    }
+
+    async fn until_released(&self, is_free: impl Fn(&Inner) -> bool) {
         loop {
             let released = self.turns_released.notified();
             tokio::pin!(released);
             released.as_mut().enable();
-            if !self.turns_held() {
+            if is_free(&self.lock()) {
                 return;
             }
             released.await;
@@ -8662,6 +8727,10 @@ impl DaemonState {
             if inner.sessions.contains_key(&id) {
                 return Ok(()); // already running — Start is idempotent
             }
+            if inner.script_runs {
+                let runs = "it starts once this worker's start-up script has ended";
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, runs));
+            }
             if inner.turns_held {
                 let held = "it starts once the orchestrator decided about this worker's workspace";
                 return Err(io::Error::new(io::ErrorKind::WouldBlock, held));
@@ -10947,7 +11016,7 @@ impl DaemonState {
     /// process runs and the queue is not on hold (#941 R2: called at the end of every lock section
     /// that changes the queue, the hold or the turn). The caller writes it off the lock.
     fn pump_locked(inner: &mut Inner, session: SessionId) -> Option<Delivery> {
-        if inner.turns_held {
+        if inner.is_held() {
             return None;
         }
         let child = Arc::clone(Self::structured_primary(inner, session)?);
@@ -11027,7 +11096,7 @@ impl DaemonState {
             None => return Err(UserMessageRefusal::NotRunning),
         };
         let running = child.is_running();
-        let held = inner.turns_held;
+        let held = inner.is_held();
         let first = inner.first_input_id;
         let input = inner
             .structured_inputs
@@ -11644,7 +11713,7 @@ impl DaemonState {
                 return;
             }
             let to_ai = process.unwrap_or(SessionProcess::Primary) == SessionProcess::Primary;
-            if inner.turns_held && to_ai && inner.sessions.contains_key(&session) {
+            if inner.is_held() && to_ai && inner.sessions.contains_key(&session) {
                 let typed = (serial, bytes.to_vec(), process);
                 inner.typed_while_held.push((session, typed));
                 let waiting = inner.typed_while_held.len();

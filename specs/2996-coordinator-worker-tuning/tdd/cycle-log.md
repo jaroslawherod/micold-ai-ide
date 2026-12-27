@@ -469,3 +469,8 @@ within the revert reaches it.
 
 - the types of the file and its tests came together, so there is no red run; a `worker.toml` with a wrong type was the case that showed that the hold then goes too
 - green: `--lib provisioning worker_settings workload` 80, `--test listener_reconcile` 51, daemon `config_load hold_resume` 22
+
+### Cycle 52: the start-up script runs before a session (T084)
+
+- the runner and its five tests were written together, no red run. `a_session_starts_once_the_start_up_script_has_ended` was red once for a reason of the test (two sessions of one location without `allow_additional_session`)
+- green: `--test main worker_startup_script` 5, `--test hold_resume` 8, `--test main` start and hold 25

@@ -1,0 +1,191 @@
+//! The start-up script and the variables of a project's workers (#2996, FR-021, FR-022, research
+//! R12). The script runs once at each start of a worker's daemon, before a session starts or resumes;
+//! the link to the orchestrator does not wait for it, and a session starts however it ended. The
+//! daemon's own `[startup]` script is `platform/startup_script.rs`.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use micold_core::access::redact::scrub;
+use micold_core::fleet::provisioning::worker_file::WorkerFile;
+use micold_core::fleet::worker_report::{tail_of, ScriptReport, ScriptResult, WorkerReport};
+use micold_core::platform::protocol::hashing::sha256_hex;
+use micold_core::sessions::session::SessionId;
+use micold_core::workspaces::env_include::{run_script, ScriptEnd};
+
+use crate::platform::startup_script::Tail;
+use crate::platform::state::DaemonState;
+
+/// How long the script may run.
+pub const TIME_LIMIT: Duration = Duration::from_secs(600);
+
+/// What this daemon got from the settings of its project's workers, and what became of it.
+#[derive(Debug, Default)]
+pub struct WorkerStart(Mutex<Held>);
+
+#[derive(Debug, Default)]
+struct Held {
+    env: BTreeMap<String, String>,
+    report: WorkerReport,
+}
+
+impl WorkerStart {
+    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The pod was made with `file`.
+    pub fn given(&self, file: &WorkerFile) {
+        let mut held = self.held();
+        held.env.clone_from(&file.env);
+        held.report
+            .settings_source
+            .clone_from(&file.settings_source);
+    }
+
+    /// The variables of the script and the sessions.
+    #[must_use]
+    pub fn env(&self) -> BTreeMap<String, String> {
+        self.held().env.clone()
+    }
+
+    /// What the orchestrator is told.
+    #[must_use]
+    pub fn report(&self) -> WorkerReport {
+        self.held().report.clone()
+    }
+}
+
+/// Ends the hold also when the run panics.
+struct Running(Arc<DaemonState>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.script_ended();
+    }
+}
+
+/// Take what the pod was made with from `file`, and start its script, if it has one; the sessions
+/// wait for its end. Called before anything starts. `limit` is [`TIME_LIMIT`] but in a test.
+pub fn begin(state: &Arc<DaemonState>, file: WorkerFile, limit: Duration) {
+    state.worker_start().given(&file);
+    let Some(script) = file.startup_script else {
+        return;
+    };
+    state.script_begins();
+    let running = Running(Arc::clone(state));
+    let runtime = tokio::runtime::Handle::current();
+    // Not on the blocking pool: the end of the process does not wait for a thread of its own.
+    std::thread::spawn(move || {
+        let _runtime = runtime.enter();
+        let state = &running.0;
+        let home = std::env::var_os("HOME").unwrap_or_else(|| "/".into());
+        let dir = std::env::temp_dir();
+        let report = run(&script, &file.env, Path::new(&home), &dir, limit);
+        // Its output is in the report alone: it may hold a secret in a shape that nobody knows.
+        tracing::info!(
+            result = ?report.result,
+            exit_code = report.exit_code,
+            duration_ms = report.duration_ms,
+            "the start-up script of the project's workers ended"
+        );
+        state.worker_start().held().report.script = Some(report);
+        drop(running);
+    });
+}
+
+/// Show the sessions that resume after the script as starting, so that nobody takes them for ended
+/// meanwhile: the ones that [`DaemonState::finish_start`] is due for.
+pub fn show_starting(state: &DaemonState) -> Vec<SessionId> {
+    let all = state.sessions_for_resume().into_iter();
+    let due: Vec<SessionId> = all.filter(|s| s.was_running).map(|s| s.id).collect();
+    due.iter().for_each(|id| state.begin_start(*id));
+    due
+}
+
+/// The program and its arguments that run a script with this `text`: what its first line names, or
+/// the shell. It is not executed itself, so no volume has to allow that.
+fn interpreter(text: &str) -> Vec<&str> {
+    let named = text.lines().next().and_then(|line| line.strip_prefix("#!"));
+    // As the kernel does it: what follows the program is one argument.
+    let named = named.map(str::trim).filter(|line| !line.is_empty());
+    named.map_or_else(
+        || vec!["/bin/sh"],
+        |line| match line.split_once([' ', '\t']) {
+            Some((program, argument)) => vec![program, argument.trim_start()],
+            None => vec![line],
+        },
+    )
+}
+
+/// Run `script` in `home` with what a session's environment starts from and `env`, for at most
+/// `limit`. Its file is in `dir` meanwhile.
+#[must_use]
+pub fn run(
+    script: &str,
+    env: &BTreeMap<String, String>,
+    home: &Path,
+    dir: &Path,
+    limit: Duration,
+) -> ScriptReport {
+    let began = Instant::now();
+    let mut tail = Tail::default();
+    let end = in_file(script, dir, |file| {
+        let words = interpreter(script);
+        let mut command = Command::new(words[0]);
+        command.args(&words[1..]).arg(file);
+        // First: what the environment is cleaned of depends on it.
+        command.current_dir(home);
+        crate::sessions::supervisor::apply_session_base(&mut command);
+        command.envs(env);
+        // Masked line by line too: a kept line is cut, and a cut token has no shape.
+        run_script(command, limit, |_, line| tail.push(&scrub(line)))
+    });
+    let (result, exit_code) = match end {
+        Ok(ScriptEnd::Exited(0)) => (ScriptResult::Ok, Some(0)),
+        Ok(ScriptEnd::Exited(code)) => (ScriptResult::Failed, Some(code)),
+        Ok(ScriptEnd::TimedOut) => (ScriptResult::TimedOut, None),
+        Ok(ScriptEnd::Signal(signal)) => {
+            tail.push(&format!("ended by the signal {signal}"));
+            (ScriptResult::Failed, None)
+        }
+        Ok(ScriptEnd::SpawnFailed(why)) => {
+            tail.push(&format!("it did not run: {why}"));
+            (ScriptResult::Failed, None)
+        }
+        Err(why) => {
+            tail.push(&format!("it did not start: {why}"));
+            (ScriptResult::Failed, None)
+        }
+    };
+    let output = scrub(&tail.into_lines().join("\n"));
+    ScriptReport {
+        hash: sha256_hex(script.as_bytes()),
+        result,
+        exit_code,
+        duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+        tail: tail_of(&output).to_owned(),
+    }
+}
+
+/// What `run` gives with a file in `dir` that has `text`, which only its owner reads.
+fn in_file<T>(
+    text: &str,
+    dir: &Path,
+    run: impl FnOnce(&Path) -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let name = format!("worker-startup-{}", uuid::Uuid::new_v4());
+    let path = dir.join(name);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options
+        .open(&path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, text.as_bytes()));
+    let ran = written.and_then(|()| run(&path));
+    let _ = std::fs::remove_file(&path);
+    ran
+}

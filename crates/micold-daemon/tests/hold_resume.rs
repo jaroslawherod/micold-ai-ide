@@ -280,3 +280,71 @@ async fn a_client_cannot_hold_a_daemon() {
         assert!(refused, "{answer:?}");
     }
 }
+
+/// T084, FR-021: a first session is made and answered while the start-up script runs, shows as
+/// starting, and starts after it, whatever its result; a message is refused meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_starts_once_the_start_up_script_has_ended() {
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = daemon(project.path(), false);
+    let go = project.path().join("go");
+    let ran = project.path().join("ran");
+    let script = format!(
+        "while [ ! -e {} ]; do sleep 0.02; done\necho x >{}\nexit 1\n",
+        go.display(),
+        ran.display()
+    );
+    let file = micold_core::fleet::provisioning::worker_file::WorkerFile {
+        startup_script: Some(script),
+        ..Default::default()
+    };
+    let limit = Duration::from_secs(60);
+    micold_daemon::sessions::startup_script::begin(&state, file, limit);
+    let mut link = conn::connect_link(&state).await;
+    let start = ClientMsg::SessionStart {
+        session: id,
+        allow_additional_session: true,
+    };
+    link.send(Frame::Control(start)).await.unwrap();
+    let message = |req| ClientMsg::SessionUserMessage {
+        req,
+        session: id,
+        text: "work".into(),
+        images: Vec::new(),
+    };
+    let refused = ask(&mut link, 1, message(1)).await;
+    assert!(
+        matches!(&refused, DaemonMsg::OperationError { detail: Some(why), .. } if why == "start_blocked"),
+        "{refused:?}"
+    );
+    let create = ClientMsg::SessionCreate {
+        req: 2,
+        project: project.path().to_path_buf(),
+        worktree_dir: String::new(),
+        provider: micold_core::sessions::session::AiCli::ClaudeCode,
+        allow_additional_session: true,
+        kind: micold_core::sessions::session::SessionKind::Structured,
+        permission_mode: Default::default(),
+        first_prompt: None,
+        model: Default::default(),
+        effort: Default::default(),
+    };
+    let made = match ask(&mut link, 2, create).await {
+        DaemonMsg::OperationOk {
+            result: OperationResult::SessionCreated { session },
+            ..
+        } => session,
+        other => panic!("answered: {other:?}"),
+    };
+    tokio::time::sleep(A_WHILE).await;
+    assert!(!state.is_hosted(id) && !state.is_hosted(made));
+    let shown = format!("{:?}", state.catalog_snapshot());
+    assert_eq!(shown.matches("lifecycle: Starting").count(), 2, "{shown}");
+
+    std::fs::write(&go, "").unwrap();
+    until("both run", || state.is_hosted(id) && state.is_hosted(made)).await;
+    assert!(ran.exists(), "after the script");
+    let taken = ask(&mut link, 3, message(3)).await;
+    assert!(matches!(taken, DaemonMsg::OperationOk { .. }), "{taken:?}");
+    until("it is read", || got(project.path(), "work")).await;
+}
