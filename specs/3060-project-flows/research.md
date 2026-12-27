@@ -63,8 +63,9 @@ come before a worker starts (FR-020).
 3. Scripts and rubrics are read from that folder. It is written again at each launch, its files are read-only,
    and the runner compares a step's files with the digest in the manifest before it runs it.
 
-**Not proven here, first task of M1:** the same with a worker's own launch arguments, in both images, and in
-a resumed session.
+**Proven in M1a, in CI:** the same with a worker's own launch arguments, in both daemon images, in a fresh and in a resumed
+session; and that the orchestrator's image starts its program and Python. `scripts/checks/flow-plugin-smoke.sh --images` succeeded in the job *e2e images, built once (linux)*, step
+*The flow framework in the orchestrator's and both daemon images*, run 52163371354 on commit 92d11c8dd.
 
 **Rejected.** *Settings of the repository*: they install no plugin, and a branch can edit them.
 *Agents as files of a plugin*: Claude Code ignores `mcpServers` in a plugin's agents. *Copying the frozen
@@ -102,8 +103,9 @@ this repository's, Apache-2.0; the released file holds `LICENSE`.
 **What it costs, and the answer.** GitHub loads an action as an archive of the whole repository: 204 MB today, of which
 all but 23 MB are pictures under `specs/` (measured with `git archive`). `specs/**/*.png export-ignore` in
 `.gitattributes` leaves them out of archives; checkouts and clones keep them, and no script or workflow here reads an
-archive. That GitHub's archive honours it is measured in M1d on the pushed branch. If it did not, the guide would
-show the file in place of the action: one download of well under 1 MB.
+archive. GitHub's own archive honours it. Measured on 2026-12-27 with the API's `tarball` and `zipball`, which are what an action is
+loaded from: `main` 204.2 MB, the pushed branch (ddf269714) 23.3 MB and 29.0 MB as zip. So the guide shows the action, and the
+file for any other CI: one download of 0.1 MB.
 
 **No real reason for a second repository was found.** Looked at: the size of the action (above), releases (above),
 access (public), the licence (same), the language (a folder of its own, no Rust or pnpm member), and the plugin for

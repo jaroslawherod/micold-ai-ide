@@ -167,15 +167,17 @@ as `$MICOLD_FLOW_STEP/<file>`: the files of the step are fixed too.
 
 ## The commands
 
-The commands need Python 3.11 or later and nothing else, no Micold and no network. Run them in a checkout of the harness
-repository, or name one with `--root <folder>`. They read the files as they lie there, committed or not. Until a release brings
-them as one file, run them from a checkout of the Micold repository:
+The commands are one file, `micold-flow.pyz`, which comes with each release of Micold from 0.19.0 on. It needs Python 3.11 or later
+and nothing else, no Micold and no network. Load the one of the version that your team's Micold runs, so that it has the
+same rules:
 
 ```sh
-PYTHONPATH=<micold>/flow python3 -P -m micold_flow check
+curl -LO https://github.com/jaroslawherod/micold-ai-ide/releases/download/micold-ai-ide-v<version>/micold-flow.pyz
+python3 micold-flow.pyz check
 ```
 
-`-P` keeps Python from loading a module of the same name from the checkout.
+`https://github.com/jaroslawherod/micold-ai-ide/releases/latest/download/micold-flow.pyz` is the newest one. Run the file in a checkout
+of the harness repository, or name one with `--root <folder>`. It reads the files as they lie there, committed or not.
 
 ### `check`
 
@@ -209,6 +211,29 @@ review (implement)
 
 `copy review` writes the default step `review` to `.micold/flow/steps/review/` and prints the lines of `flow.toml` that put it
 in use; `--as <name>` gives the copy another name. Until you add those lines the flow stays as it was. It never overwrites a folder.
+
+### In the project's CI
+
+On GitHub, a job checks the files of each pull request with the action of the same release:
+
+```yaml
+name: flow
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jaroslawherod/micold-ai-ide/flow@micold-ai-ide-v<version>
+```
+
+The job fails when there is a mistake, and its log has the same text as `check` on your machine. The action uses the
+`python3` of the runner, 3.11 or later, which `ubuntu-latest` has; on another runner put `actions/setup-python` before it. When the
+files are in another folder than the checkout's top, name it with `with: { root: <folder> }`.
+
+In any other CI, load the file and run `python3 micold-flow.pyz check`.
 
 ## Mistakes
 

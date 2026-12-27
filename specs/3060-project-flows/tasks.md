@@ -62,12 +62,12 @@ with a worker's launch arguments. **If the proof fails, stop and return to the p
 **Goal**: another project checks its files with the released file or the action.
 **Independent test**: quickstart.md A2.
 
-- [ ] T030 [US5] Extend `scripts/tests/flow.test.sh`: `pack.sh` gives the same bytes twice, the single file checks a bare checkout, the steps of `flow/action.yml` pass on a correct project and fail on a wrong one, `python3` older than 3.11 ends with 2
-- [ ] T031 [P] [US5] Extend `crates/micold-core/tests/release_publishes_complete_sets.rs`: job `flow-file` uploads and is in `needs` of `publish`; `release-please-config.json` names `flow/.claude-plugin/plugin.json`
-- [ ] T032 [US5] Write `scripts/flow/pack.sh <dir>` (`micold-flow.pyz` with the steps, presets and `LICENSE`, reproducible)
-- [ ] T033 [P] [US5] Write `flow/action.yml` (composite, input `root`, contracts/commands.md)
-- [ ] T034 [US5] Add job `flow-file` to `.github/workflows/release.yml` and the `extra-files` entry (`$.version`) to `release-please-config.json`
-- [ ] T035 [US5] Measure the size of GitHub's archive of the pushed branch with the `export-ignore` line, note it in `research.md` R3, and add the download and CI example to `docs/user-guide/project-flows.md` (the action if the archive is small, else the file)
+- [X] T030 [US5] Extend `scripts/tests/flow.test.sh`: `pack.sh` gives the same bytes twice, the single file checks a bare checkout, the steps of `flow/action.yml` pass on a correct project and fail on a wrong one, `python3` older than 3.11 ends with 2
+- [X] T031 [P] [US5] Extend `crates/micold-core/tests/release_publishes_complete_sets.rs`: job `flow-file` uploads and is in `needs` of `publish`; `release-please-config.json` names `flow/.claude-plugin/plugin.json`
+- [X] T032 [US5] Write `scripts/flow/pack.sh <dir>` (`micold-flow.pyz` with the steps, presets and `LICENSE`, reproducible)
+- [X] T033 [P] [US5] Write `flow/action.yml` (composite, input `root`, contracts/commands.md)
+- [X] T034 [US5] Add job `flow-file` to `.github/workflows/release.yml` and the `extra-files` entry (`$.version`) to `release-please-config.json`
+- [X] T035 [US5] Measure the size of GitHub's archive of the pushed branch with the `export-ignore` line, note it in `research.md` R3, and add the download and CI example to `docs/user-guide/project-flows.md` (the action if the archive is small, else the file)
 
 ## Phase 5: User Stories 4 and 7, the start (P2, M2a)
 
@@ -115,7 +115,7 @@ Merged only together with Phases 6 to 9.
 
 - [ ] T059 [P] [US1] Write failing tests in `crates/micold-core/tests/role_prompt_contract.rs`: the new `worker.md`, `worker_before_flows.md`, the repository's `.micold/prompts/worker.md` name real tools only; each action once; 16 KiB limit for the runtime's text with placeholders filled
 - [ ] T060 [P] [US1] Write failing tests in `orch-tests/flow_worker.rs`: addition and replacing `worker.md` (FR-017), several repositories, `report_not_ready` (a task without an issue passes `ready` on a brief that says what is to be done; To do, unit closed, no attempt counted, held from auto-start and **First**, `wrong_phase`, `on_hold`, next task starts), the card shows `not_ready`
-- [ ] T061 [US1] Rewrite `crates/micold-core/prompts/worker.md` (research.md R11; its *Handoff* section stays until M4), keep today's text as `worker_before_flows.md` for a task without a stored flow, adapt `core/coordination/role_prompt.rs` and `first_prompt` in `orch/coordination/operations/start_task.rs`
+- [ ] T061 [US1] Rewrite `crates/micold-core/prompts/worker.md` (research.md R11; its *Handoff* section stays until M4; it gives the full path of `bin/micold-flow`, and says that the plan is handed in when `next` answers `wait: hand in the plan`, D35), keep today's text as `worker_before_flows.md` for a task without a stored flow, adapt `core/coordination/role_prompt.rs` and `first_prompt` in `orch/coordination/operations/start_task.rs`
 - [ ] T062 [US1] Until M4a, have `flow/micold_flow/combine.py` leave `hand-off` out of the index and report an entry on it as the mistake `hand-off cannot be changed yet`, so no action is described twice and none is accepted and not run (tests in `flow/tests/test_combine.py` first; say it in `docs/user-guide/project-flows.md`)
 - [ ] T063 [US1] Add `MoveCause::NotReady` in `core/coordination/board.rs`, the use case `orch/coordination/operations/report_not_ready.rs`, and the tool `report_not_ready` (the catalog in `core/platform/mcp/tools.rs`, and `daemon/platform/mcp/tools.rs`)
 - [ ] T064 [US1] Add `.micold/prompts/worker.md`: the replace marker and today's worker text (FR-019)

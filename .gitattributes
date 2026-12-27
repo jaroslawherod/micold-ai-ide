@@ -119,6 +119,7 @@ flow/**                               micold-packaging
 /assets/fonts/LICENSE*                micold-packaging
 /assets/fonts/PROVENANCE.md           micold-packaging
 scripts/dev/build-lock.sh                 micold-packaging
+scripts/flow/**                       micold-packaging
 /rust-toolchain.toml                  micold-packaging
 /.cargo/config.toml                   micold-packaging
 

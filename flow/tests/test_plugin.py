@@ -48,7 +48,7 @@ class Seed(unittest.TestCase):
 
     def test_tests_and_build_files_stay_out(self):
         names = {path.name for path in self.plugin.rglob("*")}
-        self.assertFalse(names & {"tests", "seed.sh", "__pycache__"}, names)
+        self.assertFalse(names & {"tests", "seed.sh", "action.yml", "__pycache__"}, names)
 
     def test_the_marketplace_leads_to_the_plugin(self):
         known = json.loads((self.seed / "known_marketplaces.json").read_text(encoding="utf-8"))

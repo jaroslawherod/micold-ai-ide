@@ -19,7 +19,7 @@ plugin="$dest/cache/micold/micold-flow/$version"
 market="$dest/marketplaces/micold/.claude-plugin"
 mkdir -p "$plugin" "$market"
 cp -R "$flow/." "$plugin/"
-rm -rf "$plugin/tests" "$plugin/seed.sh"
+rm -rf "$plugin/tests" "$plugin/seed.sh" "$plugin/action.yml"
 find "$plugin" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 cat >"$market/marketplace.json" <<JSON

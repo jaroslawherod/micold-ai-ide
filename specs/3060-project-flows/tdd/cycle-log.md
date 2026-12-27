@@ -151,3 +151,29 @@ only for the tests of that behaviour, and green again after it was put back.
 
 - Written by the program of this milestone. `test_formats.py` goes on from the journal, in a new launch, to `action done: hand-off`; the
   commits have fixed dates, so they are those the journal names.
+
+### Reviews A and B of M1c, round 1
+
+- Tests first, `python3 -m unittest discover -s flow/tests/runner -t flow`: `Ran 86 tests … FAILED (failures=10, errors=1)`:
+
+| Finding | Test | Red |
+|---|---|---|
+| F1 | `test_the_third_failure` | the output of the command was not in the stop |
+| F2 | `test_a_call_that_makes_no_sense_leaves_the_command_alone` | `Misuse not raised : ['answered']`: a call before it had ended the command |
+| F2 | `test_a_third_run_after_two_that_were_cut_off_says_why_it_stops` | `run` was refused as a wrong call, and the stop was not in the journal |
+| F3 | `test_the_pull_request_is_reported_for_the_commit_that_passed` | the answer named no commit |
+| F4 | `test_a_task_that_another_kind_of_step_finds_not_ready` | `failed: ready/1` |
+| F5 | `test_paths_around_the_hand_off_are_those_of_the_task` | `hand-off/1` was passed over |
+| F6 | `test_what_names_the_call_that_chooses`, `test_the_flow_after_the_journal_was_lost` | the call was not named |
+| F7 | `test_the_correction_after_a_stop_is_not_counted_either` | `{'check/1': 1} != {}` |
+| F8 | `test_what_it_leaves_with_another_environment_is_ended_too` | the process was alive |
+
+- Green: `Ran 86 tests … OK`. `test_no_flow_without_a_step_that_chooses` was green before.
+
+## M1d
+
+- T030, tests first, `bash scripts/tests/flow.test.sh`: 16 of 16 new cases `FAIL`, since neither `pack.sh` nor `action.yml` was there. Two
+  cases were corrected on the way, not the program: a comment that names `uses:`, and a warning for the step that an earlier case copied.
+- T031, tests first, `cargo test -p micold-core release_publishes`: `no {…plugin.json…} in extra-files` and `left: [] right: ["flow-file"]`.
+- Green: `flow: passed`, 181 tests and 16 cases; 8 tests of `release_publishes_complete_sets`.
+- The script of the job `flow-file` was run by hand: exit 0 with the tag of the packed version, 1 with another tag.
