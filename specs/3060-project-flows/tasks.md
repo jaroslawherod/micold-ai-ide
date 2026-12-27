@@ -74,25 +74,26 @@ with a worker's launch arguments. **If the proof fails, stop and return to the p
 **Goal**: the orchestrator reads the flow at a start, refuses a mistake with file and line, and stores the result.
 Merged only together with Phases 6 to 9.
 
-- [ ] T036 [P] [US4] Write failing unit tests for the types of data-model.md in `crates/micold-core/tests/task_flow.rs (listed in `tests/main.rs`)`: `TaskFlow` and `TaskContext` read `flow/tests/bundles/<n>/`, `FlowRefusal` (variants `mistakes`, `unreadable` with its six reasons, and `not_ready`)
-- [ ] T037 [P] [US4] Write failing tests in `orch-tests/flow_start.rs` against the fake GitHub (extend `crates/micold-e2e/src/bin/micold-fake-github.rs` with branch, commit, trees, blobs and labels): all files from one commit; each mistake gives the check command's text; unreadable default branch, link, labels unread, harness not on GitHub; a real start at both argument limits; refusal goes with the next start that succeeds
-- [ ] T038 [P] [US4] Write failing tests in `orch-tests/flow_start.rs` for the store: the row and claim in one transaction on both ways through `admit`, the board moved between judge and claim, a new start replaces the row, migrations on SQLite and PostgreSQL (`store_migrations.rs`), no command of the project runs, at most 5 s added
-- [ ] T039 [P] [US7] Write failing tests in `orch-tests/flow_start.rs`: only the harness repository's files apply; flow files elsewhere give the preset; another harness choice applies to the next start
+- [ ] T036 [P] [US4] Write failing unit tests for the types of data-model.md in `crates/micold-core/tests/task_flow.rs` (listed in `tests/main.rs`): `TaskFlow` and `TaskContext` read `flow/tests/bundles/<n>/`, `FlowRefusal` (variants `mistakes`, `unreadable` with its six reasons, and `not_ready`)
+- [ ] T037 [P] [US4] Write failing tests in `orch-tests/flow_start.rs` against the fake GitHub (extend `crates/micold-e2e/src/bin/micold-fake-github.rs` with branch, commit, trees, blobs and labels): all files from one commit; each mistake gives the check command's text; unreadable default branch, link, labels unread, harness not on GitHub; a flow at both argument limits is accepted and stored unchanged (its launch is T052's); refusal goes with the next start that succeeds
+- [ ] T038 [US4] Write failing tests in `orch-tests/flow_start.rs` for the store: the row and claim in one transaction on both ways through `admit`, the board moved between judge and claim, a new start replaces the row, migrations on SQLite and PostgreSQL (`store_migrations.rs`), no command of the project runs, at most 5 s added
+- [ ] T039 [US7] Write failing tests in `orch-tests/flow_start.rs`: only the harness repository's files apply; flow files elsewhere give the preset; another harness choice applies to the next start
+- [ ] T039a [US4] Write failing tests in `orch-tests/flow_start.rs`: a refused auto-start and **First** are not tried again and tell the coordinator once for each reason; other tasks start
 - [ ] T040 [US4] Add `TaskFlow`, `TaskContext` in `core/coordination/task_flow.rs`, `FlowRefusal` in `core/platform/client_api/`, and regenerate the client types (`scripts/dev/api-types.sh`)
 - [ ] T041 [US4] Add `crates/micold-orchestrator/migrations/{sqlite,postgres}/0042_task_flows.sql` (`task_flows`, `queue_tasks.flow_refusal`, `task_hand_offs`, `units.person_since`, as data-model.md) and `orch/coordination/task_flows_store.rs`
 - [ ] T042 [US4] Implement `orch/coordination/flow_source.rs` (research.md R4: one commit, trees and blobs, at most 8 at once, 10 s, links passed on as links)
 - [ ] T043 [US4] Implement `orch/coordination/flow_program.rs` (`python3 -I`, empty environment, temporary directory, 3 s, 256 MiB; any other outcome is `check_failed`), with the framework's path from the image and the checkout's `flow/` in tests
 - [ ] T044 [US4] Extend the judge of `orch/coordination/operations/start_task.rs` and `claim` (research.md R5), and make `reads_fast_path` in `orch/coordination/queue.rs` the one read of the labels
-- [ ] T045 [US4] Answer refusals as `flow_mistakes` and `flow_unreadable` (contracts/runtime.md), keep `flow_refusal`, and give `orch/coordination/operations/auto_start.rs` the new reason, told once
+- [ ] T045 [US4] Answer refusals as `flow_mistakes` and `flow_unreadable` (contracts/runtime.md), keep `flow_refusal`, and give `orch/coordination/operations/auto_start.rs` the new reason, told once, and hold the task there and for **First** (FR-013's rule; the tests are T039a)
 
 ## Phase 6: User Story 4, the card (P2, M2b)
 
-**Goal**: the card in To do shows every mistake; auto-start and **First** tell once.
+**Goal**: the card in To do shows every mistake.
 
 - [ ] T046 [US4] Plan the card with the `ui-design` skill and put annotated screenshots (wide and 390 px, light and dark) of `apps/client/src/features/coordination/StartRefusal.tsx` in the milestone's notes (plan.md, design 5)
-- [ ] T047 [P] [US4] Write failing tests `apps/client/e2e/flow-refusal.spec.ts` (Chromium, Firefox, WebKit, 390 px): three titles, every mistake with `file:line`, long paths wrap, the reason leaves after a good start; and one case "real orchestrator" for a refused start, added to `apps/client/playwright.real.config.ts` and started by a Rust test as `worker_tuning_e2e.rs` does
-- [ ] T048 [P] [US4] Write failing tests in `orch-tests/flow_start.rs`: `flow_refusal` reaches the client; a refused auto-start and **First** are not tried again and tell the coordinator once for each reason; other tasks start
-- [ ] T049 [US4] Send `flow_refusal` to the client in `orch/coordination/web.rs` and `core/platform/client_api/`, and hold the task in `auto_start.rs` and for **First** (FR-013's rule)
+- [ ] T047 [P] [US4] Write failing tests `apps/client/e2e/flow-refusal.spec.ts` (Chromium, Firefox, WebKit, 390 px): three titles, every mistake with `file:line`, long paths wrap, the reason leaves after a good start; and one case "real orchestrator" for a refused start, added to `apps/client/playwright.real.config.ts` and started by the Rust test `orch-tests/flow_refusal_e2e.rs` (listed in `main.rs`), as `worker_tuning_e2e.rs` does
+- [ ] T048 [P] [US4] Write failing tests in `orch-tests/flow_start.rs`: `flow_refusal` reaches the client with every mistake, `unreadable` with its reason, and leaves with the next start that succeeds
+- [ ] T049 [US4] Send `flow_refusal` to the client in `orch/coordination/web.rs` and `core/platform/client_api/`
 - [ ] T050 [US4] Extend `StartRefusal.tsx` (rules of plan.md, design 5; `AppText`, `AppIcon`, `TextLink`, `DocsLink`, no new primitive) and `BoardItem.tsx` if needed; run `ui-review`
 - [ ] T051 [US4] Describe the refusal on the card, the unreadable cases and projects not on GitHub in `docs/user-guide/project-flows.md` and `coordinators.md`
 
@@ -100,8 +101,8 @@ Merged only together with Phases 6 to 9.
 
 **Goal**: a worker is started with the stored flow; its branch changes nothing in the run.
 
-- [ ] T052 [P] [US3] Write failing unit tests for the arguments, environment and shell limit of contracts/runtime.md in `crates/micold-daemon/src/coordination/task_flows.rs` or its test file: limit for no command step, 5 and 45 minutes; the daemon's own version in the seed path; a newer format refused with both versions; every earlier format read
-- [ ] T053 [P] [US3] Write failing tests in `orch-tests/flow_worker.rs` on the `Stand` of `worker_pods.rs`, with a scripted worker in place of `claude` that reads its launch arguments and calls the real runner: branch edit of flow, step, script and skill; merged change while running; resume, new pod, orchestrator restart; `PutTaskFlow` sent again for an unknown digest
+- [ ] T052 [P] [US3] Write failing unit tests for the arguments, environment and shell limit of contracts/runtime.md in `crates/micold-daemon/src/coordination/task_flows.rs` or its test file: limit for no command step, 5 and 45 minutes; the daemon's own version in the seed path; a newer format refused with both versions; every earlier format read; the launch test of contracts/runtime.md: a real process started with a flow exactly at both argument limits, full of quotes, line ends and non-ASCII characters, finds both texts unchanged (one byte more is T014's)
+- [ ] T053 [P] [US3] Write failing tests in `orch-tests/flow_worker.rs` on the `Stand` of `worker_pods.rs`, with a scripted worker in place of `claude` that reads its launch arguments and calls the real runner: branch edit of flow, step, script and skill; merged change while running; resume, new pod, orchestrator restart; `PutTaskFlow` sent again for an unknown digest; a step with `labels` runs for a labelled issue only, the variables a command sees, the stored context after the issue's labels changed; an old daemon that does not know the message fails the start naming the release it needs, and no worker starts; another harness repository chosen while a task runs leaves its digest and steps unchanged
 - [ ] T054 [US3] Add `PutTaskFlow`, `TaskFlowStored` and the digest in the session start to `core/platform/protocol/messages.rs`, with the protocol's contract test
 - [ ] T055 [US3] Add the trait `TaskFlows` in `daemon/platform/task_flows.rs` and implement it in `daemon/coordination/task_flows.rs`: frozen read-only folder under `<data_dir>/task-flows/<task>/<digest>/`, context and journal files, path check, removed with the workspace; hand it over in `daemon/platform/runtime.rs` (no new line in `platform-imports.baseline`)
 - [ ] T056 [US3] Make `role_prompt_launch_for` in `daemon/platform/state.rs` ask the trait (arguments of contracts/runtime.md on each launch, `LaunchSpec` with the digest, `env` in the `--settings` file) and read no file of the worktree for a task with a flow
@@ -116,7 +117,7 @@ Merged only together with Phases 6 to 9.
 - [ ] T060 [P] [US1] Write failing tests in `orch-tests/flow_worker.rs`: addition and replacing `worker.md` (FR-017), several repositories, `report_not_ready` (a task without an issue passes `ready` on a brief that says what is to be done; To do, unit closed, no attempt counted, held from auto-start and **First**, `wrong_phase`, `on_hold`, next task starts), the card shows `not_ready`
 - [ ] T061 [US1] Rewrite `crates/micold-core/prompts/worker.md` (research.md R11; its *Handoff* section stays until M4), keep today's text as `worker_before_flows.md` for a task without a stored flow, adapt `core/coordination/role_prompt.rs` and `first_prompt` in `orch/coordination/operations/start_task.rs`
 - [ ] T062 [US1] Until M4a, have `flow/micold_flow/combine.py` leave `hand-off` out of the index and report an entry on it as the mistake `hand-off cannot be changed yet`, so no action is described twice and none is accepted and not run (tests in `flow/tests/test_combine.py` first; say it in `docs/user-guide/project-flows.md`)
-- [ ] T063 [US1] Add `MoveCause::NotReady` in `core/coordination/board.rs`, the use case `orch/coordination/operations/report_not_ready.rs`, and the tool `report_not_ready` (catalog, `daemon/platform/mcp/tools.rs`, `core/platform/mcp/tools.rs`)
+- [ ] T063 [US1] Add `MoveCause::NotReady` in `core/coordination/board.rs`, the use case `orch/coordination/operations/report_not_ready.rs`, and the tool `report_not_ready` (the catalog in `core/platform/mcp/tools.rs`, and `daemon/platform/mcp/tools.rs`)
 - [ ] T064 [US1] Add `.micold/prompts/worker.md`: the replace marker and today's worker text (FR-019)
 - [ ] T065 [US1] Update `docs/development/role-prompts.md`, `docs/user-guide/coordinators.md` and `project-flows.md` (both forms of `worker.md`, not ready, the light preset)
 
@@ -125,7 +126,7 @@ Merged only together with Phases 6 to 9.
 **Goal**: the three cases of the issue are proved over real sockets and on kind.
 
 - [ ] T066 [P] [US1] Add to `orch-tests/flow_worker.rs`: a non-Rust project without files from issue to merged pull request, the actions in the order `show` prints, the empty check named in the report, a failing review and a fresh one, `on-red`, `on-changes`, `on-conflict`
-- [ ] T067 [P] [US2] Add to `orch-tests/flow_worker.rs`: the project of story 2 (own review with model, effort, tools, instructions; command replacing `check`; step after `review`), order and agent equal to the files, exit 1 then 0, exit 2 asks the coordinator
+- [ ] T067 [US2] Add to `orch-tests/flow_worker.rs`: the project of story 2 (own review with model, effort, tools, instructions; command replacing `check`; step after `review`), order and agent equal to the files, exit 1 then 0, exit 2 asks the coordinator
 - [ ] T068 [US1] Extend the kind suite `crates/micold-e2e/tests/workers/` and `scripts/e2e/e2e-kind-workers.sh` with `micold-fake-model` as model server: the non-Rust project with its flow goes from issue to merged pull request through a real pod, the branch edit changes nothing, and the project without files gets the preset
 - [ ] T069 [US2] Complete `docs/user-guide/project-flows.md` with the walk through a project's own flow
 
@@ -134,9 +135,9 @@ Merged only together with Phases 6 to 9.
 **Goal**: after the merge the worker checks the acceptance lines and closes the issue.
 
 - [ ] T070 [P] [US6] Write failing unit tests in `crates/micold-core/tests/hand_off.rs` (listed in `tests/main.rs`) for each row of data-model.md, *Transitions*: failed start once and twice, the 30 minute limit of `due`, waiting for room not counted, `tries`
-- [ ] T071 [P] [US6] Write failing tests in `orch-tests/flow_hand_off.rs`: merge by the runtime and on GitHub, no pull request (`DoneWithoutPr`), several pull requests once, Done takes no place, CLI that never starts, give-up tells once, open issue tells, replaced `hand-off`, rejected, cancelled and failed get none, a task without a stored flow as today
+- [ ] T071 [P] [US6] Write failing tests in `orch-tests/flow_hand_off.rs`: merge by the runtime and on GitHub, no pull request (`DoneWithoutPr`), several pull requests once, Done takes no place, CLI that never starts, give-up tells once, open issue tells, replaced `hand-off`, rejected, cancelled and failed get none, a task without a stored flow as today; a replacing `.micold/prompts/worker.md` still gets the preset's hand-off (US2 scenario 11); a merged pull request that changes the flow files gets the stored hand-off (US3 scenario 4)
 - [ ] T072 [US6] Implement `core/coordination/hand_off.rs` (`step(state, observation)`) and `orch/coordination/hand_offs_store.rs`
-- [ ] T073 [US6] Add the use case `orch/coordination/operations/report_hand_off.rs` and the tool `report_hand_off` (catalog, `daemon/platform/mcp/tools.rs`, `core/platform/mcp/tools.rs`); the runtime reads the issue after the report
+- [ ] T073 [US6] Add the use case `orch/coordination/operations/report_hand_off.rs` and the tool `report_hand_off` (the catalog in `core/platform/mcp/tools.rs`, and `daemon/platform/mcp/tools.rs`); the runtime reads the issue after the report
 - [ ] T074 [US6] Drive it in `orch/coordination/board_sessions.rs` (resume or new session, type the hand-off prompt, the hand-off's index with a replacing `worker.md`), and leave a unit with an open hand-off in `merge_gate.rs` `clear_away`, `unclosed` and `worker_pods.rs`
 - [ ] T075 [US6] Remove the *Handoff* section from `crates/micold-core/prompts/worker.md` and `.micold/prompts/worker.md`, and the temporary rule of `combine.py` for `hand-off` (T062), with its tests and guide text
 - [ ] T076 [US6] Extend the kind suite `crates/micold-e2e/tests/workers/`: the issue is closed with a line for each acceptance line and the pod goes
@@ -162,8 +163,9 @@ Merged only together with Phases 6 to 9.
 
 ## Parallel work
 
-`[P]` tasks touch disjoint files and may be done together inside their phase: T013 to T016, T022 to T024,
-T036 to T039, T047 and T048, T052 and T053, T059 and T060, T066 and T067, T070 and T071.
+`[P]` tasks touch disjoint files and may be done together inside their phase: T013 to T016, T022 to T025,
+T036 and T037, T047 and T048, T052 and T053, T059 and T060, T070 and T071, T078 and T079. T038 and T039 write the
+file of T037 (`flow_start.rs`), and T067 the file of T066 (`flow_worker.rs`), so each follows the one before it.
 
 ## Implementation strategy
 
@@ -216,7 +218,7 @@ inside one need not stand alone. The design ships in PR 1.
 
 ### M2a — The start (US4, US7)
 
-- **Tasks**: T036–T045
+- **Tasks**: T036–T045, T039a
 - **Deliverable**: a start with a mistake on the default branch is refused with file and line, and no worker starts.
 - **Satisfies**: US4 scenarios 1–6; US7 scenarios 1–3; FR-010, FR-014, FR-015, FR-020, FR-021, FR-022, FR-023; SC-008
 - **Verify**: `cargo test -p micold-orchestrator --test orchestrator flow_start`
@@ -236,7 +238,7 @@ inside one need not stand alone. The design ships in PR 1.
 
 - **Tasks**: T052–T058
 - **Deliverable**: an edit on the worker's branch changes nothing in its run.
-- **Satisfies**: US3 scenarios 1–4; US7 scenario 3; FR-015, FR-016
+- **Satisfies**: US3 scenarios 1–3, and 4 before the merge (its hand-off is M4a's); US7 scenario 3; FR-015, FR-016
 - **Verify**: `cargo test -p micold-orchestrator --test orchestrator flow_worker`
 - **Depends on**: M2b
 - **Tier**: full
@@ -245,7 +247,7 @@ inside one need not stand alone. The design ships in PR 1.
 
 - **Tasks**: T059–T065
 - **Deliverable**: an issue that is not ready is back in To do with what is missing.
-- **Satisfies**: US1 scenarios 2, 3, 6; US2 scenarios 10–12; US7 scenario 4; FR-013, FR-017, FR-018, FR-019
+- **Satisfies**: US1 scenarios 2, 3, 6; US2 scenarios 10, 12, and 11 before the merge (its hand-off is M4a's); US7 scenario 4; FR-013, FR-017, FR-018, FR-019
 - **Verify**: `cargo test -p micold-orchestrator --test orchestrator flow_worker`; `cargo test -p micold-core role_prompt_contract`
 - **Depends on**: M3a
 - **Tier**: full
@@ -263,7 +265,7 @@ inside one need not stand alone. The design ships in PR 1.
 
 - **Tasks**: T070–T077
 - **Deliverable**: after the merge the worker comments each acceptance line and closes the issue.
-- **Satisfies**: US6 scenarios 1–5, 10, 11; FR-028, FR-029, FR-030, FR-031, FR-032; SC-006
+- **Satisfies**: US6 scenarios 1–5, 10, 11; US2 scenario 11 and US3 scenario 4, their hand-off; FR-028, FR-029, FR-030, FR-031, FR-032; SC-006
 - **Verify**: `cargo test -p micold-orchestrator --test orchestrator flow_hand_off`; quickstart.md B2
 - **Depends on**: M3c
 - **Tier**: full

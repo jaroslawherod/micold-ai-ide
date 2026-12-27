@@ -215,8 +215,8 @@ against an image.
 Principle IX says what the top level holds. PR 1 (M1a) adds "the flow framework in `flow/`" to that list, as a MINOR
 amendment (4.5.0): it materially expands what the principle permits at the top level, as the reports of 1.5.0, 1.7.0
 and 4.3.0 rated a narrow, named expansion, and is no wording change. That rationale goes into the sync report in
-`constitution-history.md`. An amendment needs approval, and the owner's approval of PR 1 is that; its description
-says so in a line of its own.
+`constitution-history.md`. An amendment needs approval: the owner gave it for this
+folder on 2026-12-27 (ledger, D27). PR 1's description says so in a line of its own.
 
 ## Risks
 

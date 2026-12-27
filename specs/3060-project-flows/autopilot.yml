@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
-phase: tasks
-next_step: "Dispatch the tasks review (opus, autopilot-reviewer), act on it and record the verdict; then M1a on this branch (PR 1 holds the design and M1a to M1d, so no separate design PR)"
+phase: milestones
+next_step: "M1a: implement T001 to T012 on this branch, review, open PR 1 as a draft with full-ci"
 prs: []
 milestones:
   - id: M1a
@@ -37,7 +37,7 @@ milestones:
     deliverable: "the packed file and the action check a foreign checkout"
     state: queued
   - id: M2a
-    tasks: T036-T045
+    tasks: "T036-T045, T039a"
     tier: full
     deliverable: "a start with a mistake is refused with file and line"
     state: queued
@@ -77,7 +77,7 @@ tasks:
     model: sonnet
     effort: medium
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -259,6 +259,12 @@ decisions:
     answer: "No, 1 to 30"
     by: agent-resolved
     evidence: "speckit-analyze I1; research.md R8"
+  - id: D27
+    phase: tasks
+    question: "Add flow/ as a new top-level folder in the constitution?"
+    answer: "Yes. The amendment of Principle IX is MINOR, 4.5.0, in M1a. Closes the open half of D23"
+    by: user
+    evidence: "decision card of 2026-12-27 (Yes, add flow/), passed on by the coordinator"
 reviews:
   - review: Spec 3060
     round: 1
