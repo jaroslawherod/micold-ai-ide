@@ -30,8 +30,8 @@ tasks:
     state: running
     gates:
       - gate: scoped-gate
-        status: skipped
-        result: spec files only
+        status: excluded
+        result: excluded, spec files only
 decisions:
   - id: D1
     phase: bugfix
