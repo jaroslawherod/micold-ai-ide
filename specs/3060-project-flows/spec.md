@@ -25,7 +25,8 @@ item is stored, not delivered", which this feature settles.
   text and script they use.
 - **Harness repository**: the repository of a project whose settings apply to the whole workspace; in a
   project with one repository, that one.
-- **Hand-off**: the worker's last turn, after the merge.
+- **Hand-off**: the worker's last turn, after the merge, or after the success report of a task without a pull
+  request.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -45,8 +46,8 @@ orchestrator and daemon to a merged pull request, and read which actions the wor
 **Acceptance Scenarios**:
 
 1. **Given** a project whose default branch holds no flow files, **When** its coordinator starts a task,
-   **Then** the worker gets the actions of the light preset in their order and the task reaches a merged
-   pull request.
+   **Then** the worker gets the actions of the light preset in their order, except as FR-017 says for a
+   file that replaces the worker's instructions, and the task reaches a merged pull request.
 2. **Given** the same project, **When** its issue lacks a goal, scope or acceptance lines, **Then** no
    plan is written, the task is back in To do, and the card and the coordinator are told what is missing.
 3. **Given** scenario 2 in a project with auto-start on and room on its board, **When** the task is back in
@@ -159,9 +160,9 @@ and the coordinator's answer.
    only the first.
 5. **Given** a default branch that cannot be read at the start, **When** a start is asked for, **Then**
    it is refused with that reason; the worker never gets the light preset instead.
-6. **Given** a command that states a model, a review that names an editing tool, or a skip of `hand-off`,
-   **When** a start is asked for, **Then** it is refused and the card names the step or action and the
-   reason.
+6. **Given** a command that states a model, a review that names an editing tool, a skip of `hand-off`, or
+   a `.micold/prompts/worker.md`, addition or replacement, with an unknown placeholder, **When** a start is
+   asked for, **Then** it is refused and the card names the step, action or file and the reason.
 
 ---
 
@@ -317,7 +318,7 @@ read and write. Their form is therefore part of this specification.
   | Plan | `write-plan`, `review-plan` |
   | Implement | `build`, `check`, `review`, `open-pr` |
   | Implement, when the task comes back | one of `on-red`, `on-changes`, `on-conflict` |
-  | Done, after the merge | `hand-off` |
+  | Done, after the merge, or after the success report of a task without a pull request | `hand-off` |
 
   A project MUST NOT be able to add a column or an action.
 - **FR-002**: For each action a project MUST be able to put steps **before** it, put steps **after** it,
@@ -349,7 +350,7 @@ read and write. Their form is therefore part of this specification.
   | Kind | Runs | Harness it may state |
   |---|---|---|
   | command | as a process the worker starts, never as an agent | time limit only |
-  | prompt, skill | in the worker's own conversation when it states no harness; as a fresh agent when it states any part of one | all of it |
+  | prompt, skill | in the worker's own conversation when it states no harness or only a time limit; as a fresh agent when it states any part other than the time limit | all of it |
   | review | always as a fresh agent | all of it |
 
   A fresh agent MUST run with exactly what the step states; what it leaves out has a documented default.
@@ -370,7 +371,8 @@ read and write. Their form is therefore part of this specification.
 
 **The light preset**
 
-- **FR-011**: A project without flow files, and a project that names the preset `light`, MUST get:
+- **FR-011**: A project without flow files, and a project that names the preset `light`, MUST get
+  the following, except as FR-017 says for a file that replaces the worker's instructions:
 
   | Action | Default |
   |---|---|
@@ -409,7 +411,8 @@ read and write. Their form is therefore part of this specification.
   of the framework MUST NOT change it. A new start of a task that went back to To do reads the files again.
 - **FR-017**: A project's own additions to the worker's instructions (`.micold/prompts/worker.md`), which
   are read from the worker's own worktree today and are not found in a workspace of several repositories,
-  MUST follow FR-014 to FR-016 as well. The file has two forms today, and both MUST keep working:
+  MUST follow FR-014 to FR-016 as well. In both of its forms an unknown placeholder is a mistake (FR-020).
+  The file has two forms today, and both MUST keep working:
   - An **addition** MUST reach the worker together with the combined flow.
   - A file that **replaces** the worker's instructions (its first line is `<!-- micold: replace -->`) MUST,
     in a project without a flow file, take the place of every action but `hand-off`, which then runs as in
@@ -429,8 +432,8 @@ read and write. Their form is therefore part of this specification.
   operation, key, kind, preset or condition; a part of the harness that the step's kind may not state, or a
   review that names an editing tool (FR-006); a named step, file or skill that does not exist; a file
   outside the step's folder; a forbidden or unreasoned skip; a contradiction, a flow file beside a file
-  that replaces the worker's instructions included (FR-017); an addition to those instructions with an
-  unknown placeholder; a framework version the install does not have; or a missing MCP server or variable
+  that replaces the worker's instructions included (FR-017); a
+  `.micold/prompts/worker.md`, addition or replacement, with an unknown placeholder; a framework version the install does not have; or a missing MCP server or variable
   (FR-021).
 - **FR-021**: A start MUST be refused when a step names an MCP server that the harness repository's
   default branch does not set up, or a variable that a worker of the project would not have. A step's
