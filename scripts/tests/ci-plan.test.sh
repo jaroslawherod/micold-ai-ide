@@ -135,15 +135,17 @@ plan "compose example: only compose" '.e2e.compose and (.e2e.prod | not) and .e2
 plan "a kube path no line names selects every kind job" '.e2e.kube == ["core","provisioning"] and .e2e.breakage and .e2e.prod and .e2e.policy and .e2e.compose and .e2e.local' scripts/checks/chart-check.sh
 plan "the own-image check selects no kind job but the core shard" '.e2e.kube == ["core"] and (.e2e.prod or .e2e.policy or .e2e.compose or .e2e.local | not)' scripts/checks/check-guide-own-image.sh
 plan "an auth suite change runs its tests of both sets" '.e2e.kube == ["core","auth2"] and (.e2e.breakage | not) and (.e2e.prod | not) and .e2e.images' crates/micold-e2e/tests/auth/new.rs
-# #2850: a pull request that changes a full-set test, its harness or its helpers runs that test: a shard of the full set of its suite.
+# full_legs <suite>: the shards of the full set that run it, as a JSON array; #2996: a suite can be split over two of them.
+full_legs() { jq -c --arg s "$1" '[.["kube-e2e"][] | select(.set != "pr" and (.suites | split(",") | index($s))) | .shard] | if . == [] then ["none"] else . end' "$ROOT/scripts/ci/ci-kube-shards.json"; }
+# #2850: a pull request that changes a full-set test, its harness or its helpers runs that test: the shards of the full set of its suite.
 while IFS=$'\t' read -r suite path; do
-  leg="$(jq -r --arg s "$suite" '.["kube-e2e"][] | select(.set == "full" and (.suites | split(",") | index($s))) | .shard' "$ROOT/scripts/ci/ci-kube-shards.json")"
+  legs="$(full_legs "$suite")"
   harness=(scripts/e2e/e2e-kind.sh scripts/e2e/e2e-kind-common.sh scripts/lib/kind-checks.sh)
   # The sign-in release is what the auth tests reinstall.
   [ "$suite" != auth ] || harness+=(scripts/e2e/e2e-signin-release.sh)
   for f in "$path" "${harness[@]}"; do
     [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
-    plan "$f runs the full-set shard of $suite" ".e2e.kube | index(\"${leg:-none}\") != null" "$f"
+    plan "$f runs the full-set shard of $suite" "$legs - .e2e.kube == []" "$f"
   done
 done < <(awk -F'|' '$1 == "full" && $2 !~ /\.sh$/ { split($3, m, "::"); print $2 "\tcrates/micold-e2e/tests/" $2 "/" m[1] ".rs" }' "$ROOT/scripts/ci/ci-kind-checks.txt" | sort -u)
 # #2943: a change to a cluster-free twin of a full-set check runs the shard of the original, too (#2883 broke
@@ -153,12 +155,12 @@ while IFS=$'\t' read -r suite twin; do
   case "$suite" in
     *.sh)
       key="$(sed 's/e2e-kind-//; s/\.sh$//' <<<"$suite")"
-      leg="$(jq -r --arg k "$key" '[."kube-e2e"[] | select(.[$k] == "1" and .set != "pr") | .shard][0] // "none"' "$ROOT/scripts/ci/ci-kube-shards.json")"
+      legs="$(jq -c --arg k "$key" '[[."kube-e2e"[] | select(.[$k] == "1" and .set != "pr") | .shard][0] // "none"]' "$ROOT/scripts/ci/ci-kube-shards.json")"
       ;;
-    *) leg="$(jq -r --arg s "$suite" '.["kube-e2e"][] | select(.set == "full" and (.suites | split(",") | index($s))) | .shard' "$ROOT/scripts/ci/ci-kube-shards.json")" ;;
+    *) legs="$(full_legs "$suite")" ;;
   esac
   [ -f "$ROOT/$twin" ] || { echo "FAIL  $twin does not exist"; failures=$((failures + 1)); }
-  plan "the twin $twin runs $leg, the shard of $suite (#2943)" ".e2e.kube | index(\"${leg:-none}\") != null" "$twin"
+  plan "the twin $twin runs $legs, the shard of $suite (#2943)" "$legs - .e2e.kube == []" "$twin"
 done < <(awk -F'|' '$1 == "full" { n = split($4, twins, " "); for (i = 1; i <= n; i++) { sub(/::.*/, "", twins[i]); print $2 "\t" twins[i] } }' "$ROOT/scripts/ci/ci-kind-checks.txt" | sort -u)
 # What the sign-in releases are installed from.
 for f in deploy/e2e/fake-idp/values.yaml deploy/environments/e2e/{micold,auth,signin}.yaml crates/micold-e2e/src/{bin/micold-fake-idp,trackers/fake_github}.rs; do
@@ -185,7 +187,7 @@ for f in crates/micold-core/src/{fleet/provisioning/mod.rs,coordination/briefing
   plan "$f runs both pull request shards (#2852)" '.e2e.kube == ["core","provisioning"] and (.e2e.breakage | not) and (.e2e.prod | not)' "$f"
 done
 # Each kind config has one reader (#2852): e2e-kind.sh and e2e-kind-policy.sh.
-plan "deploy/kind/e2e.yaml runs the shards of e2e-kind.sh, not local or prod" '.e2e.kube == ["core","provisioning","auth2","tokens2","listener","listener2","coordinator","workers"]
+plan "deploy/kind/e2e.yaml runs the shards of e2e-kind.sh, not local or prod" '.e2e.kube == ["core","provisioning","auth2","tokens2","listener","listener2","coordinator","workers","workers2"]
   and (.e2e.local | not) and (.e2e.prod | not) and (.e2e.policy | not)' deploy/kind/e2e.yaml
 plan "deploy/kind/policy.yaml runs the policy job alone" '.e2e.policy and .e2e.kube == [] and (.e2e.local | not) and (.e2e.prod | not)' deploy/kind/policy.yaml
 # #2852: a pull request that selects everything but changes no full-set test, and nothing that runs one, starts two kind jobs for
@@ -205,7 +207,7 @@ while read -r script key; do
 done <<<"e2e-kind-listener.sh listener
 e2e-kind-coordinator.sh coordinator
 e2e-kind-units.sh units"
-ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.browsers == ["chromium","firefox","webkit"] and .e2e.breakage and (.e2e.kube | length) == 8 and (.full | not)' crates/micold-daemon/src/platform/idle.rs
+ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.browsers == ["chromium","firefox","webkit"] and .e2e.breakage and (.e2e.kube | length) == 9 and (.full | not)' crates/micold-daemon/src/platform/idle.rs
 ENVV="EVENT=push" plan "a push to main runs every e2e target in every browser" '.e2e.full and .e2e.images and .e2e.local and (.e2e.browsers | length) == 3' crates/tool/src/lib.rs
 # #2845: a map line naming a target no job has would select nothing: the plan is full instead. An unreadable shard list too.
 broken="$work/broken-scripts"; cp -r "$ROOT/scripts" "$broken"

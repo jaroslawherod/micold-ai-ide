@@ -9,7 +9,7 @@ use super::worker_tuning_write::{limited, listed_changes, object, removal, rever
 use super::*;
 use crate::ws_support::Ws;
 
-async fn settings(ws: &mut Ws, before: Option<&str>) -> Value {
+pub(super) async fn settings(ws: &mut Ws, before: Option<&str>) -> Value {
     let mut ask = json!({"id": 95, "type": "worker_settings", "project": A});
     if let Some(before) = before {
         ask["before"] = json!(before);

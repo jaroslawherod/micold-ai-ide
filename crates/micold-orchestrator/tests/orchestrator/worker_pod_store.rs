@@ -679,6 +679,7 @@ mod evidence {
                     attempt: 0,
                     told: true,
                     why: None,
+                    waits_until: None,
                 }),
                 memory_peak_mib: Some(3900),
                 memory_peak_at: Some(90),

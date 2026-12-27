@@ -85,6 +85,13 @@ impl<'a> Crew<'a> {
         (self.daemon, self.tools, self._forward) = office(self.api, &self.id, Some(&lost));
     }
 
+    /// Goes on over `api`, a new connection, with the coordinator's tools opened again: what was open ended with the
+    /// orchestrator or with the kubelet.
+    pub(crate) fn reopen(&mut self, api: &'a Api) {
+        self.api = api;
+        (self.daemon, self.tools, self._forward) = office(api, &self.id, None);
+    }
+
     /// What `get_coordinator_runtime` says of the coordinator; null while nothing answers.
     pub(crate) fn runtime(&self) -> Value {
         runtime(self.api, &self.id)

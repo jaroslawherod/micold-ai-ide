@@ -660,7 +660,7 @@ Beside the messages above these are:
 
 | Event | Means |
 |---|---|
-| `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input` |
+| `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input`. When the pod failed, it has the `reason`, as `worker_failed` has it, and the time of the failure in `at`, and no `worker_failed` comes beside it |
 | `worker_idle` | the worker ended its turn, its task in PLAN or IMPLEMENT is unfinished and it has no question open: read its last output, then answer it or send it on |
 | `worker_waiting` | the worker stands at a permission prompt or a question for the user |
 | `stuck` | the worker was silent in its turn for 15 minutes |
@@ -669,6 +669,26 @@ Beside the messages above these are:
 
 The first three come when the state lasted 30 seconds and nobody sent the worker anything meanwhile. `compacted`, which says that a worker
 shortened its context, wakes nobody.
+
+### How workers are doing, and what they run with
+
+A coordinator reads why a worker failed, and proposes a change of how the workers of a project run. Only a user can
+confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more).
+
+| Tool | Does |
+|---|---|
+| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, and each setting with its source. `unknown` was never measured, `unavailable` cannot be told here |
+| `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
+| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model` or `effort` before the user and returns at once. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
+| `withdraw_worker_proposal {proposal}` | takes back its own open proposal |
+
+| Event | Means |
+|---|---|
+| `worker_failed` | a worker's pod failed; `reason` is `out_of_memory`, `error`, `evicted` or `could_not_start`. The worker comes back by itself. When the failure cut off a turn and the worker is back within 50 seconds, `worker_interrupted` tells it instead. It is not the `worker_failed` that `item_blocked` names as a cause |
+| `worker_proposal_answered` | what became of a proposal: `confirmed`, `declined` with the user's `note`, `outdated` with why, or `replaced` by another coordinator's |
+
+No tool confirms, declines or reverts. When a project has a confirmed model or effort, `create_worktree` and
+`create_session` that ask for another one are refused `project_value`: leave the field out, or propose the change.
 
 ### Pull requests the runtime watches
 
@@ -792,7 +812,14 @@ refused `worker_queue`.
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
-| `worker_queue` | a worker called a queue tool |
+| `worker_queue` | a worker called a tool that only a coordinator has: one of the queue, of the diagnostics or of the worker settings |
+| `not_found` (a worker's diagnostics) | the unit is another coordinator's, or its pod is released |
+| `needs_evidence` | a larger size without evidence of a worker that had the value in force |
+| `out_of_range` | below the smallest limit or above double the value in force; the message has the range |
+| `declined_before` | a user declined this change, and nothing newer speaks for it |
+| `unknown_value`, `not_changeable`, `not_supported_yet` | no such value; a setting that no proposal can change; one that comes later |
+| `no_change` | the value is already in force |
+| `project_value` | the project has a confirmed model or effort, and the start asks for another |
 
 You answer only from the web client: no daemon and no tool can answer or dismiss a question on your
 behalf.

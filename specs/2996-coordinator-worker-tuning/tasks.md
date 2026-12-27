@@ -102,26 +102,26 @@
 
 ## Phase 9: M9 Client and documents
 
-- [ ] T065 [US3] Mockup, wide and narrow, of the proposal in the chat and of the settings group, planned with the `ui-design` skill; keep it out of the repository and cite its rule ids in the pull request
-- [ ] T066 [P] [US3] Jest tests (`apps/client/tests/features/coordination/proposalBody.test.tsx`) then `features/coordination/ProposalBody.tsx` (NEW) inside `QuestionCard.tsx`, shown by `ChatQuestions.tsx` and `InboxPane.tsx`: old, new, reason, evidence, coordinator, time, affected workers, restart, above-limit `AppBanner tone="warning"`, replaced value, "asked for, no measurement" text, `FoldToggle` then `features/review/DiffView.tsx` for long texts, note field without a send button, `text` Decline and `tonal` Confirm, no dialog, loading, error, closed, viewer without buttons
-- [ ] T067 [P] [US3] Jest tests (`apps/client/tests/features/workspaces/workerSettings.test.tsx`) then `features/workspaces/WorkerSettingsGroup.tsx` (NEW) beside the project groups of `ProjectSettingsEditor.tsx`: values with source and mark in words, limits, changes list, `text` Revert in place, empty, loading, error, viewer
-- [ ] T068 [US3] `en` and `pl` catalogue keys with plural forms for every new string (no stored option strings as labels) and the outcome texts `outdated`, `already_answered`, `replaced`, `not_written`, `settling`, `not_in_force`; lint tests green
-- [ ] T069 [US3] Playwright `apps/client/e2e/worker-tuning.spec.ts` (Chromium, Firefox, WebKit, wide and phone width, keyboard, and accessible names and roles of the proposal, its buttons and the list): shown, folded out, confirmed, declined in the chat and under **Needs you** in at most 2 actions; a replaced one changes nothing; revert in at most 3; viewer sees no buttons; an answer or a revert in one window shows in the other without a reload
-- [ ] T070 [US3] Run `ui-review` at its four variants and fix what it finds
-- [ ] T071 [P] [US1] Documents: `docs/user-guide/coordinators.md` (diagnostics, proposals, *A restart*), `projects.md` (worker settings, list, revert), `kubernetes-install.md` (limits, Kubernetes 1.30, apply the CRD, a worker that waits while the listener is down), `daemon-templates.md` (what a project value is beside a template; a worker's Deployment is no longer `Recreate`), `docs/user-guide/agent-tools.md` (the tools `get_worker_diagnostics`, `list_worker_settings`, `propose_worker_setting` and `withdraw_worker_proposal`; the events `worker_failed` and `worker_proposal_answered`; their refusals, also `worker_queue` for a worker that calls them)
-- [ ] T072 [P] [US1] The coordinator skill: proposals, evidence, the limits, `project_value` at a start, the answers, in `.claude/skills/coordinator/SKILL.md`, `formats.md`, `resume.md`
-- [ ] T073 [US3] End-to-end Playwright case in `apps/client/e2e/worker-tuning.spec.ts` against a real orchestrator and daemon: confirm and revert in the browser
+- [X] T065 [US3] Mockup, wide and narrow, of the proposal in the chat and of the settings group, planned with the `ui-design` skill; keep it out of the repository and cite its rule ids in the pull request
+- [X] T066 [P] [US3] Jest tests (`apps/client/tests/features/coordination/proposalBody.test.tsx`) then `features/coordination/ProposalBody.tsx` (NEW) inside `QuestionCard.tsx`, shown by `ChatQuestions.tsx` and `InboxPane.tsx`: old, new, reason, evidence, coordinator, time, affected workers, restart, above-limit `AppBanner tone="warning"`, replaced value, "asked for, no measurement" text, `FoldToggle` then `features/review/DiffView.tsx` for long texts, note field without a send button, `text` Decline and `tonal` Confirm, no dialog, loading, error, closed, viewer without buttons
+- [X] T067 [P] [US3] Jest tests (`apps/client/tests/features/workspaces/workerSettings.test.tsx`) then `features/workspaces/WorkerSettingsGroup.tsx` (NEW) beside the project groups of `ProjectSettingsEditor.tsx`: values with source and mark in words, limits, changes list, `text` Revert in place, empty, loading, error, viewer
+- [X] T068 [US3] `en` and `pl` catalogue keys with plural forms for every new string (no stored option strings as labels) and the outcome texts `outdated`, `already_answered`, `replaced`, `not_written`, `settling`, `not_in_force`; lint tests green
+- [X] T069 [US3] Playwright `apps/client/e2e/worker-tuning.spec.ts` (Chromium, Firefox, WebKit, wide and phone width, keyboard, and accessible names and roles of the proposal, its buttons and the list): shown, folded out, confirmed, declined in the chat and under **Needs you** in at most 2 actions; a replaced one changes nothing; revert in at most 3; viewer sees no buttons; an answer or a revert in one window shows in the other without a reload
+- [X] T070 [US3] Run `ui-review` at its four variants and fix what it finds
+- [X] T071 [P] [US1] Documents: `docs/user-guide/coordinators.md` (diagnostics, proposals, *A restart*), `projects.md` (worker settings, list, revert), `kubernetes-install.md` (limits, Kubernetes 1.30, apply the CRD, a worker that waits while the listener is down), `daemon-templates.md` (what a project value is beside a template; a worker's Deployment is no longer `Recreate`), `docs/user-guide/agent-tools.md` (the tools `get_worker_diagnostics`, `list_worker_settings`, `propose_worker_setting` and `withdraw_worker_proposal`; the events `worker_failed` and `worker_proposal_answered`; their refusals, also `worker_queue` for a worker that calls them)
+- [X] T072 [P] [US1] The coordinator skill: proposals, evidence, the limits, `project_value` at a start, the answers, in `.claude/skills/coordinator/SKILL.md`, `formats.md`, `resume.md`
+- [X] T073 [US3] End-to-end Playwright case in `apps/client/e2e/worker-tuning.spec.ts` against a real orchestrator and daemon: confirm and revert in the browser
 
 ## Phase 10: M10 #2995 and the proof
 
 Needs #2995 merged.
 
-- [ ] T074 [US1] Tests first, then `orch/coordination/worker_status.rs` reads the worker status of #2995 and the failure notice is the one #2995 sends, carrying the reason, with no second message (`worker_evidence.rs`)
-- [ ] T075 [US2] Tests first, then the *interrupted* mark and report of #2995 for a worker cut off by a resize (FR-029), in `worker_resize.rs`
-- [ ] T076 [US2] End-to-end `crates/micold-e2e/tests/workers/tuning.rs` (wire in `main.rs`): steps 1 to 8 of [quickstart.md](quickstart.md), checking SC-001 (one message within 60 s), SC-002 (240 s, same conversation, file unchanged), SC-003 (`kubectl get workersettings,pods -o json` the same before the confirmation), SC-005 (second pod's UID), SC-009
-- [ ] T077 [US2] Steps 9, 10 and 11 of the quickstart in the same file (lost node, remove and revert, listener scaled to 0)
-- [ ] T078 [US3] Test that a known secret in a reason and in worker output is in no diagnostics, message, proposal, audit entry or log (SC-007), in `tests/orchestrator/secrecy.rs`
-- [ ] T079 [US2] Run `quickstart.md` *Without a cluster* and fix the commands there if they do not match the test names
+- [x] T074 [US1] Tests first, then `orch/coordination/worker_status.rs` reads the worker status of #2995 and the failure notice is the one #2995 sends, carrying the reason, with no second message (`worker_evidence.rs`)
+- [x] T075 [US2] Tests first, then the *interrupted* mark and report of #2995 for a worker cut off by a resize (FR-029), in `worker_resize.rs`
+- [x] T076 [US2] End-to-end `crates/micold-e2e/tests/workers/tuning.rs` (wire in `main.rs`): steps 1 to 8 of [quickstart.md](quickstart.md), checking SC-001 (one message within 60 s), SC-002 (240 s, same conversation, file unchanged), SC-003 (`kubectl get workersettings,pods -o json` the same before the confirmation), SC-005 (second pod's UID), SC-009
+- [x] T077 [US2] Steps 9, 10 and 11 of the quickstart in the same file (lost node, remove and revert, listener scaled to 0)
+- [x] T078 [US3] Test that a known secret in a reason and in worker output is in no diagnostics, message, proposal, audit entry or log (SC-007), in `tests/orchestrator/secrecy.rs`
+- [x] T079 [US2] Run `quickstart.md` *Without a cluster* and fix the commands there if they do not match the test names
 
 ## Phase 11: M11 Script and variables (delivery 2)
 

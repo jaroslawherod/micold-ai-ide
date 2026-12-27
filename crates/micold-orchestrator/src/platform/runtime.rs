@@ -244,7 +244,11 @@ impl Shared {
         };
         let telling = unit_supervision::Telling {
             outbox: &services.coordination.outbox,
-            about: &|unit| crate::coordination::queue::about(&services.coordination, unit),
+            about: &|unit| {
+                let facts = self.facts().of(&unit.daemon);
+                let starts = facts.and_then(|held| held.facts.measured.pod_starts);
+                crate::coordination::queue::about(&services.coordination, unit, starts)
+            },
         };
         self.unit_supervision
             .observe(&env, &telling, daemon, summary)

@@ -11,18 +11,19 @@ labels:
 effort: default
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-dq1rxk
+worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "Merge #3009 with M1-M8 (jaro 2026-12-26: start to merge), then M9 and M10 in a follow-up PR."
+next_step: "Follow-up PR of M9 and M10 (label run-e2e): CI green, merge, then M11-M13."
 prs:
   - pr: 2997
     purpose: Design
     state: merged
     sha: f84caf0d4c307b53fbaecfe89a8f09a2296be30c
   - pr: 3009
-    purpose: "Delivery 1 (M1 to M10)"
-    state: open
+    purpose: "Delivery 1, M1 to M8"
+    state: merged
+    sha: eff49de3
 milestones:
   - id: M1
     tasks: T001-T011
@@ -68,12 +69,12 @@ milestones:
     tasks: T065-T073
     tier: full
     deliverable: "a user confirms, declines and reverts in the web client, and the guide describes it."
-    state: queued
+    state: done
   - id: M10
     tasks: T074-T079
     tier: full
     deliverable: "the end-to-end test of delivery 1 passes on kind, with #2995's status and interrupted notice."
-    state: queued
+    state: done
   - id: M11
     tasks: T080-T088
     tier: full
@@ -342,6 +343,62 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "no kind here; T064 is a real orchestrator and the process of a real daemon over sockets, with a fake cluster"
+  - id: M9
+    unit: Milestone M9 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "green: typecheck of both packages, eslint, the whole jest run (3099); after the fixes of review round 1: typecheck and eslint of the client, the whole jest run (3119)"
+      - gate: client-e2e
+        status: run
+        result: "green in Chromium: worker-tuning, desk, settings-project-card, settings-layout, geometry (94). Firefox and WebKit are not installed here: left to CI, which runs them with the label run-e2e"
+      - gate: browser-against-real
+        status: run
+        result: "green: a_user_confirms_and_reverts_in_the_browser (T073), a real orchestrator and daemon with a fake cluster, Chromium"
+      - gate: ui-review
+        status: run
+        result: "clean: no BLOCKER or MAJOR, 5 MINOR, 1 fixed; at wide and phone, light and dark"
+      - gate: rust
+        status: run
+        result: "green: fmt, clippy -D warnings of the test target orchestrator, the only Rust that changed"
+      - gate: script-tests
+        status: run
+        result: "green: autopilot-schema-drift, agent-tools-parent-docs, autopilot-coordinator-resume-doc, documentation-set, mise-task-tools, mise-toolchain, ui-rules-doc, check-doc-set-complete"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here, and M9 changes no server code; M10 has the proof on kind"
+  - id: M10
+    unit: Milestone M10 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core and micold-orchestrator, all targets (T074, T075, T078); on micold-e2e, all targets (T076, T077)"
+      - gate: core-tests
+        status: run
+        result: "green: --lib coordination:: (341), --lib and --test main daemon_instance worker_tuning (135)"
+      - gate: orchestrator-tests
+        status: run
+        result: "green with SQLite: --test orchestrator worker_ (250), --lib coordination::unit_supervision and worker (46), listener_reconcile (50). The other targets are left to CI"
+      - gate: script-tests
+        status: run
+        result: "green: agent-tools-parent-docs, autopilot-coordinator-resume-doc, autopilot-schema-drift, documentation-set, session-tool-list, check-doc-set-complete"
+      - gate: kind-e2e-scripts
+        status: run
+        result: "green: ci-plan, ci-plan-select, ci-plan-miss, e2e-inventory, check-ci-paths, e2e-images, e2e-kind, e2e-kind-outside. The twins of tuning::t3 to t6 were each seen to fail on their seeded fault (cycle 47)"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here: tuning::t3 to t6 (T076, T077) compile and are unrun, and the length of the shard workers2 is not measured; the PR needs the label run-e2e"
+      - gate: client
+        status: excluded
+        reason: no client file and nothing visible changed
 decisions:
   - id: D1
     phase: spec
@@ -793,6 +850,90 @@ decisions:
     answer: "Its instance is taken out of the suspension first, since what is unsaved in it is still to be read."
     by: agent-resolved
     evidence: "#2915 FR-018"
+  - id: D76
+    phase: milestones
+    question: "Where does a proposal show, now that ChatQuestions and InboxPane are gone (#2989)?"
+    answer: "In desk/NeedsYou.tsx and desk/ItemArea.tsx, through QuestionCard, as every question."
+    by: agent-resolved
+    evidence: "FR-010; #2989 FR-009, FR-018"
+  - id: D77
+    phase: milestones
+    question: "What of a note that is typed when the user wants to confirm?"
+    answer: "Confirm is disabled while the note has text, and the line under the field says why, so no note is dropped in silence. Confirming stays one press without a note."
+    by: agent-resolved
+    evidence: "D60; client-api.md: a note beside confirm is refused"
+  - id: D78
+    phase: milestones
+    question: "What of a proposal that ends while its answer is under way?"
+    answer: "The page keeps the card, also when its question has left the feed, says what became of it and that nothing changed, and drops it on Hide proposal."
+    by: agent-resolved
+    evidence: "US3 scenario 9; FR-016"
+  - id: D79
+    phase: milestones
+    question: "How does T073 run, with no job left that has a browser and a real orchestrator?"
+    answer: "An ignored Rust test plays the installation and starts Playwright on the real export: mise run client-e2e-real, on demand. The sign-in is the harness's token. CI has M7's test of the same calls over sockets and the Playwright cases on the mock."
+    by: agent-resolved
+    evidence: "docs/development/client.md; client-e2e-stack was removed from ci.yml"
+  - id: D80
+    phase: milestones
+    question: "Are the server's English words (why, because) shown?"
+    answer: "Only as the detail in a translated sentence, as cause_detail of a worker's pod is. The subject, the options and the reason of a revert are not shown."
+    by: agent-resolved
+    evidence: "FR-034; WorkerPod.tsx"
+  - id: D81
+    phase: milestones
+    question: "Which of the server's English reasons are translated (review A M9, A4)?"
+    answer: "Every one with fixed words, and the three with values in them (a changed value, a lowered limit, a refusal by the cluster). A test holds the list to the Rust sources. Any other, and what the cluster itself says, is shown as it came: an accepted limit of D80."
+    by: agent-resolved
+    evidence: "apps/client/src/features/coordination/workerTuning.ts reasonText; tests/features/coordination/workerTuning.test.ts"
+  - id: D82
+    phase: milestones
+    question: "Which rule ids of ui-design go into the body of the follow-up PR (review B M9, B2)?"
+    answer: "R-CARD-1, R-BTN-1, R-BTN-2, R-BANNER-1, R-INPUT-1, R-LIST-1, R-SPACE-1 to R-SPACE-3, R-COLOR-2, R-COLOR-4, R-TYPE-1 to R-TYPE-4, R-SHAPE-1, R-STATE-1 to R-STATE-3, R-DENS-1. No deviation was planned; FoldToggle is below R-DENS-1 everywhere (followups)."
+    by: agent-resolved
+    evidence: "plan.md, 7. Client; docs/development/ui-design-rules.md"
+  - id: D83
+    phase: milestones
+    question: "Which message tells a failure that cut off a worker's turn (T074)?"
+    answer: "worker_interrupted, with reason, limit and exit code. The end of a container of a worker in a turn is left to it for 50 s; when it did not go out by then, or the worker gets another pod first (a resize), worker_failed goes out, and the later worker_interrupted has no reason. So FR-005 holds in every case: one message with the reason within a minute."
+    by: agent-resolved
+    evidence: "spec.md FR-005; core worker_tuning.rs Sources::waits; #2995 tells a cut-off turn 30 s after the session is back"
+  - id: D84
+    phase: milestones
+    question: "How is it known that a worker was in a turn?"
+    answer: "From the last session summary that the unit supervision saw, which looks every 5 s. An orchestrator that restarted in between does not know, and tells worker_failed at once."
+    by: agent-resolved
+    evidence: "unit_supervision.rs cuts_off_a_turn"
+  - id: D85
+    phase: milestones
+    question: "Is a secret in the user's own note of a decline masked?"
+    answer: "Yes, as the coordinator's words are: SC-007 allows none in messages. Answers to other questions are not touched here."
+    by: agent-resolved
+    evidence: "worker_proposals.rs decline_proposal; found by T078"
+  - id: D86
+    phase: milestones
+    question: "How are steps 1 to 11 of the quickstart cut into tests?"
+    answer: "T3 has steps 1 to 4, T4 5 to 7 and 10, T5 11, T6 8 and 9 (last, since it stops the only kubelet). T4 finishes one worker, not two, and shows the value above the limit on the replacement of the third worker's pod: the same proof, minutes less."
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/workers/tuning.rs"
+  - id: D87
+    phase: milestones
+    question: "How is the workers suite split?"
+    answer: "By libtest arguments: workers has --skip tuning::, workers2 has tuning::. Neither has set, since the whole suite is in the full set; e2e-inventory.test.sh and ci-plan.test.sh know that form now."
+    by: agent-resolved
+    evidence: "scripts/ci/ci-kube-shards.json; scripts/tests/e2e-inventory.test.sh"
+  - id: D88
+    phase: milestones
+    question: "What proves the interrupted mark of the quickstart's steps on kind (review B M10, B2)?"
+    answer: "rows::w9 proves on kind that a worker cut off in its turn is marked idle and interrupted and told once. That it is so after a kill and a resize, with the reason, is proved by the orchestrator tests. No tuning test asserts it: the CLI of the kind stack is signed out, so a turn is held open there only by stopping it by hand."
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/workers/rows.rs w9; worker_tuning_resume.rs a_worker_cut_off_by_a_kill_is_told_as_interrupted_once_it_has_its_larger_pod; worker_tuning_evidence.rs"
+  - id: D89
+    phase: milestones
+    question: "How does worker_interrupted get a reason that the listener tells late (review A M10, A1)?"
+    answer: "It waits, up to 50 s after the session is back, while the container of the same pod started again and no end of it was read; the status is read at every look meanwhile. The listener does not watch pods: each event would be a pass over all instances. One cut-off without a container's end, in a pod that started again before, is told up to 20 s later than before."
+    by: agent-resolved
+    evidence: "unit_supervision.rs About::awaits_reason; worker_evidence.rs measure; listener/mod.rs"
 reviews:
   - review: Spec review
     round: 1
@@ -1082,6 +1223,54 @@ reviews:
     snapshot: "1b0ab854c914862e543ce2326d9b2f9eda8b91e5:bf729810e48bd692527b0b84ab8e500bc8ee1fc8"
     head: bf729810e48bd692527b0b84ab8e500bc8ee1fc8
     verdict: "CLEAN: 2 MINOR kept as followups"
+  - review: Review A M9
+    round: 1
+    scope: M9
+    snapshot: "c44a01db2d6b8cc4f144711f99da98d9582f671f:4e279593be2275f4c189fe1d87dae9f831759184"
+    head: 4e279593be2275f4c189fe1d87dae9f831759184
+    verdict: "CHANGES: 1 MAJOR (A1: a card kept saying that the answer is being stored once the proposal was open again), 3 MINOR (A2 to A4); all hold and are fixed in 529011e0 with tests, round 2 on the fix diff is due"
+  - review: Review B M9
+    round: 1
+    scope: M9
+    snapshot: "c44a01db2d6b8cc4f144711f99da98d9582f671f:4e279593be2275f4c189fe1d87dae9f831759184"
+    head: 4e279593be2275f4c189fe1d87dae9f831759184
+    verdict: "CHANGES: 1 MAJOR (B1: drift-M9.md left paths out), 2 MINOR (B2, B3); all fixed: B1 and B3 in 529011e0, B2 as D82. plan-drift.sh M9 reports no drift"
+  - review: Review A M9
+    round: 2
+    scope: M9
+    snapshot: "8a46092cd51e9dab091f1aca73698f9371def73b:5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2"
+    head: 5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2
+    verdict: "CLEAN: round 2 found 1 MAJOR (a settling answer with the question still open), fixed test first and checked by the orchestrator: 27 jest tests and typecheck green"
+  - review: Review B M9
+    round: 2
+    scope: M9
+    snapshot: "8a46092cd51e9dab091f1aca73698f9371def73b:5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2"
+    head: 5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2
+    verdict: "CLEAN: round 2 found 1 MAJOR (a settling answer with the question still open), fixed test first and checked by the orchestrator: 27 jest tests and typecheck green"
+  - review: Review A M10
+    round: 1
+    scope: M10
+    snapshot: "b5f2e2241b2fc277a19afd7f2297d3e729bd38d0:ecc04c2e580f4b4a8c434d9bc4b06dc6e0e2f59d"
+    head: 5a1cf808197f1a6c6b88b0cc9b59dd144f660979
+    verdict: "CHANGES: 1 MAJOR (A1: worker_interrupted went out before a late reason), 2 MINOR (A2: the bound of t6; A3: clocks compared); all fixed in 5a1cf8081, tests first (cycle 48)"
+  - review: Review B M10
+    round: 1
+    scope: M10
+    snapshot: "b5f2e2241b2fc277a19afd7f2297d3e729bd38d0:ecc04c2e580f4b4a8c434d9bc4b06dc6e0e2f59d"
+    head: 5a1cf808197f1a6c6b88b0cc9b59dd144f660979
+    verdict: "CHANGES: 1 MAJOR (B1: drift-M10.md left paths out), 1 MINOR (B2); both fixed: B1 in 5a1cf8081, B2 as D88. plan-drift.sh M10 reports no drift"
+  - review: Review A M10
+    round: 2
+    scope: M10
+    snapshot: "87f1a447aabcdbdcaeac61610644bf877ec1d134:e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc"
+    head: e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR kept as a followup"
+  - review: Review B M10
+    round: 2
+    scope: M10
+    snapshot: "87f1a447aabcdbdcaeac61610644bf877ec1d134:e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc"
+    head: e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc
+    verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR kept as a followup"
 declined: []
 tokens:
   - phase: M1
@@ -1504,15 +1693,64 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M7 with their reviews; M8 implemented and pushed, its reviews A and B done once and their findings fixed in 630d9df6; round 2 of A is due. Next: M9 and M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
+  - phase: M9
+    kind: unit
+    unit: "Milestone M9 2996 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 352285
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M10
+    kind: unit
+    unit: "Milestone M10 2996 part 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 317223
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M10
+    kind: unit
+    unit: "Milestone M10 2996 part 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 294514
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+handover: None.
 escalation: None.
 followups:
+  - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."
+  - 'M10: tuning::t3 to t6 have never run. Watch on the first run with run-e2e: the time of the shard workers2 (cap 35 min), a 6Gi pod on the runner (t4), and the forwards after the kubelet of the only node was stopped (t6).'
   - "M8 (review A round 2): a terminal session's first prompt can be refused by a hold taken while its CLI gets ready, and is not typed again (workspaces/ops.rs type_first_prompt)."
   - "M8 (review A round 2): shell input of a session applied during a hold moves the serial past the held AI input, which is then dropped (state.rs session_input_to)."
   - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn (micold-daemon) fails while the machine's load is above 4. Not touched by #2996."
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
-  - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42); M10 (D21) connects the notices; until then worker_failed and the notices of #2995 are not matched with each other."
-  - "M9: the user guide's agent-tools.md has worker_waiting_for_room and the state waiting_for_room since M8; it still needs the two tools, `worker_failed` and, in its table of refusals, that `worker_queue` is also the refusal of a worker that calls them."
+  - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42), M10 its notice (D83)."
   - "Delivery 1: a daemon without worker-hold/1 (D74) has no test."
-  - "M9: until ProposalBody is there, the client shows a proposal as a question whose two options are refused use_the_proposal. A replaced or withdrawn one has the status dismissed and proposal.state says which."
+  - "M9: on a phone the buttons of a proposal are below the fold of the item area (35% of the height), which scrolls. Raising that cap is a question to the user (plan, 7. Client)."
+  - "M9: FoldToggle is 30 px high on a phone too, below the 40 px of R-DENS-1, everywhere it is used. Older than #2996."
+  - "M9: WorkerProposal has no diff before delivery 2, so DiffView is not used yet (T094)."
+  - "M9: the follow-up PR needs the label run-e2e, so that Firefox and WebKit run worker-tuning.spec.ts."

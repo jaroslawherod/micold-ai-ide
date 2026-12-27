@@ -101,9 +101,9 @@ describe("model chip", () => {
   it("drops a shown failure once the model changes from elsewhere (US3-2, FR-006)", async () => {
     const { rerender } = await show(undefined, { refuse: new ApiError("refused", "refused") });
     await pick("opus");
-    expect(screen.getByText("The model was not changed.")).toBeTruthy();
+    expect(screen.getByText(/The model was not changed\./)).toBeTruthy();
     await rerender("haiku");
-    expect(screen.queryByText("The model was not changed.")).toBeNull();
+    expect(screen.queryByText(/The model was not changed\./)).toBeNull();
     expect(screen.getByRole("button", { name: "Model: Haiku" })).toBeTruthy();
   });
 

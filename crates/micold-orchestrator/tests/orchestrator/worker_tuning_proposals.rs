@@ -92,7 +92,7 @@ pub(super) async fn question(ws: &mut Ws, id: &str) -> Value {
     its.unwrap_or_else(|| panic!("{listed}")).clone()
 }
 
-async fn decline(ws: &mut Ws, id: &str, note: Option<&str>) -> Value {
+pub(super) async fn decline(ws: &mut Ws, id: &str, note: Option<&str>) -> Value {
     let mut ask = json!({"id": 91, "type": "answer_worker_proposal", "proposal": id,
         "answer": "decline"});
     if let Some(note) = note {

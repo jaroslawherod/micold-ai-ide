@@ -383,3 +383,74 @@ within the revert reaches it.
   held when it ran, and the worker of a pod larger by the template was not `unreachable`. Green with `worker_pods::{resize,hold,away}` and `worker_tuning_resume`: 35
 - tests only, green at once (B1, B2): a restart of the orchestrator while a row is `Holding`, and the discard of a worker that waits for room
 - a unit that is closed while `Holding` is covered in the core only
+
+## M9
+
+### Cycle 38: the client's requests and the mock (tests before the code)
+
+- red: `@micold/protocol` `workerTuning` and `real/workerTuning`: `8 failed; 489 passed`: `answerWorkerProposal is not a function`. Green: 497
+
+### Cycle 39: `ProposalBody` (T066, T068)
+
+- red: `proposalBody.test`: `22 failed`: the card showed the server's subject and its two options. Green: 22
+- red on the way: `catalog.test`: a Polish plural with `=0`, and keys with an underscore; both keys changed. `refusal-reasons.test`: `use_the_proposal` had no words listed
+- a proposal that left the feed while its answer was under way was lost from the page (`keeps a closed proposal that has left the feed`): held on the page now
+- `questionNotifier.test` (a notification has the user's words) was written after its code, which `proposalBody` drove; the title was broken on purpose with `q.subject`: it failed; restored
+
+### Cycle 40: `WorkerSettingsGroup` (T067, T068)
+
+- red: `workerSettings.test`: `12 failed`: no such group. Green: 12
+
+### Cycle 41: Playwright (T069) and `ui-review` (T070)
+
+- red: `worker-tuning.spec.ts`: `6 passed; 3 failed`: `FoldToggle` had no `aria-expanded` on the web (older than #2996, fixed in the kit); the crossing of an answer and a
+  newer proposal could not be played, so the mock got `crossNextAnswer`. Green in Chromium: 9. Firefox and WebKit are not installed here: CI runs them
+- `ui-review`: clean, five MINOR. Fixed: a card in a card in the viewer's page. Not changed: `FoldToggle` is 30 px as everywhere, four type roles with the card's title as in the other groups,
+  the failure line of a request as in `QuestionCard`, one line for an empty list as the plan has it
+
+### Cycle 42: end to end in the browser (T073; written after the code)
+
+- `a_user_confirms_and_reverts_in_the_browser`: a real orchestrator and daemon, the real export, Chromium: 1 passed. Without the answer of the user (the case not confirming) it cannot pass:
+  the test reads the two changes and the values from the orchestrator afterwards
+
+### Cycle 43: the findings of review A, round 1 (A1 to A4)
+
+- red: `proposalBody`, `workerSettings`: `7 failed; 33 passed`: the text of an unclear answer stayed once the proposal was open again, also when the feed was ahead of the answer; the buttons stayed after an
+  answer or a revert was taken; the text of an unclear revert promised a result and stayed over a later read. Green: 40
+- `workerTuning.test` (the server's fixed reasons in the user's language) was written before `reasonText`, but first run with it. It reads the Rust files, so a reason that is worded anew there fails it
+- the whole jest run: 3119 passed
+
+## M10
+
+### Cycle 44: the notices of #2995 (T074; tests before the code)
+
+- red: `-p micold-orchestrator --test orchestrator -- a_kill_ cut_off`: `10 passed; 2 failed`: a kill in a turn was told by `worker_failed` at once (`left: ["worker_failed"]`, `told after 5 s`),
+  and `worker_interrupted` came beside it without the reason
+- red on the way: the same two after the first code: the unit supervision sees a session every five seconds, and the tests did not wait for it
+- green: `worker_` of the suite 250, `--lib coordination::{unit_supervision,worker}` 46, core `coordination::` 341
+- the unit tests in the core (`an_end_that_cuts_off_a_turn_waits_for_the_message_of_that_turn`) and of the supervisor (`a_turn_cut_off_by_a_failure_names_it_and_a_later_spell_does_not`) were written with the code
+
+### Cycle 45: cut off by the kill before a resize (T075; test only)
+
+- `a_worker_cut_off_by_a_kill_is_told_as_interrupted_once_it_has_its_larger_pod` was green at once: M8 and #2995 do it together. Broken on purpose (a cut-off turn is no spell): `it is told: nothing within 20s`; restored
+
+### Cycle 46: a known secret (T078; test before the code)
+
+- red: `a_known_secret_is_in_no_diagnostics_message_proposal_audit_entry_or_log`: `in the inbox`: the user's note of a decline reached the coordinator unmasked, and the store. Green once `decline_proposal` masks it
+- the reasons were masked already, by the gateway of the coordinator's calls (#2816)
+
+### Cycle 47: the kind tests (T076, T077; written and compiled, not run: no kind here)
+
+- `tuning::t3` to `t6` have no red and no green yet: the first run is that of the PR with the label `run-e2e`. What they prove was seen without a cluster; each twin failed on a seeded fault, and the code was restored:
+- t3, `restarts_for` is never true: `it is Suspending: nothing within 20s`, `it is Holding: nothing within 20s`, `the killed worker is suspended: nothing within 20s`
+- t4, `effective_memory` leaves the project's value out: `left: "6Gi", Null, "template"`, `right: "12Gi", "above_limit", "project"`; `needs_evidence`; `left: "6Gi", right: "12Gi"`
+- t5, a daemon that holds is always told to go on: `assertion failed: stand.holds(&row)`; `not in the old pod: left: 2, right: 1`
+- t6, `may_run` does not look at the deletion time: the gate of the next pod is still shut
+- the split of the suite: `ci-plan.test.sh` was red with eight shards where nine are, and `e2e-inventory.test.sh` has a new breach for a shard that does not say its part
+
+### Cycle 48: review round 1 of M10 (A1, A2, A3; tests before the code)
+
+- red: `the_message_of_the_cut_off_turn_waits_for_a_reason_that_comes_late` and `a_failure_told_by_a_read_message_is_not_told_again_when_the_clock_of_the_cluster_is_ahead`: `left: ["worker_interrupted"]`, `right: []`: the message went out before the listener told the end
+- the first was green once the message waits for that end; the second was then red for its own reason: `worker_failed` came beside the read message. Green once the message has the failure's time and that is compared
+- the unit test of the wait (`a_cut_off_turn_waits_for_the_end_of_its_container_to_be_read`) was written with the code
+- green: `worker_` and `cut_off` of the suite 254, `--lib coordination::` 133, clippy of orchestrator and e2e. A2 is a bound of `tuning::t6` and was not run

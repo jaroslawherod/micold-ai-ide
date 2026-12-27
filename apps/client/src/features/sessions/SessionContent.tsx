@@ -12,6 +12,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { useFocusRing } from "../../platform/focusRing";
 import type { BindingNotice, LocationId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
+import { SESSION_LOW_HEIGHT } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../../platform/api/errors";
 import { useViewReport } from "./attention/useViewReport";
@@ -80,7 +81,6 @@ export function SessionContent({
   const project = snapshot?.projects.find((p) => p.id === location?.projectId);
   const daemon = project?.daemonId;
   const projectId = project?.id;
-  const coordinator = snapshot?.coordinators?.some((c) => c.runtime.session === sessionId) ?? false;
   const terminal = session?.kind === "terminal";
   // A daemon that went away closes the transcript (the client API ends it); back online, a new view opens it.
   const status = snapshot?.daemons.find((d) => d.id === daemon)?.status;
@@ -104,13 +104,19 @@ export function SessionContent({
     setRestartFailure(null);
     orchestrator.restartSession({ daemon, session: sessionId }).catch((err: unknown) => setRestartFailure(errorKeyOf(err)));
   };
+  // A coordinator's own session, also when it is opened from All sessions (#3030 FR-006).
+  const coordinator = snapshot?.coordinators?.find((c) => c.runtime.session === sessionId)?.name;
   const place = snapshot && session ? breadcrumb(snapshot, sessionId, (l) => locationTitle(l, t)) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
+  // In very little height the desk's own header says where one is, and the row's actions are in All sessions,
+  // whose header has the way back and stays. By this view's height, which its parent gives it, so it cannot flip.
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  const headless = height !== undefined && height < SESSION_LOW_HEIGHT && !onBack && session?.kind === "structured" && session.reachable !== false;
   const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];
 
   return (
-    <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" style={{ flex: 1, minHeight: 0, gap: spacing.xs }}>
-      <View testID="session-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+    <View testID="session-content" accessibilityLabel={t("session.content.label")} role="region" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap: spacing.xs }}>
+      {headless ? null : <View testID="session-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
         {onBack ? <IconAction icon={BACK_ICON} mirrored label={t("session.back")} onPress={onBack} testID="session-back" /> : null}
         <View
           testID="breadcrumb"
@@ -144,7 +150,7 @@ export function SessionContent({
             ]}
           />
         ) : null}
-      </View>
+      </View>}
       {restartFailure ? (
         <Text testID="session-restart-failure" accessibilityRole="alert" variant="bodyMedium" style={{ color: theme.colors.error }}>
           {t(restartFailure)}
@@ -194,7 +200,7 @@ export function SessionContent({
       />
       {!terminal && daemon && projectId && session ? (
         online ? (
-          <TranscriptView key={sessionId} tight={tight} coordinator={coordinator} {...(onWantsHeight ? { onWantsHeight } : {})} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} />
+          <TranscriptView key={sessionId} tight={tight} {...(onWantsHeight ? { onWantsHeight } : {})} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} {...(coordinator !== undefined ? { coordinator } : {})} />
         ) : (
           <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )

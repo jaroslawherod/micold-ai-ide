@@ -74,8 +74,8 @@ impl Cluster {
 
     /// Sends `signal` (`TERM`) to the orchestrator container's main process from the kind node,
     /// as the kubelet does: the image is distroless (no `sh`, no `kill`), so `kubectl exec` cannot.
-    /// Finds the container's host PID with `crictl inspect` inside the node (a container of the
-    /// runtime that runs kind: docker, then podman) and `kill`s it there.
+    /// Finds the container's host PID with `crictl inspect` inside the node ([`in_node`]) and `kill`s
+    /// it there.
     pub fn signal_orchestrator(&self, signal: &str) -> std::io::Result<()> {
         let pod = self.orchestrator_pod()?;
         let jsonpath = format!(
@@ -93,21 +93,11 @@ impl Cluster {
             "pid=$(crictl inspect -o go-template --template '{{{{.info.pid}}}}' {id}) && \
              test -n \"$pid\" && test \"$pid\" != 0 && kill -{signal} \"$pid\""
         );
-        let mut failures = Vec::new();
-        for runtime in ["docker", "podman"] {
-            match Command::new(runtime)
-                .args(["exec", &node, "sh", "-c", &script])
-                .output()
-            {
-                Ok(out) if out.status.success() => return Ok(()),
-                Ok(out) => failures.push(format!("{runtime} exec {node}: {}", stderr_of(&out))),
-                Err(e) => failures.push(format!("{runtime}: {e}")),
-            }
-        }
-        Err(other(format!(
-            "could not signal {pod}/{ORCHESTRATOR_CONTAINER} (container {id}): {}",
-            failures.join("; ")
-        )))
+        in_node(&node, &script).map_err(|e| {
+            other(format!(
+                "could not signal {pod}/{ORCHESTRATOR_CONTAINER} (container {id}): {e}"
+            ))
+        })
     }
 
     /// How often kubelet has restarted the orchestrator container.
@@ -554,6 +544,22 @@ fn other(message: impl Into<String>) -> std::io::Error {
 
 fn stderr_of(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).trim().to_string()
+}
+
+/// Runs `script` with `sh` in the kind node `node`, which is a container of the runtime that runs kind: docker, then podman.
+pub fn in_node(node: &str, script: &str) -> std::io::Result<()> {
+    let mut failures = Vec::new();
+    for runtime in ["docker", "podman"] {
+        match Command::new(runtime)
+            .args(["exec", node, "sh", "-c", script])
+            .output()
+        {
+            Ok(out) if out.status.success() => return Ok(()),
+            Ok(out) => failures.push(format!("{runtime} exec {node}: {}", stderr_of(&out))),
+            Err(e) => failures.push(format!("{runtime}: {e}")),
+        }
+    }
+    Err(other(failures.join("; ")))
 }
 
 /// `"<node> containerd://<id>"` (the `jsonpath` of `signal_orchestrator`) as the node and the bare

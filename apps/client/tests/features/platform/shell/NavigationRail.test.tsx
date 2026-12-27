@@ -86,4 +86,11 @@ describe("NavigationRail", () => {
     expect(body.queryByTestId("fab")).toBeNull();
     expect(screen.getByTestId("rail-expand")).toBeTruthy();
   });
+
+  it("keeps what its foot holds outside the scrolled part, before the expand control (#3030)", async () => {
+    await renderWithApi(<NavigationRail label="Navigation" expandLabel="Show navigation" fab={null} destinations={[]} onExpand={() => {}} foot={<Text testID="foot">x</Text>} />).view;
+    expect(within(screen.getByTestId("rail-body")).queryByTestId("foot")).toBeNull();
+    const order = screen.getAllByTestId(/^(foot|rail-expand)$/).map((n) => n.props.testID);
+    expect(order).toEqual(["foot", "rail-expand"]);
+  });
 });

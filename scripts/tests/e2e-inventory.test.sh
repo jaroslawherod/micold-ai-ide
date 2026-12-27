@@ -164,7 +164,11 @@ for suite in sorted({g for g, _ in full}):
             if not re.search(r"\bkind_step %s \"?%s\b" % (re.escape(suite), re.escape(step)), read("scripts/e2e/" + suite)):
                 problems.append("%s|%s is declared for the full set, but the script runs it without kind_step" % (suite, step))
         continue
-    sets = sorted(str(leg.get("set")) for leg in legs if suite in leg["suites"].split(","))
+    runs = [leg for leg in legs if suite in leg["suites"].split(",")]
+    # #2996: a suite of the full set alone can be split by its libtest arguments instead; scripts/tests/e2e-images.test.sh checks that
+    # they cover it.
+    split = bool(runs) and all(suite + "_args" in leg and "set" not in leg for leg in runs)
+    sets = ["full"] if split else sorted(str(leg.get("set")) for leg in runs)
     if sets not in (["full", "pr"], ["full"]):
         problems.append("suite %s has full-set tests: it needs one shard with set pr and one with set full, not %s" % (suite, sets))
     elif sets == ["full"] and any(g == suite and scope == "pr" for (g, _), scope in declared.items()):
@@ -264,6 +268,9 @@ mk; sed -i 's/^pr|e2e-kind-listener.sh|A5$/full|e2e-kind-listener.sh|A5|scripts\
 undeclared "a full-set step its script does not ask about fails" "e2e-kind-listener.sh|A5 is declared for the full set, but the script runs it without kind_step"
 mk; jq 'del(."kube-e2e"[] | select(.shard == "auth2"))' "$ROOT/scripts/ci/ci-kube-shards.json" >"$tmp/t/scripts/ci/ci-kube-shards.json"
 undeclared "full-set tests no shard runs fail" "suite auth has full-set tests: it needs one shard with set pr and one with set full"
+
+mk; jq 'del(."kube-e2e"[] | select(.shard == "workers2") | .workers_args)' "$ROOT/scripts/ci/ci-kube-shards.json" >"$tmp/t/scripts/ci/ci-kube-shards.json"
+undeclared "a split suite with a shard that says nothing of its part fails (#2996)" "suite workers has full-set tests: it needs one shard with set pr and one with set full"
 
 mk; jq '(."kube-e2e"[] | select(.shard == "coordinator") | .units) = "0"' "$ROOT/scripts/ci/ci-kube-shards.json" >"$tmp/t/scripts/ci/ci-kube-shards.json"
 undeclared "full-set steps no shard runs fail (#2852)" "e2e-kind-units.sh has steps declared \['full'\]: its shards run the sets \[\]"

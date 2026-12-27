@@ -297,11 +297,13 @@ pub(super) fn loaded(env: &QueueEnv<'_>) -> Result<Loaded, CoordinatorCallError>
     env.queue.board(&units).map_err(internal)
 }
 
-/// What an event about `unit` says of it (#2995 FR-038); `None` when the board cannot be read.
+/// What an event about `unit` says of it (#2995 FR-038), whose daemon has started `starts` times in its
+/// pod; `None` when the board cannot be read.
 /// **Blocking.**
 pub(crate) fn about(
     coordination: &crate::coordination::service::CoordinationService,
     unit: &micold_core::coordination::unit::StoredUnit,
+    starts: Option<u64>,
 ) -> Option<super::unit_supervision::About> {
     let board = loaded(&coordination.queue_env()).ok()?;
     let id = unit.record.id.as_str();
@@ -309,6 +311,7 @@ pub(crate) fn about(
         .tasks
         .iter()
         .find(|t| t.is_open() && t.unit.as_deref() == Some(id));
+    let health = super::worker_evidence::health_of(coordination, id);
     Some(super::unit_supervision::About {
         reference: super::worker_pods::ref_at(
             coordination,
@@ -317,6 +320,9 @@ pub(crate) fn about(
         ),
         needs_worker: task.is_some_and(|t| board.wants_session(&t.task.id)),
         task: task.map(|t| t.task.id.clone()),
+        failure: health.as_ref().and_then(|h| h.of_cut_off().cloned()),
+        started_again: health.is_some() && starts.is_some_and(|starts| starts > 1),
+        last_end: health.and_then(|h| h.measurements.last_end),
     })
 }
 

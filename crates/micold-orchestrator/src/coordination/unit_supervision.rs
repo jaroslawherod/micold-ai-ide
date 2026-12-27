@@ -21,6 +21,7 @@ use std::sync::Mutex;
 
 use micold_core::coordination::message::{MessageKind, NewMessage, RUNTIME_SENDER};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_tuning::{WorkerFailure, CUT_OFF_SECS};
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CoordinatorCallError, SessionSummary, WireLifecycle,
 };
@@ -28,6 +29,7 @@ use micold_core::sessions::structured::model::ModelChoice;
 
 use super::messages::{asks, event, pointer_again, store_event_for, store_quiet, MessageEnv};
 use super::outbox::Outbox;
+use super::worker_evidence::name_failure;
 use micold_core::coordination::unit_ladder::{
     assess, check_reset, ladder_step, refuse_restart_while_alive, stable, ActivityReport,
     ActivityVerdict, Ladder, LadderCause, LadderStep, ResetFacts, BREAKER, STUCK_AFTER_SECS,
@@ -57,6 +59,23 @@ pub struct About {
     pub task: Option<String>,
     /// Whether that item is in PLAN or IMPLEMENT and waits for nothing but its worker.
     pub needs_worker: bool,
+    /// What its pod failed of, while only the message of the turn that this cut off tells it (#2996
+    /// FR-005).
+    pub failure: Option<WorkerFailure>,
+    /// Whether the container of its own pod started again, so that the listener has an end of it to tell.
+    pub started_again: bool,
+    /// The newest end of that container that was looked at, in Unix seconds.
+    pub last_end: Option<i64>,
+}
+
+impl About {
+    /// Whether what cut off the turn of the session that is back since `began` is still to be read from
+    /// the listener, which can be half a minute late. After [`CUT_OFF_SECS`] a failure has its own
+    /// message.
+    fn awaits_reason(&self, began: i64, now: i64) -> bool {
+        let known = self.last_end.is_some_and(|end| end >= began - CUT_OFF_SECS);
+        self.started_again && !known && now.saturating_sub(began) < CUT_OFF_SECS
+    }
 }
 
 /// Where [`UnitSupervisor::observe`] looks a unit up, and leaves the pointers it makes.
@@ -147,6 +166,13 @@ impl Spell {
     }
 }
 
+/// Whether the session of `summary` is in a turn that no user holds up.
+fn works(summary: &SessionSummary) -> bool {
+    summary.lifecycle == WireLifecycle::Running
+        && !summary.paused_on_user
+        && (summary.activity == ActivitySignal::Working || runs_an_agent(summary))
+}
+
 fn runs_an_agent(summary: &SessionSummary) -> bool {
     let running = |state| matches!(state, AgentRunState::Running);
     summary.agents.iter().any(|run| running(run.state))
@@ -223,6 +249,8 @@ struct Row {
     agent_ran_at: Option<i64>,
     /// The key of the spell last seen, and when it was seen first: the clock of a daemon may be ahead.
     spell_seen: Option<(String, i64)>,
+    /// Whether its session was in a turn when it was last heard of.
+    works: bool,
     /// The key of the spell last told, so that the store is asked once.
     spell_told: Option<String>,
 }
@@ -445,6 +473,7 @@ impl UnitSupervisor {
         ) {
             tracing::info!(unit = %key, session, lifecycle = ?summary.lifecycle, "unit supervision: observed");
         }
+        self.rows().entry(key.clone()).or_default().works = works(summary);
         // The row is the truth: a boot starts with no unit parked here (#2814 FR-031).
         self.set_parked(&key, unit.is_parked(), env.now);
         if unit.is_parked() {
@@ -518,7 +547,7 @@ impl UnitSupervisor {
     ) -> Option<UnitEvent> {
         let key = unit.record.id.as_str();
         let spell = Spell::of(summary);
-        let event = {
+        let (event, began) = {
             let mut rows = self.rows();
             let row = rows.entry(key.to_owned()).or_default();
             if runs_an_agent(summary) {
@@ -539,7 +568,7 @@ impl UnitSupervisor {
             {
                 return None;
             }
-            event
+            (event, began)
         };
         let idle = event.event_type == IDLE_EVENT;
         let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
@@ -566,9 +595,28 @@ impl UnitSupervisor {
         if idle && !about.needs_worker {
             return None;
         }
+        if event.event_type == INTERRUPTED_EVENT && about.awaits_reason(began, env.now) {
+            return None;
+        }
         tell(env, telling.outbox, unit, &event, &about).ok()?;
         self.spell_told(key, &event);
         Some(event)
+    }
+
+    /// Whether the end of `unit`'s pod now cuts off a turn, or cut off one that is still to be told.
+    pub fn cuts_off_a_turn(&self, unit: &str) -> bool {
+        self.rows().get(unit).is_some_and(|row| row.works) || self.is_cut_off_untold(unit)
+    }
+
+    /// Whether the turn of `unit` was cut off and its message is still to go out.
+    pub fn is_cut_off_untold(&self, unit: &str) -> bool {
+        let rows = self.rows();
+        let Some(row) = rows.get(unit) else {
+            return false;
+        };
+        let seen = row.spell_seen.as_ref().map(|(key, _)| key);
+        let cut_off = seen.is_some_and(|key| key.starts_with(&format!("{unit}:interrupted:")));
+        cut_off && seen != row.spell_told.as_ref()
     }
 
     fn spell_told(&self, unit: &str, event: &UnitEvent) {
@@ -617,13 +665,26 @@ fn tell(
     about: &About,
 ) -> Result<(), CoordinatorCallError> {
     let (coordinator, id) = (unit.record.coordinator.as_str(), unit.record.id.as_str());
-    let body = json!({
+    let mut body = json!({
         "task": about.task,
         "ref": about.reference,
         "cause": e.body,
         "next": next_of(e.event_type),
-    })
-    .to_string();
+    });
+    let failure = about.failure.as_ref();
+    if let Some(failure) = failure.filter(|_| e.event_type == INTERRUPTED_EVENT) {
+        name_failure(&mut body, failure);
+        // Tells this failure from a later one of its kind.
+        body["at"] = json!(failure.at);
+        body["cause"] = json!(format!(
+            "its workspace {} and started again, which ended its turn: it is back with its \
+             conversation, and does nothing",
+            failure.words()
+        ));
+        let next = next_of(e.event_type);
+        body["next"] = json!(format!("{next}; get_worker_diagnostics has more"));
+    }
+    let body = body.to_string();
     if e.event_type == COMPACTED_EVENT {
         let quiet = event(
             coordinator,
@@ -1108,6 +1169,7 @@ mod tests {
             StoredMessage,
         };
         use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitError, UnitId};
+        use micold_core::coordination::worker_tuning::EvidenceKind;
         use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
         use micold_core::sessions::agent_run::AgentRun;
         use micold_core::sessions::session::AiCli;
@@ -1119,6 +1181,7 @@ mod tests {
                 reference: "p / w".into(),
                 task: Some("t".into()),
                 needs_worker: true,
+                ..About::default()
             });
             r
         }
@@ -1202,6 +1265,74 @@ mod tests {
                 r.seen(300, spell(250));
                 assert_eq!(r.told(), [kind, kind]);
             }
+        }
+
+        /// #2996 FR-005: what ended the container is waited for, and not for ever.
+        #[test]
+        fn a_cut_off_turn_waits_for_the_end_of_its_container_to_be_read() {
+            let told_at = |edit: &dyn Fn(&mut About)| {
+                let mut r = at_work();
+                edit(r.about.as_mut().unwrap());
+                (100..200).find(|now| r.seen(*now, cut_off(100)) != UnitAction::None)
+            };
+            assert_eq!(
+                told_at(&|_| {}),
+                Some(130),
+                "another pod has no end to tell"
+            );
+            assert_eq!(told_at(&|a| a.started_again = true), Some(150));
+            let ended = |at| {
+                move |a: &mut About| {
+                    a.started_again = true;
+                    a.last_end = Some(at);
+                }
+            };
+            assert_eq!(told_at(&ended(95)), Some(130), "one without a fault, too");
+            assert_eq!(told_at(&ended(20)), Some(150), "that is an earlier one");
+        }
+
+        /// #2996 FR-005: the message of the cut-off turn says what ended the pod, while nothing else did.
+        #[test]
+        fn a_turn_cut_off_by_a_failure_names_it_and_a_later_spell_does_not() {
+            let mut r = at_work();
+            let id = r.unit().record.id.to_string();
+            assert!(!r.sup.cuts_off_a_turn(&id), "never heard of");
+            r.seen(90, |s| s.activity = ActivitySignal::Working);
+            assert!(r.sup.cuts_off_a_turn(&id));
+            r.about.as_mut().unwrap().failure = Some(WorkerFailure {
+                kind: EvidenceKind::OutOfMemory,
+                at: 95,
+                limit: Some("4Gi".into()),
+                exit_code: Some(137),
+                source: "end:95".into(),
+                attempt: 0,
+                told: true,
+                why: None,
+                waits_until: Some(145),
+            });
+            let back = |s: &mut SessionSummary| {
+                idle(100)(s);
+                cut_off(100)(s);
+            };
+            r.seen(100, back);
+            assert!(r.sup.cuts_off_a_turn(&id), "that is still to be told");
+            r.seen(130, back);
+            assert!(!r.sup.cuts_off_a_turn(&id), "it is told");
+            r.seen(200, idle(160));
+            let all = r.messages.list_all().unwrap().into_iter();
+            let bodies: Vec<serde_json::Value> = all
+                .map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
+                .collect();
+            assert_eq!(r.told(), [INTERRUPTED_EVENT, IDLE_EVENT]);
+            assert_eq!(
+                (
+                    &bodies[0]["reason"],
+                    &bodies[0]["limit"],
+                    &bodies[0]["exit_code"]
+                ),
+                (&json!("out_of_memory"), &json!("4Gi"), &json!(137))
+            );
+            assert_eq!(bodies[1].get("reason"), None, "{}", bodies[1]);
         }
 
         #[test]

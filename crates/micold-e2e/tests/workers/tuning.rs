@@ -1,18 +1,22 @@
-//! The project's values for its workers (#2996): what the chart installs for them, and how a worker's instance refers to them.
+//! The project's values for its workers (#2996): what the chart installs for them, how a worker's instance refers to them (T1, T2),
+//! and steps 1 to 11 of specs/2996-coordinator-worker-tuning/quickstart.md (T3 to T6).
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
 use micold_e2e::fleet::cluster::Cluster;
 use micold_e2e::fleet::daemons::sessions;
 use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::mcp_tools::{binding_files_in, on_daemon};
 use serde_json::{json, Value};
 
 use crate::crew::{delete, kubectl, Crew};
+use crate::proposals::{gib, listeners, memory_of, read, restart_listener, LostNode, Tuned};
+use crate::rows::{
+    at_work, is_back, ran_out, restarts, AtWork, DRAFT, FILLS_MEMORY, RELEASED, RESUMED, STARTS,
+};
 use crate::support::{claude_sessions_lock, Api};
-
-/// How long a worker may take from its start until its session runs.
-const STARTS: Duration = Duration::from_secs(180);
 
 /// What the API server says against `args`, which it has to refuse.
 fn refused(cluster: &Cluster, args: &[&str]) -> String {
@@ -22,10 +26,6 @@ fn refused(cluster: &Cluster, args: &[&str]) -> String {
         .expect("kubectl runs");
     assert!(!out.status.success(), "kubectl {args:?} was accepted");
     String::from_utf8_lossy(&out.stderr).into_owned()
-}
-
-fn read(cluster: &Cluster, args: &[&str]) -> Value {
-    serde_json::from_str(&kubectl(cluster, args)).expect("JSON")
 }
 
 /// A project's values, written as an administrator does; gone with it, so that the next test has none.
@@ -189,4 +189,253 @@ fn t2_a_value_waits_for_the_next_pod_of_a_running_worker() {
         let status = instance(&cluster, &daemon)["status"].clone();
         (status["applied"]["memory"] == "2147483648").then_some(())
     });
+}
+
+/// How long a failure may take until its coordinator is told (SC-001).
+const TOLD: Duration = Duration::from_secs(60);
+/// Double what a worker has in this release, and the largest memory while the tests below run.
+const DOUBLE: &str = "3Gi";
+
+/// Steps 1 to 4: a worker runs out of memory, its coordinator is told once and proposes double, nothing changes until the user
+/// confirms, and then the worker goes on in a larger pod while the other one ends its turn in its own.
+#[test]
+fn t3_a_worker_that_ran_out_of_memory_goes_on_with_what_the_user_confirmed() {
+    let Some(cluster) = cluster_or_skip("workers::t3") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let _tuned = Tuned::with_largest(&api, &cluster, DOUBLE);
+    let crew = Crew::start(&api, "e2e-t3");
+    let tasks = ["one", "two"].map(|t| crew.enqueue(t));
+    let (unit, hungry) = crew.run_task(&tasks[0], STARTS);
+    let (second, busy) = crew.run_task(&tasks[1], STARTS);
+    let conversation = crew.conversation(&hungry);
+    let made = crew.in_worktree(&hungry, DRAFT);
+    assert!(made.contains("made"), "{made}");
+    // The CLI here is signed out and ends every turn at once, so it is stopped before it reads the prompt.
+    crew.in_worktree(&busy, "kill -STOP ${p#/proc/}");
+    let prompt = json!({"session": second, "text": "go on"});
+    crew.tools.call("send_session_input", prompt);
+    let is = |state: &'static str| {
+        api.until(state, TOLD, || {
+            (crew.worker(&tasks[1])?["state"] == state).then_some(())
+        });
+    };
+    is("working");
+    let was = [&hungry, &busy].map(|daemon| crew.pod(daemon).expect("a worker's pod"));
+
+    crew.in_worktree(&hungry, FILLS_MEMORY);
+    api.until("the limit to end it", Duration::from_secs(120), || {
+        ran_out(&crew, &hungry).then_some(())
+    });
+    api.until("the coordinator told", TOLD, || {
+        (crew.events("out_of_memory") > 0).then_some(())
+    });
+    api.until("the hungry worker to go on", RESUMED, || {
+        is_back(&crew, &hungry, &conversation).then_some(())
+    });
+    let shown = api.until("its peak and its limit", TOLD, || {
+        let shown = crew.diagnostics(&unit);
+        let memory = &shown["memory"];
+        (memory["limit"] == "1536Mi" && memory["peak"] != "unknown").then_some(shown)
+    });
+    assert_eq!(shown["last_failure"]["reason"], "out_of_memory", "{shown}");
+
+    let evidence = api.until("the evidence", TOLD, || crew.evidence());
+    // Its pod is ready again, so nothing but the proposal could change it from here on.
+    api.until("its pod", TOLD, || crew.pod(&hungry));
+    let before = crew.in_the_cluster();
+    let made = crew.propose(json!({"setting": "memory", "value": DOUBLE, "evidence": [evidence]}));
+    assert!(made["above_limit"].is_null(), "{made}");
+    let asked = crew.asked();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0]["request_id"], made["proposal"]);
+    assert_eq!(asked[0]["proposal"]["new_value"], DOUBLE, "{asked:?}");
+    std::thread::sleep(LEFT_ALONE);
+    assert_eq!(crew.in_the_cluster(), before, "before the user confirmed");
+
+    crew.confirm(&made);
+    crew.goes_on_with(&hungry, &was[0], gib(3), &conversation);
+    crew.has_its_draft(&hungry);
+    assert_eq!(crew.pod(&busy).as_ref(), Some(&was[1]), "the busy worker");
+    assert_eq!(restarts(&crew, &busy), 0);
+    is("working");
+    crew.in_worktree(&busy, "kill -CONT ${p#/proc/}");
+    is("idle");
+    assert_eq!(crew.pod(&busy).as_ref(), Some(&was[1]), "after its turn");
+    assert_eq!(crew.events("out_of_memory"), 1, "it was told once");
+    assert_eq!(crew.asked(), Vec::<Value>::new());
+}
+
+/// Steps 5, 6, 7 and 10: a confirmed value and an open proposal outlive the orchestrator, the listener and the worker; the user can
+/// go above the largest limit, take the value away and have it back. One worker is finished where the quickstart has two.
+#[test]
+fn t4_a_confirmed_value_outlives_restarts_and_workers_and_can_be_taken_back() {
+    let Some(cluster) = cluster_or_skip("workers::t4") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    // Before the crew, which goes on over it.
+    let later = OnceCell::new();
+    let _tuned = Tuned::with_largest(&api, &cluster, DOUBLE);
+    let mut crew = Crew::start(&api, "e2e-t4");
+    let tasks = ["one", "two"].map(|t| crew.enqueue(t));
+    let (unit, first) = crew.run_task(&tasks[0], STARTS);
+    crew.gives(DOUBLE);
+
+    let open = crew.propose(json!({"setting": "effort", "value": "high"}));
+    let restarted = cluster.restart_orchestrator();
+    restarted.expect("the orchestrator starts again");
+    restart_listener(&cluster);
+    crew.reopen(later.get_or_init(|| Api::open(&cluster)));
+    let memory = crew.api.until("the project's memory", TOLD, || {
+        let project = json!({"project": "repo"});
+        let read = crew.tools.result("list_worker_settings", project);
+        // Refused until the coordinator's daemon is linked again.
+        (read["isError"] == false).then(|| crew.memory())
+    });
+    assert_eq!(memory["value"], DOUBLE, "{memory}");
+    assert_eq!(memory["source"], "project", "{memory}");
+    let asked = crew.asked();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0]["request_id"], open["proposal"], "it is still open");
+
+    crew.tools.call("close_unit", json!({"session": unit}));
+    crew.gone(&first, RELEASED);
+    // `gone` selects by the daemon's label, which its instance does not carry: the instance goes after its pod.
+    crew.api.until("its instance gone", RELEASED, || {
+        crew.instances().is_empty().then_some(())
+    });
+    let (_, second) = crew.run_task(&tasks[1], STARTS);
+    let was = crew.pod(&second).expect("the second worker's pod");
+    assert_eq!(memory_of(&crew.pods(&second)[0]), gib(3));
+    let conversation = crew.conversation(&second);
+
+    let template = ["get", "daemontemplate", "default", "-o", "json"];
+    let template = || read(&cluster, &template)["spec"].clone();
+    let before = template();
+    let above = crew.gives("6Gi");
+    assert_eq!(above["above_limit"], DOUBLE, "{above}");
+    let six = json!({"value": "6Gi", "aboveLimit": DOUBLE});
+    assert_eq!(crew.stored_memory(), six);
+    delete(&cluster, "pods", &second);
+    crew.goes_on_with(&second, &was, gib(6), &conversation);
+    assert_eq!(template(), before, "the template is the administrator's");
+
+    let removal = crew.propose(json!({"setting": "memory", "remove": true}));
+    crew.confirm(&removal);
+    assert_eq!(crew.stored_memory(), Value::Null);
+    assert_eq!(crew.memory()["source"], "template");
+    let removed = crew.changes()[0].clone();
+    assert_eq!(removed["in_force"], true, "{removed}");
+    crew.revert(&removed["id"]);
+    assert_eq!(crew.stored_memory(), six);
+    let memory = crew.memory();
+    assert_eq!(memory["source"], "project", "not the cluster's: {memory}");
+    let changes = crew.changes();
+    assert_eq!(changes[0]["reverts"], removed["id"], "{changes:?}");
+    assert_eq!(changes[0]["in_force"], true, "{changes:?}");
+    assert_eq!(changes[1]["id"], removed["id"], "{changes:?}");
+}
+
+/// Step 11: a worker runs out of memory while nobody can say why its container started again. It holds, for as long as that takes,
+/// and goes on in the larger pod once the listener is back.
+#[test]
+fn t5_without_the_listener_a_killed_worker_holds_until_its_larger_pod() {
+    let Some(cluster) = cluster_or_skip("workers::t5") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let _tuned = Tuned::with_largest(&api, &cluster, DOUBLE);
+    let crew = Crew::start(&api, "e2e-t5");
+    let AtWork {
+        daemon,
+        pod,
+        conversation,
+        child,
+        ..
+    } = at_work(&crew);
+    let unit = child["unit"].as_str().expect("a unit");
+    crew.gives(DOUBLE);
+    listeners(&api, 0);
+
+    crew.in_worktree(&daemon, FILLS_MEMORY);
+    let soon = Duration::from_secs(120);
+    api.until("the container up again", soon, || {
+        (restarts(&crew, &daemon) > 0 && crew.pod(&daemon).as_ref() == Some(&pod)).then_some(())
+    });
+    api.until("the worker shown as held", soon, || {
+        let shown = crew.diagnostics(unit);
+        shown["resume_held"]["because"].is_string().then_some(())
+    });
+    for _ in 0..7 {
+        assert_eq!(on_daemon(&cluster, &daemon, "echo up").trim(), "up");
+        assert_eq!(binding_files_in(&cluster, &daemon), Vec::<String>::new());
+        std::thread::sleep(Duration::from_secs(10));
+    }
+    assert_eq!(crew.pod(&daemon).as_ref(), Some(&pod), "no other pod");
+
+    listeners(&api, 1);
+    crew.goes_on_with(&daemon, &pod, gib(3), &conversation);
+    crew.has_its_draft(&daemon);
+    for event in ["worker_lost", "worker_unreachable"] {
+        assert_eq!(crew.events(event), 0, "{event}");
+    }
+}
+
+/// Steps 8 and 9: the pod that follows a deleted one has the value in force from its first start; so has the one that follows a
+/// pod on a lost node, which nobody waits for although it is still listed. Last, since it stops the cluster's only kubelet.
+#[test]
+fn t6_the_pod_after_one_on_a_lost_node_has_the_value_in_force() {
+    let Some(cluster) = cluster_or_skip("workers::t6") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let later = OnceCell::new();
+    let _tuned = Tuned::with_largest(&api, &cluster, DOUBLE);
+    let mut crew = Crew::start(&api, "e2e-t6");
+    let AtWork {
+        daemon,
+        pod,
+        conversation,
+        ..
+    } = at_work(&crew);
+    crew.gives(DOUBLE);
+    delete(&cluster, "pods", &daemon);
+    let second = crew.goes_on_with(&daemon, &pod, gib(3), &conversation);
+
+    // Less than now needs no evidence and no word of the user.
+    crew.confirm(&crew.propose(json!({"setting": "memory", "value": "2Gi"})));
+    std::thread::sleep(LEFT_ALONE);
+    assert_eq!(crew.pod(&daemon).as_ref(), Some(&second), "it waits");
+    let node = crew.pods(&daemon)[0]["spec"]["nodeName"].clone();
+    let lost = LostNode::of(node.as_str().expect("a node"));
+    // Nothing but `kubectl get` and `kubectl delete` works until the kubelet is back.
+    let now = ["delete", "pod", &second, "--grace-period=1", "--wait=false"];
+    kubectl(&cluster, &now);
+    // The listener looks at the pods every 30 s.
+    api.until("a pod past its gate", Duration::from_secs(60), || {
+        let pods = crew.pods(&daemon);
+        let named = |pod: &&Value| pod["metadata"]["name"] == *second;
+        let stuck = pods.iter().find(named).expect("the lost pod is listed");
+        assert!(stuck["metadata"]["deletionTimestamp"].is_string());
+        let next = pods
+            .iter()
+            .find(|pod| !named(pod) && memory_of(pod) == gib(2))?;
+        let gates = next["spec"]["schedulingGates"].as_array();
+        gates.is_none_or(Vec::is_empty).then_some(())
+    });
+    drop(lost);
+    api.until("the kubelet back", Duration::from_secs(120), || {
+        (on_daemon(&cluster, &crew.daemon, "echo up").trim() == "up").then_some(())
+    });
+    let ready = cluster.wait_ready(Duration::from_secs(120));
+    ready.expect("the orchestrator pod is Ready");
+    crew.reopen(later.get_or_init(|| Api::open(&cluster)));
+    crew.goes_on_with(&daemon, &second, gib(2), &conversation);
+    crew.has_its_draft(&daemon);
 }
