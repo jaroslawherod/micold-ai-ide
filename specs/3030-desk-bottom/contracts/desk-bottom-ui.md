@@ -20,6 +20,10 @@ wide and centred.
   while its request runs; Send also without text. The field stays writable while disconnected.
 - Gone: `composer-bar`, `composer-pill`.
 
+- **While a turn runs** (#3001): `turn-stop` before expand and Send, with its word from `COMPOSER_STOP_MIN`, else its icon named "Stop";
+  then `turn-stopping` in its place, or in the status line where a wide row has no room for it. The box keeps its height. The queue
+  card (`queue-card`) and the notice of a turn that does not stop (`turn-notice`) are above the notes, as wide as the box.
+
 ## "+" menu (narrow)
 
 `composer-menu-attach`, `composer-menu-commands`, `composer-menu-mode` ("Mode: Default"), `composer-menu-effort` ("Effort: Default"),
@@ -39,6 +43,11 @@ drawn, and `transcript-banner` is not drawn while `connection-banner` says that 
 view down to the height of research.md R3; in a lower view it scrolls in its own area, to its row of controls (not while the field has the focus), and one whole notice or
 command stays in view above it. On the desk `session-header` is not drawn while `session-content` is lower than `SESSION_LOW_HEIGHT`, nor
 `desk-workers-summary` while `desk-centre` is lower than `DESK_WORKERS_MIN_HEIGHT`.
+
+With waiting messages or a turn that does not stop (#3001) the view is low from `QUEUE_FOLDED_HEIGHT` or `TURN_OVERDUE_HEIGHT` more.
+The queue's list gives way first, then the transcript's last lines (40 px, 96 in a view that is not low), as far as the box fits. In a low
+view the queue is folded to its header, which gives its place to a notice that needs it; where even these and the row with Send do not fit,
+the queue's header and the turn's notice scroll, and Send stays whole.
 
 ## Status in the list (`desk-status`, `role="group"`, named `status.label`)
 

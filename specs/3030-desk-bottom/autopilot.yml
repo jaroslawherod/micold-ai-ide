@@ -109,6 +109,9 @@ tasks:
       - gate: "the fourth merge of main (#3048, the composer restyled): tsc, eslint, Jest, Playwright"
         status: run
         result: "tsc and eslint clean, the whole client; Jest 282 suites, 3019 tests; Chromium, the whole suite, 500 passed; WebKit 139 and Firefox 139 passed on desk-bottom, composer*, desk, md3 and geometry; plan-drift M1: no plan drift; the pixel spec's baselines are made in CI"
+      - gate: "the fifth merge of main (#3001, a turn and its queue): tsc, eslint, Jest, Playwright"
+        status: run
+        result: "tsc and eslint clean, the whole client; Jest 287 suites, 3104 tests; Chromium, the whole suite, 526 passed and 1 failed: smoke 'within 100 ms' measured 138 ms with the machine loaded, 2 of 4 again with two workers, 6 of 6 passed with one; after the last changes (the short notice, the shares of what gives way, 8 new cases) turn-queue, geometry, desk, desk-bottom and composer* 157 passed, phone, rtl, pseudo, md3, transcript* and coordinator-approval 85; WebKit 157 on the same five; Firefox not run; the pixel spec's baselines are made in CI"
 decisions:
   - id: D1
     phase: spec
@@ -206,6 +209,12 @@ decisions:
     answer: "On #3048's primitives: AppTextField bare, AppChip (30 px, 40 on a phone), AppCard for the command list, its padding, compact icon buttons, refusals in the error tone. The rest is #3030's: the order and form of the row, Commands as a chip, the pictures, the refusals and the hint above the box, no row that scrolls sideways. ActionChip is gone: AppChip took over its short text, tooltip and blur"
     by: agent-resolved
     evidence: "the approved design (design/approved.md) for what is where; docs/development/ui-design-rules.md R-CHIP-1 and R-COMP-1 for how; the heights measured again in research.md R3"
+  - id: D17
+    phase: close
+    question: Where are the running turn and the waiting messages of #3001 in #3030's message box
+    answer: "Stop and Stopping… in the box's row beside Send; the queue card, a turn that does not stop and a failed stop above the box and its notes, as wide as the box. The queue's list gives way first, then the conversation's last lines; in a low view the queue is folded and the headers scroll before Send is cut"
+    by: agent-resolved
+    evidence: "orchestrator's unit prompt; specs/3001-web-stop-turn-queue/contracts/ui.md, Height; measured in research.md R3"
 reviews:
   - review: Review spec
     round: 1

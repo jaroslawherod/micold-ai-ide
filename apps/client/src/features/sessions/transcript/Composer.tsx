@@ -5,7 +5,8 @@
 // Pictures are picked or dropped (#2061 T060), checked against the daemon's limits, and sent with it.
 // One bordered box as wide as its pane (#3030, replacing #2296's bar): the field, and under it one row of
 // controls (#2381 M5.4, R-COMP-1). With room for it the row has them all (attach, commands, mode, effort, model,
-// expand, send); a narrower box keeps the model and Send and has the rest in "+". What the composer says about a message
+// expand, send); a narrower box keeps the model and Send and has the rest in "+". While a turn runs, Stop is before
+// them (#3001). What the composer says about a message
 // (refusals, pictures, commands, the hint naming the keys while the field is focused, 2174 FR-028) is above
 // the box, in an area that scrolls, so that the row never moves under the pointer.
 // Up and Down step through the messages sent to the session (2376, useInputHistory).
@@ -17,9 +18,10 @@ import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { COMPOSER_COMMAND_MIN, COMPOSER_NOTES_MAX_SHARE, COMPOSER_NOTES_MIN, COMPOSER_NOTICE_MIN, COMPOSER_ROW_MIN, isWide } from "../../../theme/layout";
+import { COMPOSER_COMMAND_MIN, COMPOSER_NOTES_MAX_SHARE, COMPOSER_NOTES_MIN, COMPOSER_NOTICE_MIN, COMPOSER_ROW_MIN, COMPOSER_STOP_MIN, isWide, YIELDS } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AppBanner, AppChip, AppText, AppTextField, type TextTone } from "../../../ui";
+import type { AppTextFieldProps } from "../../../ui/AppTextField";
 import { BUTTON_HEIGHT } from "../../../ui/AppButton";
 import { ICON_TARGET, IconAction } from "../../../ui/IconAction";
 import { OverflowMenu } from "../../../ui/OverflowMenu";
@@ -31,12 +33,15 @@ import { isMac } from "../../../platform/keyboard";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { reveal, type Measurable } from "../../../platform/reveal";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
-import { admitPicture, promptImages, type Picture } from "./attachments";
+import { admitPicture, promptImages } from "./attachments";
+import { NO_PICTURES, useComposerDraft, useQueueTake } from "./composerDraft";
 import { narrow, paletteQuery, terminalOnlyOf, type SlashCommand } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
 import { ChoiceChip } from "./ChoiceChip";
+import { PictureChips } from "./PictureChips";
 import { useEffortChoice, useModeChoice, useModelChoice, type SessionChoice } from "./SessionChoiceChips";
+import { Stopping, TurnControl, type RunningTurn } from "./TurnStrip";
 import { useInputHistory } from "./useInputHistory";
 
 /** On the web the key event carries its modifiers. */
@@ -50,11 +55,8 @@ type Refused = { name: string; why: MessageId };
 type Caret = { start: number; end: number };
 
 const NO_ENTRIES: readonly ContentEntry[] = [];
-const NO_PICTURES: Picture[] = [];
 /** Between the notes and the box. */
 const GAP = spacing.xs;
-/** So much more than the box that a browser rounds the box's own share to nothing. */
-const NOTES_SHRINK = 1_000_000;
 /** The box's row of controls with the padding and the border under it, in its highest form: "+" on a phone. */
 const ROW_HEIGHT = ICON_TARGET + spacing.xs + 1;
 
@@ -89,6 +91,10 @@ export interface ComposerProps {
   room?: number | undefined;
   /** Told whether the notes hold more than their status line. */
   onNotes?: (shown: boolean) => void;
+  /** The turn in progress (#3001): the row has its Stop beside Send. */
+  turn?: RunningTurn | null;
+  /** The prompt field, for what gives it the focus. */
+  fieldRef?: AppTextFieldProps["fieldRef"];
 }
 
 /** A line the composer says about the message, scrolled into view when it appears. */
@@ -119,16 +125,17 @@ const Choice = ({ testID, choice: c, short = false }: { testID: string; choice: 
 /** A session choice as an entry of the "+" menu. */
 const entry = (id: string, icon: string, { label, value, options, onChange, repick, disabled }: SessionChoice) => ({ id, icon, label, disabled, choices: { value, options, onChange, repick } });
 
-export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, coordinator, room, onNotes }: ComposerProps) {
+export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, coordinator, room, onNotes, turn = null, fieldRef }: ComposerProps) {
   const t = useT();
   const theme = useTheme<AppTheme>();
   const { orchestrator } = useApi();
   // The message being written outlives a remount of the page (#2989).
-  const [text, setText] = useDraft(`prompt:${sessionId}`, "");
-  const [pictures, setPictures] = useDraft(`prompt-pictures:${sessionId}`, NO_PICTURES);
+  const { text, setText, pictures, setPictures } = useComposerDraft(sessionId);
   const [refusal, setRefusal] = useState<{ id: MessageId; name: string } | null>(null);
   // A send in flight follows its draft, so that a remount does not send the message a second time (#2989).
   const [busy, setBusy] = useDraft(`prompt-busy:${sessionId}`, false);
+  // A message on its way back into the prompt: sending or a copy in the large editor would lose it (#3001).
+  const taking = useQueueTake(sessionId)[0] !== null;
   const [failure, setFailure] = useDraft<MessageId | null>(`prompt-failure:${sessionId}`, null);
   const [editing, setEditing] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -151,7 +158,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const query = closedFor === text ? null : paletteQuery(text);
   const rows = query === null ? [] : narrow(query);
   const sendsOnEnter = enterSends();
-  const canSend = enabled && !busy && text.trim() !== "";
+  const canSend = enabled && !busy && !taking && text.trim() !== "";
   // The caret, so Alt+Enter can add a line where it is; unknown until the field reports it.
   const caret = useRef<Caret | null>(null);
   // Where the composer puts the caret, until the field reports one. A report is never handed back as
@@ -314,7 +321,10 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     if (typesCommand) scroll.current?.scrollTo({ y: 0, animated: false });
   }, [typesCommand]);
   // The status line keeps its height where Enter sends, so a blur (a click on Send) moves nothing.
-  const status = sendsOnEnter || !connected;
+  // A row without room for Stop's words has "Stopping…" here (#3001).
+  const shortStop = (box?.width ?? windowWidth) < COMPOSER_STOP_MIN;
+  const stopping = turn !== null && turn.stopping && turn.stop !== "overdue" && shortStop && compact;
+  const status = sendsOnEnter || !connected || stopping;
   // The notes keep their least height as long as the box has its own (a reported height is rounded: 1 px less),
   // and take at most a share of the room. With less room than that, one whole notice or command stays in view, and
   // the box scrolls behind its row of controls.
@@ -332,7 +342,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
           testID="composer-notes"
           onContentSizeChange={(_, height) => setNotesHeight(height)}
           onLayout={() => reveal(latest.current)}
-          style={{ flexGrow: 0, flexShrink: NOTES_SHRINK, minHeight: least, maxHeight: most }}
+          style={{ flexGrow: 0, flexShrink: YIELDS, minHeight: least, maxHeight: most }}
           contentContainerStyle={{ gap: spacing.xs }}
         >
           {failure ? (
@@ -358,17 +368,14 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
           ))}
           {pictures.length > 0 ? (
             <Shown of={pictures.length} onAppear={bringUp}>
-              <View testID="composer-pictures" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-                {pictures.map((p, i) => (
-                  <AppChip key={`${i}-${p.name}`} testID="composer-picture" label={p.name} onClose={() => drop(i)} closeLabel={t("attach.remove", { name: p.name })} />
-                ))}
-              </View>
+              <PictureChips testID="composer-pictures" chipTestID="composer-picture" names={pictures.map((p) => p.name)} onDrop={drop} />
             </Shown>
           ) : null}
           {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} onHighlight={bringUp} /> : null}
           {status ? (
             <View testID="composer-status" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm, minHeight: theme.fonts.bodySmall.lineHeight }}>
               {connected ? null : <AppText role="caption" tone="muted">{t("composer.disconnected")}</AppText>}
+              {stopping ? <Stopping /> : null}
               <View style={{ flexGrow: 1 }} />
               {sendsOnEnter && focused ? (
                 <AppText testID="composer-hint" role="caption" tone="muted">
@@ -391,6 +398,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
             bare
             multiline
             testID="composer-input"
+            fieldRef={fieldRef}
             label={t("composer.label")}
             placeholder={coordinator === undefined ? t("composer.placeholder") : t("composer.placeholderCoordinator", { name: coordinator })}
             value={text}
@@ -427,15 +435,16 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
                     { id: "composer-menu-commands", label: t("composer.commands"), icon: "slash-forward", disabled: idle || text !== "", onPress: slash },
                     entry("composer-menu-mode", "shield-check-outline", mode),
                     entry("composer-menu-effort", "speedometer", level),
-                    { id: "composer-menu-expand", label: t("editor.open"), icon: "arrow-expand", disabled: idle, onPress: expand },
+                    { id: "composer-menu-expand", label: t("editor.open"), icon: "arrow-expand", disabled: idle || taking, onPress: expand },
                   ]}
                 />
               )}
               <Choice testID="model-chip" choice={modelChoice} short={!wide} />
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", minHeight: rowHeight, gap: spacing.xs }}>
-              {wide ? <IconAction plain compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={expand} disabled={idle} /> : null}
-              <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
+              {turn ? <TurnControl turn={turn} short={shortStop} compact={compact} /> : null}
+              {wide ? <IconAction plain compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={expand} disabled={idle || taking} /> : null}
+              <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy || taking} disabled={!canSend} />
             </View>
           </View>
         </View>

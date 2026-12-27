@@ -11,7 +11,7 @@ const PROJECT = "remote:github.com/acme-org/app";
 const LONG_QUESTION = { body: "a long line of the question that wraps on a small screen\n".repeat(40), options: Array.from({ length: 12 }, (_, n) => `option ${n}`) };
 
 type Row = Record<string, unknown>;
-type Hook = "dropConnection" | "restoreConnection" | "refuseNextPrompt" | "setPlanUsage";
+type Hook = "setSessionInput" | "dropConnection" | "restoreConnection" | "refuseNextPrompt" | "setPlanUsage";
 const push = (page: Page, type: string, value: Row) => pushChange(page, { kind: "upsert", entity: { type, value } });
 const remove = (page: Page, type: string, id: string) => pushChange(page, { kind: "remove", entity: { type, id } });
 const ask = (page: Page, request_id: string, over: Row = {}) =>
@@ -605,4 +605,75 @@ test("the seven controls show in the row at 1280x800, with the list and the righ
   await expect(page.getByTestId("desk-side")).toBeVisible();
   await expect(page.getByTestId("composer-menu")).toHaveCount(0);
   await expect(page.getByTestId("composer-actions").getByRole("button")).toHaveCount(7);
+});
+
+// #3001 in #3030's message box (ledger D17).
+const WAITS = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, text: `waiting ${i + 1}`, pictures: [] }));
+/** The coordinator's session gets this turn, hold and queue. */
+const input = (page: Page, stop: "none" | "asked" | "overdue" | null, hold = false, queue: object[] = []) =>
+  mock(page, "setSessionInput", "d1-p1-l1-s1", { turn: stop ? { phase: "busy", turn: 7, stop } : { phase: "idle" }, hold, queue });
+
+for (const size of [WIDE, { width: 1280, height: 800 }, PHONE, { width: 320, height: 640 }])
+  test(`#3001: Stop is in the box's row beside Send, and a turn changes nothing else of the box, at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await desk(page);
+    const boxed = page.getByTestId("composer-box");
+    await whole(boxed);
+    const rest = await box(boxed);
+    const send = await box(page.getByTestId("composer-send"));
+    await input(page, "none");
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    await whole(stop);
+    const at = await box(stop);
+    expect(Math.abs(at.y + at.height / 2 - send.y - send.height / 2)).toBeLessThanOrEqual(1);
+    expect(at.x + at.width).toBeLessThanOrEqual(send.x);
+    expect(await box(boxed)).toEqual(rest);
+    await input(page, "asked");
+    await expect(stop).toHaveCount(0);
+    await whole(page.getByText("Stopping…", { exact: true }));
+    expect(await box(boxed)).toEqual(rest);
+    expect(await box(page.getByTestId("composer-send"))).toEqual(send);
+    expect(await fits(page)).toBe(true);
+  });
+
+for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 1024, height: 420 }])
+  test(`#3001: in a window as low as a phone on its side a queue or an overdue turn leaves Send whole, at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await desk(page);
+    const send = page.getByTestId("composer-send");
+    await input(page, null, true, WAITS);
+    await expect(page.getByTestId("queue-list")).toHaveCount(0);
+    await whole(page.getByRole("button", { name: "20 messages wait" }));
+    await whole(send);
+    // On hold: its button is in view, or one scroll away.
+    await page.getByRole("button", { name: "Send queued" }).scrollIntoViewIfNeeded();
+    await whole(page.getByRole("button", { name: "Send queued" }));
+    await whole(send);
+    // A turn that does not stop has the folded card's place.
+    await input(page, "overdue", true, WAITS);
+    await expect(page.getByTestId("queue-card")).toHaveCount(0);
+    await whole(page.getByText("The turn has not stopped yet."));
+    await page.getByRole("button", { name: "Stop again" }).scrollIntoViewIfNeeded();
+    await whole(page.getByRole("button", { name: "Stop again" }));
+    await whole(send);
+    // What the composer says has it too.
+    await input(page, "none", false, WAITS);
+    await mock(page, "refuseNextPrompt");
+    await field(page).fill("refused");
+    await send.click();
+    await whole(page.getByTestId("composer-failed"));
+    await whole(send);
+  });
+
+test("#3001: beside a refused send a long queue gives way before the conversation's last lines", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await desk(page);
+  await input(page, "none", false, WAITS);
+  await mock(page, "refuseNextPrompt");
+  await field(page).fill("refused");
+  await page.getByTestId("composer-send").click();
+  await whole(page.getByTestId("composer-failed"));
+  await whole(page.getByTestId("composer-box"));
+  await expect(page.getByTestId("queue-row").first()).toBeInViewport();
+  expect((await box(page.getByTestId("transcript-scroll"))).height).toBeGreaterThanOrEqual(95);
 });

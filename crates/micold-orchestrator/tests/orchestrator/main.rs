@@ -123,6 +123,7 @@ mod ws_startup;
 mod ws_stateless_restart;
 mod ws_structured;
 mod ws_terminal;
+mod ws_turn_queue;
 mod ws_units;
 mod ws_upgrade_limit;
 mod ws_upstreams;

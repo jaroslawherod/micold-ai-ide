@@ -56,3 +56,15 @@ Browser red: the merged build before the fix, Chromium.
 |---|---|---|---|
 | E14 at 844x390 and 667x375: `/mcp`, whose reason takes two lines there, 0.955 in view beside a refused file. New step of E14 | A notice held the notes at 64 px while the list of commands was open; such a command is 67 px high in #3048's card | E14 at both sizes, the only 2 of 500 that failed | `COMPOSER_COMMAND_MIN` 68, used whenever the list is open; E14 in the three browsers, `composerLayout` |
 | Send 4 px below the middle of the phone's row. New step of E2 | The row is as high as "+", 48 px, and Send's half was 40 | seen in a picture and measured (chips 804, Send 808); E2's step was written with the fix, not seen failing | E2 in the three browsers |
+
+## After the merge of main (#3001)
+
+Browser red: the merged build at each step, Chromium. The cases named "#3001:" of `desk-bottom.spec.ts` were written after the code.
+
+| Finding | Red | Green |
+|---|---|---|
+| The opened queue left the conversation 0 px on the desk at 390x667 | `desk.spec.ts` "waiting messages (open)…": 0 of 39 | `areaLeast` in `TranscriptView` |
+| The first waiting message cut beside an overdue turn on a phone | `geometry.spec.ts` "20 waiting messages at 390 (stop overdue)": 0.29, then 0.64 in view | a phone's gaps; the notice in its short form beside a queue |
+| The box 0.9991 in view beside a long queue and a refused send | the new case at 1280x800 | `YIELDS`, one share for the notes and the queue |
+| "Stopping…" wrapped the row at 1280x800, the box 25 px higher | measured; its case not seen failing | the word in the status line |
+| Send cut to 31 and 25 px at 667x375 by a queue on hold and an overdue turn | measured; its case not seen failing | the queue's header and the notice scroll |
