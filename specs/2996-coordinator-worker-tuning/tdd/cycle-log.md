@@ -574,7 +574,7 @@ These tests were written with or after their code, so what follows proves that e
 
 ### Cycle 70: review round 1 of M12, what a credential is in a header, in prose and behind a name (F2, F3, F7; tests first)
 
-- red: `a_text_is_refused_for_what_it_holds_…` (`curl -H 'Authorization: Basic dXNlcjpwYXNz'` passes). The loop stops at its first text, so the others of F3 and F7 have no red of their own
+- red: `a_text_is_refused_for_what_it_holds_…` (`curl -H 'Authorization: Basic dXNlcjpwYXNz'` passes). The loop stops at its first text, so the new texts ran against the code of before with the check only printed: eight pass that hold a credential (five headers, `${X:-/hunter22x}`, `$HOME/${X:-hunter22}`, `'$ecret/hunter22'`), five are refused that hold none (`Authorization: Bearer ${TOKEN}` and the four texts of F3). The other new texts were judged right before and guard the change
 - green: `credential_shape` 5. After a scheme the next word is judged; at the begin of a line a value with a sentence after it, or in a `##` heading, has to look made up; only a plain `$NAME/`, `${NAME}/` or `$(…)/` begins a path
 
 ### Cycle 71: review round 1 of M12, additions that are taken or refused (F1, F3, F5; tests first)
