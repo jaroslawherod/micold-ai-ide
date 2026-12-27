@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-cngpjj
 started: 2026-12-27
 phase: plan
-next_step: "Plan review round 1 (opus, prompt /tmp/scratch-2968/plan-review-prompt.txt; it also re-checks the spec round 2 fixes); act on it, then tasks unit"
+next_step: "Plan review round 1 (opus, snapshot 44cf90712ac8c7870a4d8e248e37300ffb11caca:4a7c7a67982633d638fe73f50b2d83d578a25d47, prompt /tmp/scratch-2968/plan-review-prompt.txt; it also re-checks the spec round 2 fixes); act on it, then tasks unit"
 prs: []
 milestones:
   - id: M1
