@@ -31,7 +31,7 @@ tasks:
     gates:
       - gate: scoped-gate
         status: excluded
-        result: excluded, spec files only
+        reason: spec files only
 decisions:
   - id: D1
     phase: bugfix
