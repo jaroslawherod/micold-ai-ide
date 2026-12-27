@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-cngpjj
 started: 2026-12-27
 phase: clarify
-next_step: "Round 2 spec review (sonnet, fix diff) from snapshot 6aa1946b74a03764d5e9e62ea5298aae06f76d04; act on it, then plan. If jaro answers the FR-004 card differently, change FR-004 first"
+next_step: "Round 2 spec review (sonnet, fix diff and clarify answers) from snapshot 6aa1946b74a03764d5e9e62ea5298aae06f76d04, prompt /tmp/scratch-2968/spec-review2-prompt.txt; act on it, then plan"
 prs: []
 milestones: []
 tasks:
@@ -59,16 +59,28 @@ decisions:
     evidence: "#2915 FR-017 uses 10 minutes for a last turn; issue #2968 acceptance 2"
   - id: D6
     phase: clarify
-    question: "Do parked workers of paused tasks give up their pod? (FR-004)"
-    answer: "PROVISIONAL, asked to jaro on a card, unanswered: held, finished (kept) and Paused tasks (phase place, dependency, machine room) free it; tasks waiting for checks or review keep it"
-    by: agent-resolved
-    evidence: "jaro 2026-12-27 'on hold/paused'; apps/client/src/i18n/en.json board.wait.*"
+    question: "Which workers give up their pod? (FR-004)"
+    answer: "Every worker with no work now: held, done with unsaved work, Paused, and waiting for checks. Phase slots unchanged (#2814), e2e check required (FR-016, FR-014)"
+    by: user
+    evidence: "jaro 2026-12-27: card 'Hold, done and Paused', then the CI and SHIP messages"
   - id: D7
     phase: clarify
     question: "Review round 1: failed come-back, its bound and the retry action"
     answer: "#2915 FR-008 attempts, three, then BLOCKED with neither slot nor place; Start session clears it; over once linked and the session runs"
     by: agent-resolved
     evidence: "specs/2915-worker-pods/spec.md FR-008, FR-009, FR-034"
+  - id: D8
+    phase: clarify
+    question: "Does a worker waiting for review, approval or merge give up its pod too?"
+    answer: "Yes: it has no work; our reading of jaro's answers"
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/spec.md FR-030, FR-031, FR-043"
+  - id: D9
+    phase: clarify
+    question: "Does a worker with an unanswered question (BLOCKED) keep its pod?"
+    answer: "Yes, unless its task is on hold; a parked worker blocked for failed checks gives it back"
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/spec.md FR-030, FR-035, FR-036"
 reviews:
   - review: spec
     round: 1

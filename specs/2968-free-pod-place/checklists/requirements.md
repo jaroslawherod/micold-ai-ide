@@ -31,5 +31,5 @@
 
 ## Notes
 
-- FR-004 (parked workers) is written on the recommended answer and is provisional until jaro answers.
+- FR-004 follows jaro's answers; that a task in review or waiting for its merge is included is our reading (see Clarifications).
 - Pods, places, certificates and the coordinator's tools are what the operator sees and what the specifications this one changes name.
