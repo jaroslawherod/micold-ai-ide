@@ -3,6 +3,8 @@ import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { sessionId, type Session } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
+import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
 import { RunRow } from "../../../../src/features/coordination/runs/RunRow";
 import type { Run } from "../../../../src/features/coordination/runs/runs";
 import { localeStore } from "../../../../src/i18n/localeStore";
@@ -14,9 +16,16 @@ const run = (s: Partial<Session> = {}, available = true): Run => {
 };
 
 async function show(r: Run, onOpen = jest.fn()) {
-  const { view } = renderWithApi(<RunRow run={r} onOpen={onOpen} />);
+  const mock = createMockApi();
+  const { view } = renderWithApi(
+    <SnapshotProvider>
+      <RunRow run={r} onOpen={onOpen} />
+    </SnapshotProvider>,
+    mock,
+  );
   await view;
   await act(async () => {});
+  return mock;
 }
 
 beforeEach(() => {
@@ -43,6 +52,24 @@ describe("RunRow", () => {
   it("marks a session that asked for the user", async () => {
     await show(run({ attention: true }), jest.fn());
     expect(screen.getByTestId("run-attention")).toBeTruthy();
+  });
+
+  it("does not mark a stopped session", async () => {
+    await show(run({ state: "stopped", attention: true }), jest.fn());
+    expect(screen.queryByTestId("run-attention")).toBeNull();
+  });
+
+  it("shows a finished worker as idle and unmarked (3075)", async () => {
+    const mock = await show(run({ state: "waiting", attention: true }), jest.fn());
+    await act(async () =>
+      mock.control.pushChange({
+        kind: "upsert",
+        entity: { type: "child", value: { unit: "u1", session: "s1", coordinator: "c", project: "p", workspace: [], state: "done", last_activity: 0, prs: [], ready_to_close: false } },
+      }),
+    );
+    expect(screen.getByTestId("state-text")).toHaveTextContent("Idle");
+    expect(screen.queryByTestId("run-attention")).toBeNull();
+    expect(screen.getByTestId("run-row")).toHaveProp("accessibilityLabel", "Open build it, Structured, Idle");
   });
 
   it("marks an error with the word and a glyph, not colour alone", async () => {

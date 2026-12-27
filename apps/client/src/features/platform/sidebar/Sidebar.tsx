@@ -258,6 +258,7 @@ export function Sidebar({
   // A viewer is offered no changing entry point and no setup stream is opened for it (#1736 FR-004).
   const mayChange = useMayChange();
   const snapshot = useSnapshot((s) => s.snapshot);
+  const workerOf = (id: string) => snapshot?.children?.findLast((c) => c.session === id);
   const failed = useSnapshot((s) => s.failed);
   const connection = useSnapshot((s) => s.connection);
   const updatedAt = useSnapshot((s) => s.updatedAt);
@@ -371,6 +372,7 @@ export function Sidebar({
         return (
           <SessionRowContent
             row={{ key: row.key, session: row.session }}
+            worker={workerOf(row.session.id)}
             onDismissLostToOom={mayChange && !stale ? () => void orchestrator.dismissLostToOom({ daemon: row.daemon, session: row.session.id }).catch(() => {}) : undefined}
           />
         );
@@ -379,7 +381,7 @@ export function Sidebar({
   const labelOf = (item: VisibleRow) => {
     const { row } = item;
     if (row.kind === "worktree") return worktreeLabel(locationModel(row), staleOf(row.key), t);
-    if (row.kind === "session") return sessionRowLabel({ key: row.key, session: row.session }, t);
+    if (row.kind === "session") return sessionRowLabel({ key: row.key, session: row.session }, t, workerOf(row.session.id));
     // What the row shows as text besides its name, so a screen reader hears it too.
     if (row.kind === "daemon") return [row.daemon.name, t(statusLabel(row.daemon.status)), ...(staleOf(row.key) && updatedAt !== null ? [t("sidebar.lastKnown")] : []), ...(row.children.length === 0 ? [t("sidebar.noProjects")] : [])].join(", ");
     const clone = row.project.clone;

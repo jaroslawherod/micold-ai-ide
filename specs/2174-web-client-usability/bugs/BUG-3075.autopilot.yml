@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-y0q1pn
 started: 2026-12-27
 phase: bugfix
-next_step: M1 unit implements T134-T136, then review A
+next_step: Orchestrator runs review A from /tmp/scratch-3075/review-a-prompt.txt; then push and PR
 prs: []
 milestones:
   - id: M1
@@ -37,12 +37,14 @@ tasks:
     model: sonnet
     effort: low
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: jest, typecheck, lint, chromium e2e
         status: run
+        result: "green: jest 3192 passed; typecheck and lint clean; e2e needs-you-workers, overview, sidebar, desk, coordinator-workers, runs 69 passed; new spec failed before the fix"
       - gate: check-doc-set-complete, check-criteria-observables
         status: run
+        result: passed
       - gate: scoped-gate (Rust)
         status: excluded
         reason: no Rust or script change
