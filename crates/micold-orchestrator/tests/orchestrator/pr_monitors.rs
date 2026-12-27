@@ -20,6 +20,10 @@ use micold_orchestrator::coordination::pr_watch::{
     ProjectRepos, Source,
 };
 
+use micold_orchestrator::coordination::outbox::Outbox;
+use micold_orchestrator::coordination::queue::QueueEnv;
+use micold_orchestrator::coordination::queue_store::SqlQueueStore;
+
 use super::store_support::dialect_handles;
 
 fn monitor(r: Registered) -> micold_orchestrator::coordination::pr_monitors_store::Monitor {
@@ -89,6 +93,8 @@ fn migration_0025_and_one_monitor_per_pr_on_each_dialect() {
 
 struct World {
     prs: SqlPrStore,
+    queue: SqlQueueStore,
+    outbox: Outbox,
     messages: SqlMessageStore,
     units: MemoryUnitStore,
     _dir: tempfile::TempDir,
@@ -100,6 +106,8 @@ fn world() -> World {
         micold_orchestrator::platform::store::StoreHandle::open_sqlite(dir.path()).unwrap();
     World {
         prs: SqlPrStore::new(handle.clone(), TenantId::default()),
+        queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
+        outbox: Outbox::default(),
         messages: SqlMessageStore::new(handle, TenantId::default()),
         units: MemoryUnitStore::default(),
         _dir: dir,
@@ -111,6 +119,16 @@ fn env(w: &World) -> PrEnv<'_> {
         prs: &w.prs,
         messages: &w.messages,
         units: &w.units,
+        now: 100,
+    }
+}
+
+fn queue(w: &World) -> QueueEnv<'_> {
+    QueueEnv {
+        queue: &w.queue,
+        messages: &w.messages,
+        units: &w.units,
+        outbox: &w.outbox,
         now: 100,
     }
 }
@@ -142,6 +160,7 @@ fn call(
 ) -> Result<serde_json::Value, String> {
     serve(
         &env(w),
+        &queue(w),
         caller,
         &["p".to_owned()],
         &project_of,
@@ -654,6 +673,7 @@ fn the_kind_prs_flow_names_the_unit_by_its_create_worktree_ref_and_a_merge_is_re
     let call = |caller: &Caller, tool: &str, args: serde_json::Value| {
         serve(
             &env(&w),
+            &queue(&w),
             caller,
             &[IDENTITY.to_owned()],
             &project_of,

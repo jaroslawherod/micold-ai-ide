@@ -40,6 +40,7 @@ use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, Projects};
 use super::board_sessions;
 use super::board_store::Loaded;
+use super::daemons::{ListSessions as _, PodHost, RemoveWorktree as _, WorkerDaemon as _};
 use super::messages::event;
 use super::pod_ports::{NewInstance, PodHands};
 use super::queue::QueueEnv;
@@ -48,7 +49,7 @@ use super::start_flow::{start_unit, StartOps as _, StartRefusal};
 use super::worker_pods_store::{Inserted, PodWrite};
 use super::worker_settings::SETTLE_LOOKS;
 use crate::coordination::service::CoordinationService;
-use crate::fleet::directory::{InProcess, LinkDirectory};
+use crate::fleet::directory::InProcess;
 use crate::fleet::link_start::{project_holding, LinkStartOps};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
@@ -149,7 +150,7 @@ impl WorkerPods {
     pub fn install(
         shared: &Arc<Shared>,
         coordination: &Arc<CoordinationService>,
-        directory: Weak<dyn LinkDirectory>,
+        directory: Weak<dyn PodHost>,
         provisioning: &Arc<ProvisioningService>,
         enrollment: Option<&Arc<EnrollmentService>>,
         poll: Duration,
@@ -719,7 +720,7 @@ impl WorkerPods {
         let directory = self.directory_for(&row.coordinator).ok()?;
         let snapshot = directory.list().await;
         let mut all = CloneSeen::Listed;
-        for repository in super::coordinator_calls::placed_of(&project) {
+        for repository in super::placing::placed_of(&project) {
             let Some(there) = project_holding(&snapshot.projects, daemon, &repository) else {
                 all = CloneSeen::Absent;
                 continue;
@@ -940,7 +941,7 @@ impl WorkerPods {
             return;
         };
         let snapshot = directory.list().await;
-        for repository in super::coordinator_calls::placed_of(&project) {
+        for repository in super::placing::placed_of(&project) {
             if project_holding(&snapshot.projects, daemon, &repository).is_some() {
                 continue;
             }
@@ -989,7 +990,7 @@ impl WorkerPods {
                 )));
             }
         }
-        let placed = super::coordinator_calls::placed_of(&project);
+        let placed = super::placing::placed_of(&project);
         let handle = self.runtime.clone();
         let (branch, key) = (
             row.branch.clone(),
@@ -1066,7 +1067,7 @@ impl WorkerPods {
                     .plan(&id)
                     .map_err(text)?
                     .map(|(plan, _)| plan);
-                let prompt = super::coordinator_calls::first_prompt(&task, plan);
+                let prompt = super::operations::start_task::first_prompt(&task, plan);
                 Ok((Some(prompt), session))
             })
             .await;
@@ -1085,7 +1086,7 @@ impl WorkerPods {
         let Ok(directory) = self.hands.directory() else {
             return false;
         };
-        let sent = directory.send_prompt(daemon, &session, &prompt, Vec::new());
+        let sent = directory.send_prompt(daemon, &session, &prompt);
         if let Err(error) = sent.await {
             tracing::warn!(unit = row.unit, error = %error.message, "worker pod: the brief was not typed");
             return false;
@@ -1203,7 +1204,7 @@ impl WorkerPods {
         };
         let snapshot = directory.list().await;
         let mut asked: Vec<(String, String)> = Vec::new();
-        for repository in super::coordinator_calls::placed_of(&project) {
+        for repository in super::placing::placed_of(&project) {
             let Some(there) = project_holding(&snapshot.projects, daemon, &repository) else {
                 return UnsavedWork::unknown(match self.hands.linked(daemon).await {
                     Some(true) => Why::GitFailed,
@@ -1365,7 +1366,7 @@ fn listed(daemon: &str, project: &ProjectRow, snapshot: &Snapshot) -> bool {
         let there = project_holding(&snapshot.projects, daemon, r);
         there.is_some_and(|p| snapshot.locations.iter().any(|l| l.project_id == p.id))
     };
-    super::coordinator_calls::placed_of(project).iter().all(has)
+    super::placing::placed_of(project).iter().all(has)
 }
 
 /// The location of `row`'s branch on `daemon`, and the session in it.
@@ -1375,7 +1376,7 @@ fn work_of<'s>(
     project: &ProjectRow,
     snapshot: &'s Snapshot,
 ) -> (Option<&'s Location>, Option<String>) {
-    let mine: BTreeSet<&str> = super::coordinator_calls::placed_of(project)
+    let mine: BTreeSet<&str> = super::placing::placed_of(project)
         .iter()
         .filter_map(|r| project_holding(&snapshot.projects, daemon, r))
         .map(|p| p.id.as_str())

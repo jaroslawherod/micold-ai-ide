@@ -26,14 +26,14 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
 use super::coordinator_calls::{
-    args_of, authorize, display_name, internal, row_of, text_arg, CallRefusal, CallerRole,
-    ProjectKey,
+    args_of, authorize, display_name, internal, text_arg, CallRefusal, CallerRole, ProjectKey,
 };
+use super::daemons::ListSessions;
+use super::placing::row_of;
 use super::worker_evidence::absence_from;
 use super::worker_evidence_store::LastChanges;
 use super::worker_pods::{cause_text, WorkerPods};
 use crate::coordination::service::CoordinationService;
-use crate::fleet::directory::LinkDirectory;
 use crate::fleet::provisioning::worker_settings::SettingsView;
 use crate::platform::runtime::Shared;
 use crate::workspaces::projects_store::ProjectRow;
@@ -54,7 +54,7 @@ const UNAVAILABLE: &str = "unavailable";
 pub(super) async fn answer(
     shared: &Shared,
     coordination: Arc<CoordinationService>,
-    directory: Arc<dyn LinkDirectory>,
+    directory: Arc<dyn ListSessions>,
     caller: CallerRole,
     rows: Vec<ProjectRow>,
     tool: &str,
@@ -253,7 +253,7 @@ fn or(value: Option<impl Into<Value>>, word: &str) -> Value {
 async fn diagnostics(
     shared: &Shared,
     coordination: &Arc<CoordinationService>,
-    directory: &dyn LinkDirectory,
+    directory: &dyn ListSessions,
     rows: Vec<ProjectRow>,
     coordinator: String,
     named: String,

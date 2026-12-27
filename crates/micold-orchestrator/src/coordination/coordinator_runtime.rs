@@ -19,9 +19,10 @@ use micold_core::platform::protocol::messages::{ClientMsg, OperationResult};
 use micold_core::sessions::session::AiCli;
 
 use super::coordinator_runtime_store::{AreaRow, AreaState, RuntimeRow};
+use super::daemons::{CoordinatorHost, ListSessions, StateAreas};
 use super::worker_loss::Accept;
 use crate::coordination::service::CoordinationService;
-use crate::fleet::directory::{ApiError, LinkDirectory};
+use crate::fleet::directory::ApiError;
 
 /// Audit action of a started coordinator session (contracts/coordinator-api.md).
 pub const COORDINATOR_SESSION_STARTED: &str = "coordinator.session_started";
@@ -99,7 +100,7 @@ impl AreaAsk {
 /// Start `coordinator`'s session in its state area on `daemon` (US5, FR-017, FR-021): briefed
 /// from the orchestrator's records, the area and runtime recorded, the ledger mirror written.
 pub async fn start_session(
-    directory: &dyn LinkDirectory,
+    directory: &dyn CoordinatorHost,
     coordination: Arc<CoordinationService>,
     actor: String,
     coordinator: String,
@@ -174,7 +175,7 @@ pub async fn start_session(
 
 /// The daemon a coordinator with no named daemon starts on (#2778, R5, FR-012): the online one
 /// with the fewest sessions, ties by id; `no_capacity`, naming no daemon, when none is online.
-async fn choose(directory: &dyn LinkDirectory) -> Result<String, ApiError> {
+async fn choose(directory: &dyn ListSessions) -> Result<String, ApiError> {
     use micold_core::coordination::placement::{choose_daemon, Candidate};
     use micold_core::platform::client_api::messages::DaemonStatus;
     let snapshot = directory.list().await;
@@ -232,7 +233,7 @@ pub struct AreaSession {
 /// after the daemon made the area still leaves it removable (FR-020). The runtime row is the
 /// caller's: a chosen daemon's start writes it, a dedicated pod's start task saves its own.
 pub async fn start_in_area(
-    directory: &dyn LinkDirectory,
+    directory: &dyn StateAreas,
     coordination: Arc<CoordinationService>,
     record: &CoordinatorRecord,
     daemon: &str,
@@ -293,7 +294,7 @@ pub async fn start_in_area(
 /// Write the ledger mirror of `record`'s units to its area on `daemon`. The mirror follows the
 /// records; a daemon that misses it gets the next one (FR-017).
 pub async fn write_mirror(
-    directory: &dyn LinkDirectory,
+    directory: &dyn StateAreas,
     coordination: Arc<CoordinationService>,
     record: &CoordinatorRecord,
     daemon: &str,
@@ -408,7 +409,7 @@ pub enum Removal {
 /// instance removed, and every area row goes, since no other daemon ever held its area. A second
 /// removal while one runs does the same steps on what is left; one of them ends it `removed`.
 pub async fn remove(
-    directory: &dyn LinkDirectory,
+    directory: &dyn StateAreas,
     coordination: Arc<CoordinationService>,
     actor: String,
     coordinator: String,
@@ -560,7 +561,7 @@ pub async fn remove(
 /// Send the removals waiting for `daemon`, which has just linked (FR-020); each confirmed one is
 /// forgotten, a failed one waits for the next link.
 pub async fn remove_pending_on(
-    directory: &dyn LinkDirectory,
+    directory: &dyn StateAreas,
     coordination: Arc<CoordinationService>,
     daemon: &str,
 ) {

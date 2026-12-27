@@ -1,8 +1,8 @@
 # Operations as use cases
 
 An operation of a product domain is one use case, in one file of that domain. The session
-operations were the first to be written this way (#3000); the review, tracker and workspace
-operations followed (#3008).
+operations were the first to be written this way (#3000); the coordinator's (#3007) and the review,
+tracker and workspace operations (#3008) followed.
 
 ## The five rules
 
@@ -31,9 +31,10 @@ They are in `crates/micold-orchestrator/src/sessions/`:
 | `prompt_session.rs` | deliver a prompt | `PromptHost` |
 
 `host.rs` has the one interface they share, `SessionHost` (`DaemonHost` of `fleet/ask.rs`): open a
-conversation with a daemon and get its catalog. `fleet/directory.rs` implements the interfaces over the daemon link, and its
-`LinkDirectory` methods call the use cases, so the web client's requests (`platform/ws.rs`) and the
-coordinator's tools (`coordination/coordinator_calls.rs`) run the same rule.
+conversation with a daemon and get its catalog. `fleet/directory.rs` implements the interfaces over
+the daemon link. The web client's requests (`platform/ws.rs`) reach the use cases through its
+`LinkDirectory` methods, and the coordinator's tools (`coordination/coordinator_calls.rs`) through
+`fleet/directory/for_coordination.rs`, so both run the same rule.
 
 A use case's test implements its interfaces on a small struct and hands it a catalog. It needs no
 daemon and nothing of the other operations.
@@ -54,16 +55,51 @@ the web client's request, calls one use case and formats the answer.
 `Operations` in `platform/runtime.rs` hands a parsed request to its domain, and `platform/ws.rs`
 gets it as `ApiOptions.operations`. The web socket so names no operation of the three domains.
 
-`LinkDirectory` has none of them, but for four the coordinator calls through it: `add_project_url`,
-`list_branches`, `create_worktree` and `remove_worktree`. Those four only call the use case, and
-leave the interface with the coordinator's own operations.
+`LinkDirectory` has none of them. The four that a coordinator also needs (`clone_project`,
+`list_branches`, `create_worktree` and `remove_worktree`) are called from
+`fleet/directory/for_coordination.rs`, so a coordinator and the web client run the same rule.
+
+What `LinkDirectory` still has is what the web socket and its feed ask besides: the list and its
+changes, the session requests, a daemon's settings and administration, and enrollment.
+
+## The coordinator's operations
+
+They are in `crates/micold-orchestrator/src/coordination/operations/`, one file per operation, each
+with a test of its rule:
+
+| Operations | Files |
+|---|---|
+| the queue | `enqueue_task`, `list_queue`, `start_task`, `start_capacity`, `reorder_task`, `set_task_after`, `remove_dependency`, `cancel_task` |
+| holds and the first task | `hold_task`, `resume_task`, `run_task_first`, `clear_task_first` |
+| messages | `ask_coordinator`, `answer_question`, `escalate_question`, `dismiss_question`, `read_inbox`, `record_parent_input`, `report_done`, `close_unit` |
+| a worker's plan | `record_plan`, `report_plan_invalid` |
+| pull requests | `report_pr`, `watch_pr`, `list_prs`, `get_pr` |
+| workers | `create_worktree`, `delete_worktree`, `create_session`, `start_session`, `send_session_input`, `get_session`, `list_sessions`, `read_session_output`, `neighbourhood` |
+
+`auto_start` starts the next task by the operation that a coordinator's own `start_task` is.
+
+Two entry points call them. `coordination/coordinator_calls.rs` serves the tools of a coordinator and
+its workers. `platform/ws.rs` serves the web client through `Coordinating` (`coordination/web.rs`),
+which the runtime wires to coordination and the daemons. Both type the pointers that an operation
+returns into the sessions of their readers.
+
+- **Who asks** is an argument: `Asker` names whose tasks may be named, `OrderedBy` who is noted for a
+  hold or a first mark. The rule does not depend on the way the request came.
+- **The daemons** are asked over the small interfaces of `coordination/daemons.rs`, such as
+  `SendPrompt` or `ReadSession`. `fleet/directory/for_coordination.rs` implements them. No operation
+  names `LinkDirectory`; a test implements the one or two it needs.
+- **An operation is a plain function that blocks**, since the stores block. One that asks a daemon
+  takes the runtime's `Handle`; the entry point runs it off the runtime. The exceptions are async and
+  block off the runtime themselves: `start_task`, `auto_start` and the two that create a worktree.
+- **What runs over time** decides from what is seen and then acts: a start is admitted, tried, and
+  then linked or put back (`start_task`). The look at the board runs it again.
 
 ## Refusals
 
 A use case refuses with an `ApiError`: a reason and a sentence. The web client gets both as they
 are. A coordinator's tool gets the same reason as its call's code, but not every sentence: a
 coordinator is never told a daemon's name, a host path or a token's id. So
-`session_refusal` (`coordination/coordinator_calls.rs`) passes the sentence only for a reason in
+`session_refusal` (`coordination/operations/workers.rs`) passes the sentence only for a reason in
 `FIXED_REFUSALS`, and otherwise says to look in the orchestrator's log, which gets the original. Add
 a reason there only when every place that raises it writes fixed text.
 
@@ -74,6 +110,20 @@ Where the two differ:
 - A failure of a disk, of git or of the orchestrator itself stays `internal`.
 - So does an error with no reason and no code of the two above (the daemon needs an update, the
   project is busy), where the web client gets a typed code.
+
+An operation of the coordinator refuses with a `CoordinatorCallError`, and a user and a coordinator
+get the same code and sentence for the same reason
+(`the_web_client_and_a_coordinator_are_refused_alike` in `tests/hold_and_first.rs`). The exceptions
+are part of the two contracts:
+
+- A task that is not there is `unknown_task` for a coordinator and `not_found` for the web client
+  (`Asker::no_task`). For a coordinator that is also a task of another one's queue.
+- A blank answer, or both or neither of `text` and `option`, is `invalid_answer` for the web client
+  and `invalid_argument` for a coordinator.
+- A question that only the user answers is refused to a coordinator (`user_only`). The user answers a
+  proposal by its own request, so `answer_question` refuses that with `use_the_proposal`.
+- `run_task_first` refuses a coordinator that names another one's task in `hold`. For a user such a
+  task is one of the board's.
 
 The daemon's own agent tools run in the daemon, which does not build on the orchestrator. A refusal
 they share with the web client is a constant in `micold-core`
