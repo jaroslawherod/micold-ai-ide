@@ -107,12 +107,16 @@ whose pod still starts), its comment no longer says that a run pod stays, and `p
   for a parked worker, because `bring_back` acts only on a worker the board wants. A start that fails is asked again.
 - come-back asked by the board: its session runs or none is due (the `relinked` rule); `bring_back` starts it.
 
+- While the row has `by_hand = 1`, the board's `leave()` (`board_sessions.rs`) may park the unit but stops no session of it: the
+  driver ends it after 10 idle minutes (*Design* 2).
+
 - A counted failure (#2915 FR-008): `attempts + 1`, started again, same instance. At 3: `suspending`, then `away` with the cause,
   `wanted_since` and `by_hand` cleared, `attempts` kept at 3. For an open task (M2) the same write sets the unit `Failed` and parks it,
   which is what makes the item BLOCKED `WorkerFailed`; the coordinator is told once.
 - The next tick drops the slot of such an item (FR-009): `take_slots` moves an item with `WorkerFailed` whose row has `attempts = 3`
-  and `pod != present` to `Slot::AfterHold`. Blocked and after a hold, it asks for nothing. A `WorkerFailed` of a session that died in a
-  present pod is not this case and keeps its slot, as today.
+  and `pod != present` from `Slot::Taken`, and only from it, to `Slot::AfterHold`: a held item stays `OnHold`, and the loop ends.
+  Blocked and after a hold, it asks for nothing. A `WorkerFailed` of a session that died in a present pod is not this case and keeps
+  its slot, as today.
 - **Start session** on such a worker sets `attempts = 0`, clears the cause and sets the unit `Running`; the block goes at the next look,
   and the item asks for slot and place together (or, not asking, comes back by hand).
 - No room (place, node, quota): `suspending`, `wanted_since` and `by_hand` kept, no attempt, the quiet time begins.
@@ -136,7 +140,8 @@ whose pod still starts), its comment no longer says that a run pod stays, and `p
   given its pod gives the slot up: `Slot::AfterHold { since: now }`, and it waits for both (#2956 FR-029). This also covers a come-back that
   found no room. A slot is so held only while its pod is `present` or `resuming`. It is the stored state of a resume (`resumed_at`), so
   what reads that applies too, as FR-029 asks: the gate answers `NoSlot`, and input to the worker is refused as `waits_for_room`. A
-  BLOCKED item is left as it is.
+  BLOCKED item keeps its slot, also with its pod away: blocked and without a slot it would ask no more. If it asks, it still gets
+  `Step::Pod`, `resuming` and `wanted_since` like any other.
 - *Writes*, in the tick's own transaction: every `away` row with `by_hand = 0` whose task was given its place is written `resuming`
   (`PodWrite` expecting `pod = away`; a write that finds another value rolls the transaction back, and the next tick decides again). A
   row whose task asks and lacks only the place (`waits_for_host`) gets `wanted_since` if it has none; a row with `by_hand = 0` whose

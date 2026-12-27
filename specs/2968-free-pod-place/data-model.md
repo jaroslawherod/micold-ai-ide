@@ -43,7 +43,9 @@ One source of truth for the driver (`worker_place`) and the board (`room.rs`, `h
 IMPLEMENT, holds a slot, no pending move, report read, no lost cause (`BounceLimit`, `WorkerFailed`, `WorkerStopped`, `WorkspaceLost`).
 *Asks* is: waits for a slot after a hold, pause or return, or wants, and its worker would have something to do once it has the room.
 `-` means any. The first matching line holds. *Parked* is the unit's parked flag of an open task, nothing else; *ended* is a unit that
-is over, whether or not its task was on hold then; *on hold* is said of an open task only.
+is over, whether or not its task was on hold then; *on hold* is said of an open task only. A BLOCKED item that asks (a return, or a
+wanted session) follows the `asks` lines as any other, except that its slot is never given up (plan *Design* 3, *Slot without a pod*):
+without it the item would ask no more.
 
 | Row | Item and unit | Driver | Board |
 |---|---|---|---|
@@ -51,17 +53,17 @@ is over, whether or not its task was on hold then; *on hold* is said of an open 
 | no row, or need unknown | - | nothing | as today |
 | any, unit over and nothing unsaved | ended | `Releasing` | nothing |
 | `present` | wants, parked or not | never due; `by_hand` set to 0 | need `Has` |
-| `present`, `by_hand = 1` | does not want (`Kept`, or parked) | due after 10 minutes without a turn | need `Has` |
+| `present`, `by_hand = 1` | does not want (`Kept`, or parked) | due after 10 minutes without a turn | need `Has`; `leave()` stops no session |
 | `present` | on hold (any unit state, any block) | due once the session ended or away for the bound | nothing |
 | `present`, `Kept` | ended | due at once | nothing |
 | `present` | open, unit `Failed` or `Stopped` | nothing (out of scope) | as today |
 | `present` | open, unit `Running`, parked, does not want (waits for slot, dependency, checks, review, approval, merge; `BounceLimit`) | due with no turn, or away for the bound | need `Has` |
 | `present` | open, not parked (working, or an unanswered question) | nothing | need `Has` |
 | `suspending` | - | `GiveBack` until `away`; `wanted_since` untouched | need `Unreachable`; in `gone`, so a slot of a wanting, unblocked item is given up |
-| `away`, `attempts = 3` | open, BLOCKED `WorkerFailed` | nothing until **Start session** | slot dropped (`AfterHold`); asks nothing |
-| `away` | on hold, or does not ask (checks, review, merge, paused and not ready) | nothing | clears a `wanted_since` with `by_hand = 0` |
+| `away` | on hold | nothing until the resume | clears a `wanted_since` with `by_hand = 0` |
+| `away`, `attempts = 3` | open, BLOCKED `WorkerFailed` | nothing until **Start session** | a slot it still holds (`Slot::Taken`) is dropped (`AfterHold`); asks nothing |
 | `away`, `by_hand = 1`, wanted | open or ended | admits `ComeBack` after coordinators and first tasks | does not write the row; counts it reserved; a slot the item holds and wants is given up |
-| `away`, `by_hand = 0` | BLOCKED otherwise (question, dependency) | nothing | left as it is |
+| `away`, `by_hand = 0` | does not ask (checks, review, merge, paused and not ready; BLOCKED or not) | nothing | clears `wanted_since` |
 | `away`, `by_hand = 0` | asks, lacks only the place | nothing | sets `wanted_since`; a held slot is given up |
 | `away`, `by_hand = 0` | asks, lacks a slot too | nothing | clears `wanted_since`; a held slot is given up |
 | `away`, `by_hand = 0` | asks, admitted | nothing | writes `resuming` |
