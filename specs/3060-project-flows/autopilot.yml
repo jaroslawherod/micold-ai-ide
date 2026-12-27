@@ -646,7 +646,19 @@ reviews:
     snapshot: "f9f1fcab773d0bccb4f61e12f515146f7f0b3373:fcba5fcc5c9052961515d4376c7412afdee054b8"
     head: fcba5fcc5c9052961515d4376c7412afdee054b8
     verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M1c
+    round: 3
+    scope: M1c
+    snapshot: "f9f1fcab773d0bccb4f61e12f515146f7f0b3373:fcba5fcc5c9052961515d4376c7412afdee054b8"
+    head: fcba5fcc5c9052961515d4376c7412afdee054b8
+    verdict: "CLEAN: 3 MINOR left"
+  - review: Review A M1d
+    round: 2
+    scope: M1d
+    snapshot: "f9f1fcab773d0bccb4f61e12f515146f7f0b3373:fcba5fcc5c9052961515d4376c7412afdee054b8"
+    head: fcba5fcc5c9052961515d4376c7412afdee054b8
+    verdict: "CLEAN: 3 MINOR left"
 declined: []
-handover: "PR 1 (M1a to M1d, T001 to T035) is complete and reviewed, except a short re-review (sonnet) of the last fix diff 736913c9e..fcba5fcc5c9052961515d4376c7412afdee054b8 (Review A M1c round 3 and M1d round 2, one reviewer, prompt /tmp/3060-reviews/A-M1-fixes.md). When it is clean, record it, mark PR 3077 ready and wait for ci complete. PR 2 then starts with M2a (T036). For M3a and M3b: T061 names the full path of bin/micold-flow and D35."
+handover: "PR 1 (M1a to M1d) is reviewed clean and marked ready; waiting for ci complete, then squash-merge. PR 2 then starts with M2a (T036). For M3a and M3b: T061 names the full path of bin/micold-flow and D35. Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []
