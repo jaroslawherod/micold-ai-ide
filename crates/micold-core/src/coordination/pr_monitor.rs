@@ -411,7 +411,7 @@ pub fn read_query(targets: &[PrTarget]) -> String {
     for (i, t) in targets.iter().enumerate() {
         doc.push_str(&format!(
             " pr{i}: repository(owner: {}, name: {}) {{ pullRequest(number: {}) {{ state merged \
-             url headRefOid reviewDecision isDraft mergeable mergeStateStatus \
+             url headRefOid baseRefName reviewDecision isDraft mergeable mergeStateStatus \
              latestOpinionatedReviews(first: 20, writersOnly: true) {{ nodes {{ id state submittedAt url }} }} \
              commits(last: 1) {{ nodes {{ commit {{ \
              statusCheckRollup {{ state contexts(first: 100) {{ totalCount nodes {{ __typename \
@@ -551,7 +551,7 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
                 .to_lowercase(),
             draft: pr["isDraft"].as_bool().unwrap_or(false),
             review_required: pr["reviewDecision"].as_str() == Some("REVIEW_REQUIRED"),
-            base: None,
+            base: pr["baseRefName"].as_str().map(str::to_owned),
         }),
     }
 }
