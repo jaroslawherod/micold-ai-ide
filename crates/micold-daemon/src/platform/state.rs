@@ -46,6 +46,7 @@ use uuid::Uuid;
 
 use crate::sessions::activity::{turn_change, Activity, ActivityEvent, HookKind};
 
+use crate::access::task_credentials::{TaskCredentials, TaskOrder};
 use crate::platform::catalog::{Catalog, DEFAULT_AI_CLI};
 use crate::platform::idle::Presence;
 use crate::sessions::attention::Views;
@@ -108,14 +109,6 @@ pub const AGENT_CLIENT: ClientId = 0;
 /// lost guard from keeping a location forever.
 const AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
-/// A task and the environment its session gets (`DaemonState::task_session_env`, #2126 M5b).
-/// The third part is the `-c` pairs of the task's worktree create (SSH rewrites, only with a token).
-type TaskSessionEnv = (
-    micold_core::coordination::work_order::TaskId,
-    Vec<(String, String)>,
-    Vec<String>,
-);
-
 /// A number above every input id an earlier run of this daemon gave (#3001 R5): the start time in
 /// milliseconds times 1000. Below 2^53 until the year 2255, so a JSON number carries it exactly.
 fn first_input_id() -> u64 {
@@ -143,40 +136,15 @@ pub struct DaemonState {
     area_watches: Mutex<BTreeMap<String, crate::coordination::state_area::AreaWatch>>,
     /// The areas with a commit not yet backed up to the orchestrator (#2460 M4, FR-022).
     dirty_areas: Arc<crate::coordination::state_area::DirtyAreas>,
-    /// The tokens held for the work orders in hand, in memory only (#2126 M5b, FR-009). Its own
-    /// field: a git helper's answer never waits on `inner`.
-    task_tokens: crate::access::task_tokens::TaskTokens,
-    /// The session environment of each worktree a work order started a session in, by working
-    /// directory: the task's git environment ([`crate::access::credential_config::task_env`]).
-    task_session_env: Mutex<HashMap<PathBuf, TaskSessionEnv>>,
+    /// The credentials of the work orders in hand, with their own lock (#2126, #3006).
+    credentials: TaskCredentials,
     /// The issue writes whose answer was lost with the orchestrator's link (#2816).
     unanswered_writes: Mutex<HashSet<(SessionId, crate::platform::mcp::confirm::CallKey)>>,
     /// The tokens handed to the sessions here, which nothing kept of them may hold (#2816).
     secrets: Arc<crate::access::secrets::Secrets>,
-    /// The git author the last work order for each project root carried (#2248): the sessions
-    /// started with no order of their own (MCP `create_session`, a sidebar create) commit as it.
-    project_identities:
-        Mutex<HashMap<PathBuf, micold_core::workspaces::project_registry::GitIdentity>>,
-    /// The `location` orders waiting for their `SessionCreate`, by working directory: the client
-    /// that sent each and until when it waits (#2126 M6, review A F2). A location's task is not
-    /// ended under a create on its way.
-    location_waits: Mutex<HashMap<PathBuf, Vec<(ClientId, Instant)>>>,
-    /// The allowlist names of the work order that started the task running in each worktree,
-    /// beside [`Self::task_session_env`] (#2175, FR-044): names only.
-    task_allowlist:
-        Mutex<HashMap<PathBuf, (micold_core::coordination::work_order::TaskId, Vec<String>)>>,
     /// The issue tracker each project's work orders handed this daemon (#2341, FR-010), in memory
     /// and dropped with the task.
     held_trackers: crate::trackers::held_trackers::HeldTrackers,
-    /// BUG-2222: per working directory, the location tasks its sessions got from an agent's
-    /// location ([`Self::share_location_task`]) rather than from an order of their own. One stays
-    /// listed after the location's own order takes the directory over, as the sessions already
-    /// there keep its socket. Locked only under [`Self::task_session_env`].
-    shared_tasks: Mutex<HashMap<PathBuf, Vec<micold_core::coordination::work_order::TaskId>>>,
-    /// The location each shared task in `shared_tasks` came from (BUG-2626), by where it is used;
-    /// read only while the location is in `shared_tasks`, so a stale entry is never used. Locked
-    /// only under [`Self::task_session_env`].
-    task_origins: Mutex<HashMap<PathBuf, PathBuf>>,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
@@ -1444,18 +1412,12 @@ impl DaemonState {
             peer_gateway: Mutex::new(None),
             area_watches: Mutex::new(BTreeMap::new()),
             dirty_areas: Arc::default(),
-            task_tokens: crate::access::task_tokens::TaskTokens::in_base(
+            credentials: TaskCredentials::new(crate::access::task_tokens::TaskTokens::in_base(
                 &crate::access::task_tokens::TaskTokens::base_dir(),
-            ),
-            task_session_env: Mutex::default(),
+            )),
             unanswered_writes: Mutex::default(),
             secrets: Arc::default(),
-            project_identities: Mutex::default(),
-            location_waits: Mutex::default(),
-            task_allowlist: Mutex::default(),
             held_trackers: crate::trackers::held_trackers::HeldTrackers::default(),
-            shared_tasks: Mutex::default(),
-            task_origins: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
             claude_state: Arc::default(),
@@ -1519,12 +1481,7 @@ impl DaemonState {
         cwd: &Path,
     ) -> micold_core::sessions::auto_compact::AutoCompact {
         use micold_core::sessions::auto_compact::AutoCompact;
-        let is_worker = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains_key(cwd);
-        if !is_worker {
+        if !self.credentials.has_task_in(cwd) {
             return AutoCompact::Default;
         }
         self.config
@@ -2155,12 +2112,13 @@ impl DaemonState {
             .task_at(cwd)
             .filter(|_| !injected)
             .filter(|task| {
-                self.task_tokens
+                self.credentials
+                    .tokens()
                     .project_of(task)
                     .is_some_and(|p| p.starts_with("remote:github.com/"))
             })
             .and_then(
-                |task| match self.task_tokens.answer_at(&task, Instant::now()) {
+                |task| match self.credentials.tokens().answer_at(&task, Instant::now()) {
                     crate::access::task_tokens::Answer::Token(token) => Some(token),
                     crate::access::task_tokens::Answer::Denied(_) => None,
                 },
@@ -2956,7 +2914,7 @@ impl DaemonState {
         let Some(task) = self.task_at(&spec.cwd) else {
             return (plan, None);
         };
-        let entries = self.task_tokens.upstreams().entries_of(&task);
+        let entries = self.credentials.tokens().upstreams().entries_of(&task);
         if entries.is_empty() {
             return (plan, None);
         }
@@ -3321,14 +3279,7 @@ impl DaemonState {
             .config_current()
             .map(|c| c.session.env_allowlist.clone())
             .unwrap_or_default();
-        if let Some((_, task)) = self
-            .task_allowlist
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(cwd)
-        {
-            names.extend(task.iter().cloned());
-        }
+        names.extend(self.credentials.allowlist_of(cwd));
         names.sort();
         names.dedup();
         names.retain(|n| !micold_core::sessions::session_env::is_reserved_env_name(n));
@@ -3428,7 +3379,7 @@ impl DaemonState {
 
     /// The tokens held for the work orders in hand (#2126 M5b).
     pub fn task_tokens(&self) -> &crate::access::task_tokens::TaskTokens {
-        &self.task_tokens
+        self.credentials.tokens()
     }
 
     /// The git environment of the task whose session runs in `cwd`. With no task there, the author
@@ -3445,21 +3396,13 @@ impl DaemonState {
             ));
             return env;
         }
-        let held = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(cwd)
-            .map(|(_, env, _)| env.clone());
+        let held = self.credentials.env_at(cwd);
         held.unwrap_or_else(|| self.remembered_identity_env(cwd))
     }
 
     /// Whether a task is held for the sessions in `cwd`.
     pub fn has_task_in(&self, cwd: &Path) -> bool {
-        self.task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains_key(cwd)
+        self.credentials.has_task_in(cwd)
     }
 
     /// Remember the author `order` carried for `project` (none clears it), for the sessions that
@@ -3469,32 +3412,13 @@ impl DaemonState {
         project: &Path,
         identity: Option<&micold_core::workspaces::project_registry::GitIdentity>,
     ) {
-        let mut known = self
-            .project_identities
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match identity {
-            Some(identity) => {
-                known.insert(project.to_path_buf(), identity.clone());
-            }
-            None => {
-                known.remove(project);
-            }
-        }
+        self.credentials.remember_identity(project, identity);
     }
 
     /// The author variables of the innermost remembered project root above `cwd`, and an empty
     /// missing-identity notice, since an identity resolves.
     fn remembered_identity_env(&self, cwd: &Path) -> Vec<(String, String)> {
-        let known = self
-            .project_identities
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some((_, identity)) = known
-            .iter()
-            .filter(|(root, _)| cwd.starts_with(root))
-            .max_by_key(|(root, _)| root.components().count())
-        else {
+        let Some(identity) = self.credentials.identity_above(cwd) else {
             return Vec::new();
         };
         let mut env: Vec<(String, String)> =
@@ -3515,13 +3439,7 @@ impl DaemonState {
     /// started there (#2126 M5b, FR-011) for the commands that reach a remote, else a plain one.
     /// Nothing is written to a git config file: the pairs and variables live on those commands.
     pub fn git_for_create(&self, cwd: &Path) -> micold_core::workspaces::git::GitCli {
-        let held = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(cwd)
-            .map(|(_, env, config)| (config.clone(), env.clone()));
-        match held {
+        match self.credentials.create_extras(cwd) {
             Some((config, env)) => micold_core::workspaces::git::GitCli::with_extras(config, env),
             None => GitCli::new(),
         }
@@ -3529,11 +3447,7 @@ impl DaemonState {
 
     /// The task a work order started in `cwd`, while it lives.
     pub fn task_at(&self, cwd: &Path) -> Option<micold_core::coordination::work_order::TaskId> {
-        self.task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(cwd)
-            .map(|(task, _, _)| task.clone())
+        self.credentials.task_at(cwd)
     }
 
     /// Hold `token` for `task`, whose session will run in `cwd` (FR-008, FR-011): its git
@@ -3575,65 +3489,29 @@ impl DaemonState {
         cwd: &Path,
         git_env: bool,
     ) -> std::io::Result<()> {
-        // The identity probe runs git: before the lock below, never under it, so a spawn never
+        // The identity probe runs git: before the part's lock, never under it, so a spawn never
         // blocks other tasks (#2248).
         let identity_missing = crate::access::git_identity::missing_for(
             &crate::platform::settings::current(),
             git_identity,
             Some(cwd),
         );
-        let mut sessions = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // A live task in `cwd` keeps it: a second order must neither take over its environment
-        // nor, failing, end it. Only a task an agent's session there shares (BUG-2222) gives way to
-        // the location's own order; it stays listed as shared, and so held, for the sessions
-        // already using its socket.
-        let shared = self
-            .shared_tasks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if sessions.get(cwd).is_some_and(|(live, _, _)| {
-            live != task
-                && !(task.is_location() && shared.get(cwd).is_some_and(|l| l.contains(live)))
-        }) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                format!("a task is already running in {}", cwd.display()),
-            ));
-        }
-        drop(shared);
-        // The same task again (a second session in a location) keeps its socket, which the
-        // sessions already there were given.
-        let held = match self.task_tokens.refresh(task, project, token) {
-            Some(held) => held,
-            None => self.task_tokens.hold(task, project, token)?,
+        let order = TaskOrder {
+            task,
+            project,
+            token,
+            env_allowlist,
+            upstreams,
         };
-        let lease = std::time::Duration::from_secs(
-            token.map_or(micold_core::coordination::work_order::LEASE_SECS, |t| {
-                t.lease_secs
-            }),
-        );
-        self.task_tokens
-            .upstreams()
-            .hold(task, project, upstreams, lease);
-        let (env, rewrites) = self.task_env_with(
-            &held,
-            token.is_some(),
-            git_identity,
-            identity_missing,
-            git_env,
-        );
-        sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
-        if let Some(token) = token {
-            self.secrets.remember(cwd, &token.value);
-        }
-        self.task_allowlist
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(cwd.to_path_buf(), (task.clone(), env_allowlist.to_vec()));
-        Ok(())
+        self.credentials.begin(&order, cwd, &self.secrets, |held| {
+            self.task_env_with(
+                held,
+                token.is_some(),
+                git_identity,
+                identity_missing,
+                git_env,
+            )
+        })
     }
 
     /// Hold the tokens and the author of a session over several repositories, whose root is `root`
@@ -3651,27 +3529,12 @@ impl DaemonState {
             Some(root),
         );
         let base = self.with_clones(|clones, _| clones.base_or_github());
-        let mut sessions = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let held = self.task_tokens.hold_repositories(
-            &access.task_id,
-            &root.display().to_string(),
-            &access.grants,
-            &crate::access::credential_config::bare_host(&base),
-        )?;
         let any = access.grants.iter().any(|grant| grant.token.is_some());
-        let (env, rewrites) = self.task_env_with(&held, any, author, missing, true);
-        sessions.insert(root.to_path_buf(), (access.task_id.clone(), env, rewrites));
-        for token in access
-            .grants
-            .iter()
-            .filter_map(|grant| grant.token.as_ref())
-        {
-            self.secrets.remember(root, &token.value);
-        }
-        Ok(())
+        let host = crate::access::credential_config::bare_host(&base);
+        self.credentials
+            .begin_workspace(access, root, &host, &self.secrets, |held| {
+                self.task_env_with(held, any, author, missing, true)
+            })
     }
 
     /// The orchestrator replaced token `name` with `value` for each of `tasks` (#2126, FR-010).
@@ -3681,17 +3544,8 @@ impl DaemonState {
         value: &micold_core::access::scoped_credential::SecretToken,
         tasks: &[micold_core::coordination::work_order::TaskId],
     ) {
-        let sessions = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for (cwd, (task, _, _)) in sessions.iter() {
-            if tasks.contains(task) {
-                self.secrets.remember(cwd, value);
-            }
-        }
-        drop(sessions);
-        self.task_tokens.update(name, value, tasks);
+        self.credentials
+            .update_token(name, value, tasks, &self.secrets);
     }
 
     /// The mask of the tokens handed to the sessions here (#2816).
@@ -3716,12 +3570,10 @@ impl DaemonState {
             sessions.iter().flat_map(of).collect()
         };
         // Held meanwhile: a start remembers its token under this lock before its session is listed.
-        let tasks = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.secrets
-            .keep(|cwd| listed.contains(cwd) || tasks.contains_key(cwd));
+        self.credentials.with_task_dirs(|holds_task| {
+            self.secrets
+                .keep(|cwd| listed.contains(cwd) || holds_task(cwd));
+        });
     }
 
     /// Claude Code's directory and, in it, the files of the sessions in `session`'s own directory;
@@ -3907,12 +3759,7 @@ impl DaemonState {
         cwd: &Path,
     ) -> std::io::Result<()> {
         let until = Instant::now() + LOCATION_WAIT;
-        self.location_waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(cwd.to_path_buf())
-            .or_default()
-            .push((client, until));
+        self.credentials.wait(cwd, client, until);
         // No token, no git socket: the order then carries only upstream credentials, and the
         // sessions' git keeps the user's own credentials (review A F1, #2175 M17).
         let begun = self.begin_task(
@@ -3955,70 +3802,18 @@ impl DaemonState {
 
     /// Drop the waits `gone` picks (by location, client and deadline); when one went, end the
     /// locations left vacant.
-    fn drop_location_waits(&self, mut gone: impl FnMut(&Path, ClientId, Instant) -> bool) {
-        let mut any = false;
-        self.location_waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|cwd, list| {
-                list.retain(|(client, until)| {
-                    let drop = gone(cwd, *client, *until);
-                    any |= drop;
-                    !drop
-                });
-                !list.is_empty()
-            });
-        if any {
+    fn drop_location_waits(&self, gone: impl FnMut(&Path, ClientId, Instant) -> bool) {
+        if self.credentials.drop_waits(gone) {
             self.end_vacant_locations();
         }
     }
 
     /// End every location's task whose location has no session in the catalog and no create on
     /// its way (FR-009, review A F2). Runs after any route that removes a session from the
-    /// catalog, so the last session to go ends the task however it goes.
-    ///
-    /// One decision under `task_session_env` (review A round 2 F1): the lock is held from the
-    /// snapshot of the tasks to their removal, so a `location` order cannot begin a task between
-    /// the check and the end. The waits are read before the catalog: a create puts its session in
-    /// the catalog before it settles its wait, so whichever read comes second sees it. Lock order:
-    /// `task_session_env`, then `location_waits`, then `inner` (as `begin_session_task` takes
-    /// `inner` under `task_session_env`).
+    /// catalog, so the last session to go ends the task however it goes
+    /// ([`TaskCredentials::end_vacant`]).
     fn end_vacant_locations(&self) {
-        let mut sessions = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Each place a location's task is used: its entries, and where it is shared (BUG-2222).
-        let mut held: Vec<(PathBuf, micold_core::coordination::work_order::TaskId)> = sessions
-            .iter()
-            .filter(|(_, (task, _, _))| task.is_location())
-            .map(|(cwd, (task, _, _))| (cwd.clone(), task.clone()))
-            .collect();
-        held.extend(
-            self.shared_tasks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .iter()
-                .flat_map(|(cwd, tasks)| tasks.iter().map(move |t| (cwd.clone(), t.clone()))),
-        );
-        held.sort();
-        held.dedup();
-        if held.is_empty() {
-            return;
-        }
-        let now = Instant::now();
-        let waiting: std::collections::HashSet<PathBuf> = {
-            let mut waits = self
-                .location_waits
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            waits.retain(|_, list| {
-                list.retain(|(_, until)| *until > now);
-                !list.is_empty()
-            });
-            waits.keys().cloned().collect()
-        };
-        let occupied: std::collections::HashSet<PathBuf> = {
+        let occupied = || {
             let inner = self.lock();
             inner
                 .catalog
@@ -4032,39 +3827,8 @@ impl DaemonState {
                 })
                 .collect()
         };
-        let vacant = |cwd: &PathBuf| !occupied.contains(cwd) && !waiting.contains(cwd);
-        let mut allowlist = self
-            .task_allowlist
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut shared = self
-            .shared_tasks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for (cwd, task) in held.iter().filter(|(cwd, _)| vacant(cwd)) {
-            // A task an agent's session shares (BUG-2222) lives while any place it is used is: a
-            // vacant one drops only its own use.
-            if held.iter().any(|(other, t)| t == task && !vacant(other)) {
-                if sessions.get(cwd).is_some_and(|(t, _, _)| t == task) {
-                    sessions.remove(cwd);
-                }
-                if allowlist.get(cwd).is_some_and(|(t, _)| t == task) {
-                    allowlist.remove(cwd);
-                }
-                if let Some(list) = shared.get_mut(cwd) {
-                    list.retain(|t| t != task);
-                }
-            } else {
-                self.task_tokens.end(task);
-                self.held_trackers.end(task);
-                sessions.retain(|_, (id, _, _)| id != task);
-                allowlist.retain(|_, (id, _)| id != task);
-                shared
-                    .values_mut()
-                    .for_each(|list| list.retain(|t| t != task));
-            }
-        }
-        shared.retain(|_, list| !list.is_empty());
+        self.credentials
+            .end_vacant(occupied, |task| self.held_trackers.end(task));
     }
 
     /// The orchestrator's `EndTask` (FR-009): a location's task ends only when its location is
@@ -4080,25 +3844,8 @@ impl DaemonState {
 
     /// The task is over: drop its holding, its socket and its session environment (FR-009).
     pub fn end_task(&self, task: &micold_core::coordination::work_order::TaskId) {
-        self.task_tokens.end(task);
+        self.credentials.end(task);
         self.held_trackers.end(task);
-        let mut sessions = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        sessions.retain(|_, (id, _, _)| id != task);
-        self.shared_tasks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|_, list| {
-                list.retain(|t| t != task);
-                !list.is_empty()
-            });
-        drop(sessions);
-        self.task_allowlist
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|_, (id, _)| id != task);
     }
 
     /// BUG-2222: the session an agent starts with the MCP tools in `cwd` gets the task of the
@@ -4112,15 +3859,11 @@ impl DaemonState {
     /// check off `cwd` until [`Self::location_create_settled`] with it, once the start is done,
     /// one wait per start (review A F3), for as long as the start takes (F5).
     pub fn share_location_task(&self, from: &Path, cwd: &Path) -> bool {
-        if !self.share_held_task(from, cwd) {
+        if !self.credentials.share(from, cwd) {
             return false;
         }
-        self.location_waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(cwd.to_path_buf())
-            .or_default()
-            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
+        self.credentials
+            .wait(cwd, AGENT_CLIENT, Instant::now() + AGENT_WAIT);
         true
     }
 
@@ -4158,78 +3901,14 @@ impl DaemonState {
         if resume && self.task_at(&cwd).is_none() {
             let from = recorded.clone().unwrap_or(project);
             if from != cwd {
-                self.share_held_task(&from, &cwd);
+                self.credentials.share(&from, &cwd);
             }
         }
         if recorded.is_none() {
-            if let Some(origin) = self.shared_task_origin(&cwd) {
+            if let Some(origin) = self.credentials.shared_origin(&cwd) {
                 self.lock().catalog.set_task_from(id, &origin);
             }
         }
-    }
-
-    /// Where the task shared into `cwd` came from, while it is shared there.
-    fn shared_task_origin(&self, cwd: &Path) -> Option<PathBuf> {
-        let sessions = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (live, _, _) = sessions.get(cwd)?;
-        let shared = self
-            .shared_tasks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !shared.get(cwd).is_some_and(|list| list.contains(live)) {
-            return None;
-        }
-        self.task_origins
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(cwd)
-            .cloned()
-    }
-
-    /// Share the location task held at `from` into `cwd` (see [`Self::share_location_task`]),
-    /// without a wait. True when `cwd` holds that task now.
-    fn share_held_task(&self, from: &Path, cwd: &Path) -> bool {
-        let mut sessions = self
-            .task_session_env
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(held) = sessions
-            .get(from)
-            .filter(|(t, _, _)| t.is_location())
-            .cloned()
-        else {
-            return false;
-        };
-        match sessions.get(cwd) {
-            Some((live, _, _)) if *live != held.0 => return false,
-            // Shared by another start already, or the agent's own location.
-            Some(_) => {}
-            None => {
-                let mut allowlist = self
-                    .task_allowlist
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if let Some(names) = allowlist.get(from).cloned() {
-                    allowlist.insert(cwd.to_path_buf(), names);
-                }
-                drop(allowlist);
-                self.shared_tasks
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .entry(cwd.to_path_buf())
-                    .or_default()
-                    .push(held.0.clone());
-                self.task_origins
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(cwd.to_path_buf(), from.to_path_buf());
-                sessions.insert(cwd.to_path_buf(), held);
-            }
-        }
-        true
     }
 
     /// `env` with `which`'s configured `[[ai.cli]]` overlay added (`with_configured_env`), or

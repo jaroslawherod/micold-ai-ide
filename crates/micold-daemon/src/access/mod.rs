@@ -9,4 +9,5 @@ pub mod git_credential;
 pub mod git_identity;
 pub mod mcp_relay;
 pub mod secrets;
+pub mod task_credentials;
 pub mod task_tokens;
