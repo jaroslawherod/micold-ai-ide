@@ -14,7 +14,7 @@
 - **The setting**: "fix failed checks and conflicts automatically". ON or OFF. A coordinator has a value, a task can override it. **The value in force** for a task is its override, else its coordinator's value, else ON.
 - **Return**: the task goes back to IMPLEMENT and its worker is told why, as today.
 - **Handed over**: trouble the worker was given to fix: it returned the task, or the worker was told of it while at work (FR-009). Trouble belongs to one commit: a new commit that fails or conflicts has new trouble.
-- **Held for the go-ahead**: the setting is OFF and the task has trouble that was neither handed over nor answered with **Go on**. This is a blocked mark. It is not the user's "Put on hold".
+- **Held for the go-ahead**: the setting is OFF and the task has trouble that was neither handed over nor answered with **Go on**. A **Go on** also covers further trouble of the same commit that appears before the return. This is a blocked mark. It is not the user's "Put on hold".
 
 ## User Scenarios & Testing *(mandatory)*
 
