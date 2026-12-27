@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-y0q1pn
 started: 2026-12-27
 phase: bugfix
-next_step: Run the bug-rubric review of the patch, then the M1 unit implements T134-T136
+next_step: Orchestrator runs the bug-rubric review from /tmp/scratch-3075/bug-review-prompt.txt, then the M1 unit implements T134-T136
 prs: []
 milestones:
   - id: M1
@@ -40,8 +40,8 @@ reviews:
   - review: Bug patch
     round: 1
     scope: BUG-3075
-    head: HEAD_SHA
-    snapshot: "SNAP"
+    head: 0150fede8f94ac6bcc11ff2498d73d5ce941fafb
+    snapshot: "523c567f2cc21c973135b67501ffb3dd790eec85:0150fede8f94ac6bcc11ff2498d73d5ce941fafb"
     verdict: pending
 declined: []
 handover: None.
