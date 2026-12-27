@@ -8262,12 +8262,10 @@ impl DaemonState {
 
         // #2740: the create paths refuse a CLI that is not offered; a stored or restored record
         // (a hand edit, a later build's file) reaches here without them.
-        if plan.mode == TerminalMode::AiCli
-            && !micold_core::sessions::provider::offered().any(|cli| cli == plan.provider)
-        {
+        if plan.mode == TerminalMode::AiCli && !AiCli::offered().any(|cli| cli == plan.provider) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                micold_core::sessions::session::KindRefusal::NotOffered(plan.provider).to_string(),
+                plan.provider.not_offered_message(),
             ));
         }
 

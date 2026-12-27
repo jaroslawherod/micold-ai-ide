@@ -582,9 +582,21 @@ pub fn available_in(path: &OsStr) -> Vec<AiCli> {
 /// The CLIs a client may choose: `AiCli::ALL` without [`NOT_YET_OFFERED`]. The picker, the MCP
 /// tools' `ai_cli` and the orchestrator's provider lookup all use it (#2740).
 pub fn offered() -> impl Iterator<Item = AiCli> {
-    AiCli::ALL
-        .into_iter()
-        .filter(|which| !NOT_YET_OFFERED.contains(which))
+    AiCli::offered()
+}
+
+impl AiCli {
+    /// [`offered`], reachable from platform code through the type it already names (#2740).
+    pub fn offered() -> impl Iterator<Item = AiCli> {
+        AiCli::ALL
+            .into_iter()
+            .filter(|which| !NOT_YET_OFFERED.contains(which))
+    }
+
+    /// The refusal text for a CLI that is not [`offered`](Self::offered), as every create path words it.
+    pub fn not_offered_message(self) -> String {
+        crate::sessions::session::KindRefusal::NotOffered(self).to_string()
+    }
 }
 
 /// CLIs the picker's listing leaves out although they may be installed: Antigravity cannot sign in

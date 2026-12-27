@@ -16,7 +16,6 @@ use uuid::Uuid;
 use super::errors::OpError;
 use crate::review::comment::{CommentRef, Outcome, MAX_REPLY_CHARS};
 use crate::review::prompt::REPORT_TOOL;
-use crate::sessions::provider::offered;
 use crate::sessions::session::{AiCli, PermissionMode};
 use crate::sessions::structured::effort::{EffortChoice, EffortLevel, EFFORT_LEVELS};
 use crate::sessions::structured::model::{ModelChoice, ModelName};
@@ -909,7 +908,7 @@ const TOOLS: &[Tool] = &[
                     (\"default\" for a session in the project root). Refused unless it is \
                     \"default\" or a worktree of this project."),
                 "ai_cli": {"type": "string",
-                    "enum": offered().map(AiCli::tool_name).collect::<Vec<_>>(),
+                    "enum": AiCli::offered().map(AiCli::tool_name).collect::<Vec<_>>(),
                     "description": "The AI CLI of the worktree's session; with it or prompt the \
                         worktree and its one session are created together (default CLI: \
                         Claude Code)."},
@@ -1009,7 +1008,7 @@ const TOOLS: &[Tool] = &[
                 "worktree": {"type": "string", "minLength": 1,
                     "description": "A worktree ref from list_worktrees, or \"default\"."},
                 "ai_cli": {"type": "string",
-                    "enum": offered().map(AiCli::tool_name).collect::<Vec<_>>()},
+                    "enum": AiCli::offered().map(AiCli::tool_name).collect::<Vec<_>>()},
                 "prompt": {"type": "string", "description": "The session's first input; without one, \
                     the user's default prompt template from Settings, if set."},
                 "allow_additional_session": {"type": "boolean", "default": false,
@@ -2245,7 +2244,7 @@ fn create_mode(args: &Map<String, Value>) -> Result<CreateMode, OpError> {
 
 /// The tool names of every provider, as a sentence fragment ("a, b or c").
 fn ai_cli_names() -> String {
-    let names: Vec<&str> = offered().map(AiCli::tool_name).collect();
+    let names: Vec<&str> = AiCli::offered().map(AiCli::tool_name).collect();
     match names.split_last() {
         Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
         None => String::new(),
@@ -2255,7 +2254,7 @@ fn ai_cli_names() -> String {
 fn optional_ai_cli(args: &Map<String, Value>, key: &str) -> Result<Option<AiCli>, OpError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => offered()
+        Some(Value::String(s)) => AiCli::offered()
             .find(|cli| cli.tool_name() == s)
             .map(Some)
             .ok_or_else(|| {

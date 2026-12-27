@@ -95,10 +95,10 @@ fn mark_conversation_archived(project: &Path, session: &Session, conversation: u
     }
 }
 
-/// Refuse a CLI outside [`micold_core::sessions::provider::offered`] (#2740): a client can put any
+/// Refuse a CLI outside [`AiCli::offered`] (#2740): a client can put any
 /// `AiCli` on the wire, so the daemon does not rely on the picker leaving one out.
 fn check_offered(provider: AiCli) -> Result<(), CreateSessionError> {
-    if micold_core::sessions::provider::offered().any(|offered| offered == provider) {
+    if AiCli::offered().any(|offered| offered == provider) {
         Ok(())
     } else {
         Err(CreateSessionError::Kind(KindRefusal::NotOffered(provider)))

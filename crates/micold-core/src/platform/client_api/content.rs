@@ -333,7 +333,6 @@ fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sessions::structured::NoticeKind;
 
     fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
         Transcriber::default().entries(events, raw)
@@ -346,22 +345,16 @@ mod tests {
     /// #2740: every kind of notice is a system status entry that does not end the turn.
     #[test]
     fn a_notice_is_a_status_entry_not_a_turn_end() {
-        for (i, kind) in [
-            NoticeKind::Info,
-            NoticeKind::AuthRequired,
-            NoticeKind::Steered,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (i, kind) in ["Info", "AuthRequired", "Steered"].into_iter().enumerate() {
             let text = format!("Sign-in needed {i}");
             let got = entries(
                 &[at(
                     1,
-                    StructuredEvent::Notice {
-                        kind,
-                        text: text.clone(),
-                    },
+                    // Built from its wire form: platform code names no domain type here.
+                    serde_json::from_value(serde_json::json!({
+                        "Notice": {"kind": kind, "text": text}
+                    }))
+                    .expect("a notice"),
                 )],
                 false,
             );
