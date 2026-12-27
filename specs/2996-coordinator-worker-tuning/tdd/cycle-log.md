@@ -438,3 +438,12 @@ within the revert reaches it.
 
 - red: `a_known_secret_is_in_no_diagnostics_message_proposal_audit_entry_or_log`: `in the inbox`: the user's note of a decline reached the coordinator unmasked, and the store. Green once `decline_proposal` masks it
 - the reasons were masked already, by the gateway of the coordinator's calls (#2816)
+
+### Cycle 47: the kind tests (T076, T077; written and compiled, not run: no kind here)
+
+- `tuning::t3` to `t6` have no red and no green yet: the first run is that of the PR with the label `run-e2e`. What they prove was seen without a cluster; each twin failed on a seeded fault, and the code was restored:
+- t3, `restarts_for` is never true: `it is Suspending: nothing within 20s`, `it is Holding: nothing within 20s`, `the killed worker is suspended: nothing within 20s`
+- t4, `effective_memory` leaves the project's value out: `left: "6Gi", Null, "template"`, `right: "12Gi", "above_limit", "project"`; `needs_evidence`; `left: "6Gi", right: "12Gi"`
+- t5, a daemon that holds is always told to go on: `assertion failed: stand.holds(&row)`; `not in the old pod: left: 2, right: 1`
+- t6, `may_run` does not look at the deletion time: the gate of the next pod is still shut
+- the split of the suite: `ci-plan.test.sh` was red with eight shards where nine are, and `e2e-inventory.test.sh` has a new breach for a shard that does not say its part

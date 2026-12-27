@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M10: T076 and T077 (see handover) on claude/project-thread-sqp5dy, then the follow-up PR with label run-e2e."
+next_step: "M10: the reviews of M10 (A and B), then the follow-up PR of M9 and M10 with the label run-e2e, which is the first run of tuning::t3 to t6."
 prs:
   - pr: 2997
     purpose: Design
@@ -376,11 +376,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: fmt-clippy
         status: run
-        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core and micold-orchestrator, all targets (T074, T075, T078)"
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core and micold-orchestrator, all targets (T074, T075, T078); on micold-e2e, all targets (T076, T077)"
       - gate: core-tests
         status: run
         result: "green: --lib coordination:: (341), --lib and --test main daemon_instance worker_tuning (135)"
@@ -390,9 +390,12 @@ tasks:
       - gate: script-tests
         status: run
         result: "green: agent-tools-parent-docs, autopilot-coordinator-resume-doc, autopilot-schema-drift, documentation-set, session-tool-list, check-doc-set-complete"
+      - gate: kind-e2e-scripts
+        status: run
+        result: "green: ci-plan, ci-plan-select, ci-plan-miss, e2e-inventory, check-ci-paths, e2e-images, e2e-kind, e2e-kind-outside. The twins of tuning::t3 to t6 were each seen to fail on their seeded fault (cycle 47)"
       - gate: kind-e2e
         status: excluded
-        reason: "no kind here: T076 and T077 will be written and compiled only; the PR needs the label run-e2e"
+        reason: "no kind here: tuning::t3 to t6 (T076, T077) compile and are unrun, and the length of the shard workers2 is not measured; the PR needs the label run-e2e"
       - gate: client
         status: excluded
         reason: no client file and nothing visible changed
@@ -907,6 +910,18 @@ decisions:
     answer: "Yes, as the coordinator's words are: SC-007 allows none in messages. Answers to other questions are not touched here."
     by: agent-resolved
     evidence: "worker_proposals.rs decline_proposal; found by T078"
+  - id: D86
+    phase: milestones
+    question: "How are steps 1 to 11 of the quickstart cut into tests?"
+    answer: "T3 has steps 1 to 4, T4 5 to 7 and 10, T5 11, T6 8 and 9 (last, since it stops the only kubelet). T4 finishes one worker, not two, and shows the value above the limit on the replacement of the third worker's pod: the same proof, minutes less."
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/workers/tuning.rs"
+  - id: D87
+    phase: milestones
+    question: "How is the workers suite split?"
+    answer: "By libtest arguments: workers has --skip tuning::, workers2 has tuning::. Neither has set, since the whole suite is in the full set; e2e-inventory.test.sh and ci-plan.test.sh know that form now."
+    by: agent-resolved
+    evidence: "scripts/ci/ci-kube-shards.json; scripts/tests/e2e-inventory.test.sh"
 reviews:
   - review: Spec review
     round: 1
@@ -1657,9 +1672,25 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "T074, T075, T078 and T079 are done and committed (D83 to D85, cycles 44 to 46, drift-M10.md). OPEN: T076 and T077, the kind tests in crates/micold-e2e/tests/workers/tuning.rs. No PR is open and no review of M10 ran yet. What was found for them. (1) Release: deploy/environments/e2e/workers.yaml: worker 1536Mi and 500m, limits 1Gi to 12Gi, three places (a coordinator, two workers), relinkSeconds 900; one kind node. For a largest limit of double the start value the test patches spec.workerLimits.memory.max of daemontemplate default to 3Gi and puts it back (catch_unwind as in rows::w4; patch_template is private in rows.rs, share it). (2) Helpers: Crew (run_task, conversation, resumed, in_worktree, worker, events, read_all, pod, gone, instances), rows.rs at_work, goes_on, restarts; w7 fills memory with `(tail /dev/zero >/dev/null 2>&1 &)`; w9 keeps a turn open with `kill -STOP ${p#/proc/}` and send_session_input. The CLI is signed out: crew.conversation writes the record that a resume needs. (3) The user's side over the client API: list_questions, {type: answer_worker_proposal, proposal, answer: confirm|decline}, worker_settings, revert (see tests/orchestrator/worker_tuning_{proposals,changes,write}.rs); the coordinator's: propose_worker_setting {project, setting: memory, value, reason, evidence: ids of list_worker_settings, user_asked, remove}. user_asked needs a user's message in the coordinator's chat since the last one. (4) A stopped kubelet ends kubectl port-forward and exec, so step 9 reads with kubectl get only, and Crew needs a way to open its tools again afterwards; run commands in the node as signal_orchestrator of src/fleet/cluster.rs does (docker, then podman), and start the kubelet again in a Drop. Cluster::restart_orchestrator exists; the listener is deployment/micold-listener in the release namespace. (5) Message counts: an OOM in a turn is worker_interrupted with reason out_of_memory, else worker_failed (D83): count events with out_of_memory, not a type. (6) CI time: the suite takes about 28 of 35 minutes and these tests add more than 4, so split: a shard workers2 in scripts/ci/ci-kube-shards.json with a new key workers_args (`tuning::`), workers with `--skip tuning::`, MICOLD_E2E_ARGS_workers from it in ci.yml beside MICOLD_E2E_ARGS_tokens, workers2 in scripts/ci/ci-e2e-map.txt wherever workers is, in the list of scripts/tests/ci-plan.test.sh and in the header of scripts/e2e/e2e-kind-workers.sh (T2 is missing there too). (7) A row per test in scripts/ci/ci-kind-checks.txt: full|workers|tuning::<t3..>|<twin>|<fault>|<failure>; each twin has to be seen to fail on its seeded fault. Twins: worker_pods/resize.rs, worker_tuning_{evidence,resume,write,changes}.rs, listener_reconcile.rs. Suites: e2e-inventory, ci-plan, ci-plan-select, ci-plan-miss, check-ci-paths, e2e-images, e2e-kind. Then: tick T076 and T077, clippy of micold-e2e, close the M10 rows, next_step the reviews of M10 and the follow-up PR."
+  - phase: M10
+    kind: unit
+    unit: "Milestone M10 2996 part 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 317223
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+handover: None.
 escalation: None.
 followups:
+  - 'M10: tuning::t3 to t6 have never run. Watch on the first run with run-e2e: the time of the shard workers2 (cap 35 min), a 6Gi pod on the runner (t4), and the forwards after the kubelet of the only node was stopped (t6).'
   - "M8 (review A round 2): a terminal session's first prompt can be refused by a hold taken while its CLI gets ready, and is not typed again (workspaces/ops.rs type_first_prompt)."
   - "M8 (review A round 2): shell input of a session applied during a hold moves the serial past the held AI input, which is then dropped (state.rs session_input_to)."
   - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn (micold-daemon) fails while the machine's load is above 4. Not touched by #2996."

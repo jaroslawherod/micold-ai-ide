@@ -17,3 +17,5 @@ One row for each file that `scripts/autopilot/plan-drift.sh <feature-dir> M10 <b
 | `crates/micold-orchestrator/tests/orchestrator/worker_tuning_{evidence,resume}.rs` | T074, T075 | the tests |
 | `crates/micold-orchestrator/tests/orchestrator/worker_tuning_{proposals,changes}.rs` | T078 | two helpers are shared |
 | `docs/user-guide/agent-tools.md`, `.claude/skills/coordinator/SKILL.md` | T074 | what `worker_interrupted` says now |
+| `crates/micold-e2e/tests/workers/{proposals,crew,rows,main}.rs`, `crates/micold-e2e/src/fleet/cluster.rs` | T076, T077 | the helpers of `tuning.rs`: a proposal and its answer, tools opened again, a command in a kind node |
+| `scripts/ci/ci-kube-shards.json`, `scripts/ci/ci-e2e-map.txt`, `.github/workflows/ci.yml`, `scripts/tests/{ci-plan,e2e-inventory}.test.sh`, `docs/development/kube-e2e.md` | T076, T077 | the shard `workers2`: the tests do not fit the time of `workers` (D87) |
