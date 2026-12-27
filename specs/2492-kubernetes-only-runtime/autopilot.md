@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #3013 | M6 (owner approved the merge by card) | merged | cf7db6380cc663176de5efe22c46f2769955ba58 |
 | #3023 | M8 to M10 (owner approved the merge by card) | merged | a6bff5c9b |
 | #3040 | M11 and M12 | merged | 7b3eb2d4f5be5687a4a05400f941efba49ab3ff0 |
-| #CLOSEPR | M13, close | open | - |
+| #3055 | M13, close | open | - |
 
 ## Milestones
 
@@ -49,7 +49,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M10 | T046-T048, T047a-b | full | remove provision/, kube/ | #3023 | merged |
 | M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | #3040 | merged |
 | M12 | T052-T055 | docs | docs, upgrade note | #3040 | merged |
-| M13 | T056-T057 | docs | close-out measurement (close unit) | #CLOSEPR | review |
+| M13 | T056-T057 | docs | close-out measurement (close unit) | #3055 | review |
 
 ## Tasks
 
@@ -75,7 +75,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T039a | M7 unit | opus, high | unit | done | - | `mise run client-e2e` here: 742 failed, every one `browserType.launch` (headless shell exit 127: no browser libraries on this host), not the diff; user guide Runs note updated | client-e2e: CI job `client-e2e` |
 | T049-T051, T050a-b, T051a (with T042, T042a) | M11 unit | opus, default | unit | done | - | micold-core clippy, `ci_gate`, `release_publishes` tests; `cargo fmt --check`; suites classify-change, ci-plan, ci-plan-select, ci-plan-miss, ci-complete-verdict, e2e-images, guide-own-image, image-smoke, check-ci-paths, chart-secrets green | own-image build: no container daemon here, CI `kube-chart` runs it; full gate, kind jobs: CI |
 | T052-T055 | M12 unit | opus, default | unit | done | - | SC-006 grep over docs, README, site, CLAUDE.md, .specify/memory: nothing starts a daemon outside Kubernetes; internal links and anchors ok (script); page-set, media-references, check-ci-paths, guide-own-image, local-stack-docs, documentation-set, classify-change, e2e-images, check-doc-set-complete, shared-build-doc, chart-secrets green; core `protocol_auth` 10 ok | `links.sh`: lychee is not installed here, CI's docs check runs it; full gate, kube jobs: CI |
-| T056-T057 | close unit | opus, medium | unit | done | #CLOSEPR | `--list` counts of the four crates; core `runtime_variants` 4 ok and `every_runtime_is_listed` ok; clippy `-p micold-core --all-targets -D warnings`; fmt; daemon `config_load` 21 ok; check-doc-set-complete; plan-drift of every milestone: none left | full gate, kind and web jobs: CI |
+| T056-T057 | close unit | opus, medium | unit | done | #3055 | `--list` counts of the four crates; core `runtime_variants` 4 ok and `every_runtime_is_listed` ok; clippy `-p micold-core --all-targets -D warnings`; fmt; daemon `config_load` 21 ok; check-doc-set-complete; plan-drift of every milestone: none left | full gate, kind and web jobs: CI |
 
 ## Decisions
 
