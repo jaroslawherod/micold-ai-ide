@@ -36,12 +36,14 @@ It is the field `rule` in the answer of `report_pr`, in `returned` and in `resum
 | `rule` | new |
 | `next` | for trouble of both kinds, both steps |
 
-One message per trouble (FR-008). Keys: a return as today (`returned:<task>:<seq of the move>`); a conflict told in IMPLEMENT `returned:<task>:conflict:<n>`.
+For trouble, `prs`, `go_ahead` and `cleared` are what the return rested on when it was made, also when its checks run again since. One message per trouble (FR-008). Keys: a return as today (`returned:<task>:<seq of the move>`); a conflict told in IMPLEMENT `returned:<task>:conflict:<n>`.
 
 ## To the coordinator
 
 - `item_blocked` with `cause: "go_ahead"`: once per hold, not once per question. `next`: `tell the user: the question is on this coordinator's page in the Micold client, under Needs you; only the user answers it, you cannot`.
 - `go_ahead_ended` (new): once per hold. `outcome`: `go_on`, `cleared`, `new_commit`, `setting_on`, `changes_requested`, `ended`. `next`: nothing waits for the user there. **Leave it** does not end the hold; it is not told.
+
+`go_ahead_ended` has the key `go_ahead_ended:<task>:<since>` and is stored in the transaction that ends the hold.
 
 Both are stored whether or not a coordinator session runs.
 

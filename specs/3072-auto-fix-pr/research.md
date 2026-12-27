@@ -10,9 +10,10 @@ Paths: `core` = `crates/micold-core/src`, `orch` = `crates/micold-orchestrator/s
 
 ## R2. What is remembered of trouble
 
-- **Decision**: one JSON column on the task, the *trouble record* (data-model.md): a counter and an optional hold with its trouble and its state `unasked | asked | left | go_on`. What was handed over stays in `Evidence` (`return_evidence`), the existing key for "already returned for it".
+- **Decision**: one JSON column on the task, the *trouble record* (data-model.md): a counter, an optional hold with its trouble and its state `unasked | asked | left | go_on`, and what the worker was last given (`returned`, `told`). What was handed over stays in `Evidence` (`return_evidence`), the existing key for "already returned for it".
 - **Rationale**: "nothing changes while checks run again or GitHub is unreadable" needs a memory: the level alone would drop the mark. The names of the failed checks are kept for the same reason.
 - **Identity**: a commit, plus the check names, plus the conflict. A rerun of the same check that fails again is the same trouble while the task is held. When GitHub named no check, the start of the newest failed run stands for the names. For trouble that was handed over, today's rule stays: a newer failing run on the same commit is new.
+- **What was given is stored too**: a return can rest on remembered checks while GitHub shows them running, and a message told again after a crash must say the same. A live read knows neither those checks nor the go-ahead.
 - **Rejected**: a table of its own (one row per task, always read with it). The run's start as identity while held: a rerun would ask again after **Leave it**, against FR-017.
 
 ## R3. A conflict that clears and returns (FR-011), and "behind"
@@ -55,10 +56,11 @@ Paths: `core` = `crates/micold-core/src`, `orch` = `crates/micold-orchestrator/s
 
 ## R9. The value on its way to the instructions
 
-- **Decision**: an optional field `auto_fix` on the location order and on `WorkspaceAccess`. The orchestrator fills it from the task of the unit at that location; the daemon keeps it in memory beside the held tracker and renders `{{fix_rule}}`. After a change of a value the orchestrator sends the order again with `Hold::Change`, best effort, so a respawn by the daemon also has it.
+- **Decision**: an optional field `auto_fix` on the location order and on `WorkspaceAccess`. The orchestrator fills it from the task that a start names (`InProcess::for_task`), else from the task of the unit at that location; the daemon keeps it in memory beside the held tracker and renders `{{fix_rule}}`. After a change of a value the orchestrator sends the order again with `Hold::Change`, best effort, so a respawn by the daemon also has it.
 - **No capability**: neither struct denies unknown fields, so an older daemon ignores it, and absent means ON.
 - **An order that carries nothing else**: both "is it empty" tests (`hold_location` in `orch/fleet/directory.rs` and in `daemon/coordination/work_orders.rs`) count the field, so the task is booked and held. Such an order does not point git at the task's socket, as one with only an author today.
-- **Rejected**: a new daemon message (the order is sent at every start, resume and reconnect already). Rendering the prompt in the orchestrator: the project's extension file is in the daemon's workspace.
+- **The first start**: its order goes out before the unit is recorded (`Change::Started` needs the session id), so a lookup by unit alone would find nothing and give the instructions of ON.
+- **Rejected**: recording the unit before the session exists (the unit's life would begin without a session). A new daemon message (the order is sent at every start, resume and reconnect already). Rendering the prompt in the orchestrator: the project's extension file is in the daemon's workspace.
 
 ## R10. Storage of the two values
 

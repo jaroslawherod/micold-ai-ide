@@ -5,6 +5,7 @@
 | Case | Behaviour |
 |---|---|
 | location or workspace of a task's worker | the value in force when the order is built |
+| its first start, before the unit is recorded | the same, of the task the start names |
 | any other location, clone and worktree orders | absent |
 | older daemon | ignores it; its workers have the instructions it was built with |
 | older orchestrator | absent; the daemon renders ON |

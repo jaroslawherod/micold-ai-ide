@@ -9,14 +9,16 @@ Migration `0042_auto_fix.sql` in `crates/micold-orchestrator/migrations/{postgre
 | `queue_tasks.trouble` | `TEXT` | JSON of the trouble record; null = nothing |
 | `pr_monitors.base` | `TEXT` | the pull request's base branch; null before a read |
 
-`task_blocks` takes the new cause `go_ahead` as text. A rejection to TODO clears the hold in `trouble` and keeps its counter and `auto_fix`.
+`task_blocks` takes the new cause `go_ahead` as text. A rejection to TODO clears all of `trouble` but its counter, and keeps `auto_fix`.
 
 ## Core types (`crates/micold-core/src/coordination/board/trouble.rs`, new)
 
 - `AutoFix`: `Default | On | Off`. `in_force(coordinator: bool) -> bool`.
 - `PrTrouble`: `head`, `checks: Vec<CheckLink>`, `checks_key: Option<String>` (none: no failed check), `conflict: bool`, `base: Option<String>`. One without a failed check and without a conflict does not exist.
 - `Trouble`: `BTreeMap<String, PrTrouble>` by `PrFacts::key`. *Same or less than* another: for every pull request the same head, every check name in it (without names: `checks_key` not newer), and a conflict only where the other has one.
-- `TroubleRecord`: `seq: u32`, `hold: Option<TroubleHold>`.
+- `TroubleRecord`: `seq: u32`, `hold: Option<TroubleHold>`, `returned: Option<Given>`, `told: Option<ToldConflict>`.
+- `Given`: `trouble`, `cleared: bool`, `by: Option<String>` (who picked **Go on**). What the last return tells the worker of trouble. Written with every return for trouble, and with one for requested changes while there is trouble (`cleared: false`); any other return clears it. A return with ON has `cleared: true` and no `by`. It outlives the hold.
+- `ToldConflict`: `n: u32`, `trouble`. The last conflict told in IMPLEMENT, for `returned:<task>:conflict:<n>`; told again only while no report was accepted since. A return clears it.
 - `TroubleHold`: `since`, `trouble: Trouble`, `state`:
   - `Unasked`: held while the user has the task on hold; no question yet.
   - `Asked { n }`: question `go_ahead:<task>:<n>` is open.
@@ -66,11 +68,11 @@ While held, `behind` does not return the task. `Observation.void` stays empty be
 
 The answers (`answer_go_ahead`), both only in `Asked { n }` with the question's own `n`: **Go on** sets `GoOn`; **Leave it** sets `Left`. On hold they are stored, and the return waits for the resume.
 
-When the item ends or leaves CI and REVIEW/SHIP, `hold` becomes none. `seq` is never reset, not even by a rejection to TODO, so request ids stay unique.
+When the item ends or leaves CI and REVIEW/SHIP, `hold` becomes none. `seq` is never reset, not even by a rejection to TODO, so request ids stay unique; that rejection clears `returned` and `told`.
 
 ## IMPLEMENT
 
-- ON, not on hold, no `BounceLimit`, no accepted report waiting: every conflict of an open pull request whose head is not in `evidence.conflicts` goes to `tell_conflict`; `seq` rises by one.
+- ON, not on hold, no `BounceLimit`, no accepted report waiting: every conflict of an open pull request whose head is not in `evidence.conflicts` goes to `tell_conflict`; `seq` rises by one and `told` is stored with it. Where `resumed` or the answer about too many failed checks names the conflict (research.md R4), it is added to `returned` instead and `seq` stays.
 - `judge`: `StillFailed` as today, else `StillConflicts` when a fresh pull request conflicts and its head is in `evidence.conflicts`.
 - `forget` applies in every phase after TODO.
 

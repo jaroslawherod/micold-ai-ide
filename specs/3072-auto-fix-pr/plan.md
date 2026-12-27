@@ -50,7 +50,7 @@ crates/micold-core/
   src/coordination/role_prompt.rs           # {{fix_rule}}
   src/coordination/work_order.rs            # auto_fix on the order and on WorkspaceAccess
   src/platform/client_api/{messages,classify}.rs
-  tests/role_prompt_contract.rs             # NEW
+  tests/role_prompt_contract.rs             # extended: ON, OFF, no value
 crates/micold-orchestrator/
   migrations/{postgres,sqlite}/0042_auto_fix.sql   # NEW
   src/coordination/board_store.rs           # load, step, store, ask and close in the transaction
@@ -59,7 +59,8 @@ crates/micold-orchestrator/
   src/coordination/operations/answer_go_ahead.rs   # NEW
   src/coordination/operations/answer_question.rs   # dispatch; user_only text
   src/coordination/{messages,decisions_store,queue,queue_store,pr_monitors_store,coordinators_store,unit_supervision}.rs
-  src/fleet/directory.rs                    # the value in location and workspace orders
+  src/fleet/directory.rs                    # `for_task`; the value in location and workspace orders
+  src/coordination/worker_pods.rs, src/coordination/operations/create_worktree.rs   # name the task of a start
   src/platform/ws.rs
   tests/orchestrator/auto_fix.rs            # NEW
 crates/micold-daemon/
@@ -94,7 +95,8 @@ docs/user-guide/{coordinators,agent-tools}.md
 - `tell_mark` sends the coordinator's `item_blocked`; its key has the hold's `since`, so the next question of a hold tells nothing.
 - `bounce_limit` is untouched: it exists only in IMPLEMENT, a hold only in CI and REVIEW/SHIP.
 - `returned_body` builds the text for conflicts, both kinds together, `cleared`, `go_ahead` and `rule`; `report_answer`, `tell_resumed` and the two refusals use the same helpers.
-- At boot `tell_again` repeats a `go_ahead_ended` or a told conflict whose event was not stored, by the same keys.
+- `go_ahead_ended` is written in the board's own transaction through `loaded.told`, as the messages of an order on hold are: the outcome is known only there, and a crash cannot lose it.
+- What a worker is told of trouble rests on the stored `returned` and `told` of the record (data-model.md), not on the live read: `moved` stores them with the move, `returned_body` and the failure log take the pull requests, checks, links, conflict, base, `go_ahead` and `cleared` from them, for `returned`, for `resumed` and for the message after the question about too many failed checks. So a return during a rerun still names its checks, and `tell_again` and `tell_missed` build the same body under the same key. Live reads stay the source for reviews, `behind` and the `*_still_*` causes, and for a task without a stored `returned` (one returned before the upgrade).
 - `unit_supervision` parks a unit whose task has the mark, so no `stuck`.
 - `close_questions` skips `go_ahead` questions (R6).
 
@@ -106,7 +108,7 @@ docs/user-guide/{coordinators,agent-tools}.md
 
 ### 4. Instructions
 
-Orchestrator: the unit at the location, its task, the value in force; none for a location without a task. Daemon: `held_fix_rule.rs` holds it by task; `role_prompt_launch_for` passes it to `RoleFacts`. Texts: contracts/agent-tools-and-events.md, *Role instructions*.
+Orchestrator: the value in force of the task at the location, read when the order is built. At the first start no unit is recorded yet, so the start names its task: `InProcess::for_task(id)`, new, beside `working_for`. `on_a_daemon` sets it from `claimed`, `worker_pods.rs` from its row's `task`. Resume, reconnect and `Hold::Change` find the task through the unit at the location. None for a location without a task. A value changed between the first order and the recording of the unit reaches the instructions at the next start or resume; until then the `rule` of the messages holds. Daemon: `held_fix_rule.rs` holds it by task; `role_prompt_launch_for` passes it to `RoleFacts`. Texts: contracts/agent-tools-and-events.md, *Role instructions*.
 
 ### 5. Client
 
@@ -133,7 +135,7 @@ New strings go in every locale file under dotted keys (`coordinator.autoFix.*`, 
 | FR-003 | client-api *Requests*, *Rows*; Design 5 | T3, T7 |
 | FR-004, FR-006, SC-006 | no tool, no other value; agent-tools | T4 |
 | FR-007 | agent-tools `list_queue` | T4 |
-| FR-008, FR-012 | Design 1, data-model *Transitions* | T1, T2 |
+| FR-008, FR-012 | Design 1 and 2, data-model *Transitions* | T1, T2 |
 | FR-009 | R4 | T1, T2 |
 | FR-010 | R5 | T1, T2 |
 | FR-011 | R3 | T1 |
@@ -154,11 +156,15 @@ New strings go in every locale file under dotted keys (`coordinator.autoFix.*`, 
 ## Test strategy
 
 - **T1, core unit** (`board/trouble.rs`, `board/returns.rs`): every row of *Transitions*, sticky trouble on pending and unreadable, same or less, two pull requests, one new commit after **Go on**, requested changes with trouble, hold and resume, merging, behind while held, conflict cleared and back, stored evidence with a "behind" head, the review clock. A replay test: the same facts twice give the same record and nothing to ask or tell.
-- **T2, orchestrator with a store** (`tests/orchestrator/auto_fix.rs`, SQLite and PostgreSQL as the store suite does): questions stored, replaced and closed in the transaction; messages to worker and coordinator exactly once, also after a boot; refusals; a worker session stopped while held keeps the question.
+- **T2, orchestrator with a store** (`tests/orchestrator/auto_fix.rs`, SQLite and PostgreSQL as the store suite does): questions stored, replaced and closed in the transaction; messages to worker and coordinator exactly once, also after a boot; refusals; a worker session stopped while held keeps the question. **Go on** and a switch to ON while the check re-runs: the message and the failure log name the check. A stop between the commit and the telling, for a **Go on** return, a conflict in IMPLEMENT and `go_ahead_ended`: after the boot the body, not only the key, is complete.
 - **T3, client API** (same file and `ws_board_contract.rs`): roles, unchanged values, audit entries, two answers at once, an answer against a clearing read, an approval refused, migration defaults, restart.
 - **T4, tools**: the schemas of all coordinator and worker tools have no such argument; `answer_question` and `escalate_question` refused; `list_queue` shows the value.
-- **T5, instructions**: `tests/role_prompt_contract.rs` for ON, OFF and none; `mcp_binding_spawn.rs` for the launch arguments of start, resume and respawn with an order that carries only the value, and an older order.
-- **T6, end to end** (real orchestrator and daemon over sockets, GitHub answers from the existing fake `gh`): with nothing touched a conflict returns the task and the worker reads the method; with OFF a failed check asks, **Go on** returns, both values survive a restart of both, and the resumed worker has the new instructions.
+- **T5, instructions**: `tests/role_prompt_contract.rs` for ON, OFF and none; `mcp_binding_spawn.rs` for the launch arguments of start, resume and respawn with an order that carries only the value, and an older order; `for_task` on both start paths (own pod and shared daemon) puts the value into the first order, before a unit exists.
+- **T6, end to end** (real orchestrator and daemon over sockets, GitHub answers from the existing fake `gh`), one part per milestone:
+  - M1: with nothing touched a conflict returns the task and the worker reads the method.
+  - M2: with OFF a failed check asks, **Go on** returns, both values survive a restart of both.
+  - M3: a task set to OFF before its first start starts its worker with the OFF instructions; after a change the resumed worker has the new ones.
+  - M4: the same through the web client (`coordinator-auto-fix.spec.ts`).
 - **T7, client**: unit tests of the card, switch and choice; `coordinator-auto-fix.spec.ts` with keyboard, touch and viewer; the geometry gate at 360 px; screenshots before and after for the pull request.
 - By hand: [quickstart.md](quickstart.md) B.
 
@@ -170,10 +176,10 @@ New strings go in every locale file under dotted keys (`coordinator.autoFix.*`, 
 
 One pull request at the end; each milestone is a set of commits that builds and passes its tests.
 
-1. **M1 ON without gaps**: rules, evidence, base branch, messages and refusals for conflicts (US1).
-2. **M2 the value and the hold**: migration, setters, transitions, question, answers, audit, coordinator events (US2, US3, US5 without the client).
-3. **M3 instructions**: order, daemon, templates, coordinator prompt and skill (US4).
-4. **M4 client and docs**: mockup, controls, question, blocked line, user guide, end-to-end tests (US2, US3).
+1. **M1 ON without gaps**: migration of `trouble` and `base`, rules, evidence, base branch, messages and refusals for conflicts, the stored `returned` and `told`; T6 M1 (US1).
+2. **M2 the value and the hold**: the two values added to the same migration file, setters, transitions, question, answers, audit, coordinator events; T6 M2 (US2, US3, US5 without the client).
+3. **M3 instructions**: order, daemon, templates, coordinator prompt and skill; T6 M3 (US4).
+4. **M4 client and docs**: mockup, controls, question, blocked line, user guide; T6 M4 (US2, US3).
 
 ## Risks
 
