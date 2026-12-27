@@ -4,9 +4,9 @@
 
 **Input**: Feature specification from `/specs/3060-project-flows/spec.md`; ledger `autopilot.yml`
 
-> **Answered by the owner on 2026-12-27.** FR-027: `micold-flow` is public. FR-034: a message after the hand-off is
-> refused with a reason. The repository does not exist yet and this session may not create it; nothing below waits
-> for it ([research.md](research.md) R3).
+> **Answered by the owner on 2026-12-27.** FR-027: the framework lives in this repository, in `flow/`; there is no
+> `micold-flow` repository ([research.md](research.md) R3). FR-034: a message after the hand-off is refused with a
+> reason. `micold-flow` below is the name of the program and its plugin.
 
 ## Summary
 
@@ -17,8 +17,9 @@ task. The daemon writes the stored flow to a folder outside the worktree and sta
 that win over anything on the branch. In the worker a small runner says which step is next. After the merge the
 worker gets one more turn, and its unit closes when that ended.
 
-The framework is one Python program with TOML files and no packages, in its own repository, vendored here and
-built into both images. The parts that hold Micold's state are Rust.
+The framework is one Python program with TOML files and no packages, in the folder `flow/` of this repository. Both
+images are built with it from the same commit, and each release of the application carries it as one file for other
+projects. The parts that hold Micold's state are Rust.
 
 ## Technical Context
 
@@ -42,7 +43,7 @@ the framework, shell suites in `scripts/tests/`, the kind suite `workers`
 **Constraints**: one argument of a process holds at most 128 KiB, checked before a start (flow-files.md, *Limits*); the stored flow at most 1 MiB; the orchestrator
 runs no command of a project
 
-**Scale/Scope**: 37 requirements, 7 stories; 13 actions, 4 kinds, 3 layers; ten milestones in three pull requests
+**Scale/Scope**: 37 requirements, 7 stories; 13 actions, 4 kinds, 3 layers; eleven milestones in three pull requests
 
 ## Constitution Check
 
@@ -58,7 +59,7 @@ runs no command of a project
 | VI. Linux daemons, web client | PASS | The card is tested on Chromium, Firefox and WebKit, at 390 px too |
 | VII. Documentation | PASS | `docs/user-guide/project-flows.md` (with its `docs/SUMMARY.md` entry) grows in each milestone; `coordinators.md` changes with the hand-off |
 | VIII. Shared components | PASS | `StartRefusal.tsx` is extended with `AppText`, `AppIcon`, `TextLink`, `DocsLink`; no new primitive |
-| IX. Domain layout | PASS | New operations are use cases in `coordination/operations/`; the hand-off is a step function in `micold-core`; the framework sits in `packaging/micold-flow/`; `platform` gets no new import of a domain: the daemon's flow comes through a trait that `runtime.rs` fills, wire types stand in `platform` (`check-platform-imports.py`, baseline unchanged) |
+| IX. Domain layout | PASS | New operations are use cases in `coordination/operations/`; the hand-off is a step function in `micold-core`; the framework is an ecosystem of its own (Python) with that ecosystem's layout, in the top-level folder `flow/`. The principle lists the top level, so PR 1 adds `flow/` to that list (*An amendment*, below); `platform` gets no new import of a domain: the daemon's flow comes through a trait that `runtime.rs` fills, wire types stand in `platform` (`check-platform-imports.py`, baseline unchanged) |
 
 ## Design
 
@@ -67,7 +68,16 @@ runs no command of a project
 `micold-flow` reads the files, reports mistakes with file and line, and combines three layers. The light preset is
 made of step folders in the form a project uses. Contracts: [flow-files.md](contracts/flow-files.md),
 [commands.md](contracts/commands.md), [bundle.md](contracts/bundle.md), [runner.md](contracts/runner.md).
-Why Python, and where it lives: R1, R3.
+Why Python: R1. Where it lives, and how it is released: R3. In short:
+
+- **One source.** `flow/` is the only copy. Images, tests and the released file are made from it; nothing is
+  synchronised and no version is pinned in a file. The commit is the pin.
+- **Version.** `flow/.claude-plugin/plugin.json` carries the application's version; release-please raises it with
+  `Cargo.toml`. The major version of the file format is a number in the program.
+- **Other projects** take `micold-flow.pyz` from a release of the application, or use the action
+  `jaroslawherod/micold-ai-ide/flow@<release tag>` ([commands.md](contracts/commands.md)).
+- **Releases stay as they are.** No tag or release of its own, and no moving tag, so release-please, the newest
+  release and the documentation site see what they see today.
 
 ### 2. The start (FR-013 to FR-015, FR-020 to FR-023)
 
@@ -129,8 +139,8 @@ the real `claude`; **K** the kind suite `workers`.
 | FR-016 | R2, R5; design 3 | O: branch edit, merged change, resume, new pod, restart; F and C: every earlier format is read and its journal continued; I | M3 |
 | FR-017, 018, 019 | R11 | C: `role_prompt_contract.rs`; O: both forms, several repositories | M2, M3 |
 | FR-020, 021, 022 | contracts/flow-files.md, *Mistakes* | F: a file for each row, both argument limits and `minutes` at and over their edge; O: the same rows give the same text, a real start at both limits; W | M1, M2 |
-| FR-024, 025, 026 | contracts/commands.md | F; shell suite: the single file in a bare checkout | M1 |
-| FR-027 | R3 | shell suite for the vendored copy; I | M1 |
+| FR-024, 025, 026 | contracts/commands.md | F; shell suite `flow.test.sh`: the single file in a bare checkout, and the steps of `flow/action.yml` run there with a correct and a wrong project | M1 |
+| FR-027 | R3 | `flow.test.sh`: the version equals `Cargo.toml`'s, `pack.sh` gives the same bytes twice; `release_publishes_complete_sets.rs`: the upload holds up publication; I: the plugin in each image equals `flow/` of the commit | M1 |
 | FR-028 to 033 | R8; data-model.md, `task_hand_offs` | C: each row of the transitions, among them the failed start (once, twice), the limit of `due`, and that waiting for room does not count; O: merge by the runtime, on GitHub, no pull request, a CLI that never starts, give-up; K | M4 |
 | FR-034 | R9 | C, O | M4 |
 | FR-035 | R10 | C, O: keeps running, pod kept and then removed | M4 |
@@ -139,7 +149,7 @@ the real `claude`; **K** the kind suite `workers`.
 
 ## Milestones and pull requests
 
-**Three pull requests here**, and one in `micold-flow` when it exists. The design ships with the first.
+**Three pull requests**, all in this repository. The design ships with the first.
 
 Each milestone is one unit of work for one session of about 150 tool calls (constitution, *Task-size gate*), with
 its own tests and reviews.
@@ -147,8 +157,9 @@ its own tests and reviews.
 | Milestone | Delivers | Seen when done | Pull request |
 |---|---|---|---|
 | **M1a Proof and images** | `flow-plugin-smoke.sh` and `micold-fake-model`; the seed layout with a first plugin in both images; the orchestrator image on the Python base. Proves R2 and R13 with a worker's launch arguments, fresh and resumed. **Stop and return to the plan if it fails** | the image check is green | PR 1 |
-| **M1b The commands** (US5) | Files, lines, mistakes, limits, combining, the preset; `check`, `show`, `copy`, `combine`; the single file, vendoring and its check | a developer checks a project's files | PR 1 |
+| **M1b The commands** (US5) | Files, lines, mistakes, limits, combining, the preset; `check`, `show`, `copy`, `combine` | a developer checks a project's files | PR 1 |
 | **M1c The runner** (US1, US2) | `next`, `run` and the other calls, journal, conditions, attempts, long commands, the examples of format 1 | a script drives the preset to its end in a git repository | PR 1 |
+| **M1d Release and CI** (US5) | `pack.sh`, `action.yml`, the upload in `release.yml`, the version in `release-please-config.json`, the CI declarations of *Wiring in CI*, the CI example in the guide | the packed file and the action check a foreign checkout | PR 1 |
 | **M2a The start** (US4, US7 reading) | Reading, labels and bases, checking, the judge before the claim, `task_flows`, refusals as answers | a start with a mistake is refused with file and line | PR 2 |
 | **M2b The card** (US4) | `flow_refusal` for the client, `StartRefusal.tsx`, auto-start and **First** tell once | the card shows it, in three browsers | PR 2 |
 | **M3a The worker's launch** (US3, US7) | Link, trait, frozen folder, arguments, environment, shell limit | a branch edit changes nothing in the run | PR 2 |
@@ -165,16 +176,36 @@ its own tests and reviews.
   not followed; after M3a without M3b a worker would get the flow and instructions that contradict it.
 - The owner asks for as few pull requests as possible. Each one is a full CI run, with images and kind for all three.
 
+Fewer than three would not be sensible: PR 1 is useful alone, since a release after it gives every project the
+commands, and it proves the loading before 5 milestones are built on it. PR 3 changes how a task ends for every
+project and can be merged, and taken back, without the flow.
+
 What the flow protects stays: the milestones of a pull request run one after the other on its branch, each in a fresh
 unit that continues from the ledger's `handover`, and each has its commits, its cheap checks and its reviews A and B
 before the next begins. In the ledger they name the same `pr`. The last unit of a pull request marks it ready, and its
 verdicts must cover the head that is merged.
 
 - Until M4 the *Handoff* section stays where it is, as today.
-- What waits for the owner: the public repository `micold-flow` with access for Claude. It holds up only the first
-  commit and release there, and the CI example in the guide, which go into the next pull request here once it exists,
-  or into a follow-up. No milestone waits.
+- What waits for the owner: nothing. The released file and the action's tag exist from the first release of the
+  application after PR 1 is merged; the guide names that release as the first with them.
 - A cloud thread has no cluster. The kind suite and the image check run in CI.
+
+### Wiring in CI (M1d, with the first files of `flow/` in M1a)
+
+| Where | Change |
+|---|---|
+| `.gitattributes` | `flow/**` gets `micold-kube`, `micold-packaging` and `micold-rust` (image input, read by tests of `micold-core`); `specs/**/*.png` gets `export-ignore`, which makes the archive the action downloads 23 MB instead of 204 MB |
+| `scripts/ci/ci-e2e-map.txt` | `flow/*` selects `core` and `workers` |
+| `scripts/ci/ci-plan.sh` | `flow/*` selects the suites `flow.test.sh` and `flow-plugin-smoke.test.sh`, and the crates `micold-core` and `micold-orchestrator` |
+| `scripts/tests/flow.test.sh` | runs the framework's `unittest`, so it runs in CI's shell suites and in `mise run gate` |
+| `release-please-config.json` | an extra file `flow/.claude-plugin/plugin.json`, `$.version`; a commit on `flow/` counts for the application's version and stands in its `CHANGELOG.md` |
+| `release.yml` | a job `flow-file` checks that the version is the tag's, packs, and runs `gh release upload` on the draft; it is in `needs` of `publish`. The job `image` copies `flow/` into the context of `packaging/sandbox`, as it does the binary |
+
+### An amendment
+
+Principle IX says what the top level holds. PR 1 adds "the flow framework in `flow/`" to that list, as a PATCH
+(4.4.1) with its report in `constitution-history.md`. An amendment needs approval, and the owner's approval of PR 1
+is that; its description says so in a line of its own.
 
 ## Risks
 
@@ -184,6 +215,8 @@ verdicts must cover the head that is merged.
 | Labels that cannot be read refuse a start that went to Plan before (R4) | Said in `coordinators.md` and in the reason; a later start tries again |
 | Existing projects not on GitHub no longer start (R4) | Stated in the guide and in the reason. They could not finish a task with a pull request before |
 | Two framework versions: the orchestrator combines, a worker of an older image runs | The bundle names its format. An older daemon refuses it and names both versions; a newer one reads every earlier format of the major, so a replaced pod goes on (bundle.md, *Formats*) |
+| A mistake in the framework needs a release of the application to reach other projects | Accepted: an install and the CI of its projects then use the same version, which is what FR-024 asks for |
+| A project's CI uses another version than its install | The guide says to use the tag of the install's release. Both read every format of the major; the text of a mistake may differ |
 | The changed base image breaks the orchestrator | The image check starts the binary and `python3 -I` in it; the kind suites use it |
 
 ## Project Structure
@@ -199,18 +232,19 @@ specs/3060-project-flows/
 ### Source Code
 
 ```text
-jaroslawherod/micold-flow                       # new public repository; until it exists, only the vendored copy
-├── .claude-plugin/, skills/run-flow/           # the plugin
+flow/                                           # new: the framework, its only copy
+├── .claude-plugin/plugin.json, skills/run-flow/ # the plugin; plugin.json holds the version
 ├── micold_flow/  files.py lines.py combine.py runner.py cli.py text.py
 ├── steps/<default step>/, presets/light.toml
 ├── tests/  mistakes/ bundles/<format>/ runner/
-└── action.yml
+└── action.yml                                  # the GitHub action, `check` for any project
 
-packaging/micold-flow/                          # new: vendored release, pin.toml
 packaging/orchestrator/Dockerfile               # Python base, framework in both stages
 packaging/sandbox/Containerfile                 # framework (copied into its context by release.yml, as the binary is)
-scripts/flow/vendor.sh                          # new
-scripts/checks/flow-vendor.sh, flow-plugin-smoke.sh   # new, with scripts/tests/*.test.sh
+scripts/flow/pack.sh                            # new: flow/ to micold-flow.pyz
+scripts/checks/flow-plugin-smoke.sh             # new, with scripts/tests/flow-plugin-smoke.test.sh; new scripts/tests/flow.test.sh
+.github/workflows/release.yml, release-please-config.json, .gitattributes, scripts/ci/ci-plan.sh, ci-e2e-map.txt
+.specify/memory/constitution.md                 # `flow/` in the list of the top level
 crates/micold-core/src/coordination/            # new task_flow.rs, hand_off.rs; board.rs, unit.rs, role_prompt.rs
 crates/micold-core/src/platform/                # mcp/tools.rs, protocol/messages.rs, client_api/messages.rs
 crates/micold-core/prompts/                     # worker.md, new worker_before_flows.md
@@ -227,13 +261,12 @@ docs/user-guide/project-flows.md, coordinators.md, docs/development/role-prompts
 .micold/prompts/worker.md                       # this repository's own (FR-019)
 ```
 
-**Structure Decision**: the existing workspace, by domain; the framework is a separate repository with a vendored
-copy under `packaging/`, where image inputs live.
+**Structure Decision**: the existing workspace, by domain; the framework is a top-level folder, as `site/` and
+`crates/` are, because it is neither Rust, nor a package of the web client, nor the build file of one image.
 
 ## Complexity Tracking
 
 | Violation | Why needed | Simpler alternative rejected because |
 |---|---|---|
 | Principle V: the rules of the flow files, combining them and the runner are Python, not Rust | The owner decided it. The same program must serve a start, a developer's machine and any project's CI, and later run without Micold (M4 of the epic). It is a tool for a project's files, not Micold's state: Rust keeps that, and gets one typed document | Rust in `micold-core` meets the principle, but every project's CI would need a Micold binary for its platform. Rust and Python side by side would be two sets of rules for FR-024 to keep equal |
-| A vendored copy of another repository | Images are built from this repository, without a secret or the network, also in a fork's pull request | A submodule or a download needs access and the network in each build. A digest check keeps the copy exact |
-| A second repository | FR-027 | The epic's decision; other projects use it without Micold |
+| Principle IX: a top-level folder that its list does not name | The framework serves projects that never use Micold, and has its own language and layout. PR 1 adds it to the list | `packaging/` holds build files of images, and the commands are not one; `packages/` is the pnpm workspace; `scripts/` holds this repository's own tools |

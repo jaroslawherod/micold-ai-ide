@@ -29,14 +29,14 @@ Events in the coordinator's inbox: `start_refused` as today for auto-start, once
   `MAX_FRAME_LENGTH` (16 MiB). The daemon computes the digest itself and refuses another one.
 - The session start names the digest. A daemon without it refuses the start; it never starts the worker with
   other instructions.
-- A daemon that does not know the message (an older image) makes the start fail with the version it needs. A newer
+- A daemon that does not know the message (an older image) makes the start fail with the release it needs. A newer
   one reads every earlier format of the major (bundle.md, *Formats*), so a new pod goes on with a running task.
 - The message carries `TaskId`, which `protocol/messages.rs` already imports, and texts. `FlowRefusal` is defined in
   `platform/client_api/` and made by `coordination`. No line is added to `platform-imports.baseline`.
 
 ## Arguments the daemon adds for a worker with a flow, on each launch
 
-`--append-system-prompt <worker.md + index + addition>` · `--plugin-dir /opt/micold-flow/seed/cache/micold/micold-flow/<version>` ·
+`--append-system-prompt <worker.md + index + addition>` · `--plugin-dir /opt/micold-flow/seed/cache/micold/micold-flow/<release>` ·
 `--plugin-dir <frozen folder>` · `--agents <agents>` · `--mcp-config <frozen folder>/mcp.json`
 
 Environment: `MICOLD_FLOW_DIR`, `MICOLD_FLOW_CONTEXT`, `MICOLD_FLOW_JOURNAL`, `MICOLD_FLOW_REPOS`,

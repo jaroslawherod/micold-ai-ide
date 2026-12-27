@@ -31,7 +31,8 @@
 
 ## Notes
 
-- The owner answered the last two markers on 2026-12-27: FR-027, public; FR-034, refuse with a reason.
+- The owner answered the last two markers on 2026-12-27: FR-027, public, then on the same day in this repository
+  instead of a new one; FR-034, refuse with a reason.
 - Scenarios for FR-017 and FR-018: story 2, 10 to 12, and story 7, 4.
 - The file paths, exit codes, variable prefix and commands are the interface a project's developers use,
   so they are requirements here, not implementation details. The code locations and technical concerns

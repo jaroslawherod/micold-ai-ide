@@ -13,12 +13,24 @@ checkout. None opens a network connection.
 
 `check` and `combine` share one function for the rules and one for the text.
 
-In a project's CI (the repository is public, FR-027):
+## Where another project gets it
+
+From a release of Micold (this repository is public, FR-027). `<version>` is the version of the project's install, so
+that the check has the rules and the text of a start there.
+
+| For | Take |
+|---|---|
+| a developer | `https://github.com/jaroslawherod/micold-ai-ide/releases/download/micold-ai-ide-v<version>/micold-flow.pyz`, or `releases/latest/download/micold-flow.pyz` |
+| CI on GitHub | the action, below |
+| any other CI | the file, then `python3 micold-flow.pyz check` |
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: jaroslawherod/micold-flow@v1     # runs `check`
+- uses: jaroslawherod/micold-ai-ide/flow@micold-ai-ide-v<version>
 ```
 
-The action works once the public repository exists and has its first release. Until then the guide leaves the
-example out.
+The action (`flow/action.yml`) is a composite action with one input, `root` (the current directory without it). It
+runs `check` with the runner's `python3` from its own folder and ends with its exit code; it loads nothing else and
+needs no token or permission. With a `python3` older than 3.11 it says so and ends with 2.
+
+Both exist from the first release after PR 1 is merged. A later release never changes the file or the tag of an earlier one.

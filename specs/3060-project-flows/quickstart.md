@@ -6,8 +6,8 @@ Prerequisites: `mise trust`, Python 3.11 or later; for B also Docker and the kin
 
 | # | Run | Expect |
 |---|---|---|
-| A1 | `python3 -m unittest discover -s packaging/micold-flow/tests` | The framework's own tests pass on the vendored copy |
-| A2 | `scripts/checks/flow-vendor.sh` | Files and digest agree |
+| A1 | `python3 -m unittest discover -s flow/tests -t flow` | The framework's own tests pass |
+| A2 | `scripts/flow/pack.sh <dir>` twice, then `scripts/tests/flow.test.sh` | The same `micold-flow.pyz` both times; versions agree; the action's steps pass on a correct project and fail on a wrong one |
 | A3 | In a scratch repository with each file of `tests/mistakes/`: `python3 micold-flow.pyz check` | Exit 1 and the text of [contracts/flow-files.md](contracts/flow-files.md), *Mistakes* |
 | A4 | `copy review`, then `check`, then `show` | The folder is there, no mistake, `show` unchanged; a second `copy` writes nothing |
 | A5 | `scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator flow_` | Stories 1 to 4, 6 and 7 over real sockets |

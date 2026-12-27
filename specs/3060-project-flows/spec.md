@@ -38,7 +38,10 @@ item is stored, not delivered", which this feature settles.
 - Q: Where do the actions of To do run, when that column has no worker? → A: At the beginning of the worker's
   session, before the plan, while the board shows the task in Plan (Assumptions) _(agent-resolved:
   docs/user-guide/coordinators.md#board, "The task waits until the coordinator starts it")_
-- Q: Is the new repository `micold-flow` public or private? → A: Public (FR-027) _(user)_
+- Q: Is the framework's new repository public or private? → A: Public _(user)_. Replaced on the same day: there is
+  no new repository
+- Q: Can the framework live in this repository? → A: Yes: one repository, unless there is a real reason against it.
+  None was found (FR-027) _(user)_
 - Q: What happens to a coordinator's message to a worker whose hand-off has ended? → A: It is refused with a
   reason (FR-034) _(user)_
 
@@ -471,9 +474,10 @@ read and write. Their form is therefore part of this specification.
   steps in order, their conditions, the layer of each step and the reason of each skip.
 - **FR-026**: There MUST be a command that **copies** a default step into the project's step folders. It
   MUST NOT overwrite, and MUST say how to put the copy in use.
-- **FR-027**: The framework MUST live in a repository of its own, `micold-flow`, which this feature
-  creates, and MUST be part of the worker's image at a fixed version. A worker MUST NOT fetch it at its
-  start. The repository MUST be public, under the licence of this repository.
+- **FR-027**: The framework MUST live in this repository, in one place and in a folder of its own, and MUST be part
+  of the worker's image as it is at the commit the image is built from. A worker MUST NOT fetch it at its
+  start. It MUST be released with the application, under the application's version and licence; it MUST NOT have
+  releases of its own.
 
 **After the merge**
 
@@ -576,10 +580,9 @@ read and write. Their form is therefore part of this specification.
 
 Known at specification time, and not requirements:
 
-1. **The framework repository.** `micold-flow` does not exist; it is to be public (FR-027). Creating it is an
-   outward action that needs the owner. This project is open source and its images are built from this
-   repository (constitution, *Distribution*): the plan must say how a contributor builds and tests, also
-   before the repository exists, and by which way another project gets the commands (FR-024).
+1. **The framework's place.** It lives in this repository (FR-027), which is public and whose images are built from
+   it (constitution, *Distribution*). The plan must name the folder, and say by which way another project gets the
+   commands (FR-024) without the rest of this repository, and without disturbing the application's releases.
 2. **Loading from the image.** That a framework packed into the worker's image is loaded into a worker's
    session, at the fixed version, is not proven. Prove it with the real Claude Code before anything is
    built on it. Settings in a repository alone do not install a plugin.

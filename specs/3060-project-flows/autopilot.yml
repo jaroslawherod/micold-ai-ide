@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
 phase: plan
-next_step: "Round 2 of the plan review (model sonnet, scoped to the fix diff; prompt in the unit's return), apply its findings and record the verdict; then the tasks unit. The owner is asked to create the public repository jaroslawherod/micold-flow with access for Claude; nothing waits for it, M1 develops in packaging/micold-flow/"
+next_step: "Round 2 of the plan review (model sonnet, scoped to the diff since round 1: its fixes and the move into this repository; prompt in the unit's return), apply its findings and record the verdict; then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -125,7 +125,7 @@ decisions:
   - id: D15
     phase: clarify
     question: "FR-027: is micold-flow public or private?"
-    answer: Public. Replaces the provisional half of D10
+    answer: Public. Replaces the provisional half of D10. Replaced by D20
     by: user
     evidence: "decision cards of 2026-12-27, passed on by the coordinator"
   - id: D16
@@ -152,6 +152,24 @@ decisions:
     answer: "The start is refused as unreadable; until now it went to Plan. Added to FR-004 and FR-023"
     by: agent-resolved
     evidence: "review Plan 3060 round 1, F1; FR-023"
+  - id: D20
+    phase: plan
+    question: "FR-027: a repository of its own for the framework?"
+    answer: "No: it lives in this repository (I prefer mono repo approach, unless there is a real reason to do it differently). No reason was found. Replaces D15, the vendored copy in D10, the epic's new private repository and the design's decision 3"
+    by: user
+    evidence: "the owner's messages of 2026-12-27, passed on by the coordinator; research.md R3"
+  - id: D21
+    phase: plan
+    question: "Which folder, which version, and how do other projects get the commands?"
+    answer: "Top-level flow/; the application's version, written by release-please; micold-flow.pyz on each release of the application, and the action flow/ at the release's tag. No tag or release of its own. PATCH amendment of Principle IX in PR 1"
+    by: agent-resolved
+    evidence: "release.yml, pages.yml, release-please-config.json; git archive measured; constitution IX; research.md R3"
+  - id: D22
+    phase: plan
+    question: "How many pull requests without the other repository?"
+    answer: "Three, all here: M1a to M1d; M2a to M3c; M4a and M4b. Eleven milestones. Replaces the counts in D14 and D17"
+    by: agent-resolved
+    evidence: "plan.md, Milestones and pull requests"
 reviews:
   - review: Spec 3060
     round: 1

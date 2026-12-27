@@ -5,7 +5,7 @@ In the harness repository, read from the default branch. Two forms and nothing e
 ## `.micold/flow/flow.toml`
 
 ```toml
-framework = 1            # required: major version of micold-flow
+framework = 1            # required: major version of the framework
 preset = "light"         # required: the only preset of this version
 
 [actions.check]
@@ -101,7 +101,7 @@ Every row stops a start and fails the check.
 |---|---|
 | TOML syntax | `not valid TOML: …` |
 | empty file, no `framework` or no `preset` | `states no framework version` / `states no preset` |
-| version not installed | `needs micold-flow <n>, this is <version>` |
+| version not installed | `needs version <n> of the flow framework, this is version <major> (Micold <release>)` |
 | unknown action, key, kind, preset, flow | `unknown <what> "<name>"`, with the nearest known name |
 | step, file or skill not there | `<what> "<name>" does not exist` |
 | link, `..` or absolute path | `reaches outside the step's folder` |

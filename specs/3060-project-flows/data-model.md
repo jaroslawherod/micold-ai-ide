@@ -41,7 +41,7 @@ It is fixed with the bundle, stored in the same row, sent in the same message, a
 | `start_no` | counts the starts of the task; a worker of an earlier start never gets this row |
 | `harness` | label of the harness repository at the start |
 | `commit_sha` | the commit all files were read from |
-| `framework_version`, `digest` | version of the program and SHA-256 of `bundle` followed by `context` |
+| `framework`, `release`, `digest` | major and release of the program (research.md R3), and SHA-256 of `bundle` followed by `context` |
 | `bundle` | the JSON document, at most 1 MiB |
 | `context` | the task's facts, JSON ([contracts/bundle.md](contracts/bundle.md), *Task context*) |
 | `created_at` | Unix seconds |

@@ -8,7 +8,8 @@ Correct files, exit 0:
 ```json
 {
   "format": 1,
-  "framework": "1.0.0",
+  "framework": 1,
+  "release": "0.19.0",
   "commit": "…",
   "preset": "light",
   "worker_prompt": { "form": "none | addition | replacement", "text": "…" },
@@ -25,6 +26,9 @@ Correct files, exit 0:
   "warnings": []
 }
 ```
+
+`framework` is the major version of the file format, `release` the version of the application whose `flow/` made the
+bundle (research.md R3). Nothing is decided by `release`; it is for people and for messages.
 
 `agents` is a text, the compact JSON that `combine` measured; it is given to `--agents` byte for byte, and `mcp` to `--mcp-config`. `files` is the frozen folder and includes
 `.claude-plugin/plugin.json` (name `task-flow`), `skills/<name>/` and `flow.json` (the `actions`, for the
@@ -72,15 +76,16 @@ between two starts, so a new start never meets the journal of an old one.
 
 A task keeps its bundle for its whole life, and its pod may be replaced by one with a newer image. So:
 
-- A new release may write a new `format`. It MUST still read every earlier bundle format, context format and
+- A later commit may write a new `format`. It MUST still read every earlier bundle format, context format and
   journal of its major version, both in Rust (daemon) and in the runner, with the behaviour they had.
 - `tests/bundles/<format>/` holds examples of each format with a journal in progress. They are written once and
   never changed. One test in the framework and one in `micold-core` read each number from 1 to the current one
   and fail when a folder is missing; the runner's test goes on from the journal to the end.
-- A new major version is installed beside the last release of the old one, in its own folder of the seed layout,
-  for as long as a task may hold a bundle of the old one. The daemon takes the runner by the bundle's major.
+- When a new major version comes, the program of the old one stays in this repository in a folder of its own, and the
+  images hold both, each in its own folder of the seed layout, for as long as a task may hold a bundle of the old
+  one. The daemon takes the runner by the bundle's `framework`.
 - A daemon older than the bundle's format refuses the start and names both versions.
 
 The Rust side is pinned by a test over the examples of the framework
-(`packaging/micold-flow/tests/bundles/<format>/`); the framework's own tests write the examples of the current
+(`flow/tests/bundles/<format>/`); the framework's own tests write the examples of the current
 format.
