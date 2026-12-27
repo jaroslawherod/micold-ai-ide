@@ -37,6 +37,8 @@ traced to it; requirements from the Material Design 3 layout scope carry the tag
   _(agent-resolved: crates/micold-core/src/protocol/messages.rs#WorktreeSnapshot, optional fields
   carry `#[serde(default)]`)_
 
+**Bugfix**: 2026-12-27 — [BUG-3075] FR-002 narrowed: workers and stopped sessions.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The Overview tells me what needs me and takes me there (Priority: P1)
@@ -64,7 +66,8 @@ opens that worktree's changes, by mouse and by keyboard.
    activates it as a press would. (Q1)
 4. **Given** some sessions are in the waiting state and others carry the daemon's attention flag,
    **When** the user reads the status bar's "Need you" count and the Overview's needs-you group,
-   **Then** both count the same sessions: every session that is waiting or flagged. (Q2)
+   **Then** both count the same sessions: every session that is waiting or flagged, ~~without
+   exception~~ within the limits of FR-002 (BUG-3075). (Q2)
 5. **Given** at least one session needs the user, **When** the user presses "Need you: N", **Then**
    the first session of the needs-you group opens. (Q2)
 6. **Given** sessions in several states, **When** the Overview renders, **Then** it shows a count per
@@ -436,8 +439,13 @@ collapsing the drawer to the rail widens the content pane by the difference.
   when pressed or activated by Enter/Space, and each session line within it MUST be a focusable
   control that opens that session. (Q1)
 - **FR-002**: A session "needs you" when its state is waiting or the daemon flagged it for
-  attention, and it is not the session open in view. The status bar count, the Overview's needs-you
-  group and the attention list MUST all use this one definition. (Q2)
+  attention, and it is not the session open in view, with two exceptions (BUG-3075). A coordinator's
+  worker (the session a child row names) needs you only while it waits for your own answer (the row is
+  waiting on the user: a permission prompt or a question for you) or its pod waits for your decision
+  (kept or unreachable); a finished turn does not count. A stopped session does not need you, whoever
+  started it, unless it is a worker whose pod waits for your decision. The status bar count, the
+  Overview's needs-you group, the attention list, the badge on All sessions, the browser notifications
+  and the needs-you marks on sidebar and run rows MUST all use this one definition. (Q2)
 - **FR-003**: Pressing the "Need you: N" status MUST open the first session of the needs-you group;
   the control MUST be absent or inert when N is 0. (Q2)
 - **FR-004**: The Overview MUST group sessions as needs you, errors, working, idle (stopped with
@@ -605,7 +613,8 @@ FR-026; the requirements below add only what those do not cover.
 
 ### Key Entities
 
-- **Needs-you set**: the sessions that are waiting or flagged for attention, minus the one in view;
+- **Needs-you set**: the sessions that are waiting or flagged for attention (workers and stopped
+  sessions as FR-002 limits them, BUG-3075), minus the one in view;
   drives the status count, the Overview's first group and the "Need you" jump.
 - **Triage group**: needs you, errors, working, idle; each session belongs to exactly one, in that
   priority order.
@@ -649,7 +658,7 @@ FR-026; the requirements below add only what those do not cover.
 ## Assumptions
 
 - **A1 (Q2)**: "Count both" is chosen over renaming the state: a session needs you when it is
-  waiting or attention-flagged. The state label "Waiting for you" stays.
+  waiting or attention-flagged (limited by FR-002, BUG-3075). The state label "Waiting for you" stays.
 - **A2**: All changes are in `apps/client` plus `docs/`, except the one protocol change FR-022 needs:
   the client API's location gains the parent worktree's location id, which the orchestrator fills
   from the daemon's existing worktree-parent link. The daemon's default session kind is already

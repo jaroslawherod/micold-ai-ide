@@ -27,9 +27,19 @@ some worktrees a parent, one a parent id that is not listed, and one none.
 
 ### Needs-you set (`features/attention/attention.ts`)
 
-- `needsYou(s, open) = (s.state === "waiting" || s.attention === true) && s.id !== open` (FR-002, A1).
+- ~~`needsYou(s, open) = (s.state === "waiting" || s.attention === true) && s.id !== open`~~ (BUG-3075).
+  `needsYou(s, open, workers) = s.id !== open && asks(s, worker, s.state === "waiting" || s.attention === true)`
+  (FR-002, A1), where `workers` maps `ChildRow.session` to its row from `snapshot.children` and
+  `asks(s, worker, mark)` is: for a worker,
+  `(worker.state === "waiting_on_user" && s.state !== "stopped") || isUsers(worker.pod)`; otherwise
+  `s.state !== "stopped" && mark`.
 - Derived per snapshot; consumers: status bar count, Overview needs-you group, "Need you" jump,
-  `AttentionList`. Notifications (`toNotify`) keep their attention-only rule (not in scope).
+  `AttentionList`, the All sessions badge, and the sidebar row's and run row's marks
+  (`asks(s, worker, s.attention === true)`).
+- Notifications (`toNotify`): one for each session for which `asks(s, worker, s.attention === true)` became
+  true, not in view or with the page hidden.
+
+**Bugfix**: 2026-12-27 — [BUG-3075] Updated from bugfix patch.
 
 ### Triage group (`features/overview/triage.ts`)
 
@@ -37,12 +47,14 @@ some worktrees a parent, one a parent id that is not listed, and one none.
 
 | Session | Group |
 |---|---|
-| `needsYou(s, open)` | needs-you |
+| `needsYou(s, open, workers)` | needs-you |
 | state `error` | errors |
 | state `working` | working |
-| state `idle` or `stopped` | idle (A6) |
+| anything else: state `idle` or `stopped`, or `waiting` without needing the user | idle (A6) |
 
-The open session in view, when `waiting`, is not needs-you (FR-002) and is grouped as idle.
+The open session in view, when `waiting`, is not needs-you (FR-002) and is grouped as idle; so is a
+waiting worker that does not wait for the user (BUG-3075). `triageGroup` takes the same `workers` map,
+also where run rows are ordered by it (`features/coordination/runs/runs.ts`).
 A card (worktree) sits in the group of its most urgent session; a worktree with no session is
 listed only in the empty-state path. Groups with no card are omitted; counts are per session.
 Offline daemons' sessions are left out of the counts with an offline note (Edge Cases).

@@ -1,0 +1,36 @@
+flow: bugfix
+issue: 3075
+slug: worker-needs-you
+input: "Bugfix 3075: Stopped and coordinator-run workers all show as needing the user"
+labels:
+  - "bug"
+  - "flow:bugfix"
+  - "area:ui"
+  - "in-progress"
+effort: default
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-y0q1pn
+started: 2026-12-27
+phase: bugfix
+next_step: Run the bug-rubric review of the patch, then the M1 unit implements T134-T136
+prs: []
+milestones:
+  - id: M1
+    tasks: T134-T136
+    tier: light
+    deliverable: One needs-you rule for workers and stopped sessions, with jest, e2e and user guide
+    state: queued
+tasks: []
+decisions:
+  - id: D1
+    phase: bugfix
+    question: Fix in the daemon or the client
+    answer: Client only, one shared rule; the daemon flag and wire format stay
+    by: agent-resolved
+    evidence: "bugs/BUG-3075.md#decision"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
