@@ -12,12 +12,22 @@ supervised: false
 worktree_branch: task-e2e67d1e
 started: 2026-12-27
 phase: plan
-next_step: "Plan unit, continued: review round 1 of the plan (rubrics/plan.md, opus), fix, record the verdict, then tasks unit. Everything ships in ONE PR: no design PR."
+next_step: "tasks unit. Everything ships in ONE PR: no design PR."
 prs: []
 milestones: []
 tasks:
   - id: SPEC
     unit: Spec 2900
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2900
     model: opus
     effort: high
     executes: unit
@@ -100,6 +110,12 @@ reviews:
     snapshot: "0de78e97ee79d6eafbc6526087de6deb920f8d89:75f7642bdc6e4735fa1bfdd26b4522c771d3bcb2"
     head: b06f01639063fc5a7292dea825c0a3028dfb56f6
     verdict: "CHANGES: F1 MAJOR, F2 and F3 MINOR; all 3 fixed, none declined"
+  - review: Plan 2900
+    round: 2
+    scope: plan
+    snapshot: "0ecbf55d132526efb3477453886e4ce74c068af7:f34b5563e3b1ac0115c9eb39bb2503bc35954c8d"
+    head: 0b64b65cab231eae3eaa65f08b3b88d7b469e176
+    verdict: "CLEAN: F1 and F2 MINOR, both fixed, none declined"
 declined: []
 phase_times:
   - phase: spec
@@ -107,6 +123,11 @@ phase_times:
     started_at: "2026-12-27T17:37:55Z"
     ended_at: "2026-12-27T17:43:34Z"
     wall_seconds: 339
+  - phase: plan
+    kind: work
+    started_at: "2026-12-27T17:44:06Z"
+    ended_at: "2026-12-27T17:52:32Z"
+    wall_seconds: 506
 handover: None.
 escalation: None.
 followups: []
@@ -319,5 +340,125 @@ tokens:
     cost_eq: 628902
     wall_s: 484924
     tool_calls: 35
+    rebuilds: 1
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 105254
+    cache_write: 2287
+    output: 543
+    cost_eq: 17818
+    wall_s: 230
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Plan 2900 [a0b81d]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 197069
+    cache_write: 449
+    output: 478
+    cost_eq: 22660
+    wall_s: 5
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Plan 2900 part 2 [a20f07]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 572309
+    cache_write: 75205
+    output: 15750
+    cost_eq: 230013
+    wall_s: 162190
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Review Plan 2900 [a7cb32]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 298831
+    cache_write: 119880
+    output: 11375
+    cost_eq: 236620
+    wall_s: 162023
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Review Plan 2900 round 2 [a960ed]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 164644
+    cache_write: 61336
+    output: 8207
+    cost_eq: 134181
+    wall_s: 162178
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 174
+    cache_read: 5112529
+    cache_write: 883033
+    output: 110321
+    cost_eq: 2295028
+    wall_s: 1456642
+    tool_calls: 148
+    rebuilds: 1
+    review_rounds: "5"
+  - phase: Plan 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 106
+    cache_read: 3487488
+    cache_write: 592886
+    output: 84833
+    cost_eq: 1514127
+    wall_s: 809310
+    tool_calls: 104
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 68
+    cache_read: 1625041
+    cache_write: 290147
+    output: 25488
+    cost_eq: 780901
+    wall_s: 647332
+    tool_calls: 44
     rebuilds: 1
     review_rounds: -
