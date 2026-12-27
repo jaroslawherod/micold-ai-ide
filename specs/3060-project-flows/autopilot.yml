@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
 phase: milestones
-next_step: "M1a: reviews A (code-review, high) and B (conformance, sonnet), read the CI step of flow-plugin-smoke on PR 3077, then M1b"
+next_step: "M1a: second round of reviews A and B on the fix diff; read the CI step of flow-plugin-smoke on PR 3077; M1b"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -352,7 +352,19 @@ reviews:
     snapshot: "43f2681d47a3ed192a403a102fd8fd479ce2321d:ea0b5f695fe6529888fae8de5c39b9ef846fbf07"
     head: 55faa6e43ef56f7f3696f1d1fc5fead316b0a255
     verdict: "CHANGES: 6 MAJOR, 2 MINOR, all applied (F1 to F8); no second round needed"
+  - review: Review A M1a
+    round: 1
+    scope: M1a
+    snapshot: "b0f71fef92909884bbcefe4bdf35d9a43a8dba01:464927b6e85d9ffdc3df2b882dc34b46d4b3e861"
+    head: 2291fb3dd172ed3b53d6f79e44af4e4f337e647b
+    verdict: "CHANGES: 2 BLOCKER, 1 MAJOR, 1 MINOR (A-F1 to A-F4), all fixed"
+  - review: Review B M1a
+    round: 1
+    scope: M1a
+    snapshot: "b0f71fef92909884bbcefe4bdf35d9a43a8dba01:464927b6e85d9ffdc3df2b882dc34b46d4b3e861"
+    head: 2291fb3dd172ed3b53d6f79e44af4e4f337e647b
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR (B-F3 to B-F5), all fixed; B-F1 waits for the CI step on the real images"
 declined: []
-handover: "M1a is implemented and pushed, PR 3077 is a draft with full-ci. Open: reviews A and B (none has run), and the result of the CI step 'The flow framework in the orchestrator's and both daemon images' (job e2e images, built once). If that step shows that claude does not load the framework, stop and return to the plan. When it is green, replace the paragraph 'Not proven here' in research.md R2 by the result. Then M1b in a fresh unit."
+handover: None.
 escalation: None.
 followups: []
