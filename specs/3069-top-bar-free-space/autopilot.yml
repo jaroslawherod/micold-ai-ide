@@ -87,6 +87,40 @@ tasks:
       - gate: "speckit-tdd-verify"
         status: excluded
         reason: "left to the close unit"
+  - id: M2
+    unit: Milestone M2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "client: tsc, eslint, Jest"
+        status: run
+        result: "clean; 296 suites, 3244 tests"
+      - gate: "Playwright, Chromium, the whole suite"
+        status: run
+        result: "602 passed, 1 skipped, 1 failed: drawer.spec's rail tab order lacked the new status mark; the expectation was extended and drawer.spec run again (9 passed). The whole suite was not run again after that one-spec change"
+      - gate: "scripts/tests: ui-rules-doc, documentation-set, links, e2e-inventory, no-new-images"
+        status: run
+        result: "green; links skipped its link checks (no lychee)"
+      - gate: "plan-drift"
+        status: run
+        result: "plan-drift.sh says M2's tasks name no file (it reads no .ts/.tsx path); drift-M2.md was built by hand from the diff"
+      - gate: "Playwright, Firefox and WebKit"
+        status: excluded
+        reason: "not run in this unit; CI runs them on the PR"
+      - gate: "pixel spec (e2e/visual)"
+        status: excluded
+        reason: "baselines are made in CI; the changed screens need an update there"
+      - gate: "scripts/e2e/e2e-desk-browser.mjs on kind"
+        status: excluded
+        reason: "needs the kind stack, not available here; CI runs it. Syntax checked only"
+      - gate: "ui-review"
+        status: excluded
+        reason: "left to the orchestrator's review; screenshots at 1920, 1280 and 390, dark and light, were looked at"
+      - gate: "speckit-tdd-verify"
+        status: excluded
+        reason: "left to the close unit"
 decisions:
   - id: D3
     phase: plan
