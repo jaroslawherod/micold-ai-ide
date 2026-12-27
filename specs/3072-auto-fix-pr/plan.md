@@ -31,7 +31,7 @@ Decisions: [research.md](research.md). State: [data-model.md](data-model.md). In
 | V. TypeScript client, Rust core | PASS | rules in core; types generated; a hold without trouble cannot be built |
 | VI. Linux, web reach | PASS | kit controls only, checked in the existing browser matrix |
 | VII. Documentation | PASS | user guide in the same pull request |
-| VIII. Reusable UI | PASS | `ChoiceGroup`, `AppText`, `AppBanner`, `QuestionCard` reused; no new primitive |
+| VIII. Reusable UI | PASS | `ChoiceGroup`, `AppText`, `AppBanner`, `QuestionCard` reused, `ChoiceGroup` extended with `disabled`; no new primitive |
 | IX. Standard layout | PASS | domain `coordination`; the answer is one operation file, entry points only translate, the rules are a step function in core |
 
 Checked again after the design: no change, no violation.
@@ -115,7 +115,7 @@ Rules of `docs/development/ui-design-rules.md` that apply:
 | Element | Built from | Rules |
 |---|---|---|
 | Switch row in `DeskHeader`, outside the condition that hides `CoordinatorModels` on a phone | Paper `Switch` as in `features/fleet/DaemonSettingsSection.tsx`, `AppText` body label that wraps, `spacing.sm`, at least 40 px high | `R-SPACE-1..3` (#spacing-scale), `R-TYPE-1`, `R-TYPE-2` (#type-scale-and-roles), `R-DENS-1` (#density) |
-| Override on `BoardItem` | `ui/ChoiceGroup.tsx`, three choices, muted label; not on an ended task | `R-SPACE-1..3`, `R-TYPE-4`, `R-DENS-1` |
+| Override on `BoardItem` | `ui/ChoiceGroup.tsx`, three choices, muted label; it gets a `disabled` property (new) for saving and for viewers; not on an ended task | `R-SPACE-1..3`, `R-TYPE-4`, `R-DENS-1` |
 | Question | `QuestionCard` with `GoAheadBody` (links as in `PrChip`, `TextLink`); **Go on** then **Leave it**, both tonal; no own words | `R-CARD-1` (#cards), `R-BTN-1`, `R-BTN-2` (#buttons) |
 | Blocked line | `Mark` and `BLOCK_KEY`; icon and words | `R-COLOR-2`, `R-COLOR-4` (#colour-roles) |
 | Saving, failing, late answer | control disabled while it saves; back to the stored value with an `AppBanner` above; a late answer shows what happened (`onLate`) | `R-STATE-2`, `R-STATE-3` (#empty-loading-and-error-states), `R-BANNER-1` (#banners) |

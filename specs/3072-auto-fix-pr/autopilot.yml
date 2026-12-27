@@ -43,7 +43,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: open
 decisions:
   - id: D1
     phase: spec
@@ -89,11 +89,7 @@ reviews:
     head: 4a34e958e1d0f102e1040573a73c473aaacd4e19
     verdict: "CLEAN (1 MINOR, fixed)"
 declined: []
-handover: >-
-  Plan unit, over the context cap. Done: plan.md, research.md, data-model.md, contracts/, quickstart.md
-  written and committed; ui-design quoted in plan.md Design 5; no reviewer has seen them. Next:
-  tasks/review.md with rubrics/plan.md, round 1 on opus; fix; record the verdict; then set the task plan
-  to done and next_step to "tasks unit". Open findings: none. No PR.
+handover: "Plan unit, over the context cap. Done: plan.md, research.md, data-model.md, contracts/, quickstart.md written and committed; ui-design quoted in plan.md Design 5; no reviewer has seen them. Next: tasks/review.md with rubrics/plan.md, round 1 on opus; fix; record the verdict; then set the task plan to done and next_step to tasks unit. Open findings: none. No PR."
 escalation: None.
 followups: []
 tokens:
@@ -306,4 +302,109 @@ tokens:
     wall_s: 17391
     tool_calls: 42
     rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 118361
+    cache_write: 1809
+    output: 714
+    cost_eq: 19029
+    wall_s: 117
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Clarify 3072 [a79777]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 124228
+    cache_write: 1287
+    output: 507
+    cost_eq: 16569
+    wall_s: 7
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [ab4bde]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 276293
+    cache_write: 73699
+    output: 8485
+    cost_eq: 162192
+    wall_s: 6001
+    tool_calls: 14
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3072 [ab5aa9]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 1718146
+    cache_write: 236839
+    output: 39072
+    cost_eq: 663251
+    wall_s: 6324
+    tool_calls: 33
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 194
+    cache_read: 6145659
+    cache_write: 838231
+    output: 118732
+    cost_eq: 2403058
+    wall_s: 47272
+    tool_calls: 136
+    rebuilds: 3
+    review_rounds: "3"
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 92
+    cache_read: 3249781
+    cache_write: 510704
+    output: 83848
+    cost_eq: 1382690
+    wall_s: 23763
+    tool_calls: 79
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 102
+    cache_read: 2895878
+    cache_write: 327527
+    output: 34884
+    cost_eq: 1020368
+    wall_s: 23509
+    tool_calls: 57
+    rebuilds: 2
     review_rounds: -
