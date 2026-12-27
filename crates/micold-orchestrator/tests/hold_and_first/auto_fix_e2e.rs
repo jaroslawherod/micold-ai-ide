@@ -8,7 +8,7 @@ const REQUEST: u64 = 3072;
 impl Rig {
     /// Pull request [`REQUEST`] into `release/2` at `head`, with green checks, which GitHub calls
     /// `mergeable`.
-    async fn into_release(&self, head: &str, mergeable: &str) {
+    async fn release_pull(&self, head: &str, mergeable: &str) {
         let more = json!({"base": "release/2", "mergeable": mergeable});
         self.checks(REQUEST, head, Some("SUCCESS"), more).await;
     }
@@ -32,7 +32,7 @@ async fn a_conflict_goes_back_to_the_worker_until_it_is_resolved() {
     at_work(&dir).await;
     rig.to_ci(&task, REQUEST).await;
 
-    rig.into_release("h1", "CONFLICTING").await;
+    rig.release_pull("h1", "CONFLICTING").await;
     until("the worker is told of the conflict", 30, async || {
         !rig.returned(&task).await.is_empty()
     })
@@ -57,7 +57,7 @@ async fn a_conflict_goes_back_to_the_worker_until_it_is_resolved() {
     assert!(refused.contains(method), "{refused}");
     assert_eq!(rig.item(&task).await.phase_text(), "implement");
 
-    rig.into_release("h2", "MERGEABLE").await;
+    rig.release_pull("h2", "MERGEABLE").await;
     rig.call_as(&session, "report_pr", report).await.unwrap();
     until("the resolved task leaves IMPLEMENT", 30, async || {
         rig.item(&task).await.phase_text() != "implement"
