@@ -11,10 +11,14 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-cngpjj
 started: 2026-12-27
-phase: clarify
-next_step: "Round 2 spec review (sonnet, fix diff and clarify answers) from snapshot 6aa1946b74a03764d5e9e62ea5298aae06f76d04, prompt /tmp/scratch-2968/spec-review2-prompt.txt; act on it, then plan"
+phase: plan
+next_step: "Plan review round 1 (opus, prompt /tmp/scratch-2968/plan-review-prompt.txt; it also re-checks the spec round 2 fixes); act on it, then tasks unit"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    title: finished workers give their pod back and come back on their files
+  - id: M2
+    title: held and parked workers likewise, slot and place taken together
 tasks:
   - id: SPEC
     unit: Spec 2968
@@ -88,6 +92,12 @@ reviews:
     snapshot: "6aa1946b74a03764d5e9e62ea5298aae06f76d04:c5672cd93bcc9a4d2040eb24e5873f99e4c504a9"
     head: c5672cd93bcc9a4d2040eb24e5873f99e4c504a9
     verdict: "CHANGES: F1-F4 major, F5-F7 minor"
+  - review: spec
+    round: 2
+    scope: design
+    snapshot: "708f61cf9a2eac5dc98cb9b24808a5a82fb96ab7:e72e6774c5372057ffb063d8281fbeaa06ec6822"
+    head: 6d7aca37a495ce021532e86c20107bfad5ce385f
+    verdict: "CHANGES: F1-F3 major, F4-F5 minor"
 declined: []
 handover: None.
 escalation: None.
