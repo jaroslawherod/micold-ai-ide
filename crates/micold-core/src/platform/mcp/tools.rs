@@ -9,6 +9,7 @@
 //! overwriting discards a branch, and no create is among the operations FR-014 confirms
 //! (research R9).
 
+use crate::sessions::naming::ROOT_NOT_RENAMABLE;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
@@ -2041,9 +2042,10 @@ fn named_worktree(
 ) -> Result<WorktreeRef, OpError> {
     match optional_worktree(args, key)? {
         Some(WorktreeRef::Named(name)) => Ok(WorktreeRef::Named(name)),
-        Some(WorktreeRef::Default) => Err(OpError::invalid_input(format!(
-            "\"default\" is the project root, not a worktree; it cannot be {verb}"
-        ))),
+        Some(WorktreeRef::Default) => Err(OpError::invalid_input(match verb {
+            "renamed" => ROOT_NOT_RENAMABLE.to_owned(),
+            _ => format!("\"default\" is the project root, not a worktree; it cannot be {verb}"),
+        })),
         None => Err(OpError::invalid_input(format!(
             "{key} must be a worktree ref from list_worktrees"
         ))),

@@ -2114,6 +2114,43 @@ fn api(error: crate::fleet::directory::ApiError) -> CoordinatorCallError {
     internal(error.message)
 }
 
+/// The refusals whose sentence is fixed text, or repeats only what the caller typed: it can name no
+/// daemon, path or token.
+const FIXED_REFUSALS: [&str; 7] = [
+    "app_handled",
+    "blank_prompt",
+    "daemon_outdated",
+    "needs_terminal",
+    "not_structured",
+    "session_not_running",
+    "turn_in_progress",
+];
+
+/// A session operation's refusal as the coordinator reads it: the reason the web client is given
+/// for the same request (#3000), with its sentence only when that is one of [`FIXED_REFUSALS`]
+/// (FR-013); any other sentence goes to the log. A failure of a disk, of git or of the
+/// orchestrator itself is not a refusal and stays `internal`, as every other failure does.
+fn session_refusal(error: crate::fleet::directory::ApiError) -> CoordinatorCallError {
+    use micold_core::platform::client_api::messages::ErrorCode;
+    let reason = match (error.reason.as_deref(), error.code) {
+        (_, ErrorCode::DaemonUnreachable | ErrorCode::Timeout) => return no_session(false),
+        (Some("io_failed" | "git_failed" | "internal"), _) => return api(error),
+        (Some("not_found"), _) | (None, ErrorCode::NotFound) => {
+            return refusal("not_found", "no such session")
+        }
+        (Some(reason), _) => reason,
+        (None, _) => return api(error),
+    };
+    if FIXED_REFUSALS.contains(&reason) {
+        return refusal(reason, error.message);
+    }
+    tracing::warn!(reason, error = %error.message, "a session operation was refused");
+    refusal(
+        reason,
+        "the session did not take this; the orchestrator's log says why",
+    )
+}
+
 /// The session of `unit` and where it is: `(project id, location id)` from the snapshot, so a
 /// result never names a daemon. A session that is not there is [`no_session`], `ended` when the
 /// unit is or its session is in `lost`.
@@ -2283,17 +2320,13 @@ pub fn serve_tool(
         // A worker interrupted by a restart of its machine goes on in its conversation; one that
         // runs is left as it is, and one that ended is not brought back (#2823).
         "start_session" => {
-            use micold_core::platform::client_api::messages::ErrorCode;
             let unit = running(ref_of(&args)?)?;
             awake(env, &unit)?;
             let snapshot = handle.block_on(env.directory.list());
             let (session, _, _) = session_place(&snapshot, &unit, &env.lost)?;
             let lifecycle = handle
                 .block_on(env.directory.start_session(&unit.daemon, &session))
-                .map_err(|error| match error.code {
-                    ErrorCode::DaemonUnreachable | ErrorCode::Timeout => no_session(false),
-                    _ => api(error),
-                })?;
+                .map_err(session_refusal)?;
             serde_json::json!({ "lifecycle": lifecycle })
         }
         "send_session_input" | "create_session" => {
@@ -2344,7 +2377,7 @@ pub fn serve_tool(
                     env.directory
                         .send_prompt(&unit.daemon, &session, text, Vec::new()),
                 )
-                .map_err(api)?;
+                .map_err(session_refusal)?;
             serde_json::json!({
                 "ref": unit_ref(env.projects, &unit),
                 "session": session,
@@ -2356,7 +2389,7 @@ pub fn serve_tool(
             let (session, project, location) = session_place(&snapshot, &unit, &env.lost)?;
             handle
                 .block_on(env.directory.end_session(&unit.daemon, &session))
-                .map_err(api)?;
+                .map_err(session_refusal)?;
             let mut locations = vec![(project, location)];
             if let Some(workspace) = &unit.workspace {
                 locations = workspace
@@ -2410,6 +2443,46 @@ pub fn serve_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #3000: what a daemon or the orchestrator says about a session reaches the coordinator only
+    /// where the sentence is fixed; the rest can name a daemon, a path or a token (FR-013).
+    #[test]
+    fn a_session_refusal_names_no_daemon_path_or_token() {
+        use crate::fleet::directory::ApiError;
+        use micold_core::platform::client_api::messages::ErrorCode;
+        let secret = "gpu-box-7 /home/ada/work 0f3c-token";
+        for reason in [
+            "upstream_unsupported",
+            "session_not_started",
+            "start_blocked",
+            "github_token_ambiguous",
+            "invalid_branch",
+            "refused",
+        ] {
+            let told = session_refusal(ApiError::refused(reason, secret));
+            assert_eq!(told.code, reason);
+            assert!(!told.message.contains("gpu-box-7"), "{}", told.message);
+        }
+        for error in [
+            ApiError::new(ErrorCode::NotFound, format!("no daemon {secret}")),
+            ApiError::refused("not_found", secret),
+        ] {
+            let told = session_refusal(error);
+            assert_eq!(
+                (told.code.as_str(), told.message.as_str()),
+                ("not_found", "no such session")
+            );
+        }
+        for code in [ErrorCode::DaemonUnreachable, ErrorCode::Timeout] {
+            let told = session_refusal(ApiError::new(code, secret));
+            assert_eq!(told.code, "unit_unreachable");
+        }
+        let told = session_refusal(ApiError::refused("io_failed", secret));
+        assert_eq!(told.code, "internal");
+        assert!(!told.message.contains("gpu-box-7"), "{}", told.message);
+        let fixed = session_refusal(ApiError::refused("turn_in_progress", "still answering"));
+        assert_eq!(fixed.message, "still answering");
+    }
 
     /// #2956 FR-017: what is short because of a first task says so, and what is just full does not.
     #[test]

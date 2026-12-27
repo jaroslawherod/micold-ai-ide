@@ -1,0 +1,65 @@
+# Operations as use cases
+
+An operation of a product domain is one use case, in one file of that domain. The session
+operations are the first to be written this way (#3000).
+
+## The five rules
+
+The [constitution](https://github.com/jaroslawherod/micold-ai-ide/blob/main/.specify/memory/constitution.md),
+Principle IX, makes them binding:
+
+1. **Entry points only translate.** The web socket, the agent tools and the daemon link parse a
+   request, call one use case and format the answer.
+2. **A use case names only the interfaces it uses.**
+3. **Work that runs over time is a step function** in `micold-core`: state and observation in, new
+   state and effects out.
+4. **`platform` never imports a domain.** Only `runtime.rs` wires domains together.
+5. **No interface for one caller and one implementation** unless a test needs to replace it.
+
+## The session operations
+
+They are in `crates/micold-orchestrator/src/sessions/`:
+
+| File | Operation | Interface it asks for |
+|---|---|---|
+| `create_session.rs` | create and start a session | `CreateHost` |
+| `end_session.rs` | kill a session and delete its record | `EndHost`, `TaskRelease` |
+| `restart_session.rs` | restart with what the project maps now | `RestartHost` |
+| `rename_session.rs` | set or clear the display name | `RenameHost` |
+| `prompt_session.rs` | deliver a prompt | `PromptHost` |
+
+`host.rs` has the one interface they share, `SessionHost`: open a conversation with a daemon and
+get its catalog. `fleet/directory.rs` implements the interfaces over the daemon link, and its
+`LinkDirectory` methods call the use cases, so the web client's requests (`platform/ws.rs`) and the
+coordinator's tools (`coordination/coordinator_calls.rs`) run the same rule.
+
+A use case's test implements its interfaces on a small struct and hands it a catalog. It needs no
+daemon and nothing of the other operations.
+
+## Refusals
+
+A use case refuses with an `ApiError`: a reason and a sentence. The web client gets both as they
+are. A coordinator's tool gets the same reason as its call's code, but not every sentence: a
+coordinator is never told a daemon's name, a host path or a token's id. So
+`session_refusal` (`coordination/coordinator_calls.rs`) passes the sentence only for a reason in
+`FIXED_REFUSALS`, and otherwise says to look in the orchestrator's log, which gets the original. Add
+a reason there only when every place that raises it writes fixed text.
+
+Where the two differ:
+
+- `not_found` is always "no such session" for a coordinator.
+- A daemon that is unreachable or does not answer in time is `unit_unreachable`.
+- A failure of a disk, of git or of the orchestrator itself stays `internal`.
+- So does an error with no reason and no code of the two above (the daemon needs an update, the
+  project is busy), where the web client gets a typed code.
+
+The daemon's own agent tools run in the daemon, which does not build on the orchestrator. A refusal
+they share with the web client is a constant in `micold-core`
+(`sessions::naming::ROOT_NOT_RENAMABLE`).
+
+## The import check
+
+`scripts/checks/check-platform-imports.py` refuses a new import of a product domain from any
+`crates/*/src/platform` file but `runtime.rs`, by the item's full path. Today's imports are listed in
+`scripts/checks/platform-imports.baseline`. When you take one out, run the script with `--update`.
+Never add an entry by hand to pass the check.

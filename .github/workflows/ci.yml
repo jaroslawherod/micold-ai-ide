@@ -1184,6 +1184,12 @@ jobs:
         run: scripts/tests/check-ci-paths.test.sh
       - name: Every path pattern CI uses matches a tracked file
         run: scripts/checks/check-ci-paths.py
+      # #3000: platform/ imports no product domain; today's imports are the baseline. In this job
+      # because it has no path gate and needs no build.
+      - name: The platform import check's own cases
+        run: scripts/tests/check-platform-imports.test.sh
+      - name: No new import from platform code into a product domain
+        run: scripts/checks/check-platform-imports.py
       - name: The completeness check's own cases
         run: scripts/tests/check-doc-set-complete.test.sh
       - name: Every file a touched doc set requires is present
