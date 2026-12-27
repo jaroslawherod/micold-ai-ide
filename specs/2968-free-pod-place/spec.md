@@ -1,0 +1,254 @@
+# Feature Specification: Free the pod place of a held or finished worker
+
+**Feature Branch**: `claude/project-thread-cngpjj` (spec number = issue number)
+
+**Created**: 2026-12-27
+
+**Status**: Draft
+
+**Input**: Issue #2968 "Free the pod place of a held or finished worker, and bring it back on its files", verbatim in
+[Input](#input-issue-2968-verbatim). jaro, 2026-12-27: "when the worker is on hold/paused then his slot should become free" and
+"currently when worker reaches done phase the pod is left and slot is still occupied".
+
+**Builds on**: #2915 (a pod per worker), #2956 (hold, resume, run first), #2996 (a worker's pod changes its size), #3064 (a daemon
+that was off past its certificate's life links again). All are on main.
+
+This spec takes over FR-028, FR-029, FR-030 and SC-008 of `specs/2956-hold-and-run-first/spec.md`, which #2956 did not ship. They hold as
+written there; this spec does not repeat their details and says what it adds or changes.
+
+## Terms
+
+*Slot*, *phase*, *return*, *parked*, *on hold*, *resume* and *first task* mean what they mean in #2814 and #2956; *kept*, *unit*, *over* and
+*unsaved work* what they mean in #2915.
+
+- **Place**: one of the pods that the installation's template allows (10 by default), for coordinators and workers together.
+- **Given back**: the worker's pod is gone and takes no place, and its files stay on their volume.
+- **Come back**: a pod is made again on those files, for the same worker.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - A finished worker takes no place (Priority: P1)
+
+A task is done. Its worker left a draft file behind, so the work is not thrown away. Today its pod stays for that, and with a few such
+workers no new task starts. The user wants the place free at once and the draft still there.
+
+**Why this priority**: it blocks the board without anybody having asked for anything, and it happens on every board with workers in pods.
+
+**Independent Test**: with room for one worker's pod, let a task end with an uncommitted file; a second task starts and runs while **Workers** still
+lists the file of the first.
+
+**Acceptance Scenarios**:
+
+1. **Given** a done task whose worker has unsaved work, **When** the check has read it, **Then** within 60 seconds its pod is gone, another start can
+   use the place, and **Workers** lists the unsaved files, commits and stashes and offers **Start session** and **Discard**.
+2. **Given** a done task whose worker has nothing unsaved, **When** the check has read that, **Then** the pod and its volume are removed, as today.
+3. **Given** a done worker whose unsaved work cannot be read, **When** a minute of further tries has passed, **Then** its pod is given back, its files are
+   kept, and **Workers** says that what is unsaved is unknown and why.
+4. **Given** a done worker with nothing unsaved in a project to which a repository was added after the worker started, **When** it is checked,
+   **Then** its pod and volume are removed: a repository that it never had is no unsaved work.
+5. **Given** workers that were kept with their pods before the upgrade to this version, **When** the new version runs, **Then** their
+   pods are given back like those of scenario 1 and 3.
+
+---
+
+### User Story 2 - A held worker takes no place (Priority: P1)
+
+The user puts a task on hold to make room. With this feature that also frees its pod's place, and resuming goes on where the worker stopped.
+
+**Why this priority**: where places are scarce, a hold makes no room without it.
+
+**Independent Test**: that of #2956 US5: hold with an uncommitted file, an unpushed commit and a stash; run another task to its end in the one place; resume.
+
+**Acceptance Scenarios**: those of #2956 US5 (1 to 3 and 5 to 7), and:
+
+1. **Given** a task that was on hold for longer than its daemon's certificate lasts, **When** it is resumed, **Then** the same conversation goes on
+   in the same workspace, with its uncommitted files, unpushed commits and stashes.
+2. **Given** a held task whose worker cannot be reached, **When** it has been away longer than the bound of #2915 FR-034, **Then** its pod is given
+   back as well, and what is unsaved in it shows as unknown.
+
+---
+
+### User Story 3 - Saving or discarding what a finished worker left (Priority: P2)
+
+Days later the user looks at **Workers** and wants to push the draft, or to throw it away.
+
+**Why this priority**: the way out for US1; without it the files stay for ever.
+
+**Independent Test**: from US1's end state, start the session, let it commit and push, and see pod and volume go; in a second run discard, and
+see that no pod was made.
+
+**Acceptance Scenarios**:
+
+1. **Given** the kept files of a finished worker, **When** an owner or operator starts its session and there is a place, **Then** the pod comes back
+   on the files, also after its certificate expired, and the same conversation goes on.
+2. **Given** the same without a free place or node, **When** they start its session, **Then** the row says that it waits for room, the files stay,
+   and it starts when there is room, with no further click.
+3. **Given** such a session saved everything and its turn ended, **When** the next check reads that, **Then** pod and volume are gone within 60 seconds.
+4. **Given** such a session leaves work unsaved, **When** no turn ran in it for 10 minutes, **Then** its pod is given back again and the list shows
+   what is unsaved now.
+5. **Given** kept files without a pod, also while they wait for room, **When** an owner or operator discards them and confirms the list,
+   **Then** the volume is removed and no pod is made for it.
+
+---
+
+### Edge Cases
+
+**Empty input**
+
+- A held worker with nothing unsaved: its pod is given back and its files stay, since its task is not over (its conversation is there).
+- A held task that has no worker yet: nothing to give back. One whose worker still starts: #2956 FR-031, as today.
+
+**Failure**
+
+- The pod does not come back (no link within the bound, image, storage): each is a failed attempt of the come-back. After the third its pod is
+  given back and the task is BLOCKED, or the row of the finished worker says so; both can be tried again. No outcome of a come-back
+  removes the files.
+- The volume is gone when the pod comes back: the worker is lost, as in #2915 FR-024. No empty workspace takes its place.
+- The daemon was revoked meanwhile: it is not let in; this is a failed come-back with that cause. Discard still works.
+- The cluster cannot stop the pod: it keeps its place, and is stopped when the cluster answers. A place is never counted free while its
+  pod may still run.
+- The orchestrator or the listener restarts at any point: what was begun is finished; no place is lost or given twice.
+- It cannot be told whether the session of a done worker still runs: after the 10 minutes of #2915 FR-017 it is ended and
+  checked like any other, instead of staying in *looking for unsaved work* with its place.
+
+**Concurrency (Principle II)**
+
+- Hold and resume in quick succession, or a hold during the come-back: the last order counts, and never do two pods use the same files.
+- Two users start the session of the same files, or one starts and one discards: one come-back, or the discard wins; the other is told.
+- More come-backs and starts than places: the order of #2956 FR-013 decides, a waiting coordinator goes before all, and the number of
+  pods never passes the limit.
+- A task is closed, its worktree deleted or its coordinator removed while its pod is given back: #2956 FR-030.
+- A worker is held, or done, while its pod changes its size (#2996): its next pod, if any, has the size in force then.
+
+**Browser differences (Principle VI)**
+
+- The new states of a row read and work the same in the three browser engines, on a narrow window and right to left.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Giving the place back**
+
+- **FR-001**: The pod of a worker that is over and has unsaved work MUST be given back within 60 seconds after the check that found it,
+  whatever ended the unit (done, closed, rejected, worktree deleted) and with or without a queued task. The place MUST then be free for any
+  start. The unit is done and the coordinator is told once, as in #2915 FR-018.
+- **FR-002**: A check that cannot read the work MUST be repeated for 60 seconds. If it still cannot, FR-001 holds, with the work
+  shown as unknown and the reason. For an offline daemon too.
+- **FR-003**: A finished worker MUST NOT keep a pod or files for a reason that is not unsaved work:
+  - a repository that was added to the project after the worker started, or a project that left the registry, is not "could not be
+    read": what the worker's daemon has is checked, and nothing else;
+  - a session whose state cannot be told is ended and checked once 10 minutes have passed since the unit was over (#2915 FR-017).
+- **FR-004**: A held task's worker MUST give its pod back as #2956 FR-028 and FR-030 say: what is unsaved is read first, for at most 20 seconds, and the pod is
+  gone within 60 seconds after the session stopped, or after the bound of #2915 FR-034 when its daemon is away.
+  [NEEDS CLARIFICATION: does "on hold/paused" also mean a worker that the runtime parked by itself (its task waits for its checks, a review or a
+  dependency)? This spec says no, as the issue and #2956 do: such a worker keeps its pod and its place]
+- **FR-005**: Giving a pod back MUST keep the worker's files, its conversation, its identity and its access. A place counts as free only when the pod is gone,
+  and all who count places (starts, come-backs, coordinators, the picks of "run first", the cluster's own limit) MUST agree on it.
+- **FR-006**: Pods of kept workers and of held tasks that exist when an installation is upgraded MUST be given back by the same rules.
+
+**Coming back**
+
+- **FR-007**: A resume MUST bring the pod back as #2956 FR-029 says. **Start session** of a finished worker MUST bring it back as #2956 FR-030 says, whether or
+  not its task was on hold when it ended. Either takes its place only together with the other room it needs.
+- **FR-008**: A come-back MUST work however long the worker was away, also past its certificate's life, by the re-enrolment of #3064 and with
+  no other exception to a check of the link.
+- **FR-009**: No outcome of a come-back may remove the files or the worker's identity: no place, no node, no quota, a failed attempt, a
+  cancelled one or a restart. A come-back without room is no failed attempt and is tried again (#2956 FR-016, FR-029). Three failed attempts end it with
+  its cause, until a person starts it again.
+- **FR-010**: While a finished worker's session runs again, its pod is checked as in #2915 FR-019. Once no turn has run in it for 10 minutes and something is still
+  unsaved, the session MUST be ended and the pod given back as in FR-001. The coordinator is not told again.
+- **FR-011**: A discard, the end of the unit and the removal of the coordinator MUST work without a pod, on what was read last, with the confirmations and audit
+  entries of #2915 FR-019 and FR-020. The volume, the secrets and the registration are then gone within 60 seconds.
+
+**Showing it**
+
+- **FR-012**: **Workers** MUST show for a worker without a pod that its files are kept and take no place, what is unsaved and when that was read, and, when it is
+  asked for, that it waits for room or why it did not come back. The board MUST show a resumed task that waits so as in #2956 FR-035. The
+  coordinator MUST read the same from its tools. No text may say that such a worker holds a place or cannot be reached.
+- **FR-013**: Every new text MUST exist in every language of the web client (today English and Polish).
+
+**Proof and documentation**
+
+- **FR-014**: An end-to-end test with a real orchestrator and a real daemon MUST cover: a hold, the certificate's expiry during it, another start in
+  the freed place, and the resume with the same files and conversation; and a finished worker with unsaved work that gives its place to another
+  start, comes back, saves and goes. That a pod goes, its claim stays and the limit holds MUST be tested on a cluster.
+- **FR-015**: The user guide (coordinators) and the coordinator's instructions MUST describe the new behaviour in the same change.
+
+### What changes from earlier specifications
+
+| Rule | Now |
+|---|---|
+| #2915 FR-018, FR-019, US2: a pod with unsaved work is kept, takes a place and is checked again every 60 seconds | Its files are kept without a pod. It is checked again only while its pod is back (FR-001, FR-010). |
+| #2915 FR-018: work that could not be read is checked once the daemon is online | It is tried for 60 seconds, then the pod goes; it is read again when somebody starts the session (FR-002). |
+| #2915 FR-019: the session starts at once in the kept pod | The pod has to come back first and may wait for room (FR-007). |
+| #2915 FR-033: the pod of a failed or stopped unit stays | Unchanged, except on hold (#2956) and once the unit is over (FR-001). |
+| #2956 as shipped (M1): a held worker's pod stays and keeps its place | It is given back (FR-004). |
+| #2956 table, *closed on hold*: only then do files stay without a pod | Every kept worker's do (FR-001). |
+
+### Key Entities
+
+- **Worker without a pod**: a worker whose task is on hold, or whose unit is over with unsaved or unknown work: its files, identity and conversation, what was
+  read as unsaved and when, whether it is asked for, and since when it waits.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: With every place taken by finished workers with unsaved work, or by held tasks, a waiting task's worker gets a place within 2 minutes after the
+  last turn ended, with no action of a user.
+- **SC-002**: In 100% of the tested come-backs, also after the certificate expired, all uncommitted files, unpushed commits and stashes are there and
+  the same conversation goes on.
+- **SC-003**: Over all tests, with failures, restarts and full clusters at any point, 0 files with unsaved work are removed without a user's confirmation, and
+  the number of pods never passes the limit.
+- **SC-004**: A done worker with nothing unsaved leaves no pod and no volume 60 seconds after its session ended, also when its project was changed meanwhile.
+- **SC-005**: An installation without held tasks and without kept workers behaves as before: its existing tests pass unchanged.
+
+## Assumptions
+
+- Kept files use storage until somebody saves or discards them, as today. Nothing deletes them by age.
+- What counts as unsaved does not change (#2915 FR-018): changed and new files that git does not ignore, commits on no remote and not merged, stashes.
+- 10 minutes without a turn (FR-010) is the bound #2915 already uses for a last turn. A terminal opened by a user is no turn.
+- A daemon that comes back is on the same installation, which provisioned it and has not revoked it; only such a one can re-enrol (#3064).
+- Where workers have no pods of their own nothing changes: a held or finished worker's session is stopped and its host place is free already.
+
+## Out of scope
+
+- Deleting unsaved work, or saving it (commit, push), by the runtime itself.
+- Relaxing certificate checks for any link, and coordinators' pods.
+- Holding, resuming and running first themselves (#2956).
+- Giving back the pod of a parked worker that is not on hold (see the question in FR-004), or of a failed or stopped worker whose task is still open.
+- Coming back on another cluster or volume.
+
+## Input (issue #2968, verbatim)
+
+````markdown
+## Goal
+
+Where each worker runs in its own pod, a worker that is not running can still take one of the pod places: a task put on hold (#2956), and a finished (done) worker whose pod is kept because something in it is unsaved. Such a worker's place should be free for other work, with its files kept, and the worker should come back on the same files when it is needed again, however long it was away.
+
+## Scope
+
+- In: freeing the pod place when a task is held and when a finished worker is kept for unsaved work; bringing the worker back on the same files, identity and conversation (resume, or starting its session to save the work); discarding a kept worker without a pod.
+- Out: deleting unsaved work by itself; relaxing certificate checks for any link (a returning daemon uses the re-enrolment of #3064); holding, resuming and run first themselves (#2956).
+
+## Acceptance
+
+- A held task's worker pod is gone within 60 seconds after its session stopped, and another start can use its place.
+- A done worker with unsaved work stops taking a pod place within 60 seconds after its check; **Workers** still lists what is unsaved and offers Start session and Discard.
+- A worker brought back after more than its certificate's life continues the same conversation in the same workspace, with its uncommitted files.
+- A come-back that finds no place or no node keeps the files and is tried again.
+- A done worker with nothing unsaved has its pod and volume removed, as today.
+- An end-to-end test covers hold, expiry, resume, and a kept worker giving its place to another start.
+
+## Depends
+
+#2956, #3064 (both merged)
+
+## Context
+
+- Earlier design notes: `specs/2956-hold-and-run-first/research.md` (R9) and `m2-draft.md`.
+- jaro 2026-12-27: "when the worker is on hold/paused then his slot should become free" and "currently when worker reaches done phase the pod is left and slot is still occupied".
+
+
+````
