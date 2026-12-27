@@ -63,6 +63,7 @@ crates/micold-orchestrator/
   src/coordination/worker_pods.rs, src/coordination/operations/create_worktree.rs   # name the task of a start
   src/platform/ws.rs
   tests/orchestrator/auto_fix.rs            # NEW
+  tests/orchestrator/auto_fix_e2e.rs        # NEW
 crates/micold-daemon/
   src/coordination/{work_orders,held_fix_rule}.rs  # held_fix_rule NEW
   src/platform/state.rs                     # role_prompt_launch_for, WorkspaceHold, end_task
@@ -70,7 +71,8 @@ crates/micold-daemon/
 apps/client/src/features/coordination/
   AutoFixSwitch.tsx, TaskAutoFix.tsx, GoAheadBody.tsx   # NEW
   desk/DeskHeader.tsx, BoardItem.tsx, QuestionCard.tsx, board.ts
-apps/client/e2e/coordinator-auto-fix.spec.ts # NEW
+apps/client/e2e/coordinator-auto-fix.spec.ts # NEW; playwright.real.config.ts
+packages/protocol/src/{api.ts,real,mock}       # setters, rows, question
 docs/user-guide/{coordinators,agent-tools}.md
 .claude/skills/coordinator/SKILL.md
 ```
@@ -160,11 +162,13 @@ New strings go in every locale file under dotted keys (`coordinator.autoFix.*`, 
 - **T3, client API** (same file and `ws_board_contract.rs`): roles, unchanged values, audit entries, two answers at once, an answer against a clearing read, an approval refused, migration defaults, restart.
 - **T4, tools**: the schemas of all coordinator and worker tools have no such argument; `answer_question` and `escalate_question` refused; `list_queue` shows the value.
 - **T5, instructions**: `tests/role_prompt_contract.rs` for ON, OFF and none; `mcp_binding_spawn.rs` for the launch arguments of start, resume and respawn with an order that carries only the value, and an older order; `for_task` on both start paths (own pod and shared daemon) puts the value into the first order, before a unit exists.
-- **T6, end to end** (real orchestrator and daemon over sockets, GitHub answers from the existing fake `gh`), one part per milestone:
+- **T6, end to end** (`tests/orchestrator/auto_fix_e2e.rs`: real orchestrator and daemon process over sockets, GitHub answers from the existing fake `gh`), one part per milestone:
   - M1: with nothing touched a conflict returns the task and the worker reads the method.
-  - M2: with OFF a failed check asks, **Go on** returns, both values survive a restart of both.
-  - M3: a task set to OFF before its first start starts its worker with the OFF instructions; after a change the resumed worker has the new ones.
-  - M4: the same through the web client (`coordinator-auto-fix.spec.ts`).
+  - M2: both values are set over the socket, read by the coordinator, and survive a restart of both.
+  - M3: with OFF a failed check asks and **Go on** returns.
+  - M4: switching to ON returns a held task and closes its question.
+  - M5: a task set to OFF before its first start starts its worker with the OFF instructions; after a change the resumed worker has the new ones.
+  - M6: the web export against the real orchestrator and daemon (`playwright.real.config.ts`, started by a Rust test as `worker_tuning_e2e.rs` does).
 - **T7, client**: unit tests of the card, switch and choice; `coordinator-auto-fix.spec.ts` with keyboard, touch and viewer; the geometry gate at 360 px; screenshots before and after for the pull request.
 - By hand: [quickstart.md](quickstart.md) B.
 
@@ -174,12 +178,14 @@ New strings go in every locale file under dotted keys (`coordinator.autoFix.*`, 
 
 ## Milestones
 
-One pull request at the end; each milestone is a set of commits that builds and passes its tests.
+One pull request at the end; each milestone is a set of commits that builds and passes its tests. Each has its end-to-end test (Constitution I). Tasks: [tasks.md](tasks.md).
 
-1. **M1 ON without gaps**: migration of `trouble` and `base`, rules, evidence, base branch, messages and refusals for conflicts, the stored `returned` and `told`; T6 M1 (US1).
-2. **M2 the value and the hold**: the two values added to the same migration file, setters, transitions, question, answers, audit, coordinator events; T6 M2 (US2, US3, US5 without the client).
-3. **M3 instructions**: order, daemon, templates, coordinator prompt and skill; T6 M3 (US4).
-4. **M4 client and docs**: mockup, controls, question, blocked line, user guide; T6 M4 (US2, US3).
+1. **M1 ON without gaps**: migration of `trouble` and `base`, rules, evidence, base branch, messages and refusals for conflicts, the stored `returned` and `told` (US1).
+2. **M2 the two values**: the two columns in the same migration file, client API and `packages/protocol`, setters, audit, `list_queue` (US3).
+3. **M3 the hold and the answer**: OFF rules, question, answers, coordinator `item_blocked`, rule in messages (US2).
+4. **M4 changes while work runs**: the remaining transitions, question replaced and closed, `go_ahead_ended` (US5).
+5. **M5 instructions**: order, daemon, templates, coordinator prompt and skill (US4).
+6. **M6 client and docs**: mockup, controls, question, blocked line, real-backend scenario, user guide (US2, US3).
 
 ## Risks
 
