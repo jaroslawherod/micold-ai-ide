@@ -12,6 +12,7 @@ use crate::access::upstreams::UpstreamService;
 use crate::access::{
     auth_check, auth_cli, auth_http, authn, enroll_http, handovers, idp, user_ops,
 };
+use crate::coordination::daemons::Daemons;
 use crate::coordination::service::CoordinationService;
 use crate::coordination::{
     area_backups, coordinator_hooks, messages, pr_watch, queue, task_book, unit_supervision,
@@ -1122,6 +1123,14 @@ async fn open_store(
     })
     .await
     .map_err(io::Error::other)?
+}
+
+/// The coordinators and their work, with the daemons their operations ask (#3007): what the web
+/// socket's requests about them run on.
+pub struct Coordinating {
+    pub(crate) coordination: Arc<CoordinationService>,
+    pub(crate) daemons: Arc<dyn Daemons>,
+    pub(crate) handle: tokio::runtime::Handle,
 }
 
 /// Every domain's service over the orchestrator's one database. This is the wiring: an operation

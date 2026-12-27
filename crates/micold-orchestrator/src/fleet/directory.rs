@@ -40,9 +40,9 @@ use micold_core::coordination::work_order::{
 };
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, HeldToken,
-    HoldAnswer, ListRows, OperationResult, ProjectSnapshot, PromptId, QueueEntryId, SecretText,
-    SessionProcess, SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor,
-    TurnId, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
+    ListRows, OperationResult, ProjectSnapshot, PromptId, QueueEntryId, SecretText, SessionProcess,
+    SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, TurnId,
+    WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::platform::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::platform::protocol::version::QUEUE_EDIT_CHECK_PROTOCOL_VERSION;
@@ -58,6 +58,8 @@ use micold_core::workspaces::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
 use micold_core::access::scoped_credential::SecretToken;
+
+mod for_coordination;
 
 use super::link_start::{root_name, unit_key};
 use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
@@ -79,7 +81,7 @@ fn watched_daemons(units: &[micold_core::coordination::unit::StoredUnit]) -> BTr
         .collect()
 }
 
-use crate::platform::runtime::Shared;
+use crate::platform::runtime::{Coordinating, Shared};
 use crate::sessions::create_session::CreateHost;
 use crate::sessions::end_session::{EndHost, TaskRelease};
 use crate::sessions::host::{find_session, no_session, SessionHost};
@@ -197,6 +199,11 @@ pub struct CreateOptions<'a> {
 
 /// What the client API asks of the daemons.
 pub trait LinkDirectory: Send + Sync {
+    /// The coordinators' operations, which ask the daemons through interfaces of their own and not
+    /// through this one (#3007); `None` where no coordinators are kept.
+    fn coordinating(self: Arc<Self>) -> Option<Coordinating> {
+        None
+    }
     /// Whether `daemon`'s link has a bandwidth cap, so its senders wait their turn.
     fn outbound_capped(&self, _daemon: &str) -> bool {
         false
@@ -271,27 +278,6 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
     fn end_session<'a>(
-        &'a self,
-        daemon: &'a str,
-        session: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        let _ = (daemon, session);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// Start a session no process hosts again, resuming its conversation (#2823), as Start does; one
-    /// that runs is left as it is. Its lifecycle afterwards, by the name an agent reads: not
-    /// `running` when it failed to start or another session of its worktree runs.
-    fn start_session<'a>(
-        &'a self,
-        daemon: &'a str,
-        session: &'a str,
-    ) -> BoxFuture<'a, Result<&'static str, ApiError>> {
-        let _ = (daemon, session);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// Stop a session's process and keep its record, conversation and worktree (#2814 FR-030):
-    /// [`Self::restart_session`] starts it again.
-    fn stop_session<'a>(
         &'a self,
         daemon: &'a str,
         session: &'a str,
@@ -525,73 +511,6 @@ pub trait LinkDirectory: Send + Sync {
     /// The provisioning service (#1957), where provisioning is enabled.
     fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
         None
-    }
-    /// Ask `daemon` about a coordinator's state area (#2460, contracts/link-protocol.md); refused
-    /// `daemon_too_old` for a daemon that did not announce `coordinator-area/1`. A test double
-    /// holds no areas.
-    fn coordinator_area<'a>(
-        &'a self,
-        _daemon: &'a str,
-        _ask: crate::coordination::coordinator_runtime::AreaAsk,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        async {
-            Err(ApiError::refused(
-                "unsupported",
-                "no daemon holds a state area here",
-            ))
-        }
-        .boxed()
-    }
-    /// Lay out a several-repository workspace root on `daemon` and start the session there
-    /// (#2778 M2); refused `daemon_too_old` for a daemon that did not announce
-    /// `workspace-provision/1`. A test double has no daemon to ask.
-    fn provision_workspace<'a>(
-        &'a self,
-        _daemon: &'a str,
-        _ask: super::link_start::WorkspaceAsk,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        async { Err(unsupported()) }.boxed()
-    }
-    /// What is saved nowhere but on `daemon` (#2915 FR-018), within 8 seconds: in `repositories`
-    /// (label, project id), which must all be there, and in every other clone that it has. `saved`
-    /// are commits known to be saved. Whatever goes wrong is an answer that it is unknown. A test
-    /// double has no daemon to ask.
-    fn check_unsaved_work<'a>(
-        &'a self,
-        _daemon: &'a str,
-        _repositories: Vec<(String, String)>,
-        _saved: Vec<String>,
-    ) -> BoxFuture<'a, UnsavedWork> {
-        async { UnsavedWork::unknown(Why::NotSupported) }.boxed()
-    }
-    /// Ask the worker's `daemon` to run no turn and to begin none (#2996 R5): `None` for one that
-    /// did not announce `worker-hold/1`. A test double has no daemon to ask.
-    fn hold_worker<'a>(
-        &'a self,
-        _daemon: &'a str,
-    ) -> BoxFuture<'a, Result<Option<HoldAnswer>, ApiError>> {
-        async { Ok(None) }.boxed()
-    }
-    /// Tell the worker's `daemon`, which holds, that its sessions may go on in this pod (#2996 R5).
-    fn resume_worker<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
-        async { Ok(()) }.boxed()
-    }
-    /// Restore a coordinator's state area on `daemon` from its backup (#2460 M5, FR-024): the
-    /// bundle in parts on one conversation, the last part's answer handed back. Refused
-    /// `daemon_too_old` for a daemon that did not announce `coordinator-area-restore/1`, and
-    /// `bundle_invalid` when the daemon could not verify it. A test double holds no areas.
-    fn restore_coordinator_area<'a>(
-        &'a self,
-        _daemon: &'a str,
-        _restore: crate::coordination::coordinator_hooks::AreaRestore,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        async {
-            Err(ApiError::refused(
-                "unsupported",
-                "no daemon holds a state area here",
-            ))
-        }
-        .boxed()
     }
     /// The time the enrollment rules read, Unix seconds.
     fn enrollment_now(&self) -> u64 {
@@ -5304,7 +5223,182 @@ impl InProcess {
     }
 }
 
+impl InProcess {
+    /// Every daemon with what is known of it.
+    async fn daemon_details(&self) -> Result<Vec<DaemonDetail>, ApiError> {
+        // The notices are in the store: read them off the runtime's thread.
+        let shared = Arc::clone(&self.shared);
+        let mut notices = tokio::task::spawn_blocking(move || shared.env_notices())
+            .await
+            .unwrap_or_default();
+        let mut memory = self.shared.memories();
+        let mut claude = self.shared.claude_states();
+        let details: Vec<DaemonDetail> = self
+            .shared
+            .registry()
+            .list()
+            .iter()
+            .map(|record| {
+                let mut detail = detail_of(record);
+                detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
+                detail.memory = memory.remove(&detail.id);
+                // An older daemon never reports: absent, which a client shows as unknown.
+                let reports = detail
+                    .capabilities
+                    .iter()
+                    .any(|c| c == micold_core::coordination::work_order::CAP_CLAUDE_STATE);
+                detail.claude_state = claude.remove(&detail.id).filter(|_| reports);
+                detail
+            })
+            .collect();
+        crate::access::enroll_api::with_certs(
+            self.enrollment_service(),
+            details,
+            self.enrollment_now(),
+        )
+        .await
+    }
+
+    /// What the daemons have, as they last said.
+    async fn snapshot(&self) -> Snapshot {
+        let records = self.shared.registry().list();
+        let merged =
+            list::gather_watched(&self.shared, ListKind::Projects, Some(&self.watches)).await;
+        let answered = match merged.rows {
+            ListRows::Projects(rows) => rows,
+            _ => Vec::new(),
+        };
+        // `None` when the store did not answer: the rows of the last list stay.
+        let provisioned = match self.shared.provisioning() {
+            Some(service) => service.rows().await.ok(),
+            None => Some(Vec::new()),
+        };
+        // #2778 FR-001: the coordinators, read off the runtime's threads; `None` keeps the last.
+        let coordinators = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.coordinator_views().ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2992 FR-012: the default models of Settings; `None` keeps the last.
+        let default_models = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.default_models().ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => None,
+        };
+        // #2778 SC-014: each registry project's repositories; `None` keeps the last.
+        let project_repositories = match LinkDirectory::services(self) {
+            Some(services) => tokio::task::spawn_blocking(move || {
+                services.projects.project_repository_views().ok()
+            })
+            .await
+            .ok()
+            .flatten(),
+            None => Some(Vec::new()),
+        };
+        // #2778 M3 FR-032: the coordinators' questions; `None` keeps the last.
+        let questions = match LinkDirectory::services(self) {
+            Some(services) => tokio::task::spawn_blocking(move || {
+                services.coordination.question_views(None, None).ok()
+            })
+            .await
+            .ok()
+            .flatten(),
+            None => Some(Vec::new()),
+        };
+        // #2778 M4 FR-020: the coordinators' children; `None` keeps the last.
+        let children = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.child_views(None).ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2778 M5 FR-064: the coordinators' queues; `None` keeps the last.
+        let tasks = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.task_views(None).ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2778 M6 FR-071: the coordinators' PR monitors; `None` keeps the last.
+        let prs = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.pr_views(None).ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2814: the boards of the registry's projects; `None` keeps the last.
+        let boards = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.board_views().ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2996: the projects whose workers' settings were changed; `None` keeps the last.
+        let settings = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.settings_marks().ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        let mut last = self
+            .last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut next = snapshot_of(&records, &answered, &last);
+        next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
+        next.coordinators = coordinators.unwrap_or_else(|| last.coordinators.clone());
+        next.default_models = default_models
+            .map(|pair| (&pair).into())
+            .or_else(|| last.default_models.clone());
+        next.project_repositories =
+            project_repositories.unwrap_or_else(|| last.project_repositories.clone());
+        next.questions = questions.unwrap_or_else(|| last.questions.clone());
+        next.children = children.unwrap_or_else(|| last.children.clone());
+        next.tasks = tasks.unwrap_or_else(|| last.tasks.clone());
+        next.prs = prs.unwrap_or_else(|| last.prs.clone());
+        next.project_boards = boards.unwrap_or_else(|| last.project_boards.clone());
+        next.worker_settings = settings.unwrap_or_else(|| last.worker_settings.clone());
+        let prompting = crate::coordination::messages::prompting_sessions(&answered);
+        crate::coordination::messages::mark_prompting(&mut next.children, |s| {
+            prompting.contains(s)
+        });
+        *last = next;
+        last.clone()
+    }
+}
+
 impl LinkDirectory for InProcess {
+    fn coordinating(self: Arc<Self>) -> Option<Coordinating> {
+        Some(Coordinating {
+            coordination: Arc::clone(&self.services.as_ref()?.coordination),
+            daemons: self,
+            handle: tokio::runtime::Handle::current(),
+        })
+    }
+
     fn outbound_capped(&self, _daemon: &str) -> bool {
         self.shared.hub().link_capped()
     }
@@ -5335,104 +5429,12 @@ impl LinkDirectory for InProcess {
         self.shared.provisioning().cloned()
     }
 
-    fn coordinator_area<'a>(
-        &'a self,
-        daemon: &'a str,
-        ask: crate::coordination::coordinator_runtime::AreaAsk,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        self.coordinator_area_of(daemon, ask).boxed()
-    }
-
-    fn provision_workspace<'a>(
-        &'a self,
-        daemon: &'a str,
-        ask: super::link_start::WorkspaceAsk,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        self.provision_workspace_of(daemon, ask).boxed()
-    }
-
-    fn hold_worker<'a>(
-        &'a self,
-        daemon: &'a str,
-    ) -> BoxFuture<'a, Result<Option<HoldAnswer>, ApiError>> {
-        async move {
-            let answer = self
-                .of_hold(daemon, ClientMsg::WorkerHold { req: REQ })
-                .await?;
-            Ok(answer.and_then(|answer| match answer {
-                OperationResult::WorkerHold(answer) => Some(answer),
-                _ => None,
-            }))
-        }
-        .boxed()
-    }
-
-    fn resume_worker<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
-        let go = ClientMsg::WorkerResume { req: REQ, go: true };
-        async move { self.of_hold(daemon, go).await.map(|_| ()) }.boxed()
-    }
-
-    fn check_unsaved_work<'a>(
-        &'a self,
-        daemon: &'a str,
-        repositories: Vec<(String, String)>,
-        saved: Vec<String>,
-    ) -> BoxFuture<'a, UnsavedWork> {
-        let asked = self.check_unsaved_work_of(daemon, repositories, saved);
-        async move {
-            let answer = tokio::time::timeout(UNSAVED_DEADLINE, asked).await;
-            answer.unwrap_or_else(|_| UnsavedWork::unknown(Why::TimedOut))
-        }
-        .boxed()
-    }
-
-    fn restore_coordinator_area<'a>(
-        &'a self,
-        daemon: &'a str,
-        restore: crate::coordination::coordinator_hooks::AreaRestore,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        self.restore_area_of(daemon, restore).boxed()
-    }
-
     fn enrollment_now(&self) -> u64 {
         self.shared.wall_secs()
     }
 
     fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
-        async move {
-            // The notices are in the store: read them off the runtime's thread.
-            let shared = Arc::clone(&self.shared);
-            let mut notices = tokio::task::spawn_blocking(move || shared.env_notices())
-                .await
-                .unwrap_or_default();
-            let mut memory = self.shared.memories();
-            let mut claude = self.shared.claude_states();
-            let details: Vec<DaemonDetail> = self
-                .shared
-                .registry()
-                .list()
-                .iter()
-                .map(|record| {
-                    let mut detail = detail_of(record);
-                    detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
-                    detail.memory = memory.remove(&detail.id);
-                    // An older daemon never reports: absent, which a client shows as unknown.
-                    let reports = detail
-                        .capabilities
-                        .iter()
-                        .any(|c| c == micold_core::coordination::work_order::CAP_CLAUDE_STATE);
-                    detail.claude_state = claude.remove(&detail.id).filter(|_| reports);
-                    detail
-                })
-                .collect();
-            crate::access::enroll_api::with_certs(
-                self.enrollment_service(),
-                details,
-                self.enrollment_now(),
-            )
-            .await
-        }
-        .boxed()
+        self.daemon_details().boxed()
     }
 
     fn unplace<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, ()> {
@@ -5497,135 +5499,7 @@ impl LinkDirectory for InProcess {
     }
 
     fn list(&self) -> BoxFuture<'_, Snapshot> {
-        async move {
-            let records = self.shared.registry().list();
-            let merged =
-                list::gather_watched(&self.shared, ListKind::Projects, Some(&self.watches)).await;
-            let answered = match merged.rows {
-                ListRows::Projects(rows) => rows,
-                _ => Vec::new(),
-            };
-            // `None` when the store did not answer: the rows of the last list stay.
-            let provisioned = match self.shared.provisioning() {
-                Some(service) => service.rows().await.ok(),
-                None => Some(Vec::new()),
-            };
-            // #2778 FR-001: the coordinators, read off the runtime's threads; `None` keeps the last.
-            let coordinators = match LinkDirectory::services(self) {
-                Some(services) => tokio::task::spawn_blocking(move || {
-                    services.coordination.coordinator_views().ok()
-                })
-                .await
-                .ok()
-                .flatten(),
-                None => Some(Vec::new()),
-            };
-            // #2992 FR-012: the default models of Settings; `None` keeps the last.
-            let default_models = match LinkDirectory::services(self) {
-                Some(services) => {
-                    tokio::task::spawn_blocking(move || services.coordination.default_models().ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
-                None => None,
-            };
-            // #2778 SC-014: each registry project's repositories; `None` keeps the last.
-            let project_repositories = match LinkDirectory::services(self) {
-                Some(services) => tokio::task::spawn_blocking(move || {
-                    services.projects.project_repository_views().ok()
-                })
-                .await
-                .ok()
-                .flatten(),
-                None => Some(Vec::new()),
-            };
-            // #2778 M3 FR-032: the coordinators' questions; `None` keeps the last.
-            let questions = match LinkDirectory::services(self) {
-                Some(services) => tokio::task::spawn_blocking(move || {
-                    services.coordination.question_views(None, None).ok()
-                })
-                .await
-                .ok()
-                .flatten(),
-                None => Some(Vec::new()),
-            };
-            // #2778 M4 FR-020: the coordinators' children; `None` keeps the last.
-            let children = match LinkDirectory::services(self) {
-                Some(services) => tokio::task::spawn_blocking(move || {
-                    services.coordination.child_views(None).ok()
-                })
-                .await
-                .ok()
-                .flatten(),
-                None => Some(Vec::new()),
-            };
-            // #2778 M5 FR-064: the coordinators' queues; `None` keeps the last.
-            let tasks = match LinkDirectory::services(self) {
-                Some(services) => {
-                    tokio::task::spawn_blocking(move || services.coordination.task_views(None).ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
-                None => Some(Vec::new()),
-            };
-            // #2778 M6 FR-071: the coordinators' PR monitors; `None` keeps the last.
-            let prs = match LinkDirectory::services(self) {
-                Some(services) => {
-                    tokio::task::spawn_blocking(move || services.coordination.pr_views(None).ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
-                None => Some(Vec::new()),
-            };
-            // #2814: the boards of the registry's projects; `None` keeps the last.
-            let boards = match LinkDirectory::services(self) {
-                Some(services) => {
-                    tokio::task::spawn_blocking(move || services.coordination.board_views().ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
-                None => Some(Vec::new()),
-            };
-            // #2996: the projects whose workers' settings were changed; `None` keeps the last.
-            let settings = match LinkDirectory::services(self) {
-                Some(services) => {
-                    tokio::task::spawn_blocking(move || services.coordination.settings_marks().ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
-                None => Some(Vec::new()),
-            };
-            let mut last = self
-                .last
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let mut next = snapshot_of(&records, &answered, &last);
-            next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
-            next.coordinators = coordinators.unwrap_or_else(|| last.coordinators.clone());
-            next.default_models = default_models
-                .map(|pair| (&pair).into())
-                .or_else(|| last.default_models.clone());
-            next.project_repositories =
-                project_repositories.unwrap_or_else(|| last.project_repositories.clone());
-            next.questions = questions.unwrap_or_else(|| last.questions.clone());
-            next.children = children.unwrap_or_else(|| last.children.clone());
-            next.tasks = tasks.unwrap_or_else(|| last.tasks.clone());
-            next.prs = prs.unwrap_or_else(|| last.prs.clone());
-            next.project_boards = boards.unwrap_or_else(|| last.project_boards.clone());
-            next.worker_settings = settings.unwrap_or_else(|| last.worker_settings.clone());
-            let prompting = crate::coordination::messages::prompting_sessions(&answered);
-            crate::coordination::messages::mark_prompting(&mut next.children, |s| {
-                prompting.contains(s)
-            });
-            *last = next;
-            last.clone()
-        }
-        .boxed()
+        self.snapshot().boxed()
     }
 
     fn read_session<'a>(
@@ -5692,22 +5566,6 @@ impl LinkDirectory for InProcess {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         crate::sessions::end_session::run(self, daemon, session).boxed()
-    }
-
-    fn start_session<'a>(
-        &'a self,
-        daemon: &'a str,
-        session: &'a str,
-    ) -> BoxFuture<'a, Result<&'static str, ApiError>> {
-        self.start_again(daemon, session).boxed()
-    }
-
-    fn stop_session<'a>(
-        &'a self,
-        daemon: &'a str,
-        session: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.stop(daemon, session).boxed()
     }
 
     fn restart_session<'a>(

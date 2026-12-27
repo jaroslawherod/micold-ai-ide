@@ -12,9 +12,9 @@ use micold_core::fleet::provisioning::{KindSettings, ProvisionKind, ProvisionSta
 use micold_core::platform::client_api::messages::DaemonStatus;
 
 use super::coordinator_pods::InsertFailure;
+use super::daemons::PodHost;
 use super::worker_pods_store::Cluster;
 use crate::coordination::service::CoordinationService;
-use crate::fleet::directory::LinkDirectory;
 use crate::fleet::provisioned_store::{Desired, Insert, MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::{
     CoordinatorTemplate as Template, ProvisioningService, Refusal, TargetState,
@@ -72,7 +72,7 @@ pub(super) struct NewInstance {
 /// The orchestrator as the drivers of pods use it.
 pub(super) struct PodHands {
     coordination: Weak<CoordinationService>,
-    directory: Weak<dyn LinkDirectory>,
+    directory: Weak<dyn PodHost>,
     provisioning: Weak<ProvisioningService>,
     /// Revokes the daemon id of an instance that is gone (#2460 US3.4); none without a CA.
     enrollment: Option<Weak<EnrollmentService>>,
@@ -84,7 +84,7 @@ impl PodHands {
     /// The hands of `coordination` over `directory` and `provisioning`.
     pub(super) fn new(
         coordination: &Arc<CoordinationService>,
-        directory: Weak<dyn LinkDirectory>,
+        directory: Weak<dyn PodHost>,
         provisioning: &Arc<ProvisioningService>,
         enrollment: Option<&Arc<EnrollmentService>>,
         template: Template,
@@ -106,7 +106,7 @@ impl PodHands {
         self.provisioning.upgrade().ok_or_else(|| GONE.to_owned())
     }
 
-    pub(super) fn directory(&self) -> Result<Arc<dyn LinkDirectory>, String> {
+    pub(super) fn directory(&self) -> Result<Arc<dyn PodHost>, String> {
         self.directory.upgrade().ok_or_else(|| GONE.to_owned())
     }
 

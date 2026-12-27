@@ -773,3 +773,95 @@ async fn the_web_client_and_the_agent_tools_refuse_a_prompt_alike() {
         .unwrap_err();
     assert!(agent.starts_with("app_handled: "), "{agent}");
 }
+
+/// #3007: an order about a task or an answer to a question that cannot be is refused to a user in the
+/// web client and to a coordinator alike: for the same reason, in the same words.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_web_client_and_a_coordinator_are_refused_alike() {
+    let rig = Rig::start().await;
+    let running = rig.enqueue("runs").await;
+    let session = rig.start_worker(&running).await;
+    assert!(session.exists());
+    let session = rig.session(&running).await;
+    let over = rig.enqueue("over").await;
+    rig.call("cancel_task", json!({"task": over}))
+        .await
+        .unwrap();
+    let ask = json!({"subject": "Go on?", "request_id": "q1"});
+    rig.call_as(&session, "ask_coordinator", ask).await.unwrap();
+    let answer = json!({"request_id": "q1", "text": "yes"});
+    rig.call("answer_question", answer.clone()).await.unwrap();
+
+    let mut ws = rig.api.client().await;
+    // Of the web client and of the coordinator's tools: the request, with the same arguments.
+    for (web, tool, args, reason) in [
+        (
+            "cancel_queue_task",
+            "cancel_task",
+            json!({"task": running}),
+            "task_running",
+        ),
+        (
+            "reorder_queue_task",
+            "reorder_task",
+            json!({"task": running, "position": 0}),
+            "task_running",
+        ),
+        (
+            "cancel_queue_task",
+            "cancel_task",
+            json!({"task": over}),
+            "task_finished",
+        ),
+        (
+            "reorder_queue_task",
+            "reorder_task",
+            json!({"task": over, "position": 0}),
+            "task_finished",
+        ),
+        (
+            "hold_task",
+            "hold_task",
+            json!({"task": over}),
+            "task_finished",
+        ),
+        (
+            "resume_task",
+            "resume_task",
+            json!({"task": over}),
+            "task_finished",
+        ),
+        (
+            "clear_task_first",
+            "clear_task_first",
+            json!({"task": over}),
+            "task_finished",
+        ),
+        (
+            "run_task_first",
+            "run_task_first",
+            json!({"task": over, "hold": []}),
+            "task_finished",
+        ),
+        (
+            "run_task_first",
+            "run_task_first",
+            json!({"task": running, "hold": [running]}),
+            "invalid_argument",
+        ),
+        (
+            "answer_question",
+            "answer_question",
+            answer,
+            "already_answered",
+        ),
+    ] {
+        let mut request = args.clone();
+        (request["id"], request["type"]) = (json!(9), json!(web));
+        let told = ws.ask(request).await;
+        assert_eq!(told["reason"], reason, "{web}: {told}");
+        let message = told["message"].as_str().unwrap();
+        let agent = rig.call(tool, args).await.unwrap_err();
+        assert_eq!(agent, format!("{reason}: {message}"), "{tool}");
+    }
+}
