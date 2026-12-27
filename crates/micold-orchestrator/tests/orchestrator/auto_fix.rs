@@ -427,20 +427,20 @@ async fn a_user_sets_both_values_and_a_restart_keeps_them() {
     let back = (json!(true), vec![row("default", true), row("off", false)]);
     shows(&mut ws, &back).await;
 
-    let entry = |actor: &str, action: &str, target: &str, detail: &str| {
-        let text = [actor, action, target, detail].map(str::to_owned);
+    // The entry names the user, not the role.
+    let entry = |action: &str, target: &str, detail: &str| {
+        let text = ["test-user", action, target, detail].map(str::to_owned);
         <(String, String, String, String)>::from(text)
     };
-    let (owner, operator) = ("client:owner", "client:operator");
     let (of_all, of_one) = ("coordinator.auto_fix_set", "task.auto_fix_set");
     assert_eq!(
         audit(&api).await,
         [
-            entry(owner, of_one, &one, "before=default after=on"),
-            entry(owner, of_all, &coordinator, "before=on after=off"),
-            entry(operator, of_one, &two, "before=default after=off"),
-            entry(operator, of_one, &one, "before=on after=default"),
-            entry(operator, of_all, &coordinator, "before=off after=on"),
+            entry(of_one, &one, "before=default after=on"),
+            entry(of_all, &coordinator, "before=on after=off"),
+            entry(of_one, &two, "before=default after=off"),
+            entry(of_one, &one, "before=on after=default"),
+            entry(of_all, &coordinator, "before=off after=on"),
         ]
     );
 }
