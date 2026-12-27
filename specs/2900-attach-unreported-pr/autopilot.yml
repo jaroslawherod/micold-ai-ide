@@ -57,6 +57,18 @@ decisions:
     answer: "No, also not in another repository of the task."
     by: supervisor
     evidence: "the plan recorded for the task: a lookup runs when its task has no open monitored PR"
+  - id: D6
+    phase: spec
+    question: "What happens to an unreported draft?"
+    answer: "It is monitored and linked, so get_pr answers, but not counted as reported: the task stays in IMPLEMENT. A narrower reading of the recorded plan for drafts only."
+    by: agent-resolved
+    evidence: "docs/user-guide/coordinators.md#Approval and merge: a project without approval makes a draft ready and merges it once green; spec review round 1, F1"
+  - id: D7
+    phase: spec
+    question: "May a ready, unreported pull request be merged after its attachment in a project without approval?"
+    answer: "Yes, by the project's own rule, as after a report."
+    by: agent-resolved
+    evidence: "the recorded plan: treat it like the worker's report_pr; docs/user-guide/coordinators.md#Approval and merge"
 reviews: []
 declined: []
 handover: None.
