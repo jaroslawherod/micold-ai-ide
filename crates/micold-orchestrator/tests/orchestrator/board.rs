@@ -1431,7 +1431,7 @@ fn the_same_failure_reported_again_does_not_reach_ci_and_a_new_run_does() {
 
 impl World {
     /// Plans `task` and brings it back with the failed checks of `head`; its unit and monitor.
-    fn bounced(&self, task: &str, head: &str) -> (String, String) {
+    pub(super) fn bounced(    fn bounced(&self, taskself, task: &str, head: &str) -> (String, String) {
         let unit = self.planned(task);
         let monitor = self.report(task, 12);
         self.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
@@ -1440,7 +1440,7 @@ impl World {
     }
 
     /// The bodies of the events of `kind` to `reader`.
-    fn bodies(&self, kind: &str, reader: Option<&str>) -> Vec<Value> {
+    pub(super) fn bodies(    fn bodies(&self, kindself, kind: &str, reader: Option<&str>) -> Vec<Value> {
         let all = self.messages.list("c1").unwrap();
         all.into_iter()
             .filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
@@ -1544,7 +1544,7 @@ fn a_report_while_github_cannot_be_read_waits_and_is_judged_later() {
 
 impl World {
     /// Takes the report of `task` back to now, so that the next read is after it.
-    fn prs_read_later(&self, task: &str) {
+    pub(super) fn prs_read_later(&self, task: &str) {
         let unit = self.queue.get(task).unwrap().unwrap().unit.unwrap();
         reported(&self.env(), &unit, report_ms()).unwrap();
     }
@@ -1972,7 +1972,7 @@ fn a_blocked_item_is_told_once_per_cause_and_the_mark_goes_with_its_cause() {
 
 impl World {
     /// Brings `task` back until its failed checks block it; its unit and monitor.
-    fn at_the_bounce_limit(&self, task: &str) -> (String, String) {
+    pub(super) fn at_the_bounce_limit(&self, task: &str) -> (String, String) {
         let (unit, monitor) = self.bounced(task, "h1");
         for head in ["h2", "h3"] {
             reported(&self.env(), &unit, report_ms()).unwrap();
@@ -1984,7 +1984,7 @@ impl World {
     }
 
     /// The runtime's one question to the user.
-    fn bounce_question(&self) -> (StoredMessage, MessageState) {
+    pub(super) fn bounce_question(    fn bounce_question(&self)self) -> (StoredMessage, MessageState) {
         let all = self.messages.list("c1").unwrap();
         let mut asked = all
             .into_iter()
@@ -2158,7 +2158,7 @@ impl World {
         self.queue.change(reads, f).unwrap().0
     }
 
-    fn stored(&self, task: &str) -> StoredTask {
+    pub(super) fn stored(    fn stored(&self, taskself, task: &str) -> StoredTask {
         self.queue.get(task).unwrap().unwrap()
     }
 }
