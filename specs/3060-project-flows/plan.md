@@ -156,10 +156,10 @@ its own tests and reviews.
 
 | Milestone | Delivers | Seen when done | Pull request |
 |---|---|---|---|
-| **M1a Proof and images** | `flow-plugin-smoke.sh` and `micold-fake-model`; the seed layout with a first plugin in both images; the orchestrator image on the Python base. Proves R2 and R13 with a worker's launch arguments, fresh and resumed. **Stop and return to the plan if it fails** | the image check is green | PR 1 |
+| **M1a Proof and images** | `flow-plugin-smoke.sh` and `micold-fake-model`; the seed layout with a first plugin in both images; the orchestrator image on the Python base; the CI steps that run the image check on both images; the parts of *Wiring in CI* marked M1a, and the amendment. Proves R2 and R13 with a worker's launch arguments, fresh and resumed. **Stop and return to the plan if it fails** | the image check is green in CI | PR 1 |
 | **M1b The commands** (US5) | Files, lines, mistakes, limits, combining, the preset; `check`, `show`, `copy`, `combine` | a developer checks a project's files | PR 1 |
 | **M1c The runner** (US1, US2) | `next`, `run` and the other calls, journal, conditions, attempts, long commands, the examples of format 1 | a script drives the preset to its end in a git repository | PR 1 |
-| **M1d Release and CI** (US5) | `pack.sh`, `action.yml`, the upload in `release.yml`, the version in `release-please-config.json`, the CI declarations of *Wiring in CI*, the CI example in the guide | the packed file and the action check a foreign checkout | PR 1 |
+| **M1d Release and CI** (US5) | `pack.sh`, `action.yml`, the upload in `release.yml`, the version in `release-please-config.json`, the parts of *Wiring in CI* marked M1d, the CI example in the guide | the packed file and the action check a foreign checkout | PR 1 |
 | **M2a The start** (US4, US7 reading) | Reading, labels and bases, checking, the judge before the claim, `task_flows`, refusals as answers | a start with a mistake is refused with file and line | PR 2 |
 | **M2b The card** (US4) | `flow_refusal` for the client, `StartRefusal.tsx`, auto-start and **First** tell once | the card shows it, in three browsers | PR 2 |
 | **M3a The worker's launch** (US3, US7) | Link, trait, frozen folder, arguments, environment, shell limit | a branch edit changes nothing in the run | PR 2 |
@@ -190,22 +190,31 @@ verdicts must cover the head that is merged.
   application after PR 1 is merged; the guide names that release as the first with them.
 - A cloud thread has no cluster. The kind suite and the image check run in CI.
 
-### Wiring in CI (M1d, with the first files of `flow/` in M1a)
+### Wiring in CI
 
-| Where | Change |
-|---|---|
-| `.gitattributes` | `flow/**` gets `micold-kube`, `micold-packaging` and `micold-rust` (image input, read by tests of `micold-core`); `specs/**/*.png` gets `export-ignore`, which makes the archive the action downloads 23 MB instead of 204 MB |
-| `scripts/ci/ci-e2e-map.txt` | `flow/*` selects `core` and `workers` |
-| `scripts/ci/ci-plan.sh` | `flow/*` selects the suites `flow.test.sh` and `flow-plugin-smoke.test.sh`, and the crates `micold-core` and `micold-orchestrator` |
-| `scripts/tests/flow.test.sh` | runs the framework's `unittest`, so it runs in CI's shell suites and in `mise run gate` |
-| `release-please-config.json` | an extra file `flow/.claude-plugin/plugin.json`, `$.version`; a commit on `flow/` counts for the application's version and stands in its `CHANGELOG.md` |
-| `release.yml` | a job `flow-file` checks that the version is the tag's, packs, and runs `gh release upload` on the draft; it is in `needs` of `publish`. The job `image` copies `flow/` into the context of `packaging/sandbox`, as it does the binary |
+| Milestone | Where | Change |
+|---|---|---|
+| M1a | `.gitattributes` | `flow/**` gets `micold-kube`, `micold-packaging` and `micold-rust` (image input, read by tests of `micold-core`); `specs/**/*.png` gets `export-ignore`, which makes the archive the action downloads 23 MB instead of 204 MB |
+| M1a | `scripts/ci/ci-e2e-map.txt` | `flow/*` selects `core` and `workers` |
+| M1a | `scripts/ci/ci-plan.sh` | `flow/*` selects the suites `flow.test.sh` and `flow-plugin-smoke.test.sh`, and the crates `micold-core` and `micold-orchestrator` |
+| M1a | `scripts/tests/flow.test.sh` | runs the framework's `unittest`, so it runs in CI's shell suites and in `mise run gate` |
+| M1a | `scripts/e2e/e2e-images.sh` | `compile` also builds `micold-fake-model` into `e2e-bin/plain/` |
+| M1a | `.github/workflows/ci.yml`, job `e2e-images` | runs `flow-plugin-smoke.sh` on the orchestrator's daemon image it just built; copies `flow/` and `e2e-bin/plain/micold-daemon` into `packaging/sandbox`, builds that image and runs the script on it |
+| M1a | `.github/workflows/ci.yml`, job `kube-chart` | when `e2e-images` does not run (`run_e2e` is not `true`), does the same: builds the daemon target and `micold-fake-model` there, then both images and the script |
+| M1a | `release.yml`, job `image`; `packaging/sandbox/README.md` | both copy `flow/` into the context of `packaging/sandbox`, as they do the binary (the README's local build commands) |
+| M1d | `release-please-config.json` | an extra file `flow/.claude-plugin/plugin.json`, `$.version`; a commit on `flow/` counts for the application's version and stands in its `CHANGELOG.md` |
+| M1d | `release.yml`, new job `flow-file` | checks that the version is the tag's, packs, and runs `gh release upload` on the draft; it is in `needs` of `publish` |
+
+`flow-plugin-smoke.test.sh` covers the script's own cases without a container; only the CI steps above run it
+against an image.
 
 ### An amendment
 
-Principle IX says what the top level holds. PR 1 adds "the flow framework in `flow/`" to that list, as a PATCH
-(4.4.1) with its report in `constitution-history.md`. An amendment needs approval, and the owner's approval of PR 1
-is that; its description says so in a line of its own.
+Principle IX says what the top level holds. PR 1 (M1a) adds "the flow framework in `flow/`" to that list, as a MINOR
+amendment (4.5.0): it materially expands what the principle permits at the top level, as the reports of 1.5.0, 1.7.0
+and 4.3.0 rated a narrow, named expansion, and is no wording change. That rationale goes into the sync report in
+`constitution-history.md`. An amendment needs approval, and the owner's approval of PR 1 is that; its description
+says so in a line of its own.
 
 ## Risks
 

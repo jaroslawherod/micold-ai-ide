@@ -36,8 +36,11 @@ Events in the coordinator's inbox: `start_refused` as today for auto-start, once
 
 ## Arguments the daemon adds for a worker with a flow, on each launch
 
-`--append-system-prompt <worker.md + index + addition>` · `--plugin-dir /opt/micold-flow/seed/cache/micold/micold-flow/<release>` ·
+`--append-system-prompt <worker.md + index + addition>` · `--plugin-dir /opt/micold-flow/seed/cache/micold/micold-flow/<version>` ·
 `--plugin-dir <frozen folder>` · `--agents <agents>` · `--mcp-config <frozen folder>/mcp.json`
+
+`<version>` is the daemon's own version, never the bundle's `release`. For a bundle of an older format major it is
+the folder of that major's program (bundle.md, *Formats*).
 
 Environment: `MICOLD_FLOW_DIR`, `MICOLD_FLOW_CONTEXT`, `MICOLD_FLOW_JOURNAL`, `MICOLD_FLOW_REPOS`,
 `MICOLD_FLOW_LAUNCH`, and `BASH_MAX_TIMEOUT_MS` by the settings file ([runner.md](runner.md), *Long commands*).

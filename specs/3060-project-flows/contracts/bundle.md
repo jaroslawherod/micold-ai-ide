@@ -83,7 +83,10 @@ A task keeps its bundle for its whole life, and its pod may be replaced by one w
   and fail when a folder is missing; the runner's test goes on from the journal to the end.
 - When a new major version comes, the program of the old one stays in this repository in a folder of its own, and the
   images hold both, each in its own folder of the seed layout, for as long as a task may hold a bundle of the old
-  one. The daemon takes the runner by the bundle's `framework`.
+  one. The daemon takes the runner by the bundle's `framework`. The current program's folder is
+  `micold-flow/<daemon's own version>`. The old program's `plugin.json` keeps the version of the last release that
+  wrote its format, release-please no longer raises it, and that version names its folder. The bundle's `release`
+  never names a folder.
 - A daemon older than the bundle's format refuses the start and names both versions.
 
 The Rust side is pinned by a test over the examples of the framework
