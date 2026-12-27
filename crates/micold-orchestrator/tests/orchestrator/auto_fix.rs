@@ -371,6 +371,19 @@ async fn shown(ws: &mut Ws) -> (Value, Vec<Value>) {
     (snapshot["coordinators"][0]["auto_fix"].clone(), tasks)
 }
 
+/// Waits until the clients see `want`: the feed follows a change, it does not come with the answer.
+async fn shows(ws: &mut Ws, want: &(Value, Vec<Value>)) {
+    let mut last = shown(ws).await;
+    for _ in 0..200 {
+        if last == *want {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        last = shown(ws).await;
+    }
+    assert_eq!(last, *want);
+}
+
 fn row(value: &str, in_force: bool) -> Value {
     json!({"value": value, "in_force": in_force})
 }
@@ -393,7 +406,8 @@ async fn a_user_sets_both_values_and_a_restart_keeps_them() {
     let set = ws.ask(set_all(&coordinator, false)).await;
     assert_eq!(set["coordinator"]["auto_fix"], false, "{set}");
     let kept = (json!(false), vec![row("on", true), row("default", false)]);
-    assert_eq!(shown(&mut ws).await, kept, "default follows");
+    // The default follows.
+    shows(&mut ws, &kept).await;
     // The same values again.
     assert_eq!(ws.ask(set_one(&one, "on")).await["type"], "task");
     assert_eq!(
@@ -404,16 +418,14 @@ async fn a_user_sets_both_values_and_a_restart_keeps_them() {
     let dir = api.stop().await;
     let api = Api::start_tokens_in(dir, ws_options(Role::Operator), |_, _| {}).await;
     let mut ws = api.client().await;
-    assert_eq!(shown(&mut ws).await, kept);
+    shows(&mut ws, &kept).await;
     let set = ws.ask(set_one(&two, "off")).await;
     assert_eq!(set["task"]["auto_fix"], row("off", false), "{set}");
     ws.ask(set_one(&one, "default")).await;
     let set = ws.ask(set_all(&coordinator, true)).await;
     assert_eq!(set["coordinator"]["auto_fix"], true, "{set}");
-    assert_eq!(
-        shown(&mut ws).await,
-        (json!(true), vec![row("default", true), row("off", false)])
-    );
+    let back = (json!(true), vec![row("default", true), row("off", false)]);
+    shows(&mut ws, &back).await;
 
     let entry = |actor: &str, action: &str, target: &str, detail: &str| {
         let text = [actor, action, target, detail].map(str::to_owned);
