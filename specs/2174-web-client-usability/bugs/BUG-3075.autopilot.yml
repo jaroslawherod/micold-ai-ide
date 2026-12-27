@@ -64,7 +64,7 @@ decisions:
   - id: D3
     phase: bugfix
     question: Two notifications for an escalated question
-    answer: toNotify leaves out a worker whose row carries a pending question
+    answer: toNotify leaves out a worker whose pending question is one the question notification announces
     by: agent-resolved
     evidence: "patch review F2"
   - id: D4
@@ -85,7 +85,12 @@ reviews:
     scope: M1
     snapshot: "9e8d99193132117579ee1cd20e26108086068440:f93302854afbc6d931c5410dd418977abd2fe6d7"
     head: f93302854afbc6d931c5410dd418977abd2fe6d7
-    verdict: pending
+    verdict: "CHANGES (F1 F2 MAJOR, F3-F5 MINOR; all fixed)"
+  - review: Review A
+    round: 2
+    scope: M1
+    head: d103d2e35493f356e46d0f3628da2c54cd55625c
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
