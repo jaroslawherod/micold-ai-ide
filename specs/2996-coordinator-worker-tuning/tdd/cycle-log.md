@@ -571,3 +571,8 @@ These tests were written with or after their code, so what follows proves that e
 ### Cycle 69: the scoped gate of M12
 
 - red: `documentation_is_not_read` (a test literal that is the path of a document), `image_binaries` (`/bin/sh` is not in the image's list, `sh` is); green after both were changed
+
+### Cycle 70: review round 1 of M12, what a credential is in a header, in prose and behind a name (F2, F3, F7; tests first)
+
+- red: `a_text_is_refused_for_what_it_holds_…` (`curl -H 'Authorization: Basic dXNlcjpwYXNz'` passes). The loop stops at its first text, so the others of F3 and F7 have no red of their own
+- green: `credential_shape` 5. After a scheme the next word is judged; at the begin of a line a value with a sentence after it, or in a `##` heading, has to look made up; only a plain `$NAME/`, `${NAME}/` or `$(…)/` begins a path

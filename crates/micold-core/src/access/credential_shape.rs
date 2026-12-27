@@ -179,7 +179,7 @@ fn line_holds_credential(line: &str) -> bool {
         if parts.clone().any(is_known_token) || has_password(word) {
             return true;
         }
-        if before.eq_ignore_ascii_case("bearer") && is_literal(word) && looks_made_up(word) {
+        if before.eq_ignore_ascii_case("bearer") && is_literal(word, None) && looks_made_up(word) {
             return true;
         }
         before = word;
@@ -204,22 +204,49 @@ fn given_to_a_name(line: &str) -> bool {
             let value = line[at + 1..].trim_start_matches([' ', '=']);
             let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
             let value = match quote {
-                Some(quote) => value[1..].split(quote).next(),
-                _ => value.split([' ', '\t', ';', ',', '&', ')']).next(),
+                Some(quote) => value[1..].split(quote).next().unwrap_or_default(),
+                _ => value,
+            };
+            if name.to_ascii_lowercase().ends_with("authorization") {
+                if let Some(given) = after_scheme(value) {
+                    return is_literal(given, quote) && looks_encoded(given);
+                }
+            }
+            let ends = [' ', '\t', ';', ',', '&', ')'];
+            let (value, after) = match quote {
+                Some(_) => (value, ""),
+                _ => value.split_at(value.find(ends).unwrap_or(value.len())),
             };
             // Prose has a colon after a word too ("the tests pass: linking fails"); a key of a file
-            // stands at the begin of its line.
-            let said = line[at..].starts_with(':')
-                && before[..start].contains(char::is_alphanumeric)
+            // stands at the begin of its line, with one value and maybe a comment.
+            let is_colon = line[at..].starts_with(':');
+            let is_inside = before[..start].contains(char::is_alphanumeric)
                 && !(quote.is_some() && line[..at].trim_end().ends_with(['"', '\'']));
-            let is_given = |value: &str| is_literal(value) && (!said || looks_made_up(value));
-            is_credential_name(name) && value.is_some_and(is_given)
+            let goes_on = after.starts_with([' ', '\t'])
+                && after
+                    .split('#')
+                    .next()
+                    .is_some_and(|more| more.contains(char::is_alphanumeric));
+            let is_heading = line.starts_with("##");
+            let said = is_colon && (is_inside || goes_on || is_heading);
+            is_credential_name(name) && is_literal(value, quote) && (!said || looks_made_up(value))
         })
 }
 
+/// The word after the scheme of an `Authorization` header, when `value` begins with a known one.
+fn after_scheme(value: &str) -> Option<&str> {
+    let (scheme, rest) = value.split_once(' ')?;
+    let is_known = ["basic", "bearer", "token", "digest"]
+        .iter()
+        .any(|known| scheme.eq_ignore_ascii_case(known));
+    let word = |rest: &'_ str| rest.find([' ', '\t', '"', '\'', ',', ';']);
+    let rest = rest.trim_start();
+    is_known.then(|| &rest[..word(rest).unwrap_or(rest.len())])
+}
+
 /// Whether `value` is itself what it stands for, not a reference to it: an expansion, a path or an
-/// address.
-fn is_literal(value: &str) -> bool {
+/// address. `quote` is the one around it.
+fn is_literal(value: &str, quote: Option<char>) -> bool {
     if value.contains(char::is_whitespace) || !value.contains(char::is_alphanumeric) {
         return false;
     }
@@ -232,14 +259,42 @@ fn is_literal(value: &str) -> bool {
     if is_place || value.contains("://") {
         return false;
     }
-    let own = without_expansions(value);
-    if value.starts_with(['$', '`']) && own.starts_with('/') {
+    if let Some(path) = after_directory(value, quote) {
         // `$HOME/.ssh/id_ed25519` is a path too.
-        return is_random(own.trim_start_matches('/'));
+        return is_random(path.trim_start_matches('/'));
     }
+    let own = without_expansions(value);
     // `pre-$NAME` has a part of its own that is none of the credential.
     let is_whole = own.len() == value.len() || looks_made_up(&own);
     own.len() >= MIN_LITERAL && is_whole
+}
+
+/// The path after the directory that `value` begins with: `$NAME/…`, `${NAME}/…` or `$(…)/…`, with
+/// no text to fall back to. A shell puts nothing for a name between single quotes, so there only
+/// one in capitals, which another program may read, is a name.
+fn after_directory(value: &str, quote: Option<char>) -> Option<&str> {
+    let rest = value.strip_prefix('$')?;
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let (name, path) = if let Some(rest) = rest.strip_prefix('{') {
+        rest.split_once('}')?
+    } else if let Some(rest) = rest.strip_prefix('(') {
+        let (_, path) = rest.split_once(')')?;
+        ("", path)
+    } else {
+        rest.split_at(rest.find(|c| !is_name(c))?)
+    };
+    let is_plain = name.chars().all(is_name)
+        && !(quote == Some('\'') && name.contains(|c: char| c.is_ascii_lowercase()));
+    let is_path = path.starts_with('/') && !path.contains("${");
+    (is_plain && is_path).then_some(path)
+}
+
+/// Whether `value`, which stands after a scheme, is no word of a sentence: base64 has capitals in
+/// the middle of it also where it has no digit.
+fn looks_encoded(value: &str) -> bool {
+    let is_mixed = value.chars().skip(1).any(|c| c.is_ascii_uppercase())
+        && value.contains(|c: char| c.is_ascii_lowercase());
+    is_mixed || looks_made_up(value)
 }
 
 /// Whether `value` is no word of a language: it has a digit, or capitals in the middle of a long one.
@@ -470,6 +525,20 @@ mod tests {
             "SIGNING_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLE12KEY",
             "SIGNING_KEY=/JalrXUtnFEMIzK7MDENG/bPxRfiCYEXAMPLE12KEY",
             "postgres://app:pa$$w0rd@db/app",
+            "curl -H 'Authorization: Basic dXNlcjpwYXNz' https://x.test",
+            "Authorization: Basic dXNlcjpwYXNz",
+            "curl -H \"authorization: token abcdef123\" https://x.test",
+            "Proxy-Authorization: Digest abcdef123",
+            "{\"Authorization\": \"Basic dXNlcjpwYXNz\"}",
+            "AUTHORIZATION=\"Basic dXNlcjpwYXNz\"",
+            "Authorization: abcdef123",
+            "DB_PASSWORD: correcthorse # of the test",
+            "{password: correcthorse, user: app}",
+            "DB_PASSWORD: hunter22 of the test",
+            "DB_PASSWORD=correcthorse npm start",
+            "SIGNING_KEY=${X:-/hunter22x}",
+            "SIGNING_KEY=$HOME/${X:-hunter22}",
+            "SIGNING_KEY='$ecret/hunter22'",
         ] {
             assert!(holds_credential(text), "{text}");
         }
@@ -489,6 +558,15 @@ mod tests {
             "SSH_KEY=$HOME/.ssh/id_ed25519\nA_KEY=\"${HOME}/.ssh/id_ed25519\"\nB_KEY='$HOME/.ssh/id_ed25519'",
             "TOKEN_URL=https://auth.example.com/v2/token",
             "password=********",
+            "Authorization: Bearer ${TOKEN}",
+            "curl -H \"Authorization: Bearer ${TOKEN}\" https://x.test",
+            "curl -H \"Authorization: Basic $(cat /run/basic1)\" https://x.test",
+            "Send Authorization: Basic authentication is not used",
+            "- Auth: handled by the gateway",
+            "# Token: rotated weekly",
+            "## Secrets: handling",
+            "- token: expires after an hour",
+            "SIGNING_KEY=$dir/id_ed25519\nA_KEY=\"$(pwd)/keys/id_ed25519\"",
         ] {
             assert!(!holds_credential(text), "{text}");
         }
