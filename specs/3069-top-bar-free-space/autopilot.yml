@@ -108,12 +108,18 @@ decisions:
     evidence: "spec.md#parts-and-approval"
 reviews:
   - {review: "spec r2 + plan + tasks", round: 1, verdict: CHANGES, note: "F1-F8 folded in by unit M1"}
+  - review: "M1 A+B+ui"
+    round: 3
+    scope: "3083"
+    snapshot: "cbf91c25ea6c0cbe1aff37ce458bea1c4b7dea34:c27565b9bb23a8439203af04210481a35541c790"
+    head: c27565b9bb23a8439203af04210481a35541c790
+    verdict: CLEAN
 # reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
 handover: |
   M1 and the fixes of review round 1 are committed and pushed to draft PR #3083 (T001-T024 ticked).
   Gates are under tasks M1; reasons per path in drift-M1.md; red runs in tdd/cycle-log.md.
-  Next: review round 2 (A, B, ui-review) on the pushed head, then the PR ready, CI, merge; then M2.
+  Review rounds 2 and 3 are done (CLEAN). Next: PR ready, CI, merge; then M2 on the branch restarted from main.
   Open note: at 320 px a phone's view title beside the needs-you count is cut to one letter (the bar holds
   back, state, needs-you, details and menu).
 escalation: None.
