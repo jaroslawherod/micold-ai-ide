@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: plan
-next_step: "Dispatch plan review round 2 (sonnet, fresh context) with /tmp/scratch-daemons/plan-review-r2.md; act on it, then the tasks unit"
+next_step: "Dispatch plan review round 3, the last counted one (sonnet, fresh context) with /tmp/scratch-daemons/plan-review-r3.md; act on it, then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -34,7 +34,7 @@ tasks:
     gates:
       - gate: plan-review
         status: run
-        result: "round 1 CHANGES, all findings handled by a smaller design; round 2 due: the orchestrator dispatches it"
+        result: "round 1 CHANGES, all findings handled by a smaller design; round 2 CHANGES, all fixed; round 3 due: the orchestrator dispatches it"
 decisions:
   - id: D1
     phase: spec
@@ -144,6 +144,12 @@ decisions:
     answer: "Its backends undo nothing; after the row is written and the token revoked, the daemon is removed from its target only when it never enrolled"
     by: agent-resolved
     evidence: "plan review r1 F2, F5; listener_api.rs standing mints only for a starting row; spec.md#FR-027"
+  - id: D19
+    phase: plan
+    question: How does the client know that a user's daemon can never link again
+    answer: "One optional field on the snapshot's row, lost, set from the upkeep step's own term"
+    by: agent-resolved
+    evidence: "plan review r2 F1; platform/client_api/messages.rs ProvisionedSummary; research.md R9"
 reviews:
   - review: Spec review
     round: 1
@@ -173,7 +179,13 @@ reviews:
     round: 2
     scope: design
     snapshot: "e77c1fb2c1d4b42d867fe9232d5ad9621982400f:0c7eb8e5a7f9f47cd2c2381ffeaec6f5d11a9e8f"
-    head: 0c7eb8e5a7f9f47cd2c2381ffeaec6f5d11a9e8f
+    head: 592ea435886d2c011901666184eed0278711b8c9
+    verdict: "CHANGES: 1 MAJOR (F1), 3 MINOR (F2 to F4); all fixed, round 3 due"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "950edc29dad960191b108444581da9f73e2aeece:592ea435886d2c011901666184eed0278711b8c9"
+    head: 592ea435886d2c011901666184eed0278711b8c9
     verdict: "pending: prompt written, reviewer not dispatched yet"
 declined: []
 handover: None.
