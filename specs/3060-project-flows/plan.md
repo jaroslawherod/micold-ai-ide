@@ -245,7 +245,8 @@ specs/3060-project-flows/
 ```text
 flow/                                           # new: the framework, its only copy
 ├── .claude-plugin/plugin.json, skills/run-flow/ # the plugin; plugin.json holds the version
-├── micold_flow/  files.py lines.py combine.py runner.py cli.py text.py
+├── bin/micold-flow                             # the program with its full path, for a worker
+├── micold_flow/  files.py lines.py combine.py runner.py worktrees.py process.py cli.py text.py
 ├── steps/<default step>/, presets/light.toml
 ├── tests/  mistakes/ bundles/<format>/ runner/
 └── action.yml                                  # the GitHub action, `check` for any project

@@ -128,3 +128,26 @@ only for the tests of that behaviour, and green again after it was put back.
 - `test_a_module_of_the_checkout_does_not_take_the_place_of_pythons` holds the call of the user guide, with `-P`; it was never red.
 - M1a, review A round 2: the stub of `flow-plugin-smoke.test.sh` left a folder that a user who is not root cannot remove. The suite
   now passes as uid 4321 and as root: `all 29 cases passed`.
+
+### Review A of M1b, round 2
+
+- Tests first: `Ran 95 tests … FAILED (failures=1, errors=1)`: `test_a_number_python_does_not_read` with `0xff…` (`ValueError: Exceeds the
+  limit (4300 digits) for integer string conversion`) and `test_what_a_tool_is_limited_to_may_hold_brackets`. Green: `Ran 95 tests … OK`.
+- `test_the_largest_number_that_can_be_written` was green before.
+
+## M1c
+
+### T022 to T025: the runner
+
+- Tests first, `python3 -m unittest discover -s flow/tests/runner -t flow`, against a module whose `call` answers `0, ""`: `Ran 71 tests …
+  FAILED (failures=95, errors=1)`; the failures count each `subTest`.
+- Green: `Ran 71 tests … OK`. Two tests were corrected on the way, not the program: a commit of the test without an identity, and a
+  helper that did not know the line `cut off: run it again`.
+- `test_paths` then became a table of the patterns (`test_patterns`) and two cases with a repository: 17 s for the same rows before.
+- Written for behaviour that was there: `test_a_file_whose_name_is_not_utf_8` (red without `printable`, as `UnicodeEncodeError`), and
+  the one answer for all steps that went back together, in `test_the_third_time`.
+
+### T028: the examples of format 1
+
+- Written by the program of this milestone. `test_formats.py` goes on from the journal, in a new launch, to `action done: hand-off`; the
+  commits have fixed dates, so they are those the journal names.

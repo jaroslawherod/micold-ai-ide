@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""The program with its full path, as a worker calls it. Python looks for modules in this folder, not in the current one."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
+import micold_flow.__main__  # noqa: E402,F401

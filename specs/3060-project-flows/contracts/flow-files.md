@@ -61,7 +61,8 @@ minutes = 20
 hand-off ends after 30 minutes (the same mistake, with 30).
 
 Documented defaults of a fresh agent: model and effort of the worker; tools `Read`, `Grep`, `Glob`, `Bash`, and
-for `prompt` and `skill` also `Edit` and `Write`; no skill; no MCP server; 30 minutes. A command: 20 minutes.
+for `prompt` and `skill` also `Edit` and `Write`; no skill; no MCP server; 30 minutes. A command: 20 minutes. The default steps state their own where that is
+too short for the work: `write-plan` 60, `build`, `on-red`, `on-changes` and `on-conflict` 120.
 
 `effort` is `low`, `medium`, `high`, `xhigh` or `max`. An MCP server named by `mcp` brings all its tools, unless `tools` names
 some of them (`mcp__tracker__lookup`): then those alone.

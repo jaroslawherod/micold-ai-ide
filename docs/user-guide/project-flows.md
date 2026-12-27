@@ -101,7 +101,8 @@ The `[harness]` table is optional:
 
 - A `command` can state only `minutes`. The others can state all of it, and a `prompt` or `skill` that states more than `minutes`
   runs as a fresh agent too.
-- `minutes` is from 1 to 120, on a step of `hand-off` from 1 to 30. Without it a command has 20 minutes and any other step 30.
+- `minutes` is from 1 to 120, on a step of `hand-off` from 1 to 30. Without it a command has 20 minutes and any other step 30. Of the
+  default steps, `write-plan` has 60, and `build` and those for a task that comes back have 120.
 - `model` and `effort` are the worker's when you leave them out. `effort` is `low`, `medium`, `high`, `xhigh` or `max`.
 - `tools` are `Read`, `Grep`, `Glob` and `Bash` when you leave them out, for a `prompt` and a `skill` also `Edit` and `Write`. A review
   cannot have a tool that edits files or starts agents. Each entry is one tool, such as `Bash` or `Bash(git diff:*)`; a wildcard is a mistake.
@@ -114,6 +115,54 @@ The `[harness]` table is optional:
 
 A project's additions to the worker's instructions in `.micold/prompts/worker.md` belong to these files as well. When its first
 line is `<!-- micold: replace -->`, it takes the place of every action but `hand-off`, and there can be no `flow.toml` beside it.
+
+## How a flow runs
+
+The worker takes one step at a time. It asks a program which one is next, so the order, the conditions and the counts do not depend
+on its memory.
+
+**Order.** The actions run in the order of the table above. In an action first the steps `before` it run, then the action or what
+replaces it, then those `after` it. Within `before` and `after`, Micold's own come first and the project's last. Steps around a skipped
+or replaced action run all the same. A task on the [fast path](coordinators.md) runs no action of Plan, and no step that is put around one.
+
+**When a step passes** depends on its kind:
+
+| Kind | It passes when |
+|---|---|
+| `command` | it exits with 0. With 1 the worker fixes the cause and it runs again. Any other code means that it could not run: the worker stops and asks its coordinator |
+| `prompt`, `skill` | the worker reports it done |
+| `review` | a fresh reviewer finds the current commit clean. When the commit, or a file that Git does not ignore, is different after the review, the verdict does not count |
+
+**Conditions** are looked at when the step is reached. `paths` match the files that the task changed since it left the default
+branch, and those not committed yet, in each repository of the project. `*` and `?` stop at a `/`, `**` does not: `*.md` is a file at the top,
+`**/*.md` one anywhere. `labels` match in any case, and count as they were when the task started. The worker's report names each step
+that did not apply, and why.
+
+**Attempts.** After three failed attempts at one step the worker stops and asks its coordinator. It starts to count again after
+the answer, and when the task comes back to Implement.
+
+**The commit that was checked is the one in the pull request.** `check` and `review` pass for one commit without uncommitted
+files. When there is a new commit before the pull request is opened, they run again, and that is one more attempt. So a check should
+not leave files behind that Git does not ignore, and a step that changes files belongs before `check`.
+
+**Long commands.** A command may take up to 120 minutes, when `minutes` says so. At its limit it is ended with everything it started, and
+the worker asks its coordinator. What it leaves running when it exits is ended too. When a restart of the worker cuts it off, it runs
+again.
+
+**A command** runs with `bash -c` in the worktree of the harness repository and has these variables, beside those of the worker:
+
+| Variable | Value |
+|---|---|
+| `MICOLD_FLOW_TASK` | the task |
+| `MICOLD_FLOW_ISSUE` | `<owner>/<name>#<number>`, or empty |
+| `MICOLD_FLOW_COLUMN` | `todo`, `plan`, `implement` or `done` |
+| `MICOLD_FLOW_BASE`, `MICOLD_FLOW_HEAD` | the commit where the branch left the default branch, and the current one |
+| `MICOLD_FLOW_STEP` | the folder of the step, or empty for a `run` entry |
+| `MICOLD_FLOW_REPOS` | a JSON list with `label`, `path`, `base` and `head` of each repository of the task |
+
+**A command that calls the project's code follows the branch.** `run = "make test"` is fixed when the task starts, but the `Makefile` it reads is
+the one on the worker's branch, and the worker can change it. Put what must not change into a script in the step's folder and call it
+as `$MICOLD_FLOW_STEP/<file>`: the files of the step are fixed too.
 
 ## The commands
 

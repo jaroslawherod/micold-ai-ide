@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
 phase: milestones
-next_step: "Round 3 of review A of M1a (fix diff), round 2 of reviews A and B of M1b; then M1c"
+next_step: "Round 3 of review A of M1b (fix diff), reviews A and B of M1c, round 1; then M1d"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -35,7 +35,8 @@ milestones:
     tasks: T022-T029
     tier: full
     deliverable: "a script drives a flow to its end in a git repository"
-    state: queued
+    state: in-review
+    pr: 3077
   - id: M1d
     tasks: T030-T035
     tier: full
@@ -77,6 +78,25 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: T022-T029
+    unit: M1c
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: flow.test.sh
+        status: run
+        result: "171 tests green on Python 3.11, 3.12, 3.13, also as a user who is not root"
+      - gate: flow-plugin-smoke.test.sh
+        status: run
+        result: "all 29 cases passed"
+      - gate: scoped-gate
+        status: excluded
+        reason: "no Rust changed in M1c"
+      - gate: client-e2e
+        status: excluded
+        reason: "nothing visible changes"
   - id: T013-T021
     unit: M1b
     model: opus
@@ -341,6 +361,36 @@ decisions:
     answer: "Counts the name in the limit of the system prompt; the placeholders stay for the daemon, which knows the task too"
     by: agent-resolved
     evidence: "contracts/runtime.md: the prompt is that text, filled"
+  - id: D34
+    phase: milestones
+    question: "How does the runner learn of a column that does not follow by itself, and of the coordinator's answer?"
+    answer: "Two calls the contract did not have: at <column> (plan accepted, plan does not hold, merged, journal lost) and answered. Without them hand-off never began and a stop never ended"
+    by: agent-resolved
+    evidence: "contracts/runner.md; FR-009, FR-013; it cannot see the board"
+  - id: D35
+    phase: milestones
+    question: "When is the plan handed in, when a project adds review-plan?"
+    answer: "After the last step of Plan: next answers wait: hand in the plan. write-plan no longer hands it in"
+    by: agent-resolved
+    evidence: "record_plan moves the task to Implement, so a review of the plan has to come before it"
+  - id: D36
+    phase: milestones
+    question: "30 minutes for build in the worker's conversation?"
+    answer: "The default steps state their own limit: write-plan 60, build and on-red, on-changes, on-conflict 120"
+    by: agent-resolved
+    evidence: "FR-003: past the limit the coordinator is asked, which would be the rule and not the exception"
+  - id: D37
+    phase: milestones
+    question: "Does a new commit after a failure in check or review count as going back to check?"
+    answer: "No: the failure was counted and the commit is its correction. A new commit without one counts for each step that has to run again"
+    by: agent-resolved
+    evidence: "spec.md, Edge Cases, A step that changes files after the review; FR-009"
+  - id: D38
+    phase: milestones
+    question: "Does failed on ready count as an attempt?"
+    answer: "No: the answer is wait: report that the task is not ready"
+    by: agent-resolved
+    evidence: "FR-013; tasks.md T060"
 reviews:
   - review: Spec 3060
     round: 1
@@ -438,7 +488,25 @@ reviews:
     snapshot: "a5926371242f9d9cfcff79bea97d6caf348fb63d:fb0dd0350d6822b08bcbd86d5a171fdbe870aa4b"
     head: 0b1573dc2b421d275ec2fa738ec4d0072ef02ccb
     verdict: "CHANGES: 1 MAJOR, 3 MINOR (B1 to B4), all fixed"
+  - review: Review A M1a
+    round: 3
+    scope: M1a
+    snapshot: "ae836d7ff78d2d8d48af8caef1bef1b46cb17f12:92d11c8dd4105d2a9384018f44cb394b017987b7"
+    head: 76b1773eb4b6685aed5f476530000c5b847aeb7d
+    verdict: CLEAN
+  - review: Review B M1b
+    round: 2
+    scope: M1b
+    snapshot: "ae836d7ff78d2d8d48af8caef1bef1b46cb17f12:92d11c8dd4105d2a9384018f44cb394b017987b7"
+    head: 76b1773eb4b6685aed5f476530000c5b847aeb7d
+    verdict: "CLEAN: 1 MINOR (the skill's first character in the guide), fixed"
+  - review: Review A M1b
+    round: 2
+    scope: M1b
+    snapshot: "ae836d7ff78d2d8d48af8caef1bef1b46cb17f12:92d11c8dd4105d2a9384018f44cb394b017987b7"
+    head: 76b1773eb4b6685aed5f476530000c5b847aeb7d
+    verdict: "CHANGES: 1 MAJOR (a hex, octal or binary number too long to write), 1 MINOR (brackets in a tool), both fixed"
 declined: []
-handover: "Reviews: M1a round 2 and M1b round 1 are recorded and every finding is fixed in 0b1573dc2, but for one that needs no code: the CI step 'The flow framework in the orchestrator's and both daemon images' (job e2e images, built once) has not been seen green (B of M1a, BLOCKER, watched by the orchestrator). If it shows that claude does not load the framework, stop and return to the plan; when green, replace the paragraph 'Not proven here' in research.md R2 by the result. Due: the rounds on the fix diff b24cb769e..0b1573dc2 (review A of M1a round 3, A and B of M1b round 2). Then M1c, not started (T022 to T029; contracts/runner.md and bundle.md hold what the runner needs; the fields of a step are made in combine.py, bundle_step, and files.digest checks a frozen folder), then M1d. The PR stays a draft until M1d."
+handover: "M1c (T022 to T029) is done and not reviewed. Due: review A of M1b round 3 on the fix commit 76b1773eb (combine.py, lines.py, test_mistakes.py), and reviews A (code-review, high) and B (conformance) of M1c, round 1, on 76b1773eb..HEAD; the unit had no Agent tool. Then M1d (T030 to T035): flow/bin/micold-flow is only for a worker, micold-flow.pyz needs a __main__ of its own at the top of the archive, and cli._program already names a .pyz. Still open from M1a: the CI step The flow framework in the orchestrator's and both daemon images (job e2e images) has not been seen green (B of M1a, BLOCKER, watched by the orchestrator). If it shows that claude does not load the framework, stop and return to the plan; when green, replace the paragraph Not proven here in research.md R2 by the result. For M3a and M3b: the instructions name the full path of bin/micold-flow; worker.md must say that the plan is handed in when next says so (D35). The PR stays a draft until M1d."
 escalation: None.
 followups: []

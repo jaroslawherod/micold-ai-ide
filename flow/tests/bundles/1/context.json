@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "task": "t-1",
+  "start": 1,
+  "issue": {
+    "repository": "acme/shop",
+    "number": 12
+  },
+  "labels": [
+    "docs",
+    "Bug"
+  ],
+  "fast_path": false,
+  "repositories": [
+    {
+      "label": "shop",
+      "base": "main",
+      "harness": true
+    }
+  ]
+}

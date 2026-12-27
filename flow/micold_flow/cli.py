@@ -1,7 +1,9 @@
-"""The commands of contracts/commands.md. None opens a connection or runs anything of the project."""
+"""The commands of contracts/commands.md, which run nothing of the project, and the calls of a worker (contracts/runner.md).
+None opens a connection."""
 
 import argparse
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -14,6 +16,23 @@ MISTAKES, NOT_RUN = 1, 2
 
 class NotRun(Exception):
     """The command could not do its work: exit 2."""
+
+
+# The calls of a worker, their arguments, and what each is for.
+CALLS = {
+    "next": ([], "in a worker: the step to do now"),
+    "run": (["step"], "in a worker: run a command step"),
+    "begin": (["step"], "in a worker: a review begins"),
+    "verdict": (["step", "verdict"], "in a worker: the reviewer's verdict, clean or changes"),
+    "done": (["step"], "in a worker: a step is done"),
+    "failed": (["step", "reason"], "in a worker: a step is not done, and why"),
+    "flow": (["name"], "in a worker: the flow that choose-flow chose"),
+    "returned": (["reason"], "in a worker: the task came back, for red, changes or conflict"),
+    "at": (["column"], "in a worker: the task stands in todo, plan, implement or done"),
+    "answered": ([], "in a worker: the coordinator answered a stop"),
+    "report": ([], "in a worker: what ran, and what did not and why"),
+}
+CHOICES = {"verdict": ["clean", "changes"]}
 
 
 def main(arguments):
@@ -50,7 +69,31 @@ def _options(arguments):
     whole.add_argument("--variables", type=Path, help="a file with the names a worker of the project has, one a line")
     whole.add_argument("--commit", help="the commit the files are from")
     whole.add_argument("--project", help="the project's name")
+    for name, (wanted, said) in CALLS.items():
+        made = commands.add_parser(name, help=said, description=said)
+        for argument in wanted:
+            made.add_argument(argument, nargs="+" if (name, argument) == ("failed", "reason") else None, choices=CHOICES.get(argument))
+        made.set_defaults(command=_call, call=name, wanted=wanted)
     return parser.parse_args(arguments)
+
+
+def _call(options):
+    # Only a worker needs what this loads, and a worker runs on Linux.
+    from . import runner
+    given = [getattr(options, name) for name in options.wanted]
+    arguments = [one for value in given for one in (value if isinstance(value, list) else [value])]
+    try:
+        return runner.call(options.call, arguments, dict(os.environ), _program())
+    except runner.Misuse as error:
+        raise NotRun(error) from error
+
+
+def _program():
+    """How this program was called, for the calls it names."""
+    path = os.path.abspath(sys.argv[0])
+    if os.path.basename(path) == "__main__.py":
+        return "python3 -P -m micold_flow"
+    return ("python3 " if path.endswith(".pyz") else "") + shlex.quote(path)
 
 
 def _root(options):

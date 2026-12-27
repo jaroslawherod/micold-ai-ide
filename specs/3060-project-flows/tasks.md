@@ -48,14 +48,14 @@ with a worker's launch arguments. **If the proof fails, stop and return to the p
 **Goal**: a script drives a combined flow to its end in a git repository.
 **Independent test**: `flow.test.sh` runs the preset and a project's flow through the runner.
 
-- [ ] T022 [P] [US2] Write failing tests in `flow/tests/runner/test_next.py` with a real git repository: order, conditions on paths (merge base plus uncommitted, each worktree), labels in any case, flow, a replacing step that does not match, `fast_path`, no context gives `stop`, the digest check, the journal
-- [ ] T023 [P] [US2] Write failing tests in `flow/tests/runner/test_attempts.py`: exit 1, 2 and others, `begin`/`verdict` with a changed worktree or commit, the third failure, `open-pr` sends back to `check` for a new head, `returned red|changes|conflict`, the time limit of a step that is no command, `report`
-- [ ] T024 [P] [US2] Write failing tests in `flow/tests/runner/test_long_commands.py` (contracts/runner.md, *Long commands*): the variables of a command step (flow-files.md), the printed `timeout` (`minutes` 11 gives 690000), the group ended at the limit, `cut off: run it again`, a new `MICOLD_FLOW_LAUNCH`
-- [ ] T025 [P] [US1] Write a failing end-to-end test `flow/tests/runner/test_end_to_end.py`: in a real git repository the preset, and a project's flow with a command, a review and a step after it, go through `combine` and then the CLI's `next`, `run`, `begin`, `verdict` and `done` to `action done` of the last action, in the order `show` prints (`flow.test.sh` runs it)
-- [ ] T026 [US2] Implement `flow/micold_flow/runner.py`: `next`, `run`, `begin`, `verdict`, `done`, `failed`, `flow`, `returned`, `report`, and add the calls to `cli.py`
-- [ ] T027 [US1] Write the worker's rule and calls in `flow/skills/run-flow/SKILL.md`
-- [ ] T028 [US1] Write the examples of format 1 under `flow/tests/bundles/1/` (bundle, context, a journal in progress) and a test that reads every number from 1 to the current one and goes on to the end; never change them afterwards
-- [ ] T029 [US2] Extend `docs/user-guide/project-flows.md`: order, the four kinds and when each passes, conditions, three attempts, long commands, and that a command which calls the project's code follows the branch
+- [X] T022 [P] [US2] Write failing tests in `flow/tests/runner/test_next.py` with a real git repository: order, conditions on paths (merge base plus uncommitted, each worktree), labels in any case, flow, a replacing step that does not match, `fast_path`, no context gives `stop`, the digest check, the journal
+- [X] T023 [P] [US2] Write failing tests in `flow/tests/runner/test_attempts.py`: exit 1, 2 and others, `begin`/`verdict` with a changed worktree or commit, the third failure, `open-pr` sends back to `check` for a new head, `returned red|changes|conflict`, the time limit of a step that is no command, `report`
+- [X] T024 [P] [US2] Write failing tests in `flow/tests/runner/test_long_commands.py` (contracts/runner.md, *Long commands*): the variables of a command step (flow-files.md), the printed `timeout` (`minutes` 11 gives 690000), the group ended at the limit, `cut off: run it again`, a new `MICOLD_FLOW_LAUNCH`
+- [X] T025 [P] [US1] Write a failing end-to-end test `flow/tests/runner/test_end_to_end.py`: in a real git repository the preset, and a project's flow with a command, a review and a step after it, go through `combine` and then the CLI's `next`, `run`, `begin`, `verdict` and `done` to `action done` of the last action, in the order `show` prints (`flow.test.sh` runs it)
+- [X] T026 [US2] Implement `flow/micold_flow/runner.py`: `next`, `run`, `begin`, `verdict`, `done`, `failed`, `flow`, `returned`, `report`, and add the calls to `cli.py`
+- [X] T027 [US1] Write the worker's rule and calls in `flow/skills/run-flow/SKILL.md`
+- [X] T028 [US1] Write the examples of format 1 under `flow/tests/bundles/1/` (bundle, context, a journal in progress) and a test that reads every number from 1 to the current one and goes on to the end; never change them afterwards
+- [X] T029 [US2] Extend `docs/user-guide/project-flows.md`: order, the four kinds and when each passes, conditions, three attempts, long commands, and that a command which calls the project's code follows the branch
 
 ## Phase 4: User Story 5, release and CI (P2, M1d)
 
