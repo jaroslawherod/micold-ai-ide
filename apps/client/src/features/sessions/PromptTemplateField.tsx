@@ -4,8 +4,8 @@
 // placeholder from the text it sent.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import { parsePromptTemplate, type DaemonId, type DaemonSettings } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -34,34 +34,25 @@ export function PromptTemplateField({ daemon, saved, onSaved }: { daemon: Daemon
   const reason = parsed && !parsed.ok && parsed.problem.kind === "unknown" ? t("settings.template.unknownPlaceholder", { name: parsed.problem.name }) : failure ? t(failure) : "";
   return (
     <View style={{ gap: spacing.sm }}>
-      <TextInput
-        multiline
-        dense
-        label={t("settings.template.label")}
-        accessibilityLabel={t("settings.template.label")}
-        value={text}
-        onChangeText={(v) => {
+      <AppTextField multiline label={t("settings.template.label")} value={text} onChangeText={(v) => {
           setDone(false);
           setText(v);
-        }}
-        disabled={busy}
-        autoCapitalize="none"
-      />
-      <Text testID="settings-template-help" variant="bodySmall">
+        }} disabled={busy} autoCapitalize="none" />
+      <AppText role="caption" tone="muted" testID="settings-template-help">
         {t("settings.template.help")}
-      </Text>
-      <Button mode="outlined" compact disabled={busy} onPress={save} accessibilityLabel={t("settings.template.save")}>
-        {t("settings.template.save")}
-      </Button>
+      </AppText>
+      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+        <AppButton label={t("settings.template.save")} emphasis="tonal" disabled={busy} onPress={save} />
+      </View>
       {done ? (
-        <Text testID="settings-template-saved" variant="bodySmall">
+        <AppText role="caption" tone="muted" testID="settings-template-saved">
           {t("settings.saved")}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.saveFailed", { reason })}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );
