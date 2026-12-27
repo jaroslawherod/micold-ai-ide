@@ -1364,13 +1364,13 @@ reviews:
     round: 1
     scope: M11
     snapshot: "eb03d0abdf94acbb40b47a8dd8fea7a93dfab3f6:97665e2c3f1b0cf3196a4934749f2ac8f5042c1d"
-    head: 3febb4fd7d77bd7ae5dd69fd53f31e177e3f3edb
+    head: c84528230393116b65fdfb4947a10f25ebfdce13
     verdict: "CHANGES: 6 MAJOR, 3 MINOR (F1 to F9), all fixed, tests first"
   - review: Review B M11
     round: 1
     scope: M11
     snapshot: "eb03d0abdf94acbb40b47a8dd8fea7a93dfab3f6:97665e2c3f1b0cf3196a4934749f2ac8f5042c1d"
-    head: 3febb4fd7d77bd7ae5dd69fd53f31e177e3f3edb
+    head: c84528230393116b65fdfb4947a10f25ebfdce13
     verdict: "CHANGES: 1 MAJOR (F11: no red run logged for T081 to T085, T087, T088; each shown to fail on a fault, cycle 61), 1 MINOR (F10), both fixed"
 declined: []
 tokens:
