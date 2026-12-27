@@ -1,6 +1,6 @@
 // 2174 T024 (US8 scenarios 2-3, FR-027, FR-028): the composer sits below the transcript's scroll view,
-// not in it, so it stays at the pane's bottom; the effort chip sits beside Send; a hint names the
-// send shortcut with the platform's modifier.
+// not in it, so it stays at the pane's bottom; a hint names the send shortcut with the platform's
+// modifier. #2381 M5.4 (R-COMP-1): one box, the field above one row of controls with Send last.
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
@@ -10,7 +10,8 @@ import { TranscriptView } from "../../../../src/features/sessions/transcript/Tra
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { enterSends } from "../../../../src/platform/composerKeys";
 import { isMac } from "../../../../src/platform/keyboard";
-import { focusPrompt, revealChips } from "../../../support/composerMenu";
+import { colors, shape } from "../../../../src/theme/tokens.generated";
+import { focusPrompt } from "../../../support/composer";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/keyboard", () => {
@@ -21,7 +22,7 @@ jest.mock("../../../../src/platform/composerKeys", () => ({ enterSends: jest.fn(
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
-async function show(effort?: string, reveal = true) {
+async function show(effort?: string) {
   const mock = createMockApi();
   const efforts: (string | null)[] = [];
   let emit: (e: TranscriptEvent) => void = () => undefined;
@@ -31,7 +32,6 @@ async function show(effort?: string, reveal = true) {
   await view;
   await act(async () => {});
   await act(async () => emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "text", text: "hello" }] }));
-  if (reveal) await revealChips();
   await focusPrompt();
   return { efforts };
 }
@@ -51,31 +51,36 @@ describe("composer layout", () => {
     expect(screen.getByTestId("composer")).toBeTruthy();
   });
 
-  it("keeps the in-pill icon buttons compact and the pill's controls inside it (#2340)", async () => {
+  it("is one box: the field, then one row of chips, quiet icon buttons and Send (R-COMP-1)", async () => {
     await show();
-    const pill = screen.getByTestId("composer-pill");
-    for (const id of ["composer-attach", "composer-commands", "composer-expand"]) {
-      // The testID lands on the inner pressable: the sized wrapper is an ancestor.
-      let node = within(pill).getByTestId(id) as { props: { style?: unknown }; parent: unknown };
-      while (StyleSheet.flatten(node.props.style as never)?.width === undefined && node.parent) node = node.parent as typeof node;
-      const style = StyleSheet.flatten(node.props.style as never);
-      expect(style.width).toBeLessThanOrEqual(36);
-      expect(style.height).toBeLessThanOrEqual(36);
-    }
-    const pillStyle = StyleSheet.flatten(pill.props.style);
-    expect(pillStyle.alignItems).toBe("center");
-    expect(pillStyle.paddingEnd).toBeGreaterThan(0);
-    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(48);
+    const box = screen.getByTestId("composer-bar");
+    expect(StyleSheet.flatten(box.props.style)).toMatchObject({ borderRadius: shape.large, backgroundColor: colors.light.surfaceContainerLow });
+    expect(within(box).getByTestId("composer-input")).toBeTruthy();
+    const ids = screen.getByTestId("composer-actions").queryAll((n) => /^(composer-(attach|commands|expand|send|hint)|(model|mode|effort)-chip)$/.test(String(n.props.testID))).map((n) => n.props.testID as string);
+    expect([...new Set(ids)]).toEqual(["model-chip", "mode-chip", "effort-chip", "composer-attach", "composer-commands", "composer-expand", "composer-hint", "composer-send"]);
   });
 
-  it("shows the model chip first under the bar with no menu opened (#2344 US1-1, FR-001)", async () => {
-    await show(undefined, false);
-    const row = screen.getByTestId("composer-actions");
-    const first = row.children[0];
-    expect(typeof first === "string" ? null : within(first!).queryByTestId("model-chip")).toBe(within(row).getByTestId("model-chip"));
+  it("shows Model, Mode, Effort and Attach as the same chip, and no + menu that repeats them (R-CHIP-1)", async () => {
+    await show();
+    const looks = ["model-chip", "mode-chip", "effort-chip", "composer-attach"].map((id) => {
+      const { backgroundColor, borderRadius, minHeight, paddingHorizontal } = StyleSheet.flatten(screen.getByTestId(id).props.style);
+      return { backgroundColor, borderRadius, minHeight, paddingHorizontal };
+    });
+    expect(looks[0]).toMatchObject({ backgroundColor: colors.light.surfaceContainer, borderRadius: shape.small });
+    for (const look of looks) expect(look).toEqual(looks[0]);
+    expect(screen.queryByTestId("composer-menu")).toBeNull();
+    expect(screen.getByRole("button", { name: "Attach pictures" })).toHaveTextContent("Attach");
   });
 
-  it("opens the effort chip from the + menu, naming the current level", async () => {
+  it("marks the focused field on the box's edge", async () => {
+    await show();
+    const edge = () => StyleSheet.flatten(screen.getByTestId("composer-bar").props.style).borderColor;
+    expect(edge()).toBe(colors.light.primary);
+    await act(async () => fireEvent(screen.getByTestId("composer-input"), "blur"));
+    expect(edge()).toBe(colors.light.outlineVariant);
+  });
+
+  it("names the current effort on its chip", async () => {
     await show("high");
     expect(within(screen.getByTestId("composer-actions")).getByTestId("effort-chip")).toBeTruthy();
     expect(within(screen.getByTestId("composer-bar")).getByTestId("composer-send")).toBeTruthy();

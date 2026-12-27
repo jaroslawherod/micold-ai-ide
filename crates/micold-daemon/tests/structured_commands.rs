@@ -411,6 +411,7 @@ async fn a_queued_message_edited_into_a_refused_command_keeps_its_text() {
                 entry: entries[0],
                 text: text.into(),
                 keep: vec![],
+                pictures: None,
             }))
             .await
             .expect("sent");

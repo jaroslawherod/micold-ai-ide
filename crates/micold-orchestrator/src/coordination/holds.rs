@@ -825,6 +825,9 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::RestartSession { session, .. }
         | RequestBody::OpenTerminal { session, .. }
         | RequestBody::TerminalInput { session, .. }
+        // They put waiting messages, or a new text for one, into the session (#3001).
+        | RequestBody::ReleaseQueue { session, .. }
+        | RequestBody::EditQueued { session, .. }
         | RequestBody::AnswerPermission { session, .. } => Some(Named::Session(session)),
         RequestBody::StartWorkerSession { unit } => Some(Named::Unit(unit)),
         // The daemon types the drafts into the session of the location, and starts it for that.
@@ -858,6 +861,11 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ListProviders { .. }
         | RequestBody::CreateSession { .. }
         | RequestBody::EndSession { .. }
+        | RequestBody::StopTurn { .. }
+        | RequestBody::StopSession { .. }
+        | RequestBody::RemoveQueued { .. }
+        | RequestBody::TakeQueued { .. }
+        | RequestBody::ReadPermissionInput { .. }
         | RequestBody::DismissLostToOom { .. }
         | RequestBody::RenameSession { .. }
         | RequestBody::CloseTerminal { .. }

@@ -201,7 +201,9 @@ updates live, as it does for anyone, but there is no composer below it (no promp
 effort or mode chips), the header has no ⋮ menu (no **Rename worktree** or **End session**), and a
 permission prompt or a question shows as information with no **Allow** or **Deny**. A terminal
 session shows the notice *You are a viewer: you can read this session, but not use its terminal*
-instead of the terminal; no terminal is opened for a viewer. Until the client knows the role (just
+instead of the terminal; no terminal is opened for a viewer. A viewer sees that a turn has not
+stopped, the waiting messages and whether they are on hold, and can open a cut permission request
+with **Show all of it**, but has no **Stop**, **Send queued**, edit, take back or remove. Until the client knows the role (just
 after it connects) it shows the session the same way.
 
 The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
@@ -300,6 +302,39 @@ already had keep the kind they were created with.
   connection is back, the transcript is read again from the daemon and continues live.
 - **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has
   ended; it opens again when the daemon is back. A session ended elsewhere leaves the list.
+- **Stopping a turn**: while the agent works, a line above the composer offers **Stop**. It asks the
+  agent to end its turn; the session, the conversation and the running agent stay. The line reads
+  **Stopping…** until the turn ends, in every window that shows the session, and the transcript then
+  says **The turn was stopped before it finished.**, also after a reload. A permission request the
+  turn was waiting on can no longer be answered. If the turn has not ended after 10 seconds, a notice
+  says **The turn has not stopped yet.** and offers **Stop again** or **Stop the session**. The
+  second ends the agent's process but keeps the session, its conversation and the waiting messages;
+  your next message starts the agent again. Nothing stops the session on its own. In a coordinator's
+  own chat only **Stop again** is offered, because a coordinator whose session ends gets a new one,
+  without the conversation.
+- **Waiting messages**: a message sent while the agent works waits its turn, and is not yet in the
+  transcript. A card above the composer lists the waiting messages in order, with the names of their
+  pictures, in every window that shows the session. Each row has three actions:
+  - **Edit message**: change the text, or drop pictures, then **Save**. The message keeps its place
+    and the agent gets the new text. A save that leaves no text and no picture, or makes a command
+    that cannot be sent, is refused. If the message was sent or removed meanwhile, the card says so
+    and keeps what you typed until you choose **Discard**.
+  - **Take back into the prompt**: the message leaves the queue, and its text and pictures become
+    your draft. This works only while the prompt is empty, so no draft is overwritten; until the
+    message arrives the prompt cannot be sent. If no answer
+    comes and the message has left the queue, its text is put in the prompt with a notice that it may
+    have been sent already, naming any pictures that were not returned.
+  - **Remove message**: it is never sent. You are asked to confirm.
+
+  A long queue scrolls inside the card. On a phone's coordinator desk the card starts folded to its
+  header, and on a very short screen with a waiting item above the chat its list shows only once the
+  item is answered.
+- **Queue on hold**: stopping a turn, or the agent stopping, puts the waiting messages **On hold**:
+  none is sent on its own. A message you send now is answered first and the queue stays on hold.
+  Press **Send queued** to release it: the waiting messages go out in order, one per turn. While the
+  agent is not running there is no **Send queued**; send a message to start it again first. Editing,
+  taking back and removing work as before. After the background service restarts, waiting messages
+  are shown again, on hold, if **Save terminal history** is on; otherwise the queue is empty.
 - **Permission prompts**: when the agent asks before running a tool, a card shows under that tool
   call with what it wants to run. Choose **Allow**, **Always allow** (when offered; the card says
   which rule it adds for the session) or **Deny**, optionally with a message for the agent. A plan
@@ -309,17 +344,20 @@ already had keep the kind they were created with.
   A card that waits for you is marked **Needs your answer** and has a colored edge, thicker on its
   start side. Its buttons sit at the end of the card, with **Allow**, **Approve and accept
   edits** or **Answer** last.
+  A long input shows as a preview, with **The input is cut.** and **Show all of it** while the
+  request waits. That opens the whole input in a read-only dialog, which you can scroll to its end;
+  closing it leaves your answer and your note as they were. If the request has been answered or
+  withdrawn meanwhile, the dialog says that the input is gone; if it cannot be loaded, it says that
+  the preview is cut and offers **Try again**.
 - **Subagent runs in the transcript**: a subagent the agent starts shows as one group line under its
   call: its type, how many entries it has and its state (running, finished, failed, or ended when
   the CLI exited). **Show the run** opens its entries; **Hide the run** folds them. A permission
   card from inside a subagent shows under the group line even while it is folded.
-- **The composer**: one bar under the transcript. The round **More actions** (+) button opens a menu
-  of **Attach**, **Slash commands**, **Permission mode**, **Effort** and **Expand editor**; **Permission
-  mode** and **Effort** show their chip below the bar. The **Model** chip always shows below the bar,
-  without the menu. The prompt field is a rounded pill with
-  attach, slash-command and expand icons at its end, and the round **Send** arrow sits beside it. The
-  line naming the send keys shows while the field has the focus.
-- **Effort**: the **Effort** chip (from the + menu) names how hard the agent reasons and opens the
+- **The composer**: one box under the transcript, with the prompt field above one row of controls: the
+  **Model**, **Mode**, **Effort** and **Attach** chips, the **Slash commands** and **Expand editor** icon
+  buttons, and the round **Send** arrow. While the field has the focus the row also names the send keys. On a phone, or where a waiting question leaves little height,
+  the chips and icon buttons are one line that you can scroll sideways, and the keys are not named.
+- **Effort**: the **Effort** chip names how hard the agent reasons and opens the
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
@@ -347,7 +385,7 @@ already had keep the kind they were created with.
     mode** dropdown shows **Auto** with its one-line description; open it to see the five modes and pick
     another to start the session in it (**Bypass** asks first). The list is not shown for a terminal session, which has no
     permission mode.
-  - **Changing it later**: the **Mode** chip (from the + menu) names the
+  - **Changing it later**: the **Mode** chip names the
     session's mode; choose another from its list at any time. The change takes effect for the next
     request without a restart and without losing the conversation, and every window shows it. If the
     change is refused, the chip says the mode was not changed and why.
@@ -405,7 +443,7 @@ already had keep the kind they were created with.
   again. The switch is off each time a session is opened. Subagent runs fold the same way with the
   switch on: a subagent's thinking and raw lines stay under its run. An orchestrator from before
   this switch ignores it: the transcript stays as it was, with nothing more shown.
-- **Pictures**: choose **Attach** (the paperclip, or in the + menu) to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
+- **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a
   chip you can remove before sending. A file that does not fit is refused with a line naming it and
@@ -677,9 +715,12 @@ page opened is tagged but not notified.
 ### Checking a repository's changes
 
 The **Changes** icon button on a worktree's row in the sidebar, and on the project's root row
-("Default"), opens that location's changes in the right-hand pane. There is no separate "Changes"
-line under the row. Close it with the back arrow at the start of its header to get back to
-where you were. The view has its own address (`?changes=…`), so the browser's Back closes it too.
+("Default"), opens that location's changes. There is no separate "Changes" line under the row.
+Where there is room (the page beside the navigation drawer is 760 px or wider), they open in a panel
+on the right, beside the Overview or the open session, which stays in view; the panel's header says
+how many files changed, and the **✕** at its end closes it. In a narrower window they fill the page, and the back arrow gets you
+back to where you were. The view has its own address (`?changes=…`, after `?session=…` when a session
+is beside it), so the browser's Back closes it too.
 
 The header shows the branch, what it is compared with, and the pull request and checks badge as the
 sidebar shows it, including "PR status off" and a refused status read. A worktree is compared with the
@@ -691,12 +732,12 @@ against `HEAD`.
 Below it is one row per changed file, sorted by path: its status (added, modified, deleted, renamed),
 the lines added and removed, and a mark for an untracked, binary or large file. A renamed file shows
 its old and new path. When more files changed than the list holds, a note says how many are not
-listed. A location with no changes says "No changes."
+listed. A location with no changes says "No changes." and that **Refresh** reads the files again.
 
-The view opens on the first file, its diff already shown; when the view itself is 600 px or wider
-(beside the drawer, a window of about 950 px) the list and the diff sit side by side. Narrower, the
-list comes first with the first file marked; tapping a file opens its diff as a level of its own
-(`&file=…`), with a back arrow, and the browser's Back, returning to the list. Select another file,
+The view opens on the first file, its diff already shown. In the panel the list is above the diff.
+Where the view fills the page: at 600 px or wider the list and the diff sit side by side; narrower,
+the list comes first with the first file marked, and tapping a file opens its diff as a level of its
+own (`&file=…`), with a back arrow, and the browser's Back, returning to the list. Select another file,
 with the pointer or with the arrow keys and Enter, to read its diff:
 hunks with the old and new line numbers, added lines marked `+` and removed lines `-`. An untracked
 file is shown as all added lines. A binary or non-UTF-8 file is marked as such and shows no content. A

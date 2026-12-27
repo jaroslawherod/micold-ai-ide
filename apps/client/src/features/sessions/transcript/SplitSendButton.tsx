@@ -34,6 +34,7 @@ export function SplitSendButton({ options, onSend, label, optionsLabel, busy = f
         mode="contained"
         icon="arrow-up"
         size={24}
+        style={{ margin: 0 }}
         accessibilityLabel={label}
         accessibilityState={{ disabled: off, busy }}
         disabled={off}

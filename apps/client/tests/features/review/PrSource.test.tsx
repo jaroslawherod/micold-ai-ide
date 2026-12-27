@@ -1,7 +1,7 @@
 // #2061 M5f2 T139, T140: a pull request as the Changes view's source over the mock API. The mock's
 // worktree `d1-p1-l2` has pull request #101 (`reviewStatus`); its files are the worktree's tracked ones.
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, type Location, type PrFileDiff, type Project } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { ChangesView } from "../../../src/features/review/ChangesView";
@@ -139,7 +139,7 @@ describe("A pull request in the Changes view (#2061 M5f2)", () => {
     mock.api.orchestrator.listPrChanges = () => Promise.reject(new ApiError("refused", "github_disabled"));
     await open(mock);
     await press("changes-source-pr");
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: pull request status is turned off on this daemon.");
+    expect(within(screen.getByTestId("changes-failed")).getByText("Changes could not be read: pull request status is turned off on this daemon.")).toBeTruthy();
   });
 
   it("asks for a reload when the pull request moved while its diff was read", async () => {
