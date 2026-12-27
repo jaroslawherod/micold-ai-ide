@@ -16,6 +16,8 @@ Files that no task names:
 | `apps/client/tests/features/coordination/desk/deskNarrow.test.tsx` | T010's `Desk.tsx`: no row of workers in very little height (review round 2, UI-F1). |
 | `apps/client/e2e/coordinator-workers.spec.ts` | They wait with `menuHasFocus` for the menu's own focus after its fade (CI round 1). |
 | `apps/client/e2e/default-models.spec.ts` | They wait with `menuHasFocus` for the menu's own focus after its fade (CI round 1). |
+| `apps/client/src/ui/AppChip.tsx`, `apps/client/tests/ui/AppChip.test.tsx` | T001, T002: main brought the kit's one chip with #3048; it took over what `ActionChip` had. |
+| `apps/client/tests/support/composer.ts` | T003: `composerMenu.ts` under the name #3048 gave its file. |
 
 Named by a task and not touched:
 
@@ -28,18 +30,18 @@ Named by a task and not touched:
 | `apps/client/tests/features/sessions/transcript/readOnly.test.tsx` | T003: a read-only user has no message box, as before. |
 | `apps/client/e2e/composer-enter.spec.ts` | T012: the keys and the hint kept their behaviour, ids and texts; it passes as it is. |
 | `apps/client/e2e/composer-history.spec.ts` | T012: the same, for the message history. |
+| `apps/client/src/ui/ActionChip.tsx`, `apps/client/tests/ui/ActionChip.test.tsx` | T001, T002: made and then dropped for `AppChip` in the merge of #3048 (ledger D16). |
+| `apps/client/tests/support/composerMenu.ts` | T003: now `composer.ts`. |
 | `apps/client/e2e/new-session-picker.spec.ts` | T012: it reads the model from `model-chip` in `composer-actions`, both kept; it passes as it is. |
 
 Named by a task, with its short path:
 
 | Path | Task |
 |---|---|
-| `apps/client/src/ui/ActionChip.tsx` | T002 |
 | `apps/client/src/ui/index.ts` | T002 |
 | `apps/client/src/ui/OverflowMenu.tsx` | T002 |
 | `apps/client/src/ui/Tooltip.tsx` | T002 |
 | `apps/client/src/ui/IconAction.tsx` | T002 |
-| `apps/client/tests/ui/ActionChip.test.tsx` | T001 |
 | `apps/client/tests/features/coordination/coordinatorChoices.test.tsx` | T004 |
 | `apps/client/tests/ui/OverflowMenu.test.tsx` | T001 |
 | `apps/client/tests/ui/IconAction.test.tsx` | T001 |
@@ -50,7 +52,6 @@ Named by a task, with its short path:
 | `apps/client/tests/features/sessions/transcript/modeChip.test.tsx` | T003 |
 | `apps/client/tests/features/sessions/transcript/modelChip.test.tsx` | T003 |
 | `apps/client/tests/features/sessions/transcript/modelChipResolved.test.tsx` | T003 |
-| `apps/client/tests/support/composerMenu.ts` | T003 |
 | `apps/client/src/features/sessions/transcript/SessionChoiceChips.tsx` | T005 |
 | `apps/client/src/features/sessions/transcript/ChoiceChip.tsx` | T005 |
 | `apps/client/src/features/sessions/transcript/Composer.tsx` | T006 |

@@ -7,7 +7,7 @@ import { ApiError, daemonId, projectId, sessionId, type PermissionMode, type Tra
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
 import { localeStore } from "../../../../src/i18n/localeStore";
-import { boxWidth, pickFromComposerMenu } from "../../../support/composerMenu";
+import { boxWidth, pickFromComposerMenu } from "../../../support/composer";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));

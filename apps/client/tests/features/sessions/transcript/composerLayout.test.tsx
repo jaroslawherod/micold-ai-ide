@@ -1,6 +1,7 @@
 // 2174 T024 (US8 scenarios 2-3, FR-027, FR-028): the composer sits below the transcript's scroll view,
 // not in it, so it stays at the pane's bottom; a hint names the send shortcut with the platform's modifier.
-// 3030 US1: one box with one row of controls, whose form follows the box's width, and its notes above it.
+// 3030 US1, #2381 M5.4 (R-COMP-1): one box, the field above one row of controls with Send last, whose form follows
+// the box's width, and its notes above it.
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
@@ -11,7 +12,8 @@ import { localeStore } from "../../../../src/i18n/localeStore";
 import { COMPOSER_ROW_MIN, TRANSCRIPT_LOW_HEIGHT } from "../../../../src/theme/layout";
 import { enterSends } from "../../../../src/platform/composerKeys";
 import { isMac } from "../../../../src/platform/keyboard";
-import { boxWidth, focusPrompt, pickFromComposerMenu } from "../../../support/composerMenu";
+import { boxWidth, focusPrompt, pickFromComposerMenu } from "../../../support/composer";
+import { colors, shape } from "../../../../src/theme/tokens.generated";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/keyboard", () => {
@@ -53,9 +55,30 @@ describe("composer layout", () => {
 
   const buttons = () => within(screen.getByTestId("composer-actions")).getAllByRole("button").map((b) => b.props.testID);
 
+  it("shows Model, Mode, Effort and Attach as the same chip, and no + menu that repeats them, in a wide box (R-CHIP-1)", async () => {
+    await show();
+    const looks = ["model-chip", "mode-chip", "effort-chip", "composer-attach", "composer-commands"].map((id) => {
+      const { backgroundColor, borderRadius, minHeight, paddingHorizontal } = StyleSheet.flatten(screen.getByTestId(id).props.style);
+      return { backgroundColor, borderRadius, minHeight, paddingHorizontal };
+    });
+    expect(looks[0]).toMatchObject({ backgroundColor: colors.light.surfaceContainer, borderRadius: shape.small });
+    for (const look of looks) expect(look).toEqual(looks[0]);
+    expect(screen.queryByTestId("composer-menu")).toBeNull();
+    expect(screen.getByRole("button", { name: "Attach pictures" })).toHaveTextContent("Attach");
+  });
+
+  it("marks the focused field on the box's edge", async () => {
+    await show();
+    const edge = () => StyleSheet.flatten(screen.getByTestId("composer-box").props.style).borderColor;
+    expect(edge()).toBe(colors.light.primary);
+    await act(async () => fireEvent(screen.getByTestId("composer-input"), "blur"));
+    expect(edge()).toBe(colors.light.outlineVariant);
+  });
+
   it("holds the field and, under it, one row with every control in one box (3030 FR-001, FR-002)", async () => {
     await show("high");
     await boxWidth(770);
+    expect(StyleSheet.flatten(screen.getByTestId("composer-box").props.style)).toMatchObject({ borderRadius: shape.large, backgroundColor: colors.light.surfaceContainerLow });
     const box = within(screen.getByTestId("composer-box"));
     expect(box.getByTestId("composer-input")).toBeTruthy();
     expect(buttons()).toEqual(["composer-attach", "composer-commands", "mode-chip", "effort-chip", "model-chip", "composer-expand", "composer-send"]);
@@ -166,11 +189,15 @@ describe("composer layout", () => {
       await palette();
       await notesHeight(400);
       await viewHeight(150);
-      expect(styleOf("composer-notes").minHeight).toBe(48);
+      expect(styleOf("composer-notes").minHeight).toBe(68);
       await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), "hello"));
       await act(async () => fireEvent.press(screen.getByTestId("composer-send")));
       await notesHeight(400);
       expect(styleOf("composer-notes").minHeight).toBe(64);
+      // The list of commands beside the notice: the command, which is the higher.
+      await palette();
+      expect(styleOf("composer-notes").minHeight).toBe(68);
+      await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), "hello"));
       // A notice of one line and the status line: the notice.
       const line = StyleSheet.flatten(screen.getByTestId("composer-status").props.style).minHeight as number;
       await notesHeight(41 + 5 + line);

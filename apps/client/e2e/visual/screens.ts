@@ -52,6 +52,7 @@ export const screens: Screen[] = [
   { name: "session-offline-banner", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await mock(page, "dropConnection"); await tid(page, "session-title").waitFor(); } },
   { name: "session-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); } },
   { name: "composer-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, narrow ? "composer-menu" : "mode-chip").click(); } },
+  { name: "composer-chip-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "model-chip").click(); } },
   { name: "desk", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page) => { await tid(page, "composer-box").waitFor(); } },
   { name: "desk-menu", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-plan-d1").waitFor(); } },
   { name: "desk-status-warning", query: "", desk: true, before: (page) => plan(page, 850), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-plan-d1").waitFor(); } },

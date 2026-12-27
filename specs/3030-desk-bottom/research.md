@@ -4,7 +4,7 @@
 
 - **Decision**: two forms, chosen by the box's own measured width: the whole row from 600 px (`COMPOSER_ROW_MIN`), else "+", model and Send.
 - **Rationale**: FR-002 names exactly two forms. Measured in M1 (Chromium): the seven controls with their usual English
-  values fit in one line of a 610 px box with 15 to 25 px to spare; Polish ones and longer values wrap to a second line, and a single
+  values fit in one line of a 610 px box with 15 to 25 px to spare (about 38 px with #3048's chips); Polish ones and longer values wrap to a second line, and a single
   value longer than the row shortens with an ellipsis. From 600 px a desktop window so keeps every control in reach without "+". The box is as wide as its pane less 30 px of padding (R13). With the
   list at its 300 px, on the desk:
 
@@ -29,7 +29,7 @@
 
 - **Decision**: all of it above the box, in one scroll area that gives way before the box does, but not below 96 px (or its content, if
   less). For that least height the conversation's lines yield whenever notes are shown (least height 0 at any view height),
-  and its header too, only in a view lower than 380 px (`TRANSCRIPT_LOW_HEIGHT`).
+  and its header too, only in a view lower than 384 px (`TRANSCRIPT_LOW_HEIGHT`).
 - **Rationale**: the box is anchored to the bottom, so what grows above it never moves the row under the pointer, and the control row
   cannot be pushed out of view by pictures or the command list. FR-005 allows inside or above.
 - **Height with an item waiting** (measured in M1, Chromium). With a question waiting at 375x667 `transcript-view` is 231 px.
@@ -42,23 +42,33 @@
   | least transcript | 40 | 0 |
   | left for the notes | none | 104: a failed send (62) and the status line are whole |
 
-  With the header (56), box (117), notes of 96, the "Connection lost" banner (62 on a phone, 41 wide) and the gaps (50) the parts
-  need about 380 px: the header goes below that.
+  With the header (56), box (120 on a phone), notes of 96, the "Connection lost" banner (62 on a phone, 41 wide) and the gaps (50) the parts
+  need 384 px: the header goes below that.
+- **Measured again after the merge of #3048** (the composer on the kit's primitives; Chromium, light). The numbers in this section are the new ones
+  where they are a constant; the two tables keep M1's, with a box of 117.
+
+  | | Before | Wide row | "+", window from 600 px | "+", phone |
+  |---|---|---|---|---|
+  | box | 117 | 127 | 112 | 120 |
+  | row of controls | 48 | 40 | 40 | 48 |
+  | chip | 40 | 30 | 30 | 40 |
+
+  A command with its reason is 49 px high, 67 where the reason takes two lines (46 before, in a list without the card around it).
 - **`DESK_CHAT_HEIGHT` (304) and `MIN_SESSION_HEIGHT` (600) stay**: planned to rise by the box's growth, they turned out to be
   enough, as a view that low has no header. At 1440x500 `transcript-view` is 223 px, and 182 px with the app-wide connection banner:
   the box is whole in both.
 - **Stated limit**: the notes' least height is also at most what the box leaves of the view, so the box is whole down to a view of
-  its own height (117 px, more with a longer text or a wrapped row). Lower than that it scrolls in its own area. The transcript's least height cannot be part of the sum:
+  its own height (112 to 127 px, more with a longer text or a wrapped row). Lower than that it scrolls in its own area. The transcript's least height cannot be part of the sum:
   on a full desk or a worker's transcript it is 96, not the tight 40, and any least height there would cut `composer-box`.
 - **Lower still** (review round 1: at 844x390, 667x375 and 1024x420 the notes had 0 to 17 px and the box was cut): three more rules.
-  1. An agent session on the desk has no `session-header` while `session-content` is lower than `SESSION_LOW_HEIGHT` (244 = header and
-     gap 53, box 117, gaps 10, a notice 64). The desk's header above says the coordinator; Rename, Restart and End stay in All sessions,
+  1. An agent session on the desk has no `session-header` while `session-content` is lower than `SESSION_LOW_HEIGHT` (248 = header and
+     gap 53, box 120, gaps 10, a notice 64). The desk's header above says the coordinator; Rename, Restart and End stay in All sessions,
      whose header has the way back and is always drawn, as is that of a session that is out of reach.
-  2. While there are notes, `composer-notes` keeps one whole notice (`COMPOSER_NOTICE_MIN`, 64) or command (`COMPOSER_COMMAND_MIN`, 48)
+  2. While there are notes, `composer-notes` keeps one whole notice (`COMPOSER_NOTICE_MIN`, 64) or command (`COMPOSER_COMMAND_MIN`, 68)
      even where the box leaves less; `composer-scroll` gives it up and shows its end, the row with Send, which stays whole. While the field has the focus it is not moved: the field stays
      in view and Send is reached by scrolling, or with a keyboard whose Enter sends (not on a touch-only device; review round 2, A-F1).
-  3. The desk's row of workers is not drawn while the desk's centre is lower than `DESK_WORKERS_MIN_HEIGHT` (272 = that row 64, the
-     chat's padding 16, box 117, gaps 10, a notice 64): with one worker a refused send had 20 of its 62 px at 667x375 (review
+  3. The desk's row of workers is not drawn while the desk's centre is lower than `DESK_WORKERS_MIN_HEIGHT` (276, from that row 64, the
+     chat's padding 16, box 120, gaps 10, a notice 64): with one worker a refused send had 20 of its 62 px at 667x375 (review
      round 2, UI-F1). The sum leaves out the caption of a recovered session, which is rare and would only take from the notice, and the
      row goes by height alone, so also where the coordinator has no message box. The **Workers** tab, or the phone's **⋮** menu, opens the same list.
 

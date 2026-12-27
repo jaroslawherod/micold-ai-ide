@@ -216,6 +216,7 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   await expect(page.getByTestId("composer-hint")).toBeVisible();
   await expect(page.getByTestId("composer-hint")).not.toHaveText(/^Enter to send/);
   await expect(page.getByTestId("effort-chip")).not.toContainText("Effort");
+  await expect(page.getByTestId("composer-attach")).not.toHaveText("Attach");
   // #2344 FR-010: the model chip's label is localised like the effort chip's.
   await expect(page.getByTestId("model-chip")).toBeVisible();
   await expect(page.getByTestId("model-chip")).not.toContainText("Default");

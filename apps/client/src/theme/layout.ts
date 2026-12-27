@@ -37,23 +37,24 @@ export const DESK_ITEM_MIN_HEIGHT = 128;
  * row's usual English values fit in one line of it, longer ones wrap to a second. */
 export const COMPOSER_ROW_MIN = 600;
 /** The least height of what the message box says above itself (or its content's, if less, or what the box leaves):
- * one notice of three lines, or two commands. The most is this share of the transcript's view. */
+ * one notice of three lines, or a command with its reason and most of the next. The most is this share of the transcript's view. */
 export const COMPOSER_NOTES_MIN = 96;
 export const COMPOSER_NOTES_MAX_SHARE = 0.5;
 /** Where the box leaves less than that, one whole thing stays in view and the box gives way and scrolls: a notice of
- * two lines (62 measured), or a command with its reason (46). */
+ * two lines (62 measured), or a command with a reason of two lines (67). */
 export const COMPOSER_NOTICE_MIN = 64;
-export const COMPOSER_COMMAND_MIN = 48;
+export const COMPOSER_COMMAND_MIN = 68;
 /** Below this height the transcript's view has no header and its text no least height, so that the message box
- * stays whole: the measured header (56) and "Connection lost" banner (62 on a phone), COMPOSER_NOTES_MIN, the box (117)
- * and the gaps (50). */
-export const TRANSCRIPT_LOW_HEIGHT = 380;
+ * stays whole: the measured header (56) and "Connection lost" banner (62 on a phone), COMPOSER_NOTES_MIN, the box (120
+ * on a phone) and the gaps (50). */
+export const TRANSCRIPT_LOW_HEIGHT = 384;
 /** Below this height an agent session on the desk has no header of its own, so that the message box and a notice fit
- * under the desk's: that header and its gap (53), the box (117), the gaps (10) and COMPOSER_NOTICE_MIN. */
-export const SESSION_LOW_HEIGHT = 244;
+ * under the desk's: that header and its gap (53), the box (120 on a phone; 127 in its wide form, where a notice is one line),
+ * the gaps (10) and COMPOSER_NOTICE_MIN. */
+export const SESSION_LOW_HEIGHT = 248;
 /** Below this height the desk's centre has no row of workers above the chat, so that the message box and a notice fit:
- * that row (64), the chat's padding (16), the box (117), the gaps (10) and COMPOSER_NOTICE_MIN. */
-export const DESK_WORKERS_MIN_HEIGHT = 272;
+ * that row (64), the chat's padding (16), the box (120), the gaps (10) and COMPOSER_NOTICE_MIN. */
+export const DESK_WORKERS_MIN_HEIGHT = 276;
 
 /** The plan usage under the coordinator list (#3030): its most height, and its most share of the window's, before
  * it scrolls. */

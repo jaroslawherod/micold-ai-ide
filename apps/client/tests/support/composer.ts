@@ -1,4 +1,4 @@
-// The message box's "+" menu, the narrow form's (3030), and the focus of its field. A test renders the wide form:
+// The message box: its form (3030), the narrow form's "+" menu, and the focus of its field. A test renders the wide form:
 // the window of the tests is 750 px wide, which stands in until the box is measured.
 import { act, fireEvent, screen } from "@testing-library/react-native";
 

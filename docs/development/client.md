@@ -93,15 +93,15 @@ production export.
 Every screen follows the [UI design rules](ui-design-rules.md) (layout L1 Focus, theme A): spacing, type roles,
 radii, colour roles and per-component rules. Read them before changing anything visual.
 
-The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
+The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppChip`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
 `apps/client/src/ui/` and is imported from `src/ui`; see [Primitives kit](ui-design-rules.md#primitives-kit).
 
 ### Dialogs and menus
 
 A dialog is an `AppDialog` with `title` and `actions` props and its content as direct children; a part that may be
 taller than the window goes in an `AppDialogScroll`. `ConfirmDialog` asks for a confirmation (`destructive` when it
-removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a value), never Paper's `Menu`. The
-composer's large editor is the one dialog still built on Paper's `Dialog` (`tests/lint/kitOnly.test.ts`).
+removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a value), never Paper's `Menu`;
+`tests/lint/kitOnly.test.ts` keeps Paper's `Dialog`, `Menu` and `Searchbar` inside the kit.
 
 ### Shell chrome
 
@@ -119,6 +119,14 @@ transcript is disconnected or was refused. The start and the end of a transcript
 closed. A `ToolCard` derives its fold from the call's status (a failed one is open) until the reader presses it; from
 then on their choice stands. Markdown text is `AppText`, its emphasis, code and links `AppSpan` inside it.
 `e2e/geometry.spec.ts` pins the column, `e2e/transcript-state.spec.ts` the open failed card and the banner.
+
+### Composer
+
+`features/sessions/transcript/Composer.tsx` is one `shape.large` box (R-COMP-1, `composer-box`): a `bare` `AppTextField` above one
+row of controls. Attach, Commands, Mode, Effort and Model are `AppChip`s (a choice is a `ChoiceChip`, an `AppChip` over an `AppMenu`),
+then come the large-editor icon button and Send. In a box narrower than `COMPOSER_ROW_MIN` the row is `+` (an `OverflowMenu`), Model and
+Send. The command list, the pictures, the refusals, the disconnected message and the key hint are above the box. The hint's line keeps its
+height while the field is unfocused, so a blur moves nothing. `e2e/geometry.spec.ts` pins the row.
 
 The composer is two scroll areas: `composer-notes`, what it has to say, above `composer-scroll` with the box. When height is
 short they give way in this order, so that the whole box stays in view: the conversation (no least height while there are notes,

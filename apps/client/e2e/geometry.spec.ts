@@ -52,6 +52,19 @@ for (const width of [1280, 1920]) {
   });
 }
 
+// #2381 M5.4 (R-COMP-1, US4 scenario 2): Model, Mode, Effort and Attach are the same chip in one row with Send.
+test("the composer's controls are one row at 1280", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openScreen(page, screens.find((s) => s.name === "session-transcript")!, false);
+  const box = async (id: string) => (await page.getByTestId("composer-actions").getByTestId(id).boundingBox())!;
+  const chips = await Promise.all(["model-chip", "mode-chip", "effort-chip", "composer-attach"].map(box));
+  for (const chip of chips) expect([chip.y, chip.height]).toEqual([chips[0]!.y, chips[0]!.height]);
+  const send = await box("composer-send");
+  expect(chips[0]!.y).toBeGreaterThanOrEqual(send.y);
+  expect(chips[0]!.y + chips[0]!.height).toBeLessThanOrEqual(send.y + send.height);
+  await expect(page.getByTestId("composer-menu")).toHaveCount(0);
+});
+
 test("on a phone the conversation takes the pane's width", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await openScreen(page, screens.find((s) => s.name === "session-transcript")!, true);

@@ -2,10 +2,12 @@
 // owns the highlight and the keys, and scrolls the highlighted row into view (#3030).
 import React, { useEffect, useRef } from "react";
 import { Pressable, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { useT } from "../../../i18n/IntlProvider";
 import type { Measurable } from "../../../platform/reveal";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing } from "../../../theme/tokens.generated";
+import { AppCard } from "../../../ui/AppCard";
+import { AppText } from "../../../ui/AppText";
 import type { SlashCommand } from "./commands";
 
 export interface CommandPaletteProps {
@@ -22,40 +24,41 @@ export function CommandPalette({ rows, highlighted, onPick, onHighlight }: Comma
   const row = useRef<React.ComponentRef<typeof View>>(null);
   const name = rows[highlighted]?.name;
   useEffect(() => onHighlight?.(row.current as unknown as Measurable | null), [name, onHighlight]);
-  const muted = { color: theme.colors.onSurfaceVariant };
   return (
-    <View testID="command-palette" accessibilityLabel={t("commands.label")} style={{ gap: spacing.xs }}>
-      <Text variant="labelSmall" style={muted}>
-        {t("commands.note")}
-      </Text>
-      {rows.length === 0 ? <Text variant="bodySmall">{t("commands.none")}</Text> : null}
-      <View role="menu">
-        {rows.map((c, i) => (
-          <Pressable
-            key={c.name}
-            {...(i === highlighted ? { ref: row } : {})}
-            testID={`command-row-${c.name}`}
-            role="menuitem"
-            accessibilityState={{ selected: i === highlighted }}
-            onPress={() => onPick(c)}
-            style={{ paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, backgroundColor: i === highlighted ? theme.colors.secondaryContainer : undefined }}
-          >
-            <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              <Text variant="bodyMedium">/{c.name}</Text>
+    <View testID="command-palette" accessibilityLabel={t("commands.label")}>
+      <AppCard padding="sm" gap="xs">
+        <AppText role="caption" tone="muted">
+          {t("commands.note")}
+        </AppText>
+        {rows.length === 0 ? <AppText role="caption">{t("commands.none")}</AppText> : null}
+        <View role="menu">
+          {rows.map((c, i) => (
+            <Pressable
+              key={c.name}
+              {...(i === highlighted ? { ref: row } : {})}
+              testID={`command-row-${c.name}`}
+              role="menuitem"
+              accessibilityState={{ selected: i === highlighted }}
+              onPress={() => onPick(c)}
+              style={{ paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: shape.small, backgroundColor: i === highlighted ? theme.colors.primaryContainer : undefined }}
+            >
+              <View style={{ flexDirection: "row", gap: spacing.sm }}>
+                <AppText>/{c.name}</AppText>
+                {c.terminalOnly ? (
+                  <AppText role="caption" tone="muted">
+                    {t("commands.terminalOnly")}
+                  </AppText>
+                ) : null}
+              </View>
               {c.terminalOnly ? (
-                <Text variant="labelSmall" style={muted}>
-                  {t("commands.terminalOnly")}
-                </Text>
+                <AppText role="caption" tone="muted">
+                  {t(c.terminalOnly)}
+                </AppText>
               ) : null}
-            </View>
-            {c.terminalOnly ? (
-              <Text variant="bodySmall" style={muted}>
-                {t(c.terminalOnly)}
-              </Text>
-            ) : null}
-          </Pressable>
-        ))}
-      </View>
+            </Pressable>
+          ))}
+        </View>
+      </AppCard>
     </View>
   );
 }

@@ -93,7 +93,7 @@ All in `features/sessions/transcript/` unless named.
 - **`src/ui/OverflowMenu.tsx`**: an item may have `choices` (value, options, `onChange`, `repick`). Picking it
   shows the choices in place of the items: "+", then "Mode: Default", is two presses (FR-002). It is a second Paper `Menu`
   under its own key, so that it is measured and placed anew. Escape closes it and "+" gets the keyboard back.
-- **`src/ui/ActionChip.tsx`** (new, exported): the one chip look of R-CHIP-1 (`shape.small`, `labelMedium`,
+- **`src/ui/ActionChip.tsx`** (new, exported; since the merge of #3048 the kit's `AppChip`, 30 px high and 40 px on a phone, has its short text, tooltip and blur, and `ActionChip` is gone): the one chip look of R-CHIP-1 (`shape.small`, `labelMedium`,
   `surfaceContainer`, 40 px target), with an optional icon (Attach and Commands have none: their words say it), a visible `text` beside the full accessible `label`, and the label in a
   tooltip. Attach and Commands are `ActionChip`s, and `ChoiceChip` draws its anchor with it. That also changes how
   `SessionChoicePickers` looks (model and effort in `NewCoordinatorDialog`, new and edit): it gives no `text`, so its chips keep showing
@@ -110,17 +110,17 @@ All in `features/sessions/transcript/` unless named.
   status line. With only the status line that is the line itself, so nothing is reserved. **What yields for it** is the
   conversation above, not the waiting item and not the box. Two rules, neither of which can flip back and forth, because the
   view's height comes from its parent:
-  - *Low view*: while `transcript-view` is lower than **`TRANSCRIPT_LOW_HEIGHT` (380, new; its sum in R3)**, with or
+  - *Low view*: while `transcript-view` is lower than **`TRANSCRIPT_LOW_HEIGHT` (384, new; its sum in R3)**, with or
     without notes, `TranscriptHeader` is not drawn and the transcript's own least height is 0 (in place of
     `TRANSCRIPT_MIN_HEIGHT` 96 or the tight 40). The desk's header still says the coordinator's state. In such a view the
     transcript's "Connection lost" banner is not drawn either while the app-wide `connection-banner` says the same; any other
     trouble (a refused transcript) keeps its banner.
   - *At any height*: while the notes hold more than the status line, or the transcript's banner shows, the transcript's least
     height is 0 too.
-  - *Very low view* (added in M1's review round 1; numbers in R3): below `SESSION_LOW_HEIGHT` (244) an agent session on the desk has no
-    `session-header`, and one whole notice (`COMPOSER_NOTICE_MIN`, 64) or command (`COMPOSER_COMMAND_MIN`, 48) stays in view even where
+  - *Very low view* (added in M1's review round 1; numbers in R3): below `SESSION_LOW_HEIGHT` (248) an agent session on the desk has no
+    `session-header`, and one whole notice (`COMPOSER_NOTICE_MIN`, 64) or command (`COMPOSER_COMMAND_MIN`, 68) stays in view even where
     the box leaves less: the box then scrolls behind its row of controls, or stays at the field while it has the
-    focus. Below `DESK_WORKERS_MIN_HEIGHT` (272) of the desk's centre its row of workers is not drawn (review round 2).
+    focus. Below `DESK_WORKERS_MIN_HEIGHT` (276) of the desk's centre its row of workers is not drawn (review round 2).
   The jump button is not drawn while the
   transcript is lower than it, so that it covers neither banner nor header. `Composer` tells `TranscriptView` through `onNotes(shown)`.
 - **What is in view in the notes**: a notice, picture or refusal that appears is scrolled into view, and `CommandPalette` keeps its

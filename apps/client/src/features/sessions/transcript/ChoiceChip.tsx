@@ -1,9 +1,9 @@
-// A compact choice (2174 FR-028, FR-036, contracts/client-ui.md): the kit's chip (#3030) showing the current
+// A compact choice (2174 FR-028, FR-036, contracts/client-ui.md): the kit's AppChip showing the current
 // choice that opens a Menu of the options. The open menu registers in the overlay stack, so Escape
 // closes it alone, and a dialog under it stays open.
 import React from "react";
 import { View } from "react-native";
-import { ActionChip } from "../../../ui";
+import { AppChip } from "../../../ui/AppChip";
 import { AppMenu } from "../../../ui/AppMenu";
 import { useMenuOverlay } from "../../../ui/useMenuOverlay";
 
@@ -34,7 +34,7 @@ export function ChoiceChip({ label, text, value, options, onChange, repick = fal
     setOpen(false);
     if (repick || next !== value) onChange(next);
   };
-  const chip = <ActionChip ref={chipRef} testID={testID} label={label} {...(text !== undefined ? { text } : {})} disabled={disabled} expanded={open} onPress={() => setOpen(true)} />;
+  const chip = <AppChip ref={chipRef} testID={testID} label={text ?? label} accessibilityLabel={label} disabled={disabled} expanded={open} onPress={() => setOpen(true)} />;
   return (
     // The menu puts a view of its own around its anchor: this one keeps the chip's width, open or not.
     <View style={FIT}>

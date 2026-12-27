@@ -197,6 +197,12 @@ decisions:
     answer: "Drawn by the kit's AppMenu; the + menu's choices also have a check, as a dropdown field's; R-MENU-1 says so"
     by: agent-resolved
     evidence: "merge of #3043; docs/development/ui-design-rules.md R-MENU-1"
+  - id: D16
+    phase: close
+    question: How is the message box drawn after #2381 M5.4 (#3048), which restyled the same composer
+    answer: "On #3048's primitives: AppTextField bare, AppChip (30 px, 40 on a phone), AppCard for the command list, its padding, compact icon buttons, refusals in the error tone. The rest is #3030's: the order and form of the row, Commands as a chip, the pictures, the refusals and the hint above the box, no row that scrolls sideways. ActionChip is gone: AppChip took over its short text, tooltip and blur"
+    by: agent-resolved
+    evidence: "the approved design (design/approved.md) for what is where; docs/development/ui-design-rules.md R-CHIP-1 and R-COMP-1 for how; the heights measured again in research.md R3"
 reviews:
   - review: Review spec
     round: 1

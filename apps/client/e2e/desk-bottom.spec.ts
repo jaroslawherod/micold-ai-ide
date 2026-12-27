@@ -573,6 +573,10 @@ for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { 
     await field(page).press("ArrowDown");
     await whole(rows.first());
     await line();
+    // The longest reason, of two lines in the narrowest of the three.
+    await field(page).fill("/mcp");
+    await whole(page.getByTestId("command-row-mcp"));
+    await line();
   });
 
 test("E15 Commands opened from its chip leaves neither its tip nor its focus ring, as the chip is off then", async ({ page }) => {

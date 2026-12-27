@@ -32,8 +32,8 @@ test("the composer stays in the viewport while a long transcript scrolls", async
   await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight));
   expect(await inViewport(page, composer)).toBe(true);
 
-  // Every control is in the box's row (#2344 FR-001, #3030); the hint shows while the field is focused.
-  for (const id of ["model-chip", "effort-chip", "composer-send"]) await expect(page.getByTestId("composer-actions").getByTestId(id)).toBeVisible();
+  // Every control is in the box's row (#2344 FR-001, #3030, #2381 M5.4); the hint shows while the field is focused.
+  for (const id of ["model-chip", "effort-chip", "composer-send"]) await expect(page.getByTestId("composer-box").getByTestId("composer-actions").getByTestId(id)).toBeVisible();
   await page.getByLabel("Prompt", { exact: true }).focus();
   await expect(page.getByTestId("composer-hint")).toHaveText(/^Enter to send, (Alt|Option)\+Enter for a new line$/);
 });
@@ -64,6 +64,19 @@ test("the effort chip opens its choices; Escape closes them", async ({ page }) =
   await expect(chip).toHaveText("Effort: Max");
   // The keyboard returns to the chip after a pick (Review A M1b F4; closes TDD-F3's ChoiceChip case).
   await expect(chip).toBeFocused();
+});
+
+// #2381 M5.4 (R-COMP-1), #3030: with room for them every action is in the message box's row; today Send has no chevron.
+test("the composer's row holds its actions and Send has no options chevron", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const row = page.getByTestId("composer-actions");
+  for (const id of ["model-chip", "mode-chip", "effort-chip", "composer-attach", "composer-commands", "composer-expand", "composer-send"]) await expect(row.getByTestId(id)).toBeVisible();
+  await expect(page.getByTestId("composer-menu")).toHaveCount(0);
+  await expect(page.getByTestId("composer-send-options")).toHaveCount(0);
+  // Commands opens the command list.
+  await page.getByTestId("composer-commands").click();
+  await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("/");
 });
 
 // #2296 US4, #3030: a narrow box's "+" menu holds attach, slash commands, mode, effort and expand; Send has no chevron.
