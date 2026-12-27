@@ -375,6 +375,24 @@ reviews:
     snapshot: "c84209292196ca0ef3d8dc8985b9c6c4b6d88db6:1c43087b8fb5be286ff1555e1567bcee36268771"
     head: 1c43087b8fb5be286ff1555e1567bcee36268771
     verdict: "CLEAN (merge of main and a 4-line probe fix)"
+  - review: Review A
+    round: 9
+    scope: M1
+    snapshot: "6af1a2773bb405deb602c9ffd56e14cfcb0d3a67:49da297e52bef6dd3d4d00134a44114baf1facef"
+    head: 49da297e52bef6dd3d4d00134a44114baf1facef
+    verdict: "CLEAN (2 MINOR left open: chips have no hover fill, as #3048 draws them; the + button is 32 px in wide low windows)"
+  - review: Review B
+    round: 9
+    scope: M1
+    snapshot: "6af1a2773bb405deb602c9ffd56e14cfcb0d3a67:49da297e52bef6dd3d4d00134a44114baf1facef"
+    head: 49da297e52bef6dd3d4d00134a44114baf1facef
+    verdict: "CLEAN (2 MINOR left open: chips have no hover fill, as #3048 draws them; the + button is 32 px in wide low windows)"
+  - review: ui-review
+    round: 9
+    scope: M1
+    snapshot: "6af1a2773bb405deb602c9ffd56e14cfcb0d3a67:49da297e52bef6dd3d4d00134a44114baf1facef"
+    head: 49da297e52bef6dd3d4d00134a44114baf1facef
+    verdict: "CLEAN (2 MINOR left open: chips have no hover fill, as #3048 draws them; the + button is 32 px in wide low windows)"
 declined: []
 handover: None.
 escalation: None.
