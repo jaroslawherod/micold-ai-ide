@@ -510,3 +510,8 @@ within the revert reaches it.
 
 - red: `a_repositorys_settings_are_reported_for_claude_code_only` (`left: Some([NotInEffect { … }])`, `right: Some([])`), `a_confirmed_variable_reaches_a_session_and_is_reported_where_the_repository_sets_it` (`left: Some([])` once a session began elsewhere)
 - green: `session_env` 3
+
+### Cycle 60: review round 1 of M11, the size of a coordinator's list, and a revert (F8, F10)
+
+- red: `a_coordinators_list_of_changes_names_a_script_and_does_not_repeat_it` (`left: "echo first\nexit 0"`, `right: "a script of 2 lines"`)
+- green: `worker_tuning` 88. The case of the revert in `a_failed_script_is_told_once_per_change_of_the_script` is of behaviour that was there; its fault is in cycle 61

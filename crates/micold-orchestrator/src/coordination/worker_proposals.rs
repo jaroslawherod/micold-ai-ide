@@ -896,11 +896,14 @@ fn view(
 pub(super) fn listed(all: &[Proposal], coordinator: &str) -> Vec<Value> {
     let open = |p: &&Proposal| matches!(p.state, ProposalState::Open | ProposalState::Applying);
     let one = |p: &Proposal| {
+        let value = |value: &Option<String>| {
+            super::worker_diagnostics::script_named(p.setting.as_str(), value.clone())
+        };
         json!({
             "proposal": p.id,
             "setting": p.setting.as_str(),
-            "old_value": p.draft.old_value,
-            "new_value": p.draft.new_value,
+            "old_value": value(&p.draft.old_value),
+            "new_value": value(&p.draft.new_value),
             "above_limit": p.draft.above_limit,
             "reason": p.reason,
             "own": p.coordinator == coordinator,

@@ -363,7 +363,6 @@ async fn a_change_is_taken_back_and_a_confirmed_model_binds() {
     assert_eq!(runs, (Some("opus".into()), None));
 }
 
-/// The process of `row`'s daemon in its pod, on the volume and the `tmp` of that pod.
 /// The process of `row`'s daemon in its `pod`, which the listener made with `file`.
 fn daemon_process(
     stand: &Stand,

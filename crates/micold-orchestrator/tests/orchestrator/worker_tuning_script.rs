@@ -4,6 +4,7 @@
 
 use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
 use micold_core::fleet::provisioning::worker_file::WorkerFile;
+use micold_core::sessions::session::AiCli;
 use micold_daemon::sessions::startup_script::begin;
 
 use super::worker_tuning_changes::settings;
@@ -64,7 +65,9 @@ impl Stand {
         std::fs::create_dir(&of).unwrap();
         std::fs::write(of.join("settings.json"), json!({ "env": own }).to_string()).unwrap();
         let state = self.state_of(row.instance.as_ref().unwrap());
-        state.worker_start().session_starts_in(repository.path());
+        state
+            .worker_start()
+            .session_starts_in(repository.path(), AiCli::ClaudeCode);
     }
 
     /// What the user and the coordinator read of the project's `setting`, which is the same.
@@ -184,6 +187,54 @@ async fn a_failed_script_is_told_once_per_change_of_the_script() {
         stand.script_told(&office).await.len() == 3
     })
     .await;
+
+    // A revert is a change too: the script of before it failed in its time, and does so again.
+    stand.confirmed(&office, &mut ws, of_script("exit 0")).await;
+    let view = settings(&mut ws, None).await;
+    let revert = json!({"id": 9, "type": "revert_worker_change",
+        "change": view["changes"][0]["id"]});
+    let reverted = ws.ask(revert).await;
+    assert_eq!(reverted["outcome"]["outcome"], "reverted", "{reverted}");
+    // Another worker: a process says the same failure of one script once.
+    let four = stand.another(&office, "four", &[&three]).await;
+    stand.runs(&four, |_| {}).await;
+    until("it is told after a revert", async || {
+        stand.script_told(&office).await.len() == 4
+    })
+    .await;
+}
+
+/// The changes and proposals of a script hold it whole for a user, who sees a diff, and name it for
+/// a coordinator: fifty changes of it would be megabytes in one answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinators_list_of_changes_names_a_script_and_does_not_repeat_it() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    stand
+        .confirmed(&office, &mut ws, text("env:A", "one"))
+        .await;
+    for script in ["echo first\nexit 0", "echo second"] {
+        stand.confirmed(&office, &mut ws, of_script(script)).await;
+    }
+    let third = of_script("echo third");
+    stand
+        .call(&office, "propose_worker_setting", third)
+        .await
+        .unwrap();
+    let list = json!({ "project": A });
+    let listed = stand.call(&office, "list_worker_settings", list).await;
+    let listed = listed.unwrap();
+    let changes = &listed["changes"];
+    assert_eq!(changes[0]["old_value"], "a script of 2 lines", "{listed}");
+    assert_eq!(changes[0]["new_value"], "a script of 1 line", "{listed}");
+    assert_eq!(changes[2]["new_value"], "one", "{listed}");
+    let open = &listed["proposals"][0];
+    assert_eq!(open["old_value"], "a script of 1 line", "{listed}");
+    assert_eq!(open["new_value"], "a script of 1 line", "{listed}");
+    assert_eq!(setting(&listed, "startup_script")["value"], "echo second");
+    let whole = settings(&mut ws, None).await;
+    assert_eq!(whole["changes"][0]["new_value"], "echo second");
+    assert_eq!(whole["changes"][1]["new_value"], "echo first\nexit 0");
 }
 
 /// The same for a change that an administrator makes in the cluster, whatever it comes to there.

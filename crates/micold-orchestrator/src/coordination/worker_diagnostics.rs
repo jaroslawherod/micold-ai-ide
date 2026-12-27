@@ -600,19 +600,35 @@ async fn settings(
     let shown: Vec<Value> = shown
         .map(|record| of_record(record, &coordinator))
         .collect();
+    let mut changes = super::worker_settings::listed(page.0, &cluster);
+    for change in &mut changes {
+        for value in [&mut change.old_value, &mut change.new_value] {
+            *value = script_named(&change.setting, value.take());
+        }
+    }
     let mut answer = json!({
         "project": project.name,
         "settings": settings,
         "limits": or(limits, word),
         "evidence": shown,
         "proposals": open,
-        "changes": super::worker_settings::listed(page.0, &cluster),
+        "changes": changes,
         "more_changes": page.1,
     });
     if evidence.len() > EVIDENCE {
         answer["older_evidence"] = (evidence.len() - EVIDENCE).into();
     }
     Ok(answer)
+}
+
+/// `value` of `setting` in a list for a coordinator: a script by its size, since a page of them would
+/// be megabytes; the one in force is whole in the settings.
+pub(super) fn script_named(setting: &str, value: Option<String>) -> Option<String> {
+    let script = Setting::StartupScript;
+    if setting != script.as_str() {
+        return value;
+    }
+    value.map(|value| script.in_words(Some(&value)))
 }
 
 /// `record` for `coordinator`: that of another one's worker says only what FR-040 lists.
