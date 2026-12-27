@@ -7,6 +7,7 @@
 
 use super::coordinator::WorkerSession;
 use super::coordinator_pod::{text_enum, TemplateSeen};
+use super::worker_place::{self, PodAt};
 use super::worker_resize::{self, HeldSeen, HoldSeen, Resize, SizesSeen};
 
 /// How far a worker's pod got.
@@ -88,6 +89,8 @@ pub enum WorkerCause {
     WaitingForRoom,
     /// Its session ran and its volume is gone, with all that was not pushed.
     Lost,
+    /// Its daemon was revoked, so its next pod is not let in (#2968).
+    Revoked,
 }
 
 text_enum!(WorkerState {
@@ -123,6 +126,7 @@ text_enum!(WorkerCause {
     Unreachable => "worker.pod.unreachable",
     WaitingForRoom => "worker.pod.waiting_for_room",
     Lost => "worker.pod.lost",
+    Revoked => "worker.pod.revoked",
 });
 
 impl WorkerCause {
@@ -132,7 +136,8 @@ impl WorkerCause {
     }
 
     /// Whether it only delays a start.
-    fn is_wait(self) -> bool {
+    #[must_use]
+    pub fn is_wait(self) -> bool {
         matches!(
             self,
             Self::NoPlace | Self::NoNode | Self::Quota | Self::ListenerNotRunning
@@ -223,6 +228,19 @@ pub struct WorkerRecord {
     pub resize_memory: Option<String>,
     /// Its processor.
     pub resize_cpu: Option<String>,
+    /// Where its pod is (#2968). While it is not [`PodAt::Present`], `attempts` and `step` are
+    /// those of its come-back.
+    pub pod: PodAt,
+    /// Since when it has had no pod.
+    pub away_since: Option<i64>,
+    /// When a turn was last seen in it, or it was brought back.
+    pub active_at: Option<i64>,
+    /// Since when somebody wants its pod and it has not come back.
+    pub wanted_since: Option<i64>,
+    /// Whether a user's **Start session** brings or brought its pod back.
+    pub by_hand: bool,
+    /// The labels of the repositories that it was given; `None` when that is not known.
+    pub received: Option<Vec<String>>,
     /// When the start was accepted.
     pub created_at: i64,
     /// When the row last changed.
@@ -279,6 +297,12 @@ impl WorkerRecord {
             resize: Resize::None,
             resize_memory: None,
             resize_cpu: None,
+            pod: PodAt::Present,
+            away_since: None,
+            active_at: None,
+            wanted_since: None,
+            by_hand: false,
+            received: None,
             created_at: now,
             updated_at: now,
         }
@@ -315,6 +339,8 @@ impl WorkerRecord {
             over,
             over_at: self.over_at.or(over.map(|_| now)),
             confirmed_by,
+            // One that is released does not come back any more.
+            wanted_since: row.wanted_since.filter(|_| state != WorkerState::Releasing),
             updated_at: now,
             ..row
         })
@@ -361,7 +387,7 @@ impl WorkerRecord {
     }
 
     /// The same row without the cause of a wait that is over.
-    fn placed(&self) -> Self {
+    pub(super) fn placed(&self) -> Self {
         let waited = self
             .cause
             .as_deref()
@@ -453,8 +479,10 @@ pub enum SessionSeen {
 pub enum UnsavedSeen {
     /// All was read and nothing is unsaved.
     Nothing,
-    /// JSON of what is unsaved, or of why it could not be read.
+    /// JSON of what is unsaved.
     Left(String),
+    /// JSON of why it could not be read.
+    Unknown(String),
 }
 
 /// What the orchestrator observed of one worker, for one [`step`]. `None` is "could not be told",
@@ -504,6 +532,10 @@ pub struct Seen {
     pub killed_mib: Option<u64>,
     /// The answer to [`Effect::Hold`], just now.
     pub hold_answer: Option<HoldSeen>,
+    /// The labels of the project's repositories, with [`CloneSeen::Listed`].
+    pub received: Option<Vec<String>>,
+    /// While its pod is given back: whether none of it is left, for certain (#2968).
+    pub away: Option<bool>,
 }
 
 impl Seen {
@@ -531,6 +563,8 @@ impl Seen {
             held: None,
             killed_mib: None,
             hold_answer: None,
+            received: None,
+            away: None,
         }
     }
 
@@ -576,6 +610,8 @@ pub enum Change {
     Lost,
     /// The row itself is deleted: nothing of the pod is left.
     Released,
+    /// The cluster had no room for a pod that comes back: a quiet time begins (#2968).
+    NoRoomToComeBack,
 }
 
 /// What the driver does after the write. Each is safe to do again.
@@ -607,6 +643,14 @@ pub enum Effect {
     Suspend,
     /// Take the suspension back: its next pod has the values in force.
     Unsuspend,
+    /// Stop the instance: its pod goes, its volume stays, and nothing starts it by itself (#2968).
+    GiveBack,
+    /// Take a place for its pod, when there is one that nobody else goes first for.
+    TakePlace,
+    /// Start the same instance again on its volume.
+    BringBack,
+    /// Run its session again in its conversation.
+    RestartSession,
 }
 
 /// The bounds of a worker's pod, in seconds. How long an instance may wait for room or take to
@@ -626,6 +670,10 @@ pub struct Bounds {
     pub relink: i64,
     /// How long the session of a daemon that is back may take to come back too.
     pub resume: i64,
+    /// How long work that cannot be read is asked for again (#2968 FR-002).
+    pub unread: i64,
+    /// How long a pod stays that a user brought back and in which no turn runs (#2968 FR-010).
+    pub idle: i64,
 }
 
 impl Default for Bounds {
@@ -637,6 +685,8 @@ impl Default for Bounds {
             recheck: 30,
             relink: 180,
             resume: 60,
+            unread: 60,
+            idle: 600,
         }
     }
 }
@@ -672,21 +722,28 @@ impl Stepped {
 
 /// The transition of one worker's pod for what was `seen` of it.
 pub fn step(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    let is_due_nowhere = matches!(
+        record.state,
+        WorkerState::Starting | WorkerState::Releasing
+    );
     let mut stepped = match record.state {
+        _ if record.pod != PodAt::Present && !is_due_nowhere => {
+            worker_place::step(record, seen, bounds)
+        }
         WorkerState::Starting => starting(record, seen, bounds),
         WorkerState::Running | WorkerState::Unreachable => running(record, seen, bounds),
         WorkerState::Checking => {
             worker_resize::over(record, seen).unwrap_or_else(|| checking(record, seen, bounds))
         }
-        WorkerState::Kept => {
-            worker_resize::over(record, seen).unwrap_or_else(|| kept(record, seen, bounds))
-        }
+        // It is given back in the middle of a resize too: its next pod has the size in force then.
+        WorkerState::Kept => worker_place::kept(record, seen, bounds),
         WorkerState::Releasing => releasing(record, seen),
     };
     if matches!(
         record.state,
         WorkerState::Starting | WorkerState::Checking | WorkerState::Kept
-    ) {
+    ) || record.pod == PodAt::Resuming
+    {
         stepped = worker_resize::released(stepped, record, seen);
     }
     if stepped.record != *record {
@@ -829,6 +886,7 @@ fn clone(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
             return Stepped::new(
                 WorkerRecord {
                     step: Some(StartStep::Workspace),
+                    received: seen.received.clone(),
                     ..record.clone()
                 },
                 vec![Effect::StartSession],
@@ -973,7 +1031,7 @@ fn running(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
 }
 
 /// Its volume is gone: there is nothing to check.
-fn lost(record: &WorkerRecord) -> Stepped {
+pub(super) fn lost(record: &WorkerRecord) -> Stepped {
     let record = WorkerRecord {
         state: WorkerState::Releasing,
         ..record.with_cause(WorkerCause::Lost, None)
@@ -1046,79 +1104,53 @@ fn checking(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     };
     if linked {
         let waited = seen.now.saturating_sub(record.over_at.unwrap_or(seen.now));
+        let may_go_on = record.over != Some(Over::Deleted) && waited < bounds.last_turn;
         match seen.session {
-            None => return Stepped::stay(record),
-            Some(SessionSeen::InTurn)
-                if record.over != Some(Over::Deleted) && waited < bounds.last_turn =>
-            {
-                return Stepped::stay(record)
-            }
+            Some(SessionSeen::InTurn) if may_go_on => return Stepped::stay(record),
             Some(SessionSeen::InTurn | SessionSeen::Idle) => {
                 return Stepped::ask(record, Effect::EndSession)
             }
-            Some(SessionSeen::Ended) => {}
+            // Whether a turn runs cannot be told: as long as one may, nothing is done (FR-003).
+            None if waited < bounds.last_turn => return Stepped::stay(record),
+            None if seen.unsaved.is_none() => {
+                return Stepped::new(record.clone(), vec![Effect::EndSession, Effect::Check])
+            }
+            None | Some(SessionSeen::Ended) => {}
         }
     }
+    let kept = |left: &str| Stepped {
+        change: Some(Change::Kept),
+        ..Stepped::stay(&WorkerRecord {
+            state: WorkerState::Kept,
+            unsaved: Some(left.to_owned()),
+            checked_at: Some(seen.now),
+            unlinked_since: None,
+            ..record.clone()
+        })
+    };
     match &seen.unsaved {
         Some(UnsavedSeen::Nothing) if linked => released(record, seen),
-        Some(UnsavedSeen::Left(left)) => Stepped {
-            record: WorkerRecord {
-                state: WorkerState::Kept,
-                unsaved: Some(left.clone()),
-                checked_at: Some(seen.now),
-                ..record.clone()
-            },
-            change: Some(Change::Kept),
-            effects: Vec::new(),
-        },
-        // An offline daemon is asked too: the answer says that it could not be read.
-        _ => Stepped::ask(record, Effect::Check),
-    }
-}
-
-fn kept(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
-    if seen.instance == Some(InstanceSeen::Absent) {
-        return lost(record);
-    }
-    if seen.linked != Some(true) {
-        return Stepped::stay(record);
-    }
-    match &seen.unsaved {
-        Some(UnsavedSeen::Left(left)) => {
-            return Stepped::stay(&WorkerRecord {
-                unsaved: Some(left.clone()),
-                checked_at: Some(seen.now),
+        Some(UnsavedSeen::Left(left)) => kept(left),
+        // It is asked for again for a while before the files are kept for it (FR-002).
+        Some(UnsavedSeen::Unknown(why)) => {
+            let first = record.checked_at.filter(|_| record.unsaved.is_some());
+            let first = first.unwrap_or(seen.now);
+            if seen.now.saturating_sub(first) >= bounds.unread {
+                return kept(why);
+            }
+            Stepped::stay(&WorkerRecord {
+                unsaved: Some(why.clone()),
+                checked_at: Some(first),
                 ..record.clone()
             })
         }
-        Some(UnsavedSeen::Nothing) => {
-            let saved = WorkerRecord {
-                unsaved: None,
-                checked_at: Some(seen.now),
-                ..record.clone()
-            };
-            return match seen.session {
-                Some(SessionSeen::Ended) => released(&saved, seen),
-                Some(SessionSeen::Idle) => Stepped::ask(&saved, Effect::EndSession),
-                Some(SessionSeen::InTurn) | None => Stepped::stay(&saved),
-            };
-        }
-        None => {}
-    }
-    // The last check found nothing, but the session still lived: the one that counts comes now.
-    let last_was_empty = record.checked_at.is_some() && record.unsaved.is_none();
-    let due = record
-        .checked_at
-        .is_none_or(|at| seen.now.saturating_sub(at) >= bounds.recheck);
-    if due || seen.turn_ended || (last_was_empty && seen.session == Some(SessionSeen::Ended)) {
-        Stepped::ask(record, Effect::Check)
-    } else {
-        Stepped::stay(record)
+        // An offline daemon is asked too: the answer says that it could not be read.
+        Some(UnsavedSeen::Nothing) | None => Stepped::ask(record, Effect::Check),
     }
 }
 
 /// Nothing is unsaved: the pod is given back.
-fn released(record: &WorkerRecord, seen: &Seen) -> Stepped {
+pub(super) fn released(record: &WorkerRecord, seen: &Seen) -> Stepped {
     let record = WorkerRecord {
         state: WorkerState::Releasing,
         unsaved: None,

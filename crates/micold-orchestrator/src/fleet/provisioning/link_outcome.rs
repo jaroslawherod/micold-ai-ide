@@ -134,6 +134,8 @@ pub trait EnrollmentMinter: Send + Sync {
     fn expired<'a>(&'a self, _daemon_id: &'a str) -> BoxFuture<'a, bool> {
         Box::pin(async { false })
     }
+    /// Whether `daemon_id` certainly never enrolled (#2968); `false` when that cannot be told.
+    fn never_enrolled<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, bool>;
 }
 
 /// The token lifetime of a provisioned daemon, seconds: long enough for a slow copy of the build.
@@ -241,6 +243,18 @@ impl EnrollmentMinter for ServiceMinter {
             };
             let expired = tokio::task::spawn_blocking(move || service.is_expired(&id, now)).await;
             matches!(expired, Ok(Ok(true)))
+        })
+    }
+
+    fn never_enrolled<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, bool> {
+        let service = Arc::clone(&self.service);
+        Box::pin(async move {
+            let Ok(id) = WireDaemonId::new(daemon_id) else {
+                // No daemon can have such an id.
+                return true;
+            };
+            let never = tokio::task::spawn_blocking(move || service.never_enrolled(&id)).await;
+            matches!(never, Ok(Ok(true)))
         })
     }
 }

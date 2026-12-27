@@ -177,15 +177,53 @@ impl PodHands {
         }
     }
 
-    /// Start instance `id`, or take over the start that runs.
-    pub(super) async fn start_instance(&self, id: &str) {
+    /// Start instance `id`, or take over the start that runs: whether this call started it.
+    pub(super) async fn start_instance(&self, id: &str) -> bool {
         let Ok(provisioning) = self.provisioning() else {
-            return;
+            return false;
         };
-        if let Err(refusal) = provisioning.supervisor().start(id).await {
+        let started = provisioning.supervisor().start(id).await;
+        if let Err(refusal) = &started {
             tracing::warn!(id, ?refusal, "a pod's start was refused");
         }
         provisioning.notify_changed();
+        started.is_ok()
+    }
+
+    /// Stop instance `id`, or cancel its start: its pod goes and its volume stays (#2968). Asked again
+    /// until it shows, so one that is stopping already is no failure.
+    pub(super) async fn stop_instance(&self, id: &str) {
+        let Ok(provisioning) = self.provisioning() else {
+            return;
+        };
+        if let Err(refusal) = provisioning.supervisor().stop(id).await {
+            tracing::debug!(id, ?refusal, "a pod is not stopped now");
+        }
+        provisioning.notify_changed();
+    }
+
+    /// Whether instance `id` is stopped and nothing of its pod is left, for certain; `None` when that
+    /// cannot be read (#2968).
+    pub(super) async fn away(&self, id: &str) -> Option<bool> {
+        let row = self.provisioning().ok()?.row(id).await.ok()??;
+        if row.state != ProvisionState::Stopped {
+            return Some(false);
+        }
+        let name = micold_core::fleet::daemon_instance::names::instance_name(id);
+        let view = self.template.instances.get(&name).await.ok()??;
+        Some(crate::fleet::provisioning::crd::is_away(view))
+    }
+
+    /// Whether daemon `id` was revoked; `false` when that cannot be told.
+    pub(super) async fn revoked(&self, id: &str) -> bool {
+        let Some(service) = self.enrollment.as_ref().and_then(Weak::upgrade) else {
+            return false;
+        };
+        let Ok(daemon) = id.parse() else {
+            return false;
+        };
+        let asked = tokio::task::spawn_blocking(move || service.was_revoked(&daemon)).await;
+        matches!(asked, Ok(Ok(true)))
     }
 
     /// Remove instance `id` and its row.

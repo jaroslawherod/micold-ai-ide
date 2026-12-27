@@ -9,7 +9,7 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-cngpjj
+worktree_branch: claude/project-thread-w6itzx
 started: 2026-12-27
 phase: tasks
 next_step: "Design PR #3082 merges, then milestone M1 (T001-T034). Pushed branch claude/project-thread-cngpjj."

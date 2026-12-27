@@ -506,8 +506,12 @@ impl DaemonInstanceStatus {
     /// Whether the instance holds a slot of its template's `maxInstances`: a counting phase, or
     /// `Pending` after it passed the capacity check and its objects could not be made yet (an
     /// enrolment token, a quota, a name clash). Without this, instances admitted but waiting on the
-    /// orchestrator never fill the template and a later one is admitted beyond the limit.
+    /// orchestrator never fill the template and a later one is admitted beyond the limit. A worker
+    /// that is suspended and has no pod left holds none (#2968).
     pub fn counts(&self) -> bool {
+        if self.is_away() {
+            return false;
+        }
         self.phase.counts()
             || (self.phase == Phase::Pending
                 && self.reason.is_some_and(|r| {
@@ -519,6 +523,11 @@ impl DaemonInstanceStatus {
                             | Reason::Unsupported
                     )
                 }))
+    }
+
+    /// Whether it is suspended and none of its pods is left, for certain: its place is free (#2968).
+    pub fn is_away(&self) -> bool {
+        self.phase == Phase::Suspended && self.pod_left == Some(false)
     }
 }
 
@@ -608,6 +617,10 @@ pub struct DaemonInstanceStatus {
     /// The instance's current pod, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pod_name: Option<String>,
+    /// Worker only: whether a pod of the instance may still run, one that terminates included
+    /// (#2968). Absent, from an older listener: it may.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_left: Option<bool>,
     /// The instance's Deployment (#2794), once applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workload_name: Option<String>,
@@ -651,6 +664,7 @@ impl DaemonInstanceStatus {
             reason: None,
             message: None,
             pod_name: None,
+            pod_left: None,
             workload_name: None,
             template_generation: None,
             template_hash: None,
@@ -689,6 +703,23 @@ mod tests {
             "allowedSecrets": [{"signIn": "claude"}]
         }))
         .unwrap()
+    }
+
+    /// #2968: a place is free only when it is certain that nothing runs in it.
+    #[test]
+    fn a_suspended_instance_counts_unless_it_says_that_no_pod_is_left() {
+        let suspended = |pod_left| DaemonInstanceStatus {
+            pod_left,
+            ..DaemonInstanceStatus::new(Phase::Suspended)
+        };
+        assert!(suspended(None).counts(), "an older listener wrote it");
+        assert!(suspended(Some(true)).counts());
+        assert!(!suspended(Some(false)).counts());
+        let ready = DaemonInstanceStatus {
+            pod_left: Some(false),
+            ..DaemonInstanceStatus::new(Phase::Ready)
+        };
+        assert!(ready.counts() && !ready.is_away());
     }
 
     #[test]

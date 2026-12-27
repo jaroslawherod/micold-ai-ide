@@ -3003,6 +3003,10 @@ export type Role = "user" | "assistant" | "system";
  */
 export type WorkerPodState = "starting" | "running" | "unreachable" | "checking" | "kept" | "releasing";
 /**
+ * How far a worker that comes back is.
+ */
+export type ComingBack = "waiting_for_room" | "starting";
+/**
  * The six states of a child (FR-025).
  */
 export type ChildState = "working" | "waiting_on_user" | "ready_for_review" | "done" | "failed" | "stopped";
@@ -5060,6 +5064,31 @@ export interface WorkerPodView {
    * What is unsaved in a kept pod.
    */
   unsaved?: UnsavedWork | null;
+  /**
+   * Its pod was given back, or comes back: its files are kept and take no place (#2968).
+   */
+  without_pod?: WithoutPod | null;
+}
+/**
+ * A worker whose files are kept without a pod (#2968 FR-012).
+ */
+export interface WithoutPod {
+  /**
+   * When `unsaved` was read, Unix seconds.
+   */
+  checked_at?: number | null;
+  /**
+   * How far its come-back is; none while nobody asks for it.
+   */
+  coming_back?: ComingBack | null;
+  /**
+   * When it last worked, where that is known, Unix seconds.
+   */
+  last_active?: number | null;
+  /**
+   * Since when it has had none, Unix seconds.
+   */
+  since: number;
 }
 /**
  * A pull request of a child: its repository's label and number (#2778 M4, FR-020).

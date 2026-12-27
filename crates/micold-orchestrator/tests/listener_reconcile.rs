@@ -1443,6 +1443,100 @@ async fn a_confirmed_cpu_value_reaches_the_next_pod() {
     assert_eq!(memory_of(&body), 128 << 20, "the template's");
 }
 
+/// #2968 FR-001, SC-003: a suspended worker counts for as long as its pod has not ended, and no
+/// longer. It comes back within the limit, on its claim.
+#[tokio::test]
+async fn a_suspended_worker_counts_until_its_pod_is_gone() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    w.runs("w2").await;
+    assert_eq!(status_of(&w, &name).pod_left, Some(true), "it runs");
+    let full = Some((Phase::Pending, Some(Reason::TemplateFull)));
+    let third = w.store.create(worker("w3"));
+    w.cluster.pods_linger(1_700_000_100);
+    w.store.suspend(&name, true);
+    w.passes(3).await;
+    let status = status_of(&w, &name);
+    assert_eq!((status.phase, status.pod_left), (Phase::Suspended, Some(true)));
+    assert!(status.counts());
+    assert_eq!(w.phase(&third), full, "its pod terminates");
+    let wait = w.exec.reconcile_all().await.unwrap();
+    assert_eq!(wait, std::time::Duration::from_secs(2), "looked at again");
+
+    w.cluster.set_status_of(&pod, json!({"phase": "Succeeded"}));
+    w.passes(4).await;
+    let status = status_of(&w, &name);
+    assert_eq!((status.phase, status.pod_left), (Phase::Suspended, Some(false)));
+    assert!(!status.counts());
+    assert_eq!(w.phase(&third), Some((Phase::Ready, None)));
+
+    // Back: not above the limit, and then on what it had.
+    w.store.suspend(&name, false);
+    w.passes(3).await;
+    assert_eq!(w.phase(&name), full);
+    let replicas = |w: &World| {
+        let body = w.cluster.body(ObjectKind::Deployment, &name).unwrap();
+        body["spec"]["replicas"].clone()
+    };
+    assert_eq!(replicas(&w), 0);
+    assert!(w.has(ObjectKind::Pvc, "micold-w1-data"));
+    w.store.suspend(&third, true);
+    let third_pod = w.live(&third).await.0;
+    w.passes(2).await;
+    w.cluster
+        .set_status_of(&third_pod, json!({"phase": "Succeeded"}));
+    w.passes(4).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(replicas(&w), 1);
+    assert_eq!(w.count("create persistentvolumeclaims"), 3);
+}
+
+/// #2968: what holds for a worker says nothing of a coordinator: suspended, it keeps its place.
+#[tokio::test]
+async fn a_suspended_coordinator_counts_as_before() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    w.runs("w1").await;
+    w.store.suspend(&name, true);
+    w.passes(3).await;
+    let status = status_of(&w, &name);
+    assert_eq!((status.phase, status.pod_left), (Phase::Suspended, None));
+    assert!(status.counts());
+    let next = w.store.create(worker("w2"));
+    w.passes(3).await;
+    assert_eq!(
+        w.phase(&next),
+        Some((Phase::Pending, Some(Reason::TemplateFull)))
+    );
+}
+
+/// #2915 FR-024, #2968: the volume of a worker that waits for a place to come back in is gone: that is
+/// told, and no empty one is made.
+#[tokio::test]
+async fn a_volume_lost_while_its_worker_waits_for_a_place_is_told() {
+    let w = world(Retention::Delete);
+    let (name, _) = w.runs("w1").await;
+    w.runs("w2").await;
+    w.store.suspend(&name, true);
+    w.passes(3).await;
+    w.runs("w3").await;
+    w.store.suspend(&name, false);
+    w.passes(2).await;
+    assert_eq!(
+        w.phase(&name),
+        Some((Phase::Pending, Some(Reason::TemplateFull)))
+    );
+    let claim = w.cluster.delete(ObjectKind::Pvc, "micold-w1-data", None);
+    claim.await.unwrap();
+    w.passes(2).await;
+    assert_eq!(
+        w.phase(&name),
+        Some((Phase::Failed, Some(Reason::IdentityMissing)))
+    );
+    assert!(!w.has(ObjectKind::Pvc, "micold-w1-data"));
+}
+
 /// A suspended worker's new pod is made once, from the values of then.
 #[tokio::test]
 async fn a_resumed_worker_has_the_values_of_then() {

@@ -248,6 +248,7 @@ impl Provisioner for FakeProvisioner {
 pub struct FakeMinter {
     revoked: Mutex<Vec<String>>,
     enrolled: Mutex<Vec<String>>,
+    unreadable: std::sync::atomic::AtomicBool,
     expired: std::sync::atomic::AtomicBool,
 }
 
@@ -265,6 +266,12 @@ impl FakeMinter {
     /// `daemon_id` has enrolled: a further mint for it is refused [`MintError::Enrolled`].
     pub fn enrolled(&self, daemon_id: &str) {
         self.enrolled.lock().unwrap().push(daemon_id.to_owned());
+    }
+
+    /// The store of the enrollments cannot be read (#2968).
+    pub fn unreadable(&self) {
+        self.unreadable
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Every daemon's certificate has expired (#3064).
@@ -298,6 +305,14 @@ impl EnrollmentMinter for FakeMinter {
     fn expired<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
         let expired = self.expired.load(std::sync::atomic::Ordering::Relaxed);
         Box::pin(async move { expired })
+    }
+
+    fn never_enrolled<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, bool> {
+        let enrolled = self.enrolled.lock().unwrap();
+        // One that cannot be told may have enrolled, as the real one says.
+        let unreadable = self.unreadable.load(std::sync::atomic::Ordering::Relaxed);
+        let never = !unreadable && !enrolled.iter().any(|d| d == daemon_id);
+        Box::pin(async move { never })
     }
 }
 

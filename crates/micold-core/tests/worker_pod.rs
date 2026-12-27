@@ -538,9 +538,12 @@ fn a_deleted_worktree_waits_for_no_turn_and_an_offline_worker_is_kept() {
 
 #[test]
 fn a_kept_pod_is_checked_twice_before_it_is_released() {
+    // Somebody runs its session; one that nobody asked for gives its pod back (#2968).
     let kept = WorkerRecord {
         unsaved: Some("{}".into()),
         checked_at: Some(T0),
+        by_hand: true,
+        active_at: Some(T0),
         ..in_state(WorkerState::Kept)
     };
     let look = |session, now, unsaved| Seen {

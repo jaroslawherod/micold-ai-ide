@@ -65,6 +65,7 @@ struct Rig {
     minter: Arc<FakeMinter>,
     provisioner: Arc<CrdProvisioner>,
     waits: Arc<Mutex<Vec<RoomWait>>>,
+    cancel: CancelToken,
 }
 
 /// A rig whose listener lease is fresh (`renewed` far in the future) or stale (`0`).
@@ -94,6 +95,7 @@ async fn rig(lease_fresh: bool) -> Rig {
         minter: FakeMinter::new(),
         provisioner,
         waits: Arc::default(),
+        cancel: CancelToken::new(),
     }
 }
 
@@ -111,7 +113,7 @@ impl Rig {
         let run = StartRun {
             room: RoomPolicy::of(&made_for),
             daemon: ProvisionedRow { made_for, ..row() },
-            cancel: CancelToken::new(),
+            cancel: self.cancel.clone(),
             events: Arc::new(move |event| {
                 if let ProvisionEvent::Waiting(wait) = event {
                     waits.lock().unwrap().push(wait);
@@ -227,6 +229,7 @@ async fn stop_suspends_and_a_restart_resumes_the_same_instance_without_a_duplica
 
     // A new orchestrator process over the same instances (US4.2).
     let restarted = Rig {
+        cancel: CancelToken::new(),
         minter: FakeMinter::new(),
         instances: rig.instances.clone(),
         lease: rig.lease.clone(),
@@ -304,6 +307,7 @@ async fn a_failed_status_from_an_earlier_generation_is_ignored_on_takeover() {
 
     let links = Arc::new(LinkOutcomeSink::new());
     let restarted = Rig {
+        cancel: CancelToken::new(),
         minter: FakeMinter::new(),
         instances: rig.instances.clone(),
         lease: rig.lease.clone(),
@@ -371,6 +375,48 @@ async fn a_worker_waits_for_room_within_the_bound_and_ends_without_a_failed_atte
         assert_eq!(waits.len(), 1, "told once: {waits:?}");
         assert_eq!(waits[0].room, room);
     }
+}
+
+/// #2968 FR-009: whatever ends a start, the volume of a worker that may have enrolled, revoked since or
+/// not, is not deleted with the instance; that of one that never did, and of any other daemon, is.
+#[tokio::test(start_paused = true)]
+async fn a_given_up_worker_keeps_its_volume_unless_it_never_enrolled() {
+    // Without room for as long as it may take; placed and never linked; and cancelled.
+    let give_ups = [
+        (Some(Some(Reason::Unschedulable)), "room"),
+        (Some(None), "enrol"),
+        (None, "cancel"),
+    ];
+    for (reason, by) in give_ups {
+        for (enrolled, unreadable) in [(true, false), (false, true), (false, false)] {
+            let rig = rig(true).await;
+            if enrolled {
+                rig.minter.enrolled(ID);
+            }
+            if unreadable {
+                rig.minter.unreadable();
+            }
+            let start = rig.start_for(worker());
+            advance(3).await;
+            match reason {
+                Some(reason) => rig.status(Phase::Starting, reason),
+                None => rig.cancel.cancel(),
+            }
+            start.await.unwrap().expect_err("it is given up");
+            let left = rig.instances.instance(&name());
+            let suspended = left.map(|view| view.spec.suspended);
+            let keeps = (enrolled || unreadable).then_some(true);
+            assert_eq!(suspended, keeps, "{by}: {enrolled} {unreadable}");
+        }
+    }
+    // An owner's daemon goes as before.
+    let rig = rig(true).await;
+    rig.minter.enrolled(ID);
+    let start = rig.start();
+    advance(3).await;
+    rig.status(Phase::Starting, None);
+    start.await.unwrap().expect_err("it does not link");
+    assert!(rig.instances.instance(&name()).is_none());
 }
 
 /// #2915 R4: the enrol clock runs from the first status that waits for no room.

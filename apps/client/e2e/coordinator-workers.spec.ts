@@ -47,7 +47,7 @@ test("the board says that a worker starts, which attempt it is, and why a start 
 test("a kept pod is discarded by keyboard alone, asked again when its work changed", async ({ page }) => {
   await open(page, "children");
   await pushChange(page, kept("u1", work("src/a.rs", 3)));
-  await expect(page.getByTestId("child-pod-u1")).toContainText("Closed, and its pod is kept");
+  await expect(page.getByTestId("child-pod-u1")).toContainText("Closed with unsaved work");
   const list = page.getByTestId("kept-unsaved-u1");
   await expect(list).toContainText("app: 3 files, 1 commit");
   await expect(list).toContainText("Changed file src/a.rs");
@@ -76,6 +76,50 @@ test("a kept pod is discarded by keyboard alone, asked again when its work chang
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId("kept-u1")).toHaveCount(0);
+});
+
+// #2968 FR-012: the row of a worker whose pod was given back, wide, on a phone and right to left.
+test("a worker without a pod says so, fits every width, and its session is asked for by keyboard", async ({ page }) => {
+  const without = (unit: string, over: Record<string, unknown> = {}) => {
+    const change = kept(unit, work(`src/${"a-long-folder-name/".repeat(6)}a.rs`));
+    const now = Math.floor(Date.now() / 1000);
+    const pod = { ...change.entity.value.pod, without_pod: { since: now - 3 * 3600, last_active: now - 4 * 3600, checked_at: now - 3 * 3600 }, ...over };
+    return { ...change, entity: { ...change.entity, value: { ...change.entity.value, pod } } };
+  };
+  await open(page, "children");
+  await pushChange(page, without("u1", { cause: "worker.pod.not_online" }));
+  const mark = page.getByTestId("child-pod-u1");
+  await expect(mark).toContainText("Closed: its files are kept and take no place. It did not come back:");
+  await expect(page.getByTestId("without-pod-u1")).toContainText("3 hours ago");
+  expect(await violations(page, "kept-u1")).toEqual([]);
+
+  const row = page.getByTestId("child-row-u1");
+  const fits = async (where: string) => {
+    const outside = await row.evaluate((el) => {
+      const own = el.getBoundingClientRect();
+      const inner = Array.from(el.querySelectorAll("*")).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+      return inner.filter((r) => r.left < own.left - 1 || r.right > own.right + 1).length;
+    });
+    expect(outside, where).toBe(0);
+    const boxes = await Promise.all(["kept-discard-u1", "kept-start-u1"].map((id) => page.getByTestId(id).boundingBox()));
+    const [discard, start] = boxes.map((b) => b!);
+    expect(discard!.x + discard!.width <= start!.x + 1 || start!.x + start!.width <= discard!.x + 1 || discard!.y + discard!.height <= start!.y + 1, `${where}: the buttons do not overlap`).toBe(true);
+  };
+  await fits("wide");
+  await page.evaluate(() => document.documentElement.setAttribute("dir", "rtl"));
+  await fits("right to left");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openDeskPart(page, "children");
+  await fits("right to left, 390 px");
+  await page.evaluate(() => document.documentElement.setAttribute("dir", "ltr"));
+  await fits("390 px");
+
+  await page.getByTestId("kept-start-u1").focus();
+  await page.keyboard.press("Enter");
+  await expect(mark).toContainText("Its pod comes back, then its session starts");
+  await expect(page.locator('[aria-live="polite"]').filter({ has: mark })).toHaveCount(1);
+  await expect(page.getByTestId("kept-start-u1")).toHaveCount(0);
+  await expect(page.getByTestId("kept-discard-u1")).toBeVisible();
 });
 
 test("a worker that cannot be reached says so, is announced, and is discarded by keyboard or comes back", async ({ page }) => {

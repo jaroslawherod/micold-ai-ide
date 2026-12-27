@@ -505,6 +505,8 @@ fn a_held_daemon_is_released_also_while_its_worker_starts_or_is_over() {
             state: WorkerState::Kept,
             checked_at: Some(T0 + 6),
             unsaved: Some(Default::default()),
+            by_hand: true,
+            active_at: Some(T0 + 6),
             ..closed
         };
         assert_eq!(run(&kept, &seen(T0 + 7)).effects, [Effect::Resume]);

@@ -113,6 +113,10 @@ fn waits(reason: Reason) -> DaemonInstanceStatus {
 struct Pod {
     home: tempfile::TempDir,
     daemon: Option<LinkedDaemon>,
+    /// Its instance is suspended, so that nothing of it runs (#2968).
+    suspended: bool,
+    /// Nothing of it is left but its volume.
+    ended: bool,
 }
 
 /// Plays the listener and the kubelet: a daemon per instance on `socket`, whose clones come from
@@ -129,6 +133,12 @@ struct PlayedListener {
     /// Its daemons are of a release that cannot be asked for unsaved work.
     old: std::sync::atomic::AtomicBool,
     pods: Mutex<BTreeMap<String, Pod>>,
+    /// The pod of a suspended instance does not end yet.
+    lingers: std::sync::atomic::AtomicBool,
+    /// The most pods that were there at one look, with those that end.
+    most: std::sync::atomic::AtomicUsize,
+    /// Knows which daemons enrolled, as the store of a real orchestrator does.
+    minter: Arc<FakeMinter>,
     /// How long the provisioner waits for a daemon, or for room for a worker's.
     enrol: Duration,
 }
@@ -157,12 +167,17 @@ impl PlayedListener {
             plays: Mutex::default(),
             old: Default::default(),
             pods: Mutex::default(),
+            lingers: Default::default(),
+            most: Default::default(),
+            minter: FakeMinter::new(),
             enrol,
         });
         let weak = Arc::downgrade(&listener);
         tokio::spawn(async move {
             while let Some(listener) = weak.upgrade() {
-                listener.look();
+                for daemon in listener.look() {
+                    listener.revive(&daemon).await;
+                }
                 drop(listener);
                 tokio::time::sleep(LOOK).await;
             }
@@ -195,8 +210,38 @@ impl PlayedListener {
         plays.1.insert(daemon.to_owned(), play);
     }
 
-    /// One look: pods for new instances, none for those that are gone.
-    fn look(&self) {
+    /// Whether the pods of suspended instances take their time to end.
+    fn lingers(&self, lingers: bool) {
+        self.lingers
+            .store(lingers, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The most pods that were there at once.
+    fn most(&self) -> usize {
+        self.most.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// What the listener says of the suspended instance of `daemon`, whose pod ends.
+    fn suspend(&self, pods: &mut BTreeMap<String, Pod>, daemon: &str) -> DaemonInstanceStatus {
+        let mut lingers = self.lingers.load(std::sync::atomic::Ordering::SeqCst);
+        if let Some(pod) = pods.get_mut(daemon) {
+            pod.suspended = true;
+            pod.ended |= !lingers;
+            lingers = !pod.ended;
+            if let Some(ends) = pod.daemon.take() {
+                ends.state.persist_attention();
+                ends.drop_link();
+            }
+        }
+        DaemonInstanceStatus {
+            pod_left: Some(lingers),
+            ..DaemonInstanceStatus::new(Phase::Suspended)
+        }
+    }
+
+    /// One look: pods for new instances, none for those that are gone or suspended. The daemons whose
+    /// pods come back on their volumes.
+    fn look(&self) -> Vec<String> {
         let wanted = self.instances.all();
         let mut pods = self.pods.lock().unwrap();
         pods.retain(|daemon, _| {
@@ -204,18 +249,29 @@ impl PlayedListener {
                 .iter()
                 .any(|(_, view)| view.spec.daemon_id == *daemon)
         });
+        let mut back = Vec::new();
         for (name, view) in wanted {
             let daemon = view.spec.daemon_id;
             let play = {
                 let plays = self.plays.lock().unwrap();
                 plays.1.get(&daemon).unwrap_or(&plays.0).clone()
             };
+            let generation = view.generation;
             let status = match play {
                 Play::Refuse(status) => *status,
                 Play::Silent => continue,
+                _ if view.spec.suspended => DaemonInstanceStatus {
+                    observed_generation: Some(generation),
+                    ..self.suspend(&mut pods, &daemon)
+                },
                 Play::HoldBack => DaemonInstanceStatus::new(Phase::Starting),
                 // An instance that was made again over a pod that is up has no status yet.
                 Play::Run if pods.contains_key(&daemon) => {
+                    let pod = pods.get_mut(&daemon).unwrap();
+                    pod.ended = false;
+                    if std::mem::take(&mut pod.suspended) {
+                        back.push(daemon);
+                    }
                     if view.status.is_some_and(|s| s.phase == Phase::Ready) {
                         continue;
                     }
@@ -229,6 +285,8 @@ impl PlayedListener {
                         Pod {
                             home,
                             daemon: Some(linked),
+                            suspended: false,
+                            ended: false,
                         },
                     );
                     DaemonInstanceStatus::new(Phase::Ready)
@@ -236,10 +294,15 @@ impl PlayedListener {
             };
             self.instances.set_status(&name, status);
         }
+        let there = pods.values().filter(|pod| !pod.ended);
+        self.most
+            .fetch_max(there.count(), std::sync::atomic::Ordering::SeqCst);
+        back
     }
 
     /// The daemon `id` on the volume `home`, linking.
     fn boot(&self, id: &str, home: &Path) -> LinkedDaemon {
+        self.minter.enrolled(id);
         self.link(id, self.state_on(id, home))
     }
 
@@ -317,7 +380,9 @@ impl PlayedListener {
     /// there and links, in the order of `server.rs`.
     async fn revive(&self, daemon: &str) {
         use micold_daemon::sessions::resume::{launch_resume, startup, ResumeConfig};
-        let home = self.home(daemon).expect("the daemon has a pod");
+        let Some(home) = self.home(daemon) else {
+            return;
+        };
         let state = self.state_on(daemon, &home);
         let started = Arc::clone(&state);
         let present = move || {
@@ -331,7 +396,10 @@ impl PlayedListener {
         drop(launch);
         let linked = self.link(daemon, state);
         let mut pods = self.pods.lock().unwrap();
-        pods.get_mut(daemon).expect("the daemon has a pod").daemon = Some(linked);
+        // Its instance may have gone meanwhile.
+        if let Some(pod) = pods.get_mut(daemon) {
+            pod.daemon = Some(linked);
+        }
     }
 }
 
@@ -393,6 +461,7 @@ impl Stand {
         let api_templates = Arc::clone(&templates);
         let instances = Arc::clone(&listener.instances);
         let settings = Arc::clone(&listener.settings);
+        let minter = Arc::clone(&listener.minter);
         let options = ApiOptions {
             pod_poll: LOOK,
             // A client that waits for the clock to go on reads nothing meanwhile.
@@ -405,7 +474,7 @@ impl Stand {
             let service = Arc::new(ProvisioningService::new(
                 Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
                 vec![Arc::new(provisioner.with_settings(of_worker))],
-                FakeMinter::new(),
+                minter,
                 Arc::new(LinkOutcomeSink::new()),
                 Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
                 Arc::new(|| 1_700_000_000),
@@ -1556,10 +1625,11 @@ async fn a_closed_worker_with_nothing_unsaved_gives_its_pod_back() {
     assert!(stand.kept_told(&office).await.is_empty());
 }
 
-/// US2.3, US2.5, FR-018, FR-019: what is not pushed keeps the pod, the coordinator is told of it
-/// once, and the pod goes by itself once it is pushed.
+/// US2.3, US2.5, FR-018, FR-019: what is not pushed keeps the worker, the coordinator is told of it
+/// once, and it goes by itself once a session that a user started has pushed it (#2968: its pod is
+/// given back before that).
 #[tokio::test(flavor = "multi_thread")]
-async fn unsaved_work_keeps_the_pod_until_it_is_pushed() {
+async fn unsaved_work_keeps_the_worker_until_it_is_pushed() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let row = stand.worker(&office, "feat/one").await;
     let at = stand.worktree(&row);
@@ -1577,6 +1647,10 @@ async fn unsaved_work_keeps_the_pod_until_it_is_pushed() {
     assert_eq!(told.len(), 1);
     assert_eq!(told[0]["ref"], "a / feat/one");
     assert_eq!(told[0]["unsaved"], closed["unsaved"]);
+
+    stand.is_away(&row).await;
+    done::start_session(&stand, &row.unit).await;
+    stand.is_back(&row).await;
 
     // Nothing changed: the next check says the same and tells nobody.
     let first = stand.workers().await[0].checked_at;
@@ -1618,38 +1692,22 @@ async fn a_merged_pull_request_is_nothing_unsaved() {
     assert!(stand.kept_told(&office).await.is_empty());
 }
 
-/// US2.6: closed while its daemon cannot be reached, a worker is kept as unknown, and checked when
-/// the daemon is back. A daemon too old to be asked is kept too.
+/// US2.6, #2968 FR-002: closed while its daemon cannot be reached, a worker is not given up at once:
+/// it is checked when the daemon is back.
 #[tokio::test(flavor = "multi_thread")]
-async fn work_that_cannot_be_read_keeps_the_pod() {
+async fn work_that_cannot_be_read_is_read_once_the_daemon_is_back() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let row = stand.worker(&office, "feat/one").await;
     let daemon = row.instance.clone().unwrap();
     stand.listener.kill(&daemon);
     stand.goes_offline(&daemon).await;
     let closed = stand.close(&office, &row).await;
-    assert_eq!(closed["pod"], "kept", "{closed}");
-    assert_eq!(closed["unsaved"]["read"], "unknown");
-    assert_eq!(closed["unsaved"]["why"], "offline");
-
-    let old = &stand.listener.old;
-    old.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(closed["pod"], "checking", "{closed}");
     stand.listener.revive(&daemon).await;
-    stand.later(31);
-    let asked = |w: &WorkerRecord| {
-        w.unsaved
-            .as_ref()
-            .is_some_and(|u| u.contains("not_supported"))
-    };
-    stand.worker_when("the old daemon is asked", asked).await;
-
-    old.store(false, std::sync::atomic::Ordering::SeqCst);
-    stand.listener.kill(&daemon);
-    stand.goes_offline(&daemon).await;
-    stand.listener.revive(&daemon).await;
-    stand.later(31);
+    until("its daemon is back", async || online(&stand, &daemon).await).await;
+    stand.leaps(61).await;
     stand.nothing_left(&office).await;
-    assert_eq!(stand.kept_told(&office).await.len(), 1);
+    assert!(stand.kept_told(&office).await.is_empty());
 }
 
 /// US2.8, FR-017: the last turn may end within ten minutes; then the session is stopped and the
@@ -2016,16 +2074,19 @@ async fn a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work() 
     let shown = ws.ask(discard(2, &json!(""))).await;
     assert_eq!(shown["type"], "loss_confirmation", "{shown}");
     let digest = shown["workers"][0]["digest"].clone();
-    std::fs::write(at.join("another"), "").unwrap();
-    let again = ws.ask(discard(3, &digest)).await;
-    assert_eq!(again["type"], "loss_confirmation", "{again}");
-    assert!(again.to_string().contains("another"));
 
-    // The user starts the session again; its turn ends with everything saved.
+    // The user starts the session again, in which more is left than was seen.
+    stand.is_away(&row).await;
     let started = ws
         .ask(json!({"id":4,"type":"start_worker_session","unit":row.unit}))
         .await;
     assert_eq!(started["type"], "ok", "{started}");
+    stand.is_back(&row).await;
+    std::fs::write(at.join("another"), "").unwrap();
+    let again = ws.ask(discard(3, &digest)).await;
+    assert_eq!(again["type"], "loss_confirmation", "{again}");
+    assert!(again.to_string().contains("another"));
+    // Its turn ends with everything saved.
     let sessions = ws.ask(json!({"id":5,"type":"list_sessions"})).await;
     assert!(sessions.to_string().contains("draft") || sessions["type"] == "sessions");
     tokio::time::sleep(LOOK * 10).await;
@@ -2041,7 +2102,13 @@ async fn a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work() 
     let row = stand.worker(&office, "feat/two").await;
     stand.listener.kill(row.instance.as_ref().unwrap());
     stand.goes_offline(row.instance.as_ref().unwrap()).await;
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    assert_eq!(stand.close(&office, &row).await["pod"], "checking");
+    let kept = |w: &WorkerRecord| w.state == WorkerState::Kept;
+    stand.leaps(61).await;
+    stand.worker_when("it is kept", kept).await;
+    // And its daemon stays away.
+    stand.leaps(61).await;
+    stand.is_away(&row).await;
     let mut ws = stand.api.client().await;
     let ask =
         |seen: &Value| json!({"id":7,"type":"discard_worker_pod","unit":row.unit,"seen":seen});

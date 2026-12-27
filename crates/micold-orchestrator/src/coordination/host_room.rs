@@ -12,6 +12,7 @@ use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::placement::{choose_daemon, room};
 use micold_core::coordination::places::Book;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::facts::DaemonFacts;
 use sqlx::AnyConnection;
@@ -324,14 +325,19 @@ impl Seen<'_> {
         let book = &self.pods.book;
         let mut room = PoolRoom {
             free: book.limit.saturating_sub(book.taken()),
+            reserved: book.reserved(),
             ..PoolRoom::default()
         };
-        for row in &self.pods.rows {
+        // One without a pod takes no place, whatever its state (#2968).
+        let with_place = self.pods.rows.iter().filter(|r| r.pod != PodAt::Away);
+        for row in with_place {
             let task = row.task.as_deref();
             let of = task.and_then(|id| self.tasks.iter().find(|t| t.task.id == id));
             let held = of.is_some_and(StoredTask::on_hold);
             match (row.state, task) {
                 (WorkerState::Checking | WorkerState::Releasing, _) => room.leaving += 1,
+                // Its pod goes at once, unless a user works in it.
+                (WorkerState::Kept, _) if !row.by_hand => room.leaving += 1,
                 (WorkerState::Kept, _) => {
                     room.outside.insert(Outside::KeptPods);
                 }

@@ -48,12 +48,13 @@ impl Cluster {
 
 /// Whether the size of its pods can decide something about `row` now.
 fn is_of_interest(row: &WorkerRecord) -> bool {
+    if row.is_without_pod() {
+        return false;
+    }
     match row.state {
         WorkerState::Running | WorkerState::Unreachable => true,
-        WorkerState::Checking | WorkerState::Kept => {
-            matches!(row.resize, Resize::Suspending | Resize::Starting)
-        }
-        WorkerState::Starting | WorkerState::Releasing => false,
+        WorkerState::Checking => matches!(row.resize, Resize::Suspending | Resize::Starting),
+        WorkerState::Starting | WorkerState::Kept | WorkerState::Releasing => false,
     }
 }
 

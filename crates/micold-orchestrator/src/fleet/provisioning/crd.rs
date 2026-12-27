@@ -370,6 +370,12 @@ fn current_status(view: InstanceView) -> Option<DaemonInstanceStatus> {
     }
 }
 
+/// Whether the instance of `view` is suspended with nothing of its pod left, as the listener says of
+/// its current generation (#2968).
+pub fn is_away(view: InstanceView) -> bool {
+    view.spec.suspended && current_status(view).is_some_and(|status| status.is_away())
+}
+
 fn failed(step: Step, status: &DaemonInstanceStatus) -> ProvisionFailure {
     let failure = ProvisionFailure::new(step, cause_of(status.reason));
     match &status.message {
@@ -503,7 +509,7 @@ impl CrdProvisioner {
             tokio::select! {
                 linked = &mut waiting => {
                     if matches!(&linked, Err(f) if f.cause == FailureCause::Cancelled) {
-                        let _ = self.delete_instance(&name).await;
+                        self.give_up(&run, &name).await;
                     }
                     return linked.map(|()| Started { target_ref: Some(name.clone()) });
                 }
@@ -558,7 +564,7 @@ impl CrdProvisioner {
                 }
                 if run.room == RoomPolicy::Bounded && now.duration_since(since) >= self.bounds.enrol
                 {
-                    let _ = self.instances.delete(&name).await;
+                    self.give_up(&run, &name).await;
                     let failure =
                         ProvisionFailure::new(Step::AwaitPod, FailureCause::NoRoom(wait.room));
                     return Err(failure.with_output(wait.detail.unwrap_or_default()));
@@ -576,7 +582,7 @@ impl CrdProvisioner {
                 if run.minter.expired(&daemon.id).await {
                     let _ = self.instances.set_suspended(&name, true).await;
                 } else {
-                    let _ = self.instances.delete(&name).await;
+                    self.give_up(&run, &name).await;
                 }
                 // What the listener says keeps the pod down is the cause; else it never linked.
                 return Err(match status.reason {
@@ -585,6 +591,23 @@ impl CrdProvisioner {
                     }
                     _ => ProvisionFailure::new(Step::AwaitLink, FailureCause::LinkTimeout),
                 });
+            }
+        }
+    }
+
+    /// The start of `run` comes to nothing. A worker's volume may hold the only copy of its work
+    /// unless its daemon certainly never enrolled, so its instance is suspended, not deleted (#2968).
+    async fn give_up(&self, run: &StartRun, name: &str) {
+        let is_worker = matches!(run.daemon.made_for, MadeFor::Worker { .. });
+        let left = if is_worker && !run.minter.never_enrolled(&run.daemon.id).await {
+            self.instances.set_suspended(name, true).await
+        } else {
+            self.instances.delete(name).await
+        };
+        match left {
+            Ok(()) | Err(InstanceError::NotFound) => {}
+            Err(error) => {
+                tracing::warn!(name, ?error, "a start was given up and its instance is still there");
             }
         }
     }

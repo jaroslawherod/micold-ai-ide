@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Rows of finished workers without a pod (#2968 M1)</title>
+<style>
+  :root { --bg: #faf9f6; --on: #2b2925; --muted: #5c574f; --accent: #456459; --line: #e7e4dc; }
+  body { margin: 0; padding: 20px; background: var(--bg); color: var(--on); font: 13px/18px Inter, sans-serif; }
+  h1 { font-size: 16px; line-height: 24px; margin: 0 0 15px; }
+  h2 { font: 11px/16px Inter, sans-serif; color: var(--muted); margin: 15px 0 0; border-top: 1px solid var(--line); padding-top: 10px; }
+  .row { display: flex; flex-direction: column; gap: 5px; padding: 5px 0; }
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; font-size: 12px; line-height: 16px; }
+  .chip { background: var(--line); border-radius: 8px; padding: 2px 8px; }
+  .mark { display: flex; gap: 5px; align-items: center; font-size: 12px; line-height: 16px; }
+  .icon { width: 16px; height: 16px; flex: none; border: 1.5px solid var(--muted); border-radius: 4px; box-sizing: border-box; }
+  .icon.wait { border-radius: 50%; }
+  .muted { color: var(--muted); }
+  .work { font-size: 12px; line-height: 16px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 5px; }
+  .buttons span { color: var(--accent); font-weight: 500; font-size: 14px; line-height: 20px; padding: 5px; min-height: 20px; }
+</style>
+<h1>Children of a coordinator: a finished worker that left unsaved work</h1>
+<script>
+  const times = (parts) => `<div class="line muted">${parts.map((p) => `<span>${p}</span>`).join("")}</div>`;
+  const work = `<div class="work"><b>app: 1 file, 1 commit</b><br>New file notes.md<br>Commit abc1234 wip</div>`;
+  const unknown = `<div class="work">What is unsaved could not be read: its daemon is offline.</div>`;
+  const row = (title, icon, text, meta, left, buttons) => `<h2>${title}</h2><div class="row">
+    <div class="line"><span class="chip">app · 1 repository</span><b>Done</b><span>Last activity 14:02</span></div>
+    <div class="mark"><span class="icon ${icon}"></span><span>${text}</span></div>
+    ${meta ? times(meta) : ""}${left}
+    <div class="buttons">${buttons.map((b) => `<span>${b}</span>`).join("")}</div></div>`;
+  const all = ["Pod given back 3 hours ago", "Last active 4 hours ago", "Unsaved work read 3 hours ago"];
+  document.body.insertAdjacentHTML("beforeend", [
+    row("Closed, its pod is still there", "", "Closed with unsaved work", null, work, ["Discard", "Start session"]),
+    row("Without a pod", "", "Closed: its files are kept and take no place", all, work, ["Discard", "Start session"]),
+    row("Without a pod, unsaved work unknown", "", "Closed: its files are kept and take no place", all, unknown, ["Discard", "Start session"]),
+    row("Start session was asked, no place is free", "wait", "Waits for room, then its session starts", all, work, ["Discard"]),
+    row("Its pod comes back", "wait", "Its pod comes back, then its session starts", all, work, ["Discard"]),
+    row("It did not come back", "", "Closed: its files are kept and take no place. It did not come back: its pod was not ready in time", all, work, ["Discard", "Start session"]),
+  ].join(""));
+</script>
+</html>

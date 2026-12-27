@@ -5,13 +5,15 @@ use micold_core::coordination::board::BlockCause;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{WorkerCause, WorkerRecord, WorkerState};
 use micold_core::coordination::worker_resize::Resize;
-use micold_core::platform::client_api::messages::{Session, Snapshot};
+use micold_core::platform::client_api::messages::{ComingBack, Session, Snapshot, WithoutPod};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
 use super::board_sessions::{seen, Seen};
 use super::queue::{internal, QueueEnv};
 use super::queue_store::StoredTask;
+use super::worker_calls::without_pod;
+use super::worker_pods::cause_text;
 
 /// What is known of the worker of an open item.
 #[derive(Debug, Clone, Copy)]
@@ -23,6 +25,8 @@ struct Facts {
     parked: bool,
     /// The state of the pod it has of its own.
     pod: Option<WorkerState>,
+    /// That pod was given back (#2968): how far it is on its way back.
+    away: Option<Option<ComingBack>>,
     /// How far the change of that pod to another size is (#2996).
     resize: Resize,
     session: Seen,
@@ -41,6 +45,12 @@ fn state(f: &Facts) -> &'static str {
     );
     if f.lost {
         "lost"
+    } else if let Some(back) = f.away {
+        match back {
+            None => "stopped",
+            Some(ComingBack::WaitingForRoom) => "waiting_for_room",
+            Some(ComingBack::Starting) => "starting",
+        }
     } else if f.unit.is_none() {
         match f.pod {
             None | Some(WorkerState::Starting) => "starting",
@@ -100,8 +110,10 @@ fn does(
     let session: Option<&Session> = unit
         .and_then(|u| u.session_id.as_deref())
         .and_then(|id| snapshot.sessions.iter().find(|s| s.id == id));
+    let away = pod.and_then(|row| Some((row, without_pod(row)?)));
     let facts = Facts {
         lost,
+        away: away.as_ref().map(|(_, away)| away.coming_back),
         unit: unit.map(|u| u.record.state),
         parked: unit.is_some_and(StoredUnit::is_parked),
         pod: pod.map(|p| p.state),
@@ -111,12 +123,30 @@ fn does(
         paused: session.is_some_and(|s| s.paused_on_user),
     };
     let interrupted_at = session.and_then(|s| s.interrupted_at);
-    json!({
+    let mut worker = json!({
         "state": state(&facts),
         "parked": facts.parked,
         "interrupted": interrupted_at.is_some(),
         "interrupted_at": interrupted_at,
-    })
+    });
+    if let Some((row, away)) = &away {
+        tell_away(&mut worker, row, away);
+    }
+    worker
+}
+
+/// Adds to `worker` that the pod of `row` was given back (#2968 FR-012): it takes no place, and what
+/// is known of its files.
+fn tell_away(worker: &mut Value, row: &WorkerRecord, away: &WithoutPod) {
+    worker["pod"] = json!("kept files, no place");
+    let unsaved = row.unsaved.as_deref();
+    worker["unsaved"] = unsaved
+        .and_then(|left| serde_json::from_str(left).ok())
+        .unwrap_or(Value::Null);
+    let waits = away.coming_back == Some(ComingBack::WaitingForRoom);
+    worker["waits"] = json!(waits.then_some("for room"));
+    let cause = row.cause.is_some().then(|| cause_text(row));
+    worker["cause"] = json!(cause);
 }
 
 /// The status of one worker of `coordinator`, as [`add_workers`] shows it. **Blocking.**
@@ -176,6 +206,7 @@ mod tests {
                 unit: Some(UnitState::Running),
                 parked: false,
                 pod: Some(WorkerState::Running),
+                away: None,
                 resize: Resize::None,
                 session: Seen::Live { idle: true },
                 asks: false,
@@ -223,6 +254,17 @@ mod tests {
         }
         let waits = |f: &mut Facts| (f.resize, f.pod) = (Resize::WaitingForRoom, gone);
         assert_eq!(of(&waits), "waiting_for_room");
+        // #2968: without a pod it cannot be out of reach.
+        for (back, says) in [
+            (None, "stopped"),
+            (Some(ComingBack::WaitingForRoom), "waiting_for_room"),
+            (Some(ComingBack::Starting), "starting"),
+        ] {
+            assert_eq!(
+                of(&|f| (f.away, f.session) = (Some(back), Seen::Unknown)),
+                says
+            );
+        }
         for ended in [UnitState::Failed, UnitState::Stopped] {
             assert_eq!(
                 of(&|f| (f.unit, f.session) = (Some(ended), working)),

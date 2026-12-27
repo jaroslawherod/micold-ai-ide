@@ -2570,7 +2570,8 @@ fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
         assert_eq!(rooms.needs[&waits], HostNeed::OneOf([Pool::Pods].into()));
         assert!(!rooms.coordinator_waits);
         let pods = &rooms.pools[&Pool::Pods];
-        assert_eq!((pods.free, pods.leaving), (1, 1));
+        // The kept one gives its pod back (#2968); the held one stays outside.
+        assert_eq!((pods.free, pods.leaving), (1, 2));
         assert_eq!(pods.holders, [starts.clone(), runs].into());
         assert_eq!(pods.starting, [starts].into());
         assert_eq!(pods.outside, [Outside::KeptPods].into());

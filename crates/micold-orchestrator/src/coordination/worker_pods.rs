@@ -16,6 +16,7 @@ use micold_core::coordination::placement::{Candidate, PlacedRepository};
 use micold_core::coordination::unit::{
     CoordinatorId, NewUnit, StoredUnit, UnitId, UnitRecord, UnitState,
 };
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Over, Seen,
     SessionSeen, StartSeen, StartStep, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
@@ -31,7 +32,7 @@ use micold_core::platform::client_api::messages::{
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::trackers::github_url::RepoIdentity;
 use micold_core::workspaces::project_identity::ProjectIdentity;
-use micold_core::workspaces::unsaved::{UnsavedWork, Why, SAVED_IDS};
+use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why, SAVED_IDS};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -89,6 +90,9 @@ const ORPHAN_LOOKS: u32 = 15;
 /// within 10 s (FR-033), and a read of the places holds up every other start.
 const READ_LIMIT: Duration = Duration::from_secs(3);
 
+/// How long what is unsaved may take to be read before a pod is given back (#2968 FR-004).
+const CHECK_LIMIT: Duration = Duration::from_secs(20);
+
 /// The key of the one message of the start `start_id`.
 pub(super) fn start_key(start_id: &str) -> String {
     format!("worker_start:{start_id}")
@@ -129,6 +133,8 @@ enum Looked {
     Over,
     /// Look again after the poll or when woken.
     Wait,
+    /// It has no pod and nobody wants one: look again after a while or when woken (#2968).
+    Rest,
     /// The row changed under this look: look again now.
     Again,
 }
@@ -185,7 +191,10 @@ impl WorkerPods {
         let boot = async move {
             loop {
                 let read = pods
-                    .db(|coordination| coordination.worker_pods.list().map_err(text))
+                    .db(|coordination| {
+                        super::worker_place::fill_received(coordination)?;
+                        coordination.worker_pods.list().map_err(text)
+                    })
                     .await;
                 match read {
                     Ok(rows) => {
@@ -332,6 +341,10 @@ impl WorkerPods {
                     Looked::Again => {}
                     Looked::Wait => {
                         let _ = tokio::time::timeout(pods.poll, wake.notified()).await;
+                    }
+                    Looked::Rest => {
+                        let rest = pods.poll * ORPHAN_LOOKS;
+                        let _ = tokio::time::timeout(rest, wake.notified()).await;
                     }
                 }
             }
@@ -529,11 +542,21 @@ impl WorkerPods {
             (seen.turn_ended, seen.hold_answer) = (false, None);
             let mut fed = false;
             for effect in stepped.effects {
+                if effect == Effect::TakePlace {
+                    if self.take_place(&row).await {
+                        return Looked::Again;
+                    }
+                    continue;
+                }
                 fed |= self.perform(&row, effect, &mut seen, &mut started).await;
             }
             if !fed {
                 break;
             }
+        }
+        let rests = row.pod == PodAt::Away && row.wanted_since.is_none();
+        if rests && row.state == WorkerState::Kept {
+            return Looked::Rest;
         }
         Looked::Wait
     }
@@ -601,9 +624,12 @@ impl WorkerPods {
             seen.first_look = !memory.looked;
             memory.looked |= seen.linked.is_some();
             let ran = !matches!(row.state, WorkerState::Starting | WorkerState::Releasing);
-            if ran && seen.linked != Some(true) && self.emptied(id).await {
+            // One without a pod is no longer linked, whatever is still said of its daemon (#2968).
+            let unlinked = seen.linked != Some(true) || row.pod == PodAt::Away;
+            if ran && unlinked && self.emptied(id).await {
                 seen.instance = Some(InstanceSeen::Absent);
             }
+            self.look_at_place(row, id, &mut seen).await;
         }
         if row.state == WorkerState::Starting && (row.instance.is_none() || row.step.is_none()) {
             seen.template = self.template().await;
@@ -627,7 +653,7 @@ impl WorkerPods {
         };
         match (row.state, row.step) {
             (WorkerState::Starting, Some(StartStep::Clone)) => {
-                seen.clone = self.cloned(row, daemon).await;
+                (seen.clone, seen.received) = self.cloned(row, daemon).await.unzip();
             }
             (WorkerState::Starting, Some(at @ (StartStep::Workspace | StartStep::Session))) => {
                 seen.start = self.session_there(row, daemon, at, started).await;
@@ -714,13 +740,15 @@ impl WorkerPods {
         .await
     }
 
-    /// The repositories of `row`'s project on `daemon`.
-    async fn cloned(&self, row: &WorkerRecord, daemon: &str) -> Option<CloneSeen> {
+    /// The repositories of `row`'s project on `daemon`, with their labels.
+    async fn cloned(&self, row: &WorkerRecord, daemon: &str) -> Option<(CloneSeen, Vec<String>)> {
         let project = self.project(row).await.ok()?;
         let directory = self.directory_for(&row.coordinator).ok()?;
         let snapshot = directory.list().await;
         let mut all = CloneSeen::Listed;
-        for repository in super::placing::placed_of(&project) {
+        let placed = super::placing::placed_of(&project);
+        let labels = placed.iter().map(|r| r.label.clone()).collect();
+        for repository in placed {
             let Some(there) = project_holding(&snapshot.projects, daemon, &repository) else {
                 all = CloneSeen::Absent;
                 continue;
@@ -728,15 +756,13 @@ impl WorkerPods {
             match clone_of(there, &repository.label) {
                 Some(CloneSeen::UnderWay) if all == CloneSeen::Listed => all = CloneSeen::UnderWay,
                 Some(CloneSeen::UnderWay) => {}
-                Some(failed) => return Some(failed),
+                Some(failed) => return Some((failed, labels)),
                 None => match directory.list_branches(daemon, &there.id).await {
                     // A clone of a repository without a commit succeeds, and has no branch to
                     // start from.
                     Ok(branches) if branches.is_empty() => {
-                        return Some(CloneSeen::Empty(format!(
-                            "repository {} has no commit yet",
-                            repository.label
-                        )))
+                        let empty = format!("repository {} has no commit yet", repository.label);
+                        return Some((CloneSeen::Empty(empty), labels));
                     }
                     Ok(_) => {}
                     Err(_) if all == CloneSeen::Listed => all = CloneSeen::UnderWay,
@@ -744,7 +770,7 @@ impl WorkerPods {
                 },
             }
         }
-        Some(all)
+        Some((all, labels))
     }
 
     /// The session that an earlier look started for `row`, or its worktree without one.
@@ -822,7 +848,25 @@ impl WorkerPods {
     ) -> bool {
         match effect {
             Effect::MakeInstance(id) => self.make(row, id).await,
-            Effect::ResumeInstance(id) => self.hands.start_instance(&id).await,
+            Effect::ResumeInstance(id) => {
+                self.hands.start_instance(&id).await;
+            }
+            Effect::GiveBack => {
+                if let Some(id) = &row.instance {
+                    self.hands.stop_instance(id).await;
+                }
+            }
+            Effect::BringBack => {
+                let id = row.instance.as_deref().unwrap_or_default();
+                if self.hands.start_instance(id).await {
+                    // What is left of the last attempt says nothing of this one.
+                    seen.instance = Some(InstanceSeen::Starting);
+                    return true;
+                }
+            }
+            Effect::RestartSession => self.restart_session(row).await,
+            // The look does it: the row changes with it.
+            Effect::TakePlace => {}
             Effect::Remove(id) => self.remove(&id).await,
             Effect::Revoke(id) => {
                 seen.revoked = self.revoke(id).await;
@@ -1191,38 +1235,36 @@ impl WorkerPods {
         }
     }
 
-    /// What `row`'s daemon has that is saved nowhere else: of the project's repositories, and of
-    /// every other one that was added there.
+    /// What `row`'s daemon has that is saved nowhere else: of the repositories that it was given
+    /// (#2968 FR-003), and of every other one that was added there.
     pub(super) async fn unsaved_work(&self, row: &WorkerRecord) -> UnsavedWork {
         let (Some(daemon), Ok(directory)) = (row.instance.as_deref(), self.hands.directory())
         else {
             return UnsavedWork::unknown(Why::Offline);
         };
         let saved = self.saved(Some(row.project.clone())).await;
-        let Ok(project) = self.project(row).await else {
-            return UnsavedWork::unknown(Why::GitFailed);
-        };
+        // One that left the registry has no repositories there, and those it gave stay to be read.
+        let project = self.project(row).await.ok();
         let snapshot = directory.list().await;
-        let mut asked: Vec<(String, String)> = Vec::new();
-        for repository in super::placing::placed_of(&project) {
-            let Some(there) = project_holding(&snapshot.projects, daemon, &repository) else {
-                return UnsavedWork::unknown(match self.hands.linked(daemon).await {
-                    Some(true) => Why::GitFailed,
-                    _ => Why::Offline,
-                });
-            };
-            asked.push((repository.label.clone(), there.id.clone()));
-        }
+        let asked = super::worker_place::received_on(row, project.as_ref(), &snapshot, daemon);
+        let Some(asked) = asked else {
+            return UnsavedWork::unknown(match self.hands.linked(daemon).await {
+                Some(true) => Why::GitFailed,
+                _ => Why::Offline,
+            });
+        };
         directory.check_unsaved_work(daemon, asked, saved).await
     }
 
     /// [`Self::unsaved_work`] as a step reads it.
     async fn unsaved(&self, row: &WorkerRecord) -> UnsavedSeen {
-        let work = self.unsaved_work(row).await;
-        if work.is_empty() {
-            return UnsavedSeen::Nothing;
+        let work = tokio::time::timeout(CHECK_LIMIT, self.unsaved_work(row)).await;
+        let work = work.unwrap_or_else(|_| UnsavedWork::unknown(Why::Offline));
+        match work.read {
+            _ if work.is_empty() => UnsavedSeen::Nothing,
+            ReadState::Read => UnsavedSeen::Left(json!(work).to_string()),
+            ReadState::Unknown => UnsavedSeen::Unknown(json!(work).to_string()),
         }
-        UnsavedSeen::Left(json!(work).to_string())
     }
 }
 
@@ -1500,6 +1542,7 @@ pub(super) fn cause_text(row: &WorkerRecord) -> String {
         Some(WorkerCause::NoNode) => "no node of the cluster has room for its pod",
         Some(WorkerCause::Quota) => "the quota of the cluster is used up",
         Some(WorkerCause::ListenerNotRunning) => "the service that makes pods is not running",
+        Some(WorkerCause::Revoked) => "its daemon was revoked",
         Some(WorkerCause::WaitingForRoom) => "its next pod is larger and finds no room",
         // The last two belong to a worker that has run, whose messages say it themselves.
         Some(WorkerCause::Failed | WorkerCause::Unreachable | WorkerCause::Lost) | None => {
@@ -1574,7 +1617,8 @@ fn store_change(
     let env = coordination.queue_env();
     let task = new.task.clone();
     let mut beside = Beside {
-        placed: old.step == Some(StartStep::Pod) && new.step == Some(StartStep::Clone),
+        placed: old.step == Some(StartStep::Pod) && new.step == Some(StartStep::Clone)
+            || old.pod == PodAt::Resuming && new.pod == PodAt::Present,
         ..Beside::default()
     };
     let mut unit = None;
@@ -1587,6 +1631,7 @@ fn store_change(
     }
     match change {
         None | Some(Change::Released) => {}
+        Some(Change::NoRoomToComeBack) => beside.quiet = true,
         Some(Change::Started) => {
             let at = started.ok_or_else(|| super::queue::internal("a worker without a session"))?;
             let made = NewUnit::new(&new.project, &new.worktree, at.daemon.clone())

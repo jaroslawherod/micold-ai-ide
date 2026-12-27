@@ -1,0 +1,438 @@
+//! A worker without a pod (#2968, data-model.md *Transitions of `pod`*): when a worker gives its pod
+//! back and keeps its files, how it goes away and how it comes back on them. Pure, as the rest of
+//! [`super::worker_pod::step`], which hands every row here whose pod is not [`PodAt::Present`].
+
+use super::worker_pod::{
+    lost, released, Bounds, Change, Effect, Failure, InstanceSeen, Over, Seen, SessionSeen,
+    StartStep, Stepped, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
+};
+use super::worker_resize::without_resize;
+
+use super::coordinator_pod::text_enum;
+
+/// Where the pod of a worker is, beside the worker's state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PodAt {
+    /// It is there, or on its way as a start makes it.
+    #[default]
+    Present,
+    /// It is being given back: it keeps its place until it is gone.
+    Suspending,
+    /// There is none, and it takes no place. The files are on the volume.
+    Away,
+    /// It has its place and comes back on the files.
+    Resuming,
+}
+
+text_enum!(PodAt {
+    Present => "present",
+    Suspending => "suspending",
+    Away => "away",
+    Resuming => "resuming",
+});
+
+impl WorkerRecord {
+    /// Whether it has no pod that anybody can work in.
+    pub fn is_without_pod(&self) -> bool {
+        self.pod != PodAt::Present
+    }
+
+    /// The row once somebody asked for its session (FR-008): at once in a pod that is there, and
+    /// with three new attempts in one that has to come back.
+    #[must_use]
+    pub fn wanted_by_hand(&self, now: i64) -> Self {
+        let wanted = Self {
+            by_hand: true,
+            updated_at: now,
+            ..self.clone()
+        };
+        if self.pod == PodAt::Present {
+            return Self {
+                active_at: Some(now),
+                ..wanted
+            };
+        }
+        Self {
+            wanted_since: self.wanted_since.or(Some(now)),
+            attempts: 0,
+            cause: None,
+            cause_detail: None,
+            ..wanted
+        }
+    }
+
+    /// The row once its pod has its place again.
+    #[must_use]
+    pub fn admitted(&self, now: i64) -> Self {
+        Self {
+            pod: PodAt::Resuming,
+            step: None,
+            online_at: None,
+            unlinked_since: None,
+            updated_at: now,
+            ..self.clone()
+        }
+    }
+
+    /// The row without a wish to come back.
+    fn unwanted(&self) -> Self {
+        Self {
+            wanted_since: None,
+            by_hand: false,
+            ..self.clone()
+        }
+    }
+}
+
+/// The transition of a worker whose pod is not present.
+pub(super) fn step(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    if seen.instance == Some(InstanceSeen::Absent) {
+        return Stepped {
+            change: record.over.is_none().then_some(Change::Lost),
+            ..lost(record)
+        };
+    }
+    let is_open = matches!(
+        record.state,
+        WorkerState::Running | WorkerState::Unreachable
+    );
+    if seen.unit_closed && is_open {
+        return Stepped::stay(&WorkerRecord {
+            state: WorkerState::Checking,
+            over: Some(Over::Closed),
+            over_at: Some(seen.now),
+            ..record.reached()
+        });
+    }
+    match record.pod {
+        PodAt::Present | PodAt::Suspending => suspending(record, seen),
+        PodAt::Away => away(record, seen),
+        PodAt::Resuming => resuming(record, seen, bounds),
+    }
+}
+
+fn suspending(record: &WorkerRecord, seen: &Seen) -> Stepped {
+    if seen.away != Some(true) {
+        return Stepped::ask(record, Effect::GiveBack);
+    }
+    Stepped::stay(&WorkerRecord {
+        pod: PodAt::Away,
+        away_since: Some(seen.now),
+        // The store counts its node as free with this.
+        on_node: false,
+        online_at: None,
+        unlinked_since: None,
+        ..record.clone()
+    })
+}
+
+fn away(record: &WorkerRecord, seen: &Seen) -> Stepped {
+    // What was read last decides, without a pod (FR-011).
+    let has_nothing = record.checked_at.is_some() && record.unsaved.is_none();
+    match record.state {
+        WorkerState::Checking | WorkerState::Kept if has_nothing => released(record, seen),
+        WorkerState::Checking => Stepped {
+            change: Some(Change::Kept),
+            ..Stepped::stay(&WorkerRecord {
+                state: WorkerState::Kept,
+                ..record.unwanted()
+            })
+        },
+        _ if record.wanted_since.is_some() => Stepped::ask(record, Effect::TakePlace),
+        _ => Stepped::stay(record),
+    }
+}
+
+fn resuming(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    // Its unit ended meanwhile, or nobody asks any more.
+    if record.state == WorkerState::Checking || record.wanted_since.is_none() {
+        return give_back(&record.unwanted(), seen);
+    }
+    let under_way = |record: WorkerRecord| WorkerRecord {
+        step: Some(StartStep::Pod),
+        ..record
+    };
+    let is_new = record.step.is_none();
+    match &seen.instance {
+        None | Some(InstanceSeen::Absent) => Stepped::stay(record),
+        Some(InstanceSeen::Starting) => Stepped::stay(&under_way(record.placed())),
+        Some(InstanceSeen::Placed) => Stepped::stay(&under_way(WorkerRecord {
+            on_node: true,
+            ..record.placed()
+        })),
+        Some(InstanceSeen::Waiting(cause, detail)) => Stepped::stay(&under_way(WorkerRecord {
+            on_node: false,
+            ..record.with_cause(*cause, detail.clone())
+        })),
+        Some(InstanceSeen::Running) => {
+            let record = under_way(WorkerRecord {
+                on_node: true,
+                ..record.placed()
+            });
+            up(&record, seen, bounds)
+        }
+        // What the last attempt, or the giving back, left of the instance.
+        Some(InstanceSeen::Failed(_)) if is_new => Stepped::ask(record, Effect::BringBack),
+        Some(InstanceSeen::Failed(Failure::ListenerNotRunning)) => Stepped::ask(
+            &record.with_cause(WorkerCause::ListenerNotRunning, None),
+            Effect::BringBack,
+        ),
+        Some(InstanceSeen::Failed(Failure::Interrupted)) => {
+            Stepped::ask(record, Effect::BringBack)
+        }
+        Some(InstanceSeen::Failed(Failure::NoRoom(cause, detail))) => Stepped {
+            change: Some(Change::NoRoomToComeBack),
+            ..leave(
+                &WorkerRecord {
+                    on_node: false,
+                    ..record.with_cause(*cause, detail.clone())
+                },
+                seen,
+            )
+        },
+        Some(InstanceSeen::Failed(Failure::Counted(cause, detail))) => {
+            failed(record, *cause, detail.clone(), seen, bounds)
+        }
+    }
+}
+
+/// Its pod runs: the come-back is over once its daemon is linked and its session runs (FR-009).
+fn up(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    let linked = match seen.linked {
+        None => return Stepped::stay(record),
+        Some(linked) => linked,
+    };
+    if !linked {
+        let since = record.unlinked_since.unwrap_or(seen.now);
+        if seen.now.saturating_sub(since) >= bounds.relink {
+            return failed(record, WorkerCause::NotOnline, None, seen, bounds);
+        }
+        return Stepped::stay(&WorkerRecord {
+            unlinked_since: Some(since),
+            ..record.clone()
+        });
+    }
+    let online = record.online_at.unwrap_or(seen.now);
+    let record = WorkerRecord {
+        online_at: Some(online),
+        unlinked_since: None,
+        ..record.clone()
+    };
+    let is_back = match seen.session {
+        Some(SessionSeen::InTurn | SessionSeen::Idle) => true,
+        Some(SessionSeen::Ended) => !record.by_hand && seen.at_rest,
+        None => false,
+    };
+    if is_back {
+        // What was read before the pod went says nothing of a worker that works on.
+        let is_kept = record.state == WorkerState::Kept;
+        return Stepped::stay(&WorkerRecord {
+            pod: PodAt::Present,
+            step: None,
+            attempts: 0,
+            cause: None,
+            cause_detail: None,
+            away_since: None,
+            wanted_since: None,
+            active_at: Some(seen.now),
+            unsaved: record.unsaved.clone().filter(|_| is_kept),
+            checked_at: record.checked_at.filter(|_| is_kept),
+            ..record
+        });
+    }
+    if seen.now.saturating_sub(online) >= bounds.clone {
+        let why = Some("its session did not start".to_owned());
+        return failed(&record, WorkerCause::Failed, why, seen, bounds);
+    }
+    if seen.session == Some(SessionSeen::Ended) {
+        Stepped::ask(&record, Effect::RestartSession)
+    } else {
+        Stepped::stay(&record)
+    }
+}
+
+/// A failed attempt of a come-back: again on the same instance, and the third gives up (FR-009).
+fn failed(
+    record: &WorkerRecord,
+    cause: WorkerCause,
+    detail: Option<String>,
+    seen: &Seen,
+    bounds: &Bounds,
+) -> Stepped {
+    let attempts = record.attempts.saturating_add(1);
+    let failed = WorkerRecord {
+        attempts,
+        step: None,
+        online_at: None,
+        unlinked_since: None,
+        ..record.with_cause(cause, detail)
+    };
+    if attempts >= bounds.max_attempts {
+        return leave(&failed.unwanted(), seen);
+    }
+    // One that runs and does not link is stopped first: a start of it would be refused.
+    let again = if seen.instance == Some(InstanceSeen::Running) {
+        Effect::GiveBack
+    } else {
+        Effect::BringBack
+    };
+    Stepped::ask(&failed, again)
+}
+
+/// Its pod goes, and what is known of its come-back stays.
+fn leave(record: &WorkerRecord, seen: &Seen) -> Stepped {
+    let leaving = WorkerRecord {
+        pod: PodAt::Suspending,
+        step: None,
+        online_at: None,
+        unlinked_since: None,
+        updated_at: seen.now,
+        ..without_resize(record.clone())
+    };
+    Stepped::ask(&leaving, Effect::GiveBack)
+}
+
+/// The pod of a worker that has nothing to do goes: a resize under way is not gone on with, its
+/// next pod has the size in force then (plan *Design* 8).
+fn give_back(record: &WorkerRecord, seen: &Seen) -> Stepped {
+    leave(
+        &WorkerRecord {
+            attempts: 0,
+            cause: None,
+            cause_detail: None,
+            ..record.unwanted()
+        },
+        seen,
+    )
+}
+
+/// A finished worker with unsaved work whose pod is there: it is given back at once, or, once
+/// somebody runs its session, after no turn ran in it for a while (FR-001, FR-010).
+pub(super) fn kept(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    if seen.instance == Some(InstanceSeen::Absent) {
+        return lost(record);
+    }
+    let lives = matches!(seen.session, Some(SessionSeen::InTurn | SessionSeen::Idle));
+    match seen.linked {
+        None => return Stepped::stay(record),
+        Some(false) => return kept_offline(record, seen, bounds),
+        // One that has just linked lists nothing yet, which tells nothing.
+        Some(true) if !record.by_hand && seen.session.is_none() => {
+            return kept_offline(record, seen, bounds)
+        }
+        Some(true) if !record.by_hand && !lives => return put_away(record, seen),
+        Some(true) => {}
+    }
+    // The session of one kept before the upgrade may have been started by hand (FR-006).
+    let since = record.active_at.filter(|_| record.by_hand);
+    let in_turn = seen.session == Some(SessionSeen::InTurn) || seen.turn_ended;
+    let active = match since {
+        Some(at) if !in_turn || seen.now.saturating_sub(at) < bounds.recheck => at,
+        _ => seen.now,
+    };
+    let record = WorkerRecord {
+        by_hand: true,
+        active_at: Some(active),
+        unlinked_since: None,
+        ..record.clone()
+    };
+    let is_idle = !in_turn && seen.now.saturating_sub(active) >= bounds.idle;
+    if is_idle {
+        return match seen.session {
+            Some(SessionSeen::Ended) => put_away(&record, seen),
+            Some(SessionSeen::Idle | SessionSeen::InTurn) => {
+                Stepped::ask(&record, Effect::EndSession)
+            }
+            None if seen.unsaved.is_none() => {
+                Stepped::new(record, vec![Effect::EndSession, Effect::Check])
+            }
+            None => put_away(&record, seen),
+        };
+    }
+    checked_in_use(&record, seen, bounds)
+}
+
+/// Its session is over: what is unsaved is read once more, and the pod goes.
+fn put_away(record: &WorkerRecord, seen: &Seen) -> Stepped {
+    match &seen.unsaved {
+        None => Stepped::ask(record, Effect::Check),
+        Some(UnsavedSeen::Nothing) => released(record, seen),
+        // No session ran since the last read, so that one still holds.
+        Some(UnsavedSeen::Unknown(_)) if !record.by_hand && record.unsaved.is_some() => {
+            give_back(record, seen)
+        }
+        Some(UnsavedSeen::Left(left) | UnsavedSeen::Unknown(left)) => give_back(
+            &WorkerRecord {
+                unsaved: Some(left.clone()),
+                checked_at: Some(seen.now),
+                ..record.clone()
+            },
+            seen,
+        ),
+    }
+}
+
+/// Its daemon is away: it may be back in a moment, and else what was read last is what is known.
+fn kept_offline(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    let starts_over = seen.first_look;
+    let since = record.unlinked_since.filter(|_| !starts_over);
+    let since = since.unwrap_or(seen.now);
+    let waits = if record.by_hand {
+        bounds.relink
+    } else {
+        bounds.unread
+    };
+    let record = WorkerRecord {
+        unlinked_since: Some(since),
+        ..record.clone()
+    };
+    if seen.now.saturating_sub(since) < waits {
+        return Stepped::stay(&record);
+    }
+    if record.unsaved.is_some() {
+        return give_back(&record, seen);
+    }
+    // A daemon that does not answer has nothing "nothing" could be read of.
+    match &seen.unsaved {
+        Some(UnsavedSeen::Left(_) | UnsavedSeen::Unknown(_)) => put_away(&record, seen),
+        Some(UnsavedSeen::Nothing) => Stepped::stay(&record),
+        None => Stepped::ask(&record, Effect::Check),
+    }
+}
+
+/// The pod of a finished worker whose session somebody runs is checked again and again, and goes
+/// for good once all is saved (#2915 FR-019).
+fn checked_in_use(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    match &seen.unsaved {
+        Some(UnsavedSeen::Left(left) | UnsavedSeen::Unknown(left)) => {
+            return Stepped::stay(&WorkerRecord {
+                unsaved: Some(left.clone()),
+                checked_at: Some(seen.now),
+                ..record.clone()
+            })
+        }
+        Some(UnsavedSeen::Nothing) => {
+            let saved = WorkerRecord {
+                unsaved: None,
+                checked_at: Some(seen.now),
+                ..record.clone()
+            };
+            return match seen.session {
+                Some(SessionSeen::Ended) => released(&saved, seen),
+                Some(SessionSeen::Idle) => Stepped::ask(&saved, Effect::EndSession),
+                Some(SessionSeen::InTurn) | None => Stepped::stay(&saved),
+            };
+        }
+        None => {}
+    }
+    // The last check found nothing, but the session still lived: the one that counts comes now.
+    let last_was_empty = record.checked_at.is_some() && record.unsaved.is_none();
+    let due = record
+        .checked_at
+        .is_none_or(|at| seen.now.saturating_sub(at) >= bounds.recheck);
+    if due || seen.turn_ended || (last_was_empty && seen.session == Some(SessionSeen::Ended)) {
+        Stepped::ask(record, Effect::Check)
+    } else {
+        Stepped::stay(record)
+    }
+}

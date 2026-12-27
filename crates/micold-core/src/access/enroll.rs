@@ -801,6 +801,18 @@ impl EnrollmentService {
         }))
     }
 
+    /// Whether `daemon` certainly never enrolled: nothing that is on its volume was ever linked
+    /// (#2968). A revoked one did enroll.
+    pub fn never_enrolled(&self, daemon: &WireDaemonId) -> Result<bool, StoreError> {
+        Ok(self.enrolled(daemon)?.is_none())
+    }
+
+    /// Whether `daemon` enrolled and was revoked since: it cannot link again (#2968).
+    pub fn was_revoked(&self, daemon: &WireDaemonId) -> Result<bool, StoreError> {
+        let row = self.enrolled(daemon)?;
+        Ok(row.is_some_and(|row| row.revoked_at.is_some()))
+    }
+
     /// Whether a correctly signed return is fresh at `now` and was not sent before; it is noted.
     fn first_sent(&self, request: &Readmission<'_>, now: u64) -> bool {
         if request.signed_at.abs_diff(now) > READMISSION_FRESH_SECS {
@@ -1182,6 +1194,30 @@ mod tests {
             Err(EnrollError::Refused(refusal)) => refusal,
             other => panic!("expected a refusal, got {other:?}"),
         }
+    }
+
+    /// #2968: what decides whether a daemon's volume may be deleted, and why it does not come back.
+    #[test]
+    fn a_revoked_daemon_did_enroll_and_one_without_a_row_never_did() {
+        let rig = rig();
+        let of = |id: &WireDaemonId| {
+            let never = rig.service.never_enrolled(id).unwrap();
+            (never, rig.service.was_revoked(id).unwrap())
+        };
+        let id = WireDaemonId::new("d1").unwrap();
+        assert_eq!(of(&id), (true, false));
+        let bound = CreateToken {
+            bound_daemon_id: Some(id.clone()),
+            ..CreateToken::default()
+        };
+        let created = token(&rig, bound);
+        rig.service
+            .enroll(&created.token, csr(None).as_bytes(), NOW)
+            .unwrap();
+        assert_eq!(of(&id), (false, false));
+        let owner = UserId::new("owner").unwrap();
+        rig.service.revoke_daemon(&owner, &id, "x", NOW).unwrap();
+        assert_eq!(of(&id), (false, true));
     }
 
     #[test]

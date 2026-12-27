@@ -891,7 +891,9 @@ impl PodPorts for Ports {
     }
 
     fn start_instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(self.0.start_instance(id))
+        Box::pin(async move {
+            self.0.start_instance(id).await;
+        })
     }
 
     fn remove_instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()> {
