@@ -67,7 +67,25 @@ A certificate that expired while the daemon was away cannot be renewed, and the 
   copy, from a snapshot or a backup, is refused, and so is a request signed more than 5 minutes ago: keep the
   clocks in step. The audit trail records a return as `daemon.reenrolled`. Whoever holds a copy of the last key
   can come back as the daemon after the expiry too: revoke a daemon whose volume or key may have been copied.
-- **A daemon that you added yourself** stays refused: enroll it again.
+- **A daemon that you run yourself** stays refused: enroll it again with a new token. The new certificate has a new
+  daemon id, so to the orchestrator it is a new daemon. Its projects have to be added again; nothing on its disk is deleted, and
+  the old entry goes away as described next. A machine that is off for a weekend is away longer than its certificate lasts.
+
+### Daemons that are gone for 30 days
+
+The orchestrator forgets a daemon that it has not seen for 30 days (30 times 24 hours). The daemon leaves the list with its projects and
+sessions, in every open browser. A daemon is seen while it is linked, and whenever it dials with a valid certificate, also when
+its version is then refused. One that is listed but never linked counts from the day it was first listed.
+
+- **Nothing is deleted.** Its volume and conversations stay, and its certificate is not revoked.
+- **It can come back.** When it links again it is listed again, with its projects and sessions. A daemon that the
+  orchestrator provisioned comes back even after its certificate expired: start it again, if you stopped it. One that
+  you run yourself has to be enrolled again by then, and so is a new daemon.
+- **Not at once after a start.** The orchestrator forgets nothing in its first hour, so an orchestrator that was off for a month gives its
+  daemons time to link.
+- **A coordinator's daemon and its workers' daemons** are never forgotten while the coordinator exists.
+
+The orchestrator's log has one line for each forgotten daemon: its id, its name and when it was last seen.
 
 ## Creating and revoking tokens in Settings
 

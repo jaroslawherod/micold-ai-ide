@@ -86,16 +86,22 @@ enrollment reply carries no link address.
 
 ### Daemons in pods of their own
 
-The chart runs no fixed daemons. Each daemon is a pod the orchestrator provisions when you add it
+The chart runs no fixed daemons. Each daemon is a pod the orchestrator provisions
 (see [Daemon templates](daemon-templates.md) and [Kubernetes daemons](kubernetes-daemons.md)): it
-has its own volume and dials `<release>-orchestrator-link` over mTLS. Provisioning needs
+has its own volume and dials `<release>-orchestrator-link` over mTLS. The first one, on which the users work,
+[is made by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself) when the orchestrator starts. Provisioning needs
 `link.enabled`, `orchestrator.enroll.enabled`, `state.mode: postgres`, `daemons.image` (a shell and
 git) or an `image` on every template, and, with the default `crd` backend, the CA Secret. The values `daemons.mode`, `count`, `storage`, `enroll`, `demo`, `resources`,
 `seedImage`, `startGateMode`, `startGateMaxLoad` and `envByIndex` are gone; an upgrade that still
 sets one fails the values check.
 
+With `provisioner.backend: pod` there is no template to take the image from, so the chart gives the orchestrator the image of the
+template named by `provisioner.crd.template`, else `daemons.image`, as `MICOLD_PROVISION_POD_IMAGE`. Without an image the daemon that is
+made by itself fails to start, and its cause names that setting.
+
 ### Room for coordinators and workers
 
+The users' own daemon takes one place of the template, and the room of a coordinator's pod: count it once beside the tables below.
 A coordinator has one pod, and each of its workers one more
 ([A pod for each worker](coordinators.md#a-pod-for-each-worker)). The chart's template gives them these limits, which are
 also what they request (a coordinator may use more CPU than that while its node has it free):
@@ -110,7 +116,7 @@ also what they request (a coordinator may use more CPU than that while its node 
 | 1 | 5 | 8 GiB |
 | 3 | 13 | 20 GiB |
 | 6 | 25 | 38 GiB |
-| 9 (the default 10 places) | 37 | 56 GiB |
+| 8 (the default 10 places, one with the users' daemon) | 33 | 50 GiB |
 
 The room must be there per node: a worker needs one node with 4 CPU and 6 GiB free. When there is less, starts wait and
 the board says so; nothing fails. For a smaller cluster lower `daemonTemplates.default.roles.worker`, or
