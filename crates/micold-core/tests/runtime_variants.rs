@@ -1,6 +1,7 @@
 //! Kubernetes is the only runtime (#2492, FR-003, US2): the daemon kinds `daemon.toml` accepts and
-//! the runtime variants the registry holds are listed through one function each, and the list is
-//! `[Kubernetes]` (plus `Unsupported` for a saved entry of a removed kind).
+//! the runtime variants the registry holds are each in one list, and the list is `[Kubernetes]`
+//! (plus `Unsupported` for a saved entry of a removed kind). A variant left out of its list is found
+//! by `every_kind_is_listed` here and `every_runtime_is_listed` in `fleet/daemons.rs`.
 
 use micold_core::fleet::daemons::{DaemonRegistry, DaemonRuntime};
 use micold_core::platform::daemon_config::Kind;
@@ -13,6 +14,15 @@ fn variants() -> (Vec<&'static str>, Vec<&'static str>) {
         Kind::ALL.iter().map(|k| k.as_str()).collect(),
         DaemonRuntime::LABELS.to_vec(),
     )
+}
+
+/// The match names every kind, so a new one stops this file from compiling until it is handled here.
+#[test]
+fn every_kind_is_listed() {
+    let index = |kind: Kind| match kind {
+        Kind::Kubernetes => 0,
+    };
+    assert_eq!(Kind::ALL.map(index), [0]);
 }
 
 #[test]
