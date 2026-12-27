@@ -117,7 +117,8 @@ impl PodProvisioner {
 
     /// Create one object and record it. A restart finds this daemon's own volume and secrets
     /// from the last start: the volume is kept as it is (and not recorded, so a rollback leaves
-    /// it), a stale secret is replaced.
+    /// it), a stale secret is replaced, and so is a pod that a start left which was cut off or was
+    /// the orchestrator's own (#3074).
     async fn create(
         &self,
         run: &StartRun,
@@ -129,7 +130,7 @@ impl PodProvisioner {
         let Err(failure) = first else { return first };
         let name = body["metadata"]["name"].as_str().unwrap_or_default();
         if failure.cause != FailureCause::NameClash
-            || !matches!(kind, ObjectKind::Secret | ObjectKind::Pvc)
+            || !matches!(kind, ObjectKind::Secret | ObjectKind::Pvc | ObjectKind::Pod)
         {
             return Err(failure);
         }

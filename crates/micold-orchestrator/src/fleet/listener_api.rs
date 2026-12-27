@@ -98,7 +98,7 @@ impl DaemonLookup for StoreLookup {
                 let state = ProvisionState::Failed {
                     failure: FailureRecord {
                         step: Step::AwaitPod,
-                        cause: "volume_replaced".to_owned(),
+                        cause: micold_core::fleet::upkeep::CAUSE_VOLUME_REPLACED.to_owned(),
                         reason: "the daemon's volume was replaced and it cannot enrol again"
                             .to_owned(),
                         elapsed_ms: 0,

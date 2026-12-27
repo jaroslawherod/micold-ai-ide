@@ -65,6 +65,8 @@ struct Rig {
     minter: Arc<FakeMinter>,
     provisioner: Arc<CrdProvisioner>,
     waits: Arc<Mutex<Vec<RoomWait>>>,
+    cancel: CancelToken,
+    by_itself: bool,
 }
 
 /// A rig whose listener lease is fresh (`renewed` far in the future) or stale (`0`).
@@ -94,6 +96,8 @@ async fn rig(lease_fresh: bool) -> Rig {
         minter: FakeMinter::new(),
         provisioner,
         waits: Arc::default(),
+        cancel: CancelToken::new(),
+        by_itself: false,
     }
 }
 
@@ -111,7 +115,7 @@ impl Rig {
         let run = StartRun {
             room: RoomPolicy::of(&made_for),
             daemon: ProvisionedRow { made_for, ..row() },
-            cancel: CancelToken::new(),
+            cancel: self.cancel.clone(),
             events: Arc::new(move |event| {
                 if let ProvisionEvent::Waiting(wait) = event {
                     waits.lock().unwrap().push(wait);
@@ -120,6 +124,7 @@ impl Rig {
             minter: self.minter.clone(),
             links: self.links.clone(),
             ledger: Ledger::detached(),
+            by_itself: self.by_itself,
         };
         let provisioner = self.provisioner.clone();
         tokio::spawn(async move { provisioner.start(run).await })
@@ -233,6 +238,8 @@ async fn stop_suspends_and_a_restart_resumes_the_same_instance_without_a_duplica
         links: Arc::new(LinkOutcomeSink::new()),
         provisioner: rig.provisioner.clone(),
         waits: Arc::default(),
+        cancel: CancelToken::new(),
+        by_itself: false,
     };
     let again = restarted.start();
     advance(3).await;
@@ -310,6 +317,8 @@ async fn a_failed_status_from_an_earlier_generation_is_ignored_on_takeover() {
         links: links.clone(),
         provisioner: rig.provisioner.clone(),
         waits: Arc::default(),
+        cancel: CancelToken::new(),
+        by_itself: false,
     };
     let again = restarted.start();
     advance(3).await;
@@ -622,4 +631,62 @@ async fn a_lost_volume_is_still_told_after_the_instance_got_the_reference() {
     assert_eq!(refer_to_settings(&*instances, &workers).await, Ok(()));
     assert_eq!(instances.instance(&name()).unwrap().generation, 2);
     assert_eq!(made.state(&worker).await, TargetState::Emptied);
+}
+
+/// A rig whose starts are the orchestrator's own (#3074).
+async fn own_rig() -> Rig {
+    Rig {
+        by_itself: true,
+        ..rig(true).await
+    }
+}
+
+/// #3074 T008 (research R8): nobody waits for this start, and the first pull of the image can take
+/// longer than the bound of a person's start.
+#[tokio::test(start_paused = true)]
+async fn a_start_by_itself_waits_a_quarter_of_an_hour_while_no_reason_is_named() {
+    let rig = own_rig().await;
+    let start = rig.start();
+    advance(3).await;
+    rig.status(Phase::Starting, None);
+    advance(14 * 60).await;
+    assert!(!start.is_finished(), "slow is not failed");
+    assert_eq!(cause(start.await.unwrap()), FailureCause::LinkTimeout);
+    let kept = rig.instances.instance(&name()).expect("it is not deleted");
+    assert!(!kept.spec.suspended, "nor suspended");
+}
+
+/// #3074 T008: what the listener names ends the start at the bound a person's has, and is its cause.
+#[tokio::test(start_paused = true)]
+async fn a_start_by_itself_ends_at_the_usual_bound_for_a_named_reason() {
+    for (reason, want) in [
+        (Reason::ImagePull, FailureCause::ImagePull),
+        (Reason::TemplateFull, FailureCause::Internal),
+        (Reason::CrashLoop, FailureCause::Internal),
+    ] {
+        let rig = own_rig().await;
+        let start = rig.start();
+        let began = tokio::time::Instant::now();
+        advance(3).await;
+        let mut status = DaemonInstanceStatus::new(Phase::Starting).with_reason(reason);
+        status.message = Some("in the listener's words".to_owned());
+        rig.instances.set_status(&name(), status);
+        let failure = start.await.unwrap().expect_err("it fails");
+        assert_eq!(failure.cause, want, "{reason:?}");
+        assert_eq!(failure.output, "in the listener's words");
+        assert!(began.elapsed() < Duration::from_secs(150));
+        assert!(rig.instances.instance(&name()).is_some());
+    }
+}
+
+/// #3074 T006 (FR-027): the supervisor decides what becomes of the instance, once the row says how
+/// the start ended.
+#[tokio::test(start_paused = true)]
+async fn a_start_by_itself_that_is_cancelled_leaves_its_instance() {
+    let rig = own_rig().await;
+    let start = rig.start();
+    advance(3).await;
+    rig.cancel.cancel();
+    assert_eq!(cause(start.await.unwrap()), FailureCause::Cancelled);
+    assert!(rig.instances.instance(&name()).is_some());
 }

@@ -32,6 +32,10 @@ pub enum Behavior {
     Gate(Arc<Semaphore>),
     /// Wait for the cancel, then fail as cancelled.
     WaitForCancel,
+    /// Wait for the cancel, then fail with this: the two came together.
+    FailOnCancel(ProvisionFailure),
+    /// Wait for the daemon's link, for half a second.
+    AwaitLink,
 }
 
 /// A [`Provisioner`] that records what it was asked and does what it was told.
@@ -174,6 +178,14 @@ impl Provisioner for FakeProvisioner {
                     run.cancel.cancelled().await;
                     return Err(failed(Step::CreatePod));
                 }
+                Behavior::FailOnCancel(failure) => {
+                    run.cancel.cancelled().await;
+                    return Err(failure);
+                }
+                Behavior::AwaitLink => {
+                    let bound = std::time::Duration::from_millis(500);
+                    run.links.expect(&id).wait(bound, &run.cancel).await?;
+                }
             }
             Ok(Started {
                 target_ref: Some(format!("pod-{id}")),
@@ -249,6 +261,7 @@ pub struct FakeMinter {
     revoked: Mutex<Vec<String>>,
     enrolled: Mutex<Vec<String>>,
     expired: std::sync::atomic::AtomicBool,
+    revoke: Mutex<Option<Arc<Semaphore>>>,
 }
 
 impl FakeMinter {
@@ -263,8 +276,13 @@ impl FakeMinter {
     }
 
     /// `daemon_id` has enrolled: a further mint for it is refused [`MintError::Enrolled`].
-    pub fn enrolled(&self, daemon_id: &str) {
+    pub fn has_enrolled(&self, daemon_id: &str) {
         self.enrolled.lock().unwrap().push(daemon_id.to_owned());
+    }
+
+    /// Each revocation from now on waits for a permit of `gate`.
+    pub fn gate_revoke(&self, gate: Arc<Semaphore>) {
+        *self.revoke.lock().unwrap() = Some(gate);
     }
 
     /// Every daemon's certificate has expired (#3064).
@@ -290,9 +308,18 @@ impl EnrollmentMinter for FakeMinter {
     }
 
     fn revoke_unused<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, ()> {
+        let gate = self.revoke.lock().unwrap().clone();
         Box::pin(async move {
+            if let Some(gate) = gate {
+                let _ = gate.acquire().await.map(|permit| permit.forget());
+            }
             self.revoked.lock().unwrap().push(daemon_id.to_owned());
         })
+    }
+
+    fn enrolled<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, bool> {
+        let enrolled = self.enrolled.lock().unwrap().iter().any(|d| d == daemon_id);
+        Box::pin(async move { enrolled })
     }
 
     fn expired<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {

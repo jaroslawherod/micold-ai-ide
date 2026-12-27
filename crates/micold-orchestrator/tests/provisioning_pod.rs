@@ -7,7 +7,7 @@ mod store_support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use micold_core::fleet::provisioning::pod::{names, DAEMON_LABEL, MANAGED_BY_LABEL};
+use micold_core::fleet::provisioning::pod::{labels, names, DAEMON_LABEL, MANAGED_BY_LABEL};
 use micold_core::fleet::provisioning::{
     FailureRecord, KindSettings, KubernetesSettings, ProvisionKind, ProvisionState, Step,
 };
@@ -117,6 +117,15 @@ impl Rig {
         self.store.insert(&row(id)).unwrap();
         self.rt.block_on(async {
             self.supervisor.start(id).await.unwrap();
+            self.supervisor.idle(id).await;
+        });
+        self.store.get(id).unwrap().unwrap().state
+    }
+
+    /// The next start of the daemon `id`, which has a row, by the orchestrator itself (#3074).
+    fn again_by_itself(&self, id: &str) -> ProvisionState {
+        self.rt.block_on(async {
+            self.supervisor.start_by_itself(id).await.unwrap();
             self.supervisor.idle(id).await;
         });
         self.store.get(id).unwrap().unwrap().state
@@ -326,4 +335,51 @@ fn the_kind_is_not_offered_without_the_chart_switch_or_a_service_account_token()
         "{refused:?}"
     );
     assert_eq!(rig.cluster.calls(), Vec::<String>::new());
+}
+
+/// #3074 T008 (story 1, scenario 9): a restart cut the start off after it made the pod.
+#[test]
+fn a_pod_left_by_a_start_that_was_cut_off_is_replaced() {
+    let rig = rig();
+    let name = names("d1").pod;
+    let ours = labels("d1");
+    let ours: Vec<(&str, &str)> = ours.iter().map(|(k, v)| (k.as_ref(), v.as_ref())).collect();
+    rig.cluster.seed(ObjectKind::Pod, &name, &ours);
+    rig.link_when_the_pod_exists("d1", LinkOutcome::Accepted);
+    assert_eq!(rig.run("d1"), ProvisionState::Running);
+    let calls = rig.cluster.calls();
+    let deleted = calls
+        .iter()
+        .filter(|c| **c == format!("delete pods {name}"));
+    assert_eq!(deleted.count(), 1, "{calls:?}");
+}
+
+/// #3074 T008 (FR-027): the volume holds the only certificate the daemon will ever have.
+#[test]
+fn a_start_by_itself_deletes_no_volume_of_a_daemon_that_enrolled() {
+    let rig = rig();
+    rig.store.insert(&row("d1")).unwrap();
+    rig.minter.has_enrolled("d1");
+    for attempt in 1..=2 {
+        rig.again_by_itself("d1");
+        assert_eq!(rig.failure("d1").step, Step::AwaitLink, "attempt {attempt}");
+        assert_eq!(rig.cluster.names(ObjectKind::Pvc), [names("d1").pvc]);
+    }
+    let calls = rig.cluster.calls();
+    let volume = names("d1").pvc;
+    let gone = calls
+        .iter()
+        .any(|c| c.starts_with("delete") && c.contains(&volume));
+    assert!(!gone, "{calls:?}");
+}
+
+/// #3074 T008: a volume of a daemon that never enrolled holds nothing, and a wrong storage class
+/// must not outlive the setting that named it.
+#[test]
+fn a_start_by_itself_of_a_daemon_that_never_enrolled_leaves_nothing_behind() {
+    let rig = rig();
+    rig.store.insert(&row("d1")).unwrap();
+    rig.again_by_itself("d1");
+    assert_eq!(rig.failure("d1").step, Step::AwaitLink);
+    rig.nothing_left();
 }

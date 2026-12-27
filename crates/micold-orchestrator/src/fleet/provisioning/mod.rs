@@ -189,6 +189,9 @@ pub struct StartRun {
     pub links: Arc<LinkOutcomeSink>,
     /// What this attempt created.
     pub ledger: Ledger,
+    /// The orchestrator starts it by itself (#3074 FR-027): nothing is undone here, however the
+    /// start ends, and a daemon that is only slow is waited for longer.
+    pub by_itself: bool,
 }
 
 /// One kind of target the orchestrator can provision a daemon on (FR-001). The `Supervisor` is the

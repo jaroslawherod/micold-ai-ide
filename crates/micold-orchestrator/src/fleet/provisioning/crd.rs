@@ -307,6 +307,9 @@ pub struct CrdBounds {
     pub listener: Duration,
     /// From the first status until the daemon linked (120 s).
     pub enrol: Duration,
+    /// The same for a start of the orchestrator's own, while the instance names no reason (15 min):
+    /// a first pull of the image takes its time (#3074).
+    pub unexplained: Duration,
     /// Between two looks at the instance.
     pub poll: Duration,
 }
@@ -316,6 +319,7 @@ impl Default for CrdBounds {
         Self {
             listener: Duration::from_secs(30),
             enrol: Duration::from_secs(120),
+            unexplained: Duration::from_secs(15 * 60),
             poll: Duration::from_secs(2),
         }
     }
@@ -368,6 +372,11 @@ fn current_status(view: InstanceView) -> Option<DaemonInstanceStatus> {
         Some(observed) if observed < view.generation && !lost => None,
         _ => Some(status),
     }
+}
+
+/// Whether `reason` says why the daemon is not up: the other two are about its template.
+fn keeps_down(reason: Reason) -> bool {
+    !matches!(reason, Reason::RolloutPending | Reason::StorageDrift)
 }
 
 fn failed(step: Step, status: &DaemonInstanceStatus) -> ProvisionFailure {
@@ -495,6 +504,7 @@ impl CrdProvisioner {
         let mut placed_since: Option<tokio::time::Instant> = None;
         let mut waiting_since: Option<tokio::time::Instant> = None;
         let mut waited_for: Option<RoomWait> = None;
+        let mut named_since: Option<tokio::time::Instant> = None;
         let mut api_down_since: Option<tokio::time::Instant> = None;
         // The enrol clock is ours; the link wait only needs to outlive it.
         let waiting = link.wait(Duration::from_secs(24 * 3600), &run.cancel);
@@ -502,7 +512,8 @@ impl CrdProvisioner {
         loop {
             tokio::select! {
                 linked = &mut waiting => {
-                    if matches!(&linked, Err(f) if f.cause == FailureCause::Cancelled) {
+                    let cancelled = matches!(&linked, Err(f) if f.cause == FailureCause::Cancelled);
+                    if cancelled && !run.by_itself {
                         let _ = self.delete_instance(&name).await;
                     }
                     return linked.map(|()| Started { target_ref: Some(name.clone()) });
@@ -570,6 +581,24 @@ impl CrdProvisioner {
                 (run.events)(ProvisionEvent::Entered(Step::AwaitLink));
                 now
             });
+            if run.by_itself {
+                // Nothing is undone here: the supervisor knows whether the volume must stay.
+                if status.reason.is_some_and(keeps_down) {
+                    let named = *named_since.get_or_insert(now);
+                    if now.duration_since(named) >= self.bounds.enrol {
+                        return Err(failed(Step::AwaitPod, &status));
+                    }
+                } else {
+                    named_since = None;
+                }
+                if now.duration_since(since) >= self.bounds.unexplained.max(self.bounds.enrol) {
+                    return Err(ProvisionFailure::new(
+                        Step::AwaitLink,
+                        FailureCause::LinkTimeout,
+                    ));
+                }
+                continue;
+            }
             if now.duration_since(since) >= self.bounds.enrol {
                 // The volume of a daemon that only came too late to renew is not given up (#3064):
                 // its pod is stopped, and the next start is on the same volume.

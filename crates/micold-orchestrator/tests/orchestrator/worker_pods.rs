@@ -387,6 +387,7 @@ impl Stand {
                 poll: LOOK,
                 listener: Duration::from_secs(2),
                 enrol: listener.enrol,
+                ..CrdBounds::default()
             },
             Arc::new(|| 1_700_000_000),
         );
