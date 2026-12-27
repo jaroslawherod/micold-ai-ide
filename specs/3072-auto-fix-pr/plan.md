@@ -63,7 +63,7 @@ crates/micold-orchestrator/
   src/coordination/worker_pods.rs, src/coordination/operations/create_worktree.rs   # name the task of a start
   src/platform/ws.rs
   tests/orchestrator/auto_fix.rs            # NEW
-  tests/orchestrator/auto_fix_e2e.rs        # NEW
+  tests/hold_and_first/auto_fix_e2e.rs      # NEW
 crates/micold-daemon/
   src/coordination/{work_orders,held_fix_rule}.rs  # held_fix_rule NEW
   src/platform/state.rs                     # role_prompt_launch_for, WorkspaceHold, end_task
@@ -162,7 +162,7 @@ New strings go in every locale file under dotted keys (`coordinator.autoFix.*`, 
 - **T3, client API** (same file and `ws_board_contract.rs`): roles, unchanged values, audit entries, two answers at once, an answer against a clearing read, an approval refused, migration defaults, restart.
 - **T4, tools**: the schemas of all coordinator and worker tools have no such argument; `answer_question` and `escalate_question` refused; `list_queue` shows the value.
 - **T5, instructions**: `tests/role_prompt_contract.rs` for ON, OFF and none; `mcp_binding_spawn.rs` for the launch arguments of start, resume and respawn with an order that carries only the value, and an older order; `for_task` on both start paths (own pod and shared daemon) puts the value into the first order, before a unit exists.
-- **T6, end to end** (`tests/orchestrator/auto_fix_e2e.rs`: real orchestrator and daemon process over sockets, GitHub answers from the existing fake `gh`), one part per milestone:
+- **T6, end to end** (`tests/hold_and_first/auto_fix_e2e.rs`, in the target `hold_and_first`: real orchestrator and linked daemon over sockets, GitHub answers from the existing `fake_github`), one part per milestone:
   - M1: with nothing touched a conflict returns the task and the worker reads the method.
   - M2: both values are set over the socket, read by the coordinator, and survive a restart of both.
   - M3: with OFF a failed check asks and **Go on** returns.
