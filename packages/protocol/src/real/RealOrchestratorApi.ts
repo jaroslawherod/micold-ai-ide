@@ -1143,6 +1143,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.coordinatorRow({ type: "set_coordinator_choices", coordinator, choices });
   }
 
+  async setCoordinatorAutoFix(coordinator: string, on: boolean): Promise<CoordinatorRow> {
+    return this.coordinatorRow({ type: "set_coordinator_auto_fix", coordinator, on });
+  }
+
   async setDefaultModel(role: DefaultModelRole, model: string | null): Promise<DefaultModels> {
     const reply = await this.request({ type: "set_default_model", role, model: model ?? "default" });
     if (reply.type !== "default_models") throw new ApiError("internal");
@@ -1220,6 +1224,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async holdTask(task: string): Promise<TaskRow> {
     return this.taskRow({ type: "hold_task", task });
+  }
+
+  async setTaskAutoFix(task: string, value: AutoFix): Promise<TaskRow> {
+    return this.taskRow({ type: "set_task_auto_fix", task, value });
   }
 
   async resumeTask(task: string): Promise<TaskRow> {

@@ -279,6 +279,8 @@ export interface OrchestratorApi {
   createCoordinator(name: string, projects: string[], choices?: CoordinatorChoicesWire): Promise<CoordinatorRow>;
   /** Replaces what a coordinator's session and its workers start on (#2811); running sessions are not changed. Refused `invalid_choice`, `not_found`. */
   setCoordinatorChoices(coordinator: string, choices: CoordinatorChoicesWire): Promise<CoordinatorRow>;
+  /** Sets whether a coordinator's workers fix failed checks and conflicts without being asked (#3072); it holds at once for every task without a value of its own. Refused `not_found`, `reserved_name`; `forbidden` for a viewer. */
+  setCoordinatorAutoFix(coordinator: string, on: boolean): Promise<CoordinatorRow>;
   /** Sets one default model of Settings, `null` for "Default" (#2992), and answers both; only sessions started afterwards take it. Refused `invalid_choice`; `forbidden` for a viewer. */
   setDefaultModel(role: DefaultModelRole, model: string | null): Promise<DefaultModels>;
   /** Replaces a coordinator's project selection (#2451). */
@@ -305,6 +307,8 @@ export interface OrchestratorApi {
   cancelQueueTask(task: string): Promise<TaskRow>;
   /** Puts a task on hold (#2956 FR-001): its worker stops and its slot is free until it is resumed. A held one stays as it is. Refused `not_found`, `task_finished`. */
   holdTask(task: string): Promise<TaskRow>;
+  /** Sets the same for one task, before what its coordinator says; `default` follows it again (#3072). Refused `not_found`, `task_finished`; `forbidden` for a viewer. */
+  setTaskAutoFix(task: string, value: AutoFix): Promise<TaskRow>;
   /** Takes the hold of a task away (#2956 FR-011): it goes on once it has room. Refused `not_found`, `task_finished`. */
   resumeTask(task: string): Promise<TaskRow>;
   /** What room a task lacks to run first and which tasks have it (#2956 FR-019), for any role. Refused `not_found`, `task_finished`. */

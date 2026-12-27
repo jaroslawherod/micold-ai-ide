@@ -144,6 +144,11 @@ describe("coordinators and repositories on the real client (#2778)", () => {
       { type: "coordinator", coordinator: row },
     );
     await ask(
+      () => api.setCoordinatorAutoFix("c1", false),
+      { type: "set_coordinator_auto_fix", coordinator: "c1", on: false },
+      { type: "coordinator", coordinator: row },
+    );
+    await ask(
       () => api.startCoordinatorSession("c1"),
       { type: "start_coordinator_session", coordinator: "c1" },
       runtime,

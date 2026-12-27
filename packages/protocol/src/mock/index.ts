@@ -1800,6 +1800,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
         return { id: next.id, name: next.name, projects: next.projects, choices };
       },
+      async setCoordinatorAutoFix(coordinator, on) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const view = coordinatorOf(coordinator);
+        const next: CoordinatorView = { ...view, auto_fix: on };
+        // The tasks without a value of their own follow.
+        const follows = (snap.tasks ?? []).filter((t) => t.coordinator === coordinator && (t.auto_fix?.value ?? "default") === "default");
+        const tasks = follows.map((t): TaskRow => ({ ...t, auto_fix: { value: "default", in_force: on } }));
+        if ((view.auto_fix ?? true) !== on) {
+          pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }, ...tasks.map((value): ChangeInput => ({ kind: "upsert", entity: { type: "task", value } }))]);
+        }
+        const { runtime: _runtime, ...row } = next;
+        return structuredClone(row);
+      },
       async setDefaultModel(of, model) {
         if (role === "viewer" || !isOwner) throw new ApiError("forbidden");
         if (settingsFailure) throw new ApiError("internal");
@@ -1931,6 +1944,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const next = onHold(row);
         pushOrdered(next, "on_hold_dependency");
         if (row.first) pushFirst([], order);
+        return structuredClone(next);
+      },
+      async setTaskAutoFix(task, value) {
+        const row = orderable(task);
+        const all = (snap.coordinators ?? []).find((c) => c.id === row.coordinator)?.auto_fix ?? true;
+        const next: TaskRow = { ...row, auto_fix: { value, in_force: value === "default" ? all : value === "on" } };
+        if ((row.auto_fix?.value ?? "default") !== value) pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
         return structuredClone(next);
       },
       async resumeTask(task) {
