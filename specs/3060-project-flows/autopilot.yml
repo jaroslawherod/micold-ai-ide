@@ -353,6 +353,6 @@ reviews:
     head: 55faa6e43ef56f7f3696f1d1fc5fead316b0a255
     verdict: "CHANGES: 6 MAJOR, 2 MINOR, all applied (F1 to F8); no second round needed"
 declined: []
-handover: None.
+handover: "M1a is implemented and pushed, PR 3077 is a draft with full-ci. Open: reviews A and B (none has run), and the result of the CI step 'The flow framework in the orchestrator's and both daemon images' (job e2e images, built once). If that step shows that claude does not load the framework, stop and return to the plan. When it is green, replace the paragraph 'Not proven here' in research.md R2 by the result. Then M1b in a fresh unit."
 escalation: None.
 followups: []
