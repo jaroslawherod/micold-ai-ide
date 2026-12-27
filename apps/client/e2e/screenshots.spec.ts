@@ -63,22 +63,22 @@ for (const scheme of ["light", "dark"] as const) {
   }
 }
 
-// 2174 T089 (FR-042, SC-002, SC-011 drawer part): the session header at the top at 390 px; at 1440 x
-// 900 the content pane is at least 1100 px wide beside the 300 px drawer, and the chrome above an open
-// session's content at most 112 px.
+// 2174 T089 (FR-042, SC-002, SC-011 drawer part), 3069: the session's title in the top bar at 390 px; at
+// 1440 x 900 the content pane is at least 1100 px wide beside the 300 px drawer, and the chrome above an
+// open session's content is the 48 px bar alone.
 for (const scheme of ["light", "dark"] as const) {
   test(`an open session at 1440 x 900 keeps the content pane wide and the chrome short, ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page);
     await page.getByTestId("session-row").first().click();
-    await expect(page.getByTestId("session-header")).toBeVisible();
+    await expect(page.getByTestId("session-title")).toBeVisible();
     const drawer = (await page.getByTestId("drawer").boundingBox())!;
     const content = (await page.getByTestId("content-pane").boundingBox())!;
-    const header = (await page.getByTestId("session-header").boundingBox())!;
+    const header = (await page.getByTestId("top-app-bar").boundingBox())!;
     expect(Math.round(drawer.width)).toBe(300);
     expect(content.width).toBeGreaterThanOrEqual(1100);
-    expect(header.y + header.height).toBeLessThanOrEqual(112);
+    expect(header.y + header.height).toBeLessThanOrEqual(48);
     await page.screenshot({ path: `e2e/screenshots-out/session-1440-${scheme}.png` });
   });
 
@@ -88,7 +88,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page);
     await page.getByTestId("session-row").first().click();
-    await expect(page.getByTestId("session-header")).toBeVisible();
+    await expect(page.getByTestId("session-title")).toBeVisible();
     await page.getByTestId("nav-toggle").click();
     const rail = (await page.getByTestId("rail").boundingBox())!;
     const content = (await page.getByTestId("content-pane").boundingBox())!;
@@ -102,9 +102,10 @@ for (const scheme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
     await page.getByTestId("overview-session").first().click();
-    const header = (await page.getByTestId("session-header").boundingBox())!;
+    await expect(page.getByTestId("session-title")).toBeVisible();
+    const header = (await page.getByTestId("top-app-bar").boundingBox())!;
     expect(header.y).toBeGreaterThanOrEqual(0);
-    expect(header.y + header.height).toBeLessThanOrEqual(112);
+    expect(header.y + header.height).toBeLessThanOrEqual(48);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await page.screenshot({ path: `e2e/screenshots-out/session-390-${scheme}.png` });
   });
@@ -121,7 +122,7 @@ for (const [width, scheme] of [[1280, "light"], [1280, "dark"], [390, "light"], 
     if (width < 600) await page.getByTestId("nav-toggle").click();
     await page.getByTestId("session-row").first().click();
     await expect(page.getByRole("button", { name: "Bash, Failed" })).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByTestId("transcript-header")).toBeVisible();
+    await expect(page.getByTestId("status-pill")).toBeVisible();
     await page.screenshot({ path: `e2e/screenshots-out/transcript-${width}-${scheme}.png` });
   });
 }

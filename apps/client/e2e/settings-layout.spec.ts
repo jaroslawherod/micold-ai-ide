@@ -6,7 +6,7 @@
 // Runs in chromium, firefox and webkit.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { signIn, openSettingsPage } from "./helpers";
 
 const SECTIONS = ["account", "appearance", "projects", "coordinators", "daemons", "integrations", "tokens"];
 const APP = "remote:github.com/acme-org/app";
@@ -16,7 +16,7 @@ async function open(page: Page) {
   await page.getByTestId("session-row").first().click();
   await expect(page).toHaveURL(/session=/);
   const before = page.url();
-  await page.getByTestId("settings-open").click();
+  await openSettingsPage(page);
   await expect(page.getByTestId("settings-page")).toBeVisible();
   return before;
 }
@@ -86,7 +86,7 @@ for (const width of [360, 1920]) {
   test(`no horizontal scroll at ${width} px, and the index is reachable`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page);
-    await page.getByTestId("settings-open").click();
+    await openSettingsPage(page);
     await expect(page.getByTestId("settings-page")).toBeVisible();
     await expect(page.getByTestId("settings-index")).toBeInViewport();
     await page.getByTestId("settings-section-projects").click();
@@ -100,7 +100,7 @@ for (const width of [360, 1920]) {
 test("at 360 px the cards stack in one column", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 900 });
   await signIn(page);
-  await page.getByTestId("settings-open").click();
+  await openSettingsPage(page);
   const a = (await page.getByTestId("settings-body-account").boundingBox())!;
   const b = (await page.getByTestId("settings-body-appearance").boundingBox())!;
   expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1);

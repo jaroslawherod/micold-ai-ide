@@ -39,12 +39,19 @@ export async function startInLocale(page: Page, locale: string): Promise<void> {
   await page.addInitScript((code) => window.localStorage.setItem("micold.locale", code), locale);
 }
 
+/** Opens Settings from the top bar: its button, or an entry of the bar's menu where the bar lacks room (3069 FR-011). */
+export async function openSettingsPage(page: Page): Promise<void> {
+  const entry = page.getByTestId("settings-open");
+  const menu = page.getByTestId("desk-menu").or(page.getByTestId("session-menu")).or(page.getByTestId("bar-menu"));
+  await expect(entry.or(menu).first()).toBeVisible();
+  if (!(await entry.isVisible())) await menu.click();
+  await entry.click();
+  await expect(page.getByTestId("settings-page")).toBeVisible();
+}
+
 /** Opens Settings › `section` from the top app bar, on any width (2174 FR-013). */
 export async function openSettings(page: Page, section: string): Promise<void> {
-  // A phone's bar holds Settings in its menu (3069 FR-012).
-  if ((page.viewportSize()?.width ?? 1280) < 600) await page.getByTestId("desk-menu").or(page.getByTestId("session-menu")).or(page.getByTestId("bar-menu")).click();
-  await page.getByTestId("settings-open").click();
-  await expect(page.getByTestId("settings-page")).toBeVisible();
+  await openSettingsPage(page);
   await page.getByTestId(`settings-section-${section}`).click();
   await expect(page.getByTestId(`settings-body-${section}`)).toBeVisible();
 }

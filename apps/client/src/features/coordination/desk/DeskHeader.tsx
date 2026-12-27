@@ -24,6 +24,10 @@ export interface DeskBarInput {
   worker?: ChildRow;
   /** The title of the view shown in the chat's place. */
   view?: string;
+  /** The view is "Needs you", whose own heading counts what waits. */
+  onNeeds?: boolean;
+  /** A phone: a view's bar holds the way back, its title and the menu only, so that the title has room. */
+  phone?: boolean;
   /** Leaves the worker or the view. */
   onBack(): void;
   /** The shown tab; none on a phone, which has no tabs. */
@@ -35,7 +39,7 @@ export interface DeskBarInput {
 }
 
 /** Publishes the desk's part; the desk alone does, whatever it shows. */
-export function useDeskBar({ coordinator: c, worker, view, onBack, tab, onTab, onOpenNeeds, menu }: DeskBarInput): void {
+export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phone = false, onBack, tab, onTab, onOpenNeeds, menu }: DeskBarInput): void {
   const t = useT();
   const projects = useSnapshot((s) => s.snapshot?.projects);
   const tasks = useSnapshot((s) => s.snapshot?.tasks);
@@ -58,7 +62,7 @@ export function useDeskBar({ coordinator: c, worker, view, onBack, tab, onTab, o
     identity: { title: c.name, titleTestID: "coordinator-name" },
     ...below,
     // A worker's state and details are its session's (contracts/bar-slot.md).
-    ...(worker
+    ...(worker || (phone && view !== undefined)
       ? {}
       : {
           state: { glyph: mark.glyph, tone: mark.tone, label: t(mark.label), pulse: mark.pulse },
@@ -92,8 +96,8 @@ export function useDeskBar({ coordinator: c, worker, view, onBack, tab, onTab, o
           },
         }
       : {}),
-    ...(waiting > 0 && onOpenNeeds ? { needs: { count: waiting, label: t("needsYou.badge", { count: waiting }), onPress: onOpenNeeds } } : {}),
-    notes: mayChange ? [] : [{ testID: "coordinator-read-only", text: t("bar.readOnly"), label: t("coordinator.page.readOnly"), tone: "muted" as const }],
+    ...(waiting > 0 && onOpenNeeds && !(phone && onNeeds) ? { needs: { count: waiting, label: t("needsYou.badge", { count: waiting }), onPress: onOpenNeeds } } : {}),
+    notes: mayChange ? [] : [{ testID: "coordinator-read-only", text: t("bar.readOnly"), label: t("coordinator.page.readOnly"), icon: "eye-outline", tone: "muted" as const }],
     menu,
     menuLabel: t("desk.menu", { name: c.name }),
     menuTestID: "desk-menu",

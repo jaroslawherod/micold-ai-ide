@@ -51,6 +51,8 @@ export interface BarNote {
   text: string;
   /** What a screen reader says in place of `text`, and the tooltip. */
   label?: string;
+  /** Stands for the words on a phone, which has no room for them. */
+  icon: string;
   tone: "muted" | "danger";
 }
 

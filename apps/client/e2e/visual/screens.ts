@@ -8,6 +8,7 @@
 // menu, Settings account and appearance, the coordinator desk with its menu, a plan near its
 // limit, its rail and its Edit dialog (#3030). M5 adds a screen here when an area adds one.
 import type { Page } from "@playwright/test";
+import { openSettingsPage } from "../helpers";
 
 export interface Screen {
   name: string;
@@ -104,7 +105,7 @@ export const screens: Screen[] = [
     name: `settings-${s}`,
     query: "",
     steps: async (page: Page) => {
-      await tid(page, "settings-open").click();
+      await openSettingsPage(page);
       await tid(page, "settings-page").waitFor();
       await tid(page, `settings-section-${s}`).click();
       await tid(page, `settings-body-${s}`).waitFor();

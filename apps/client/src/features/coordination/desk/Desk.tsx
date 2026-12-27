@@ -204,7 +204,8 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   useDeskBar({
     coordinator: c,
     ...(worker ? { worker } : {}),
-    ...(view ? { view: t(VIEW[view].label) } : {}),
+    ...(view ? { view: t(VIEW[view].label), onNeeds: view === "needs" } : {}),
+    phone,
     onBack: worker ? address.closeWorker : address.closeView,
     ...(phone ? {} : { tab }),
     onTab: openTab,

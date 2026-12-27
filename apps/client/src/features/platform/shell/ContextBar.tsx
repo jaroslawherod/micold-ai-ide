@@ -10,6 +10,7 @@ import { useFocusRing } from "../../../platform/focusRing";
 import { useLayout } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AppChip, AppMenu, AppPopover, AppText, StateMark } from "../../../ui";
+import { AppIcon } from "../../../ui/AppIcon";
 import { Tooltip } from "../../../ui/Tooltip";
 import { BACK_ICON, ICON_TARGET, IconAction } from "../../../ui/IconAction";
 import { OverflowMenu, type OverflowMenuItem } from "../../../ui/OverflowMenu";
@@ -27,6 +28,7 @@ export interface ContextBarProps extends Pick<TopAppBarProps, "navigation" | "ti
 
 export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: ContextBarProps) {
   const t = useT();
+  const { colors } = useTheme();
   const { width, wide } = useLayout();
   const bar = useBar();
   const [widths, setWidths] = useState<Record<string, number>>({});
@@ -40,7 +42,7 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
     name: `name:${app.title}`,
     lead: `lead:${path.map((c) => c.label).join("/")}`,
     state: `state:${state?.label ?? ""}`,
-    notes: `notes:${bar.notes?.map((n) => n.text).join() ?? ""}`,
+    notes: `notes:${wide}:${bar.notes?.map((n) => n.text).join() ?? ""}`,
     views: `views:${views?.options.map((o) => `${o.label} ${o.count ?? ""}`).join() ?? ""}`,
     needs: `needs:${needs?.count ?? ""}`,
     figures: `figures:${figures ?? ""}`,
@@ -99,7 +101,7 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
 
   return (
     <TopAppBar {...app} showTitle={fit.productName} homeWidth={aligned} onTitleWidth={(w) => set(keys.name, w)}>
-      <View testID="context-bar" style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+      <View testID="context-bar" style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: wide ? spacing.sm : spacing.xs }}>
         {back ? <IconAction icon={BACK_ICON} mirrored label={back.label} onPress={back.onPress} testID={back.testID} /> : null}
         {identity ? (
           <View
@@ -142,9 +144,15 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
             {bar.notes.map((note) => (
               <Tooltip key={note.testID} title={note.label ?? note.text}>
                 <Pressable accessible={false} focusable={false}>
-                  <AppText testID={note.testID} role="caption" tone={note.tone} {...(note.label ? { accessibilityLabel: note.label } : {})}>
-                    {note.text}
-                  </AppText>
+                  {wide ? (
+                    <AppText testID={note.testID} role="caption" tone={note.tone} {...(note.label ? { accessibilityLabel: note.label } : {})}>
+                      {note.text}
+                    </AppText>
+                  ) : (
+                    <View testID={note.testID} accessible role="img" accessibilityLabel={note.label ?? note.text}>
+                      <AppIcon name={note.icon} size={20} color={note.tone === "danger" ? colors.error : colors.onSurfaceVariant} />
+                    </View>
+                  )}
                 </Pressable>
               </Tooltip>
             ))}
