@@ -581,3 +581,9 @@ These tests were written with or after their code, so what follows proves that e
 
 - red, 4: `additions_that_name_permission_rules_are_refused` (`"timeout": 0`, `left: None`), `additions_that_change_no_permission_are_taken` (`--header "Authorization: Bearer ${TOKEN}"`, `left: Some(Secret)`), `additions_that_hold_a_credential_are_refused` (`Basic dXNlcjpwYXNz` in an argument, `left: None`), `text_passes_and_what_is_no_whole_decision_does_not` (a mark U+FEFF before the `{` of a later line)
 - green: `sessions::additions` 10 with cycle 70
+
+### Cycle 72: review round 1 of M12, the guard and the names of a repository (F1, F4, F6, F8; tests first)
+
+- red, 4: `a_hook_cannot_write_to_the_output_of_the_guard` (the allow is in stdout and stderr; the test takes CAP_SYS_PTRACE from root, the worker's 65532 has none), `a_block_does_not_wait_for_what_the_hook_left_running` (20 s), `a_script_that_cannot_be_read_blocks_nothing` (`left: Some(2)`, `right: Some(1)`), `what_a_repository_has_by_the_name_…` (`skill:bench` and `skill:fmt` are left out)
+- green: `additions::` 9
+- F4 needs the errors of the hook in a pipe of the guard's too: what it leaves running had the CLI's open

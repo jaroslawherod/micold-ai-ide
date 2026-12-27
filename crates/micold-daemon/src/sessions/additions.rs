@@ -52,28 +52,28 @@ pub fn dir_of(session: SessionId) -> PathBuf {
 /// The names that the repositories of a session have for an addition of `kind`: a skill or a command,
 /// a script of their hooks, which have no other name, and a server.
 fn names_of(kind: Kind, place: &Place<'_>) -> BTreeSet<String> {
-    let entries = |dirs: &[&Path], under: &str| {
-        let read = dirs
-            .iter()
-            .filter_map(|dir| std::fs::read_dir(dir.join(under)).ok());
-        let names = read.flatten().flatten().filter_map(|entry| {
+    let entries = |dir: &Path, under: &str| {
+        let read = std::fs::read_dir(dir.join(under)).into_iter().flatten();
+        read.flatten().filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let stem = name.split('.').next().filter(|stem| !stem.is_empty())?;
-            Some(stem.to_owned())
-        });
-        names.collect::<BTreeSet<_>>()
+            Some((name, entry.path()))
+        })
     };
-    let own = [place.cwd];
     match kind {
         Kind::Skill => {
-            // The CLI loads those of every repository.
+            // The CLI loads the skills of every repository, and the commands of the first alone.
             let others = place.others.iter().map(PathBuf::as_path);
-            let all: Vec<&Path> = own.into_iter().chain(others).collect();
-            let mut names = entries(&all, ".claude/skills");
-            names.extend(entries(&all, ".claude/commands"));
-            names
+            let skills = std::iter::once(place.cwd)
+                .chain(others)
+                .flat_map(|dir| entries(dir, ".claude/skills"))
+                .filter_map(|(name, path)| path.is_dir().then_some(name));
+            let commands = entries(place.cwd, ".claude/commands")
+                .filter_map(|(name, _)| name.strip_suffix(".md").map(str::to_owned));
+            skills.chain(commands).collect()
         }
-        Kind::Hook => entries(&own, ".claude/hooks"),
+        Kind::Hook => entries(place.cwd, ".claude/hooks")
+            .filter_map(|(name, _)| name.split('.').next().map(str::to_owned))
+            .collect(),
         Kind::McpServer => {
             let text = std::fs::read_to_string(place.cwd.join(".mcp.json")).unwrap_or_default();
             let file: Value = serde_json::from_str(&text).unwrap_or_default();
