@@ -102,6 +102,8 @@ fn a_worktrees_changes_are_made_read_commented_and_marked() {
     assert_eq!(refused["type"], "error", "nothing to send: {refused}");
 
     // A comment and a mark are kept with the worktree.
+    let comment = json!({"kind":"add","path":"README.md","side":"new","start":2,"end":2,
+        "quote":["a second line"],"text":"why?"});
     done(&api, ws, "edit_review", at(json!({"edit":comment})));
     done(
         &api,
