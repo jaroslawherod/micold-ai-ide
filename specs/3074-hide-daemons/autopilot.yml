@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: spec
-next_step: "Dispatch spec review round 1 (opus, fresh context; this unit had no Agent tool), act on its findings, record the verdict, then run the clarify unit on FR-009 and FR-013"
+next_step: "Dispatch spec review round 2 (sonnet, fresh context) with the prompt spec-review-r2.md the unit wrote, act on its findings, record the verdict, then run the clarify unit on FR-009 and FR-013"
 prs: []
 milestones: []
 tasks:
@@ -23,8 +23,8 @@ tasks:
     state: running
     gates:
       - gate: spec-review
-        status: excluded
-        reason: "not run yet: the spec unit had no Agent tool; the orchestrator dispatches round 1"
+        status: run
+        result: "round 1 CHANGES (5 MAJOR, 1 MINOR), all fixed; round 2 not run yet: the unit has no Agent tool, the orchestrator dispatches it"
 decisions:
   - id: D1
     phase: spec
@@ -50,7 +50,43 @@ decisions:
     answer: "The client API request create_enrollment_token, documented with an example; no new command or screen"
     by: agent-resolved
     evidence: "issue #3074 scope; no orchestrator command makes one; spec.md#FR-024"
-reviews: []
+  - id: D5
+    phase: spec
+    question: Does a self-run daemon whose certificate expired count as a user's daemon that exists
+    answer: "Yes, until it is stale: its operator is expected to enroll it again, and a machine off for a weekend must not get a second daemon beside it. Enrolled again, it is a new daemon with a new id"
+    by: agent-resolved
+    evidence: "spec review r1 F2; docs/user-guide/enrolling-daemons.md#renewal-and-identity-on-the-link; crates/micold-orchestrator/src/access/auth_store.rs RedeemRefusal::DaemonExists; spec.md#FR-008"
+  - id: D6
+    phase: spec
+    question: What becomes of the Claude sign-in state with Check again and of the env-variables notice, which only the section shows
+    answer: "Dropped from the client with the section. What remains: the not-signed-in message in the transcript, the names a session received in its view, and the client API's requests, all named in the docs"
+    by: agent-resolved
+    evidence: "spec review r1 F4; D1; docs/user-guide/web-client.md Not signed in; i18n session.envReceived; spec.md#FR-026"
+  - id: D7
+    phase: spec
+    question: Is a failed or interrupted start of a user's daemon that a person added also tried again
+    answer: "Yes, whoever added it, while no other user's daemon is online or starting; it counts as existing, so no second daemon is made. A person's stop ends the tries"
+    by: agent-resolved
+    evidence: "spec review r1 F5; issue #3074 (daemons are transparent, nobody can press Start); supervisor.rs restore; spec.md#FR-012"
+  - id: D8
+    phase: spec
+    question: May a start the orchestrator makes by itself delete the volume of a daemon that had linked
+    answer: "No, whatever the storage retention says. What a start or Replace that a person asks for deletes does not change"
+    by: agent-resolved
+    evidence: "spec review r1 F1; provisioning/crd.rs enrol bound deletes the instance; spec.md#FR-027"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "c486c7b65b0e9c53d9a2b4e1b913b293831280b6:b52af40d8f08d2f379bd141ab99942880891120b"
+    head: d97bd6bb0969fa0738123e629b54063586d62bf8
+    verdict: "CHANGES: 5 MAJOR, 1 MINOR; all fixed in this head, round 2 due"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "603b555d6fdc9d173e6dcaf6007ecf5db4176f1f:d97bd6bb0969fa0738123e629b54063586d62bf8"
+    head: d97bd6bb0969fa0738123e629b54063586d62bf8
+    verdict: "pending: prompt written, reviewer not dispatched yet"
 declined: []
 handover: None.
 escalation: None.
