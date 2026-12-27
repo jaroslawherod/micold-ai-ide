@@ -18,6 +18,7 @@
 - **Attach**: the runtime does, by itself, what a report of that pull request would have done.
 - **Ready pull request**: an open pull request that is not a draft.
 - **Monitored for a task**: the runtime reads the pull request's state and checks, and the pull request is linked to that task.
+- **Only monitored**: monitored for a task because a lookup found it beside or as a draft (FR-002a), and since then neither reported nor attached. Whether it is still a draft does not matter.
 - **Unfinished turn end**: the worker's turn is over, it has done nothing for 30 seconds, nothing was sent to it in that time, it has no question open, and its task still needs it. It is the moment at which the coordinator is told today that "a worker ended its turn with its task unfinished" (the *idle notice*).
 
 ## User Scenarios & Testing *(mandatory)*
@@ -98,7 +99,7 @@ A task that is planned, held, paused, or waiting for an answer is not moved to C
 
 ### Functional Requirements
 
-- **FR-001**: When a turn of a worker ends unfinished (see Terms), its task is in IMPLEMENT and no open pull request is monitored for the task except drafts that were not reported, the runtime MUST look for an open pull request whose head is the task's branch in the same repository, in each repository of the task.
+- **FR-001**: When a turn of a worker ends unfinished (see Terms), its task is in IMPLEMENT and every open pull request monitored for the task, if there is any, is only monitored (see Terms), the runtime MUST look for an open pull request whose head is the task's branch in the same repository, in each repository of the task.
 - **FR-002**: Of the pull requests found, only the newest per repository counts. When all of those are ready, the runtime MUST attach each of them. The outcome of attaching for the task's phase, its slot, its place in the wait for CI, its monitoring, its later events and the answers of `get_pr`, `list_prs` and `list_queue` MUST be the same as if the worker had reported that pull request at that moment.
 - **FR-002a**: When one of those is a draft, the runtime MUST monitor all of them for the task and MUST NOT count any as reported: the task keeps its phase and slot, its worker keeps running, and no pull request is made ready for review or merged because of it.
 - **FR-003**: An attachment MUST need no call by the worker, the coordinator or the user, and MUST NOT send the worker a message that a report would not have sent.
@@ -133,7 +134,7 @@ A task that is planned, held, paused, or waiting for an answer is not moved to C
 - **SC-001**: With GitHub reachable and room in CI, a task whose worker opened a ready pull request on the task's branch and forgot to report it leaves IMPLEMENT within 2 minutes after the worker's turn ended, in 100% of the tested cases. No tested task whose pull request is an unreported draft leaves IMPLEMENT by itself.
 - **SC-002**: For every pull request attached or monitored by a lookup in the tests, `get_pr` answers with its state and never with "no monitored pull request".
 - **SC-003**: In every tested case of User Stories 2 and 3 in which nothing is attached, the task's phase, its monitored pull requests and the messages sent equal those without this feature.
-- **SC-004**: A turn end causes at most one lookup per repository of the task, and none when an open pull request, other than an unreported draft, is already monitored for it.
+- **SC-004**: A turn end causes at most one lookup per repository of the task, and none when an open pull request that was reported or attached is already monitored for it.
 
 ## Assumptions
 
