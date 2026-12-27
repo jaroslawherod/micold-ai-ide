@@ -175,8 +175,9 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ### Tables
 - **R-TABLE-1** `AppTable`: a muted `caption` header, rows divided by a 1 px `outlineVariant` line, columns that
-  share the width. Under `BREAKPOINT` of its own width the rows stack, and a value that would not say what it is
-  (a time) is named.
+  share the width. Under `BREAKPOINT` of its own width (the Workers table: `WORKERS_TABLE_MIN_WIDTH`, 800) the rows
+  stack, a value that would not say what it is (a time) is named, and an empty one is left out. A control that opens a
+  row takes its cell's width, `LIST_ROW_MIN_HEIGHT` high, `TOUCH_TARGET` when stacked.
 
 ### Menus
 - **R-MENU-1** `shape.medium`, level 2 shadow, `bodyMedium` items at least 36 px, icons 20, a divider
@@ -235,7 +236,8 @@ The main screen (#2989) has the one persistent right column of the app. Its widt
   each plan reading once. The collapsed rail has one icon for it above the expand control, which opens the same
   popover.
 - **The phone's menu button** has a small mark, without a number, while the menu shows a count on another coordinator's row
-  or on "All sessions". The selected coordinator's own count does not set it.
+  or on "All sessions". The selected coordinator's own count does not set it. In the sidebar of All sessions and of a
+  session, "Coordinators" counts what waits for the user on all of them, and the button has the mark for it.
 - **What has no column or tab** in a layout is a view from the overflow menu, named in the address, with a text
   button back to the chat.
 

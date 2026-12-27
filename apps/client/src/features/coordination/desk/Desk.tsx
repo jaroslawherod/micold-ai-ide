@@ -152,6 +152,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const [tab, setTab] = useCoordinatorTab(c.id);
   // The question to bring into view: beside the chat by a press here, in the view "needs" by the address.
   const [pressed, setPressed] = useState<QuestionFocus>();
+  const forget = useCallback(() => setPressed(undefined), []);
   // By the height the centre gets from its parent, so that the row's own height cannot flip it.
   const [height, setHeight] = useState<number | undefined>(undefined);
   const low = height !== undefined && height < DESK_WORKERS_MIN_HEIGHT;
@@ -166,14 +167,20 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const onBoard = !worker && tab === "kanban";
   const side = full && (onBoard ? boardSideShown : !sideHidden);
   const toggleSide = () => {
+    // The column takes over what a view in the chat's place held: it does not come back when it is hidden again.
+    if (!side && address.view) address.closeView();
     const { setSideHidden, setBoardSideShown } = preferences.getState();
     if (onBoard) setBoardSideShown(!side);
     else setSideHidden(side);
   };
+  // A press is for the column it was made beside: a column that comes back takes no keyboard.
+  useEffect(() => {
+    if (!side) forget();
+  }, [side, forget]);
   const views = VIEWS[full && !side ? "compact" : layout];
   const view = views.find((v) => v === address.view);
   const openTab = (next: CoordinatorTab) => {
-    if (worker || view) address.closeAll();
+    if (worker || address.view) address.closeAll();
     setTab(next);
   };
   const { openView } = address;
@@ -186,7 +193,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
     <ChildrenPane
       coordinator={c.id}
       onOpenChild={openWorker}
-      onOpenQuestion={(id) => (side ? setPressed({ question: id }) : openView("needs", id))}
+      onOpenQuestion={(id) => (side ? setPressed({ question: id, used: forget }) : openView("needs", id))}
     />
   );
   // A phone has no tabs: what is not a view is the chat.

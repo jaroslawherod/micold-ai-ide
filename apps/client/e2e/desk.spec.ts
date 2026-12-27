@@ -532,6 +532,21 @@ for (const [width, height] of [[390, 844], [1024, 800], [1440, 900]] as const)
     await expect(page.getByTestId("question-q6")).toBeInViewport({ ratio: 0.9 });
   });
 
+test("a question once gone to does not take the keyboard when the column comes back (3069 M2 review)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInToDesk(page, TWO);
+  await ask(page, "q1");
+  await worker(page, "u1", { state: "waiting_on_user", question: "q1" });
+  await openDeskPart(page, "children");
+  await page.getByTestId("child-question-u1").click();
+  await expect(page.getByTestId("question-q1")).toBeFocused();
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(page.getByTestId("desk-side")).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-chat").click();
+  await expect(page.getByTestId("question-q1")).toBeVisible();
+  await expect(page.getByTestId("coordinator-tab-chat")).toBeFocused();
+});
+
 test("on a phone an answer that comes second leaves the place to the next question, and goes once seen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signInToDesk(page, TWO);

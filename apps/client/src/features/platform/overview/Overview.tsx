@@ -4,12 +4,13 @@
 // share one container, keyed, so a card that changes group moves without remounting and its focused
 // line keeps focus. Card widths follow the column rule (FR-012, research R13). Once every height is
 // known they are packed, each as tall as its content (3069 FR-206, `masonry`); until then they wrap.
+// Once packed they stay so: what is not measured yet is placed at an estimate of its height.
 import React, { useState } from "react";
 import { Pressable, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { masonry } from "./masonry";
 import { Button, Text, useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
-import { OverviewCard } from "./OverviewCard";
+import { estimatedCardHeight, OverviewCard } from "./OverviewCard";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
@@ -34,6 +35,8 @@ const GROUP: Record<TriageGroup, MessageId> = {
   working: "overview.group.working",
   idle: "overview.group.idle",
 };
+/** A group header's height before it is measured. */
+const HEADER_ESTIMATE = 24;
 const FILTER: Record<SessionFilter, MessageId> = { all: "overview.filter.all", ...GROUP };
 
 export interface OverviewProps {
@@ -93,8 +96,14 @@ export function Overview({
   });
   // What the grid holds, in board order: the measured heights decide where each one goes.
   const [heights, setHeights] = useState<Record<string, number>>({});
-  const items = (shown?.groups ?? []).flatMap((group) => [{ key: `group-${group.id}`, full: true }, ...group.cards.map((card) => ({ key: card.row.key, full: false }))]);
-  const packed = items.every((i) => heights[i.key] !== undefined) ? masonry(items.map((i) => ({ height: heights[i.key]!, full: i.full })), columns, CARD_GAP) : undefined;
+  const items = (shown?.groups ?? []).flatMap((group) => [
+    { key: `group-${group.id}`, full: true, estimate: HEADER_ESTIMATE },
+    ...group.cards.map((card) => ({ key: card.row.key, full: false, estimate: estimatedCardHeight(card.sessions.length) })),
+  ]);
+  const known = items.every((i) => heights[i.key] !== undefined);
+  const [wasPacked, setWasPacked] = useState(false);
+  if (known && items.length > 0 && !wasPacked) setWasPacked(true);
+  const packed = known || wasPacked ? masonry(items.map((i) => ({ height: heights[i.key] ?? i.estimate, full: i.full })), columns, CARD_GAP) : undefined;
   const places = new Map<string, ViewStyle>(packed?.spots.map((spot, at) => [items[at]!.key, { position: "absolute", top: spot.top, start: spot.column * (cardWidth + CARD_GAP) }]));
   const measure = (key: string) => (e: LayoutChangeEvent) => {
     const height = e.nativeEvent.layout.height;

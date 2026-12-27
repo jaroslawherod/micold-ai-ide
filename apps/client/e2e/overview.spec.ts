@@ -61,7 +61,8 @@ test("each card is as tall as its content and the next one follows it after the 
       els.map((el) => {
         const r = el.getBoundingClientRect();
         const content = el.lastElementChild!.getBoundingClientRect();
-        return { x: Math.round(r.x), top: r.top, bottom: r.bottom, spare: r.height - content.height };
+        // Less the card's own hairline border, top and bottom.
+        return { x: Math.round(r.x), top: r.top, bottom: r.bottom, spare: (el as HTMLElement).clientHeight - content.height };
       }),
     );
     expect(cards).toHaveLength(30);

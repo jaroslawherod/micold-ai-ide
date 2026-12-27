@@ -1,5 +1,6 @@
 // 3069 US9 (FR-209): the Workers view is a table that names each worker's task.
-import { screen, within } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { coordinatorTabKey } from "../../../../src/features/coordination/useCoordinatorTab";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { childRow, openDesk, press, PROJECT, push, taskRow, withCoordinators } from "./support";
@@ -63,4 +64,40 @@ it("stacks a worker's row on a phone, still naming its task", async () => {
   await push(mock, { type: "task", value: taskRow(ids.alpha!, "t1", { title: "Fix the parser", unit: "u1" }) }, { type: "child", value: childRow(ids.alpha!, "u1") });
   expect(screen.getByTestId("children-list").props.role).toBe("list");
   expect(screen.getByTestId("child-name-u1")).toHaveTextContent("Fix the parser");
+});
+
+// M2 review U1 to U4.
+const measure = (width: number) => act(async () => void fireEvent(screen.getByTestId("children-list"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width, height: 100 } } }));
+const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) as { minHeight?: number; alignSelf?: string };
+
+it("stacks under its own width, wider than a phone's", async () => {
+  await workers();
+  await measure(799);
+  expect(screen.getByTestId("children-list").props.role).toBe("list");
+  await measure(800);
+  expect(screen.getByTestId("children-list").props.role).toBe("table");
+});
+
+it.each([1200, 600])("marks the state beside its word at %s px", async (width) => {
+  await workers();
+  await measure(width);
+  const line = within(screen.getByTestId("child-line-u1"));
+  expect(line.getByTestId("state-glyph")).toHaveTextContent("\u25cf");
+  expect(line.getByTestId("child-state-u1")).toHaveTextContent("working");
+});
+
+it.each([
+  [1200, 30],
+  [600, 40],
+])("gives the worker's opener its whole cell at %s px, %s high", async (width, minHeight) => {
+  await workers();
+  await measure(width);
+  expect(style("child-row-u1")).toMatchObject({ minHeight, alignSelf: "stretch" });
+});
+
+it("titles the view with a heading", async () => {
+  await workers();
+  const title = within(screen.getByTestId("coordinator-children")).getByRole("heading", { name: "Workers" });
+  expect(title.props["aria-level"]).toBe(2);
+  expect(title.props.role).toBe("heading");
 });

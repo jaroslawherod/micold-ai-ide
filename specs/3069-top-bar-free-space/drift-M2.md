@@ -87,3 +87,22 @@ Named by a task, with its short path:
 | `apps/client/tests/features/sessions/attention/attention.test.tsx` | T033 |
 | `apps/client/tests/ui/AppTable.test.tsx` | T035 |
 | `scripts/e2e/e2e-desk-browser.mjs` | T038 |
+
+## Named by a task and only partly done
+
+| Task | Gap |
+|---|---|
+| T038 | `scripts/e2e/e2e-desk-browser.mjs` checks the Workers view on the real stack only as far as its empty state: that stack starts no worker. The table (columns, names, stacking) is covered by `coordinator-workers.spec` on the mock and `workersTable.test`. |
+
+## Review round 1 fixes
+
+Production files the fixes add to the list above:
+
+| Path | Finding |
+|---|---|
+| `apps/client/src/features/coordination/QuestionCard.tsx`, `desk/NeedsYou.tsx` | A2, A3 |
+| `apps/client/src/features/coordination/child.ts`, `desk/WorkerList.tsx` | U2: the shared state mark |
+| `apps/client/src/features/platform/shell/useShellDrawer.tsx` | B1: the count on Coordinators |
+| `apps/client/src/ui/AppText.tsx`, `src/ui/index.ts` | U4, U3 |
+| `apps/client/e2e/md3.spec.ts` | U6: the card takes the card surface (R-CARD-1) |
+

@@ -9,6 +9,7 @@ import { useDraft } from "../../platform/drafts";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
 import { useRequest } from "../../platform/api/useRequest";
+import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { AppButton, AppCard, AppText, AppTextField, CutText } from "../../ui";
@@ -23,8 +24,8 @@ export interface QuestionCardProps {
   question: QuestionRow;
   /** Who asked, in words. */
   asker: string;
-  /** A new object brings the card into view with the keyboard on it. */
-  focus?: object;
+  /** A new object brings the card into view with the keyboard on it, and is then told so. */
+  focus?: { used?(): void };
   /** An answer is on its way, and it was taken. */
   onTry?(): void;
   onTaken?(): void;
@@ -52,7 +53,9 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
   const { busy, failure, run } = request;
   const card = useRef<React.ComponentRef<typeof View>>(null);
   useEffect(() => {
-    if (focus) (card.current as unknown as { focus?(): void } | null)?.focus?.();
+    if (!focus) return;
+    (card.current as unknown as { focus?(): void } | null)?.focus?.();
+    focus.used?.();
   }, [focus]);
   const id = q.request_id;
   const { proposal } = q;
@@ -62,15 +65,24 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
   const [own, setOwn] = useDraft(`answer-own:${id}`, false);
   const options = q.options.length > 0;
   const takesText = !options || q.user_only === true;
+  // A refusal stays with the card, which goes with a hidden column or another view (3069).
+  const [kept, setKept] = useDraft<MessageId | null>(`answer-failure:${id}`, null);
+  useEffect(() => {
+    if (failure) setKept(failure);
+  }, [failure, setKept]);
+  const refused = failure ?? kept;
   const answer = (value: { text: string } | { option: string }) => {
+    setKept(null);
     onTry?.();
+    // What an answer that was taken changes is outside the card, so it is done even if the card has gone.
     run(
-      () => orchestrator.answerQuestion(id, value),
-      () => {
-        setText("");
-        setOwn(false);
-        onTaken?.();
-      },
+      () =>
+        orchestrator.answerQuestion(id, value).then(() => {
+          setText("");
+          setOwn(false);
+          onTaken?.();
+        }),
+      () => {},
     );
   };
   return (
@@ -126,16 +138,19 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
               ) : null}
             </>
           ) : null}
-          {failure ? (
+          {refused ? (
             <View accessibilityRole="alert">
               <AppText role="caption" tone="danger" testID={`question-failure-${id}`}>
-                {t(failure)}
+                {t(refused)}
               </AppText>
             </View>
           ) : null}
           {(q.status === "answered" || (proposal && q.status === "dismissed")) && onSeen && !busy ? (
             <Row>
-              <AppButton label={t(proposal ? "proposal.hide" : "desk.question.seen")} testID={`question-seen-${id}`} onPress={onSeen} />
+              <AppButton label={t(proposal ? "proposal.hide" : "desk.question.seen")} testID={`question-seen-${id}`} onPress={() => {
+                setKept(null);
+                onSeen();
+              }} />
             </Row>
           ) : null}
         </View>

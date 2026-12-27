@@ -58,9 +58,6 @@
     }
   },
   "src/features/platform/overview/OverviewCard.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 3
-    },
     "no-restricted-imports": {
       "count": 1
     }

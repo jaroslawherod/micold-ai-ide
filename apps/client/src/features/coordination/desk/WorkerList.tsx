@@ -5,23 +5,14 @@ import { View } from "react-native";
 import type { ChildRow, ChildState } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
-import { AppButton, AppListRow, AppText, StateMark, type StateTone } from "../../../ui";
+import { AppButton, AppListRow, AppText, StateMark } from "../../../ui";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
-import { childStateKey, isFinished, sortChildren } from "../child";
+import { childMark, childStateKey, isFinished, sortChildren } from "../child";
 import { projectLabel } from "../coordinatorCauseKey";
 import { findPr, PrChip } from "../PrChip";
 import { isUsers } from "../worker";
 import { workerTitle } from "./derive";
 import { Section } from "./Section";
-
-const MARK: Record<ChildState, { glyph: string; tone: StateTone }> = {
-  working: { glyph: "●", tone: "success" },
-  waiting_on_user: { glyph: "◆", tone: "attention" },
-  ready_for_review: { glyph: "◆", tone: "attention" },
-  done: { glyph: "✓", tone: "muted" },
-  failed: { glyph: "✕", tone: "error" },
-  stopped: { glyph: "■", tone: "muted" },
-};
 
 export function WorkerList({ coordinator, onOpen }: { coordinator: string; onOpen(unit: string): void }) {
   const t = useT();
@@ -66,7 +57,7 @@ function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
         tooltip={title}
         accessibilityLabel={t("child.open", { name: title, state: word })}
         onPress={onOpen}
-        meta={<StateMark {...(MARK[state] ?? MARK.stopped)} label={word} textTestID={`desk-worker-state-${c.unit}`} />}
+        meta={<StateMark {...childMark(state)} label={word} textTestID={`desk-worker-state-${c.unit}`} />}
       />
       {c.prs.length > 0 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, paddingStart: spacing.sm }}>

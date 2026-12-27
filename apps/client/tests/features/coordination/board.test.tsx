@@ -244,6 +244,23 @@ describe("the board pane (#2814 US2)", () => {
     expect(screen.getByTestId("task-plan-body")).toHaveTextContent("Read the parser, then change it.");
   });
 
+  // M2 review A4: the chip says the number, the state and CI; the repository is named where it differs.
+  it.each([
+    ["one repository", ["app"], false],
+    ["two repositories", ["app", "web"], true],
+  ])("shortens a card's pull request chips, naming the repository for %s", async (_name, repositories, named) => {
+    const { mock, id, task, push } = await mounted();
+    await push(task("a", "ci", 0, { unit: "u1" }));
+    await act(async () => {
+      mock.control.pushBatch(
+        repositories.map((repository, at) => ({ kind: "upsert" as const, entity: { type: "pr" as const, value: { key: `${PROJECT}/${repository}#${9 + at}`, coordinator: id, project: PROJECT, repository, number: 9 + at, state: "open" as const, ci: "pending" as const, review: "none" as const, units: ["u1"] } } })),
+      );
+    });
+    expect(screen.getByTestId("task-pr-a-9")).toHaveTextContent("#9 · open · CI pending", { exact: true });
+    expect(screen.queryByTestId("task-pr-repo-a-9") !== null).toBe(named);
+    if (named) expect(screen.getByTestId("task-pr-repo-a-10")).toHaveTextContent("web");
+  });
+
   it("opens the worker's transcript", async () => {
     const { mock, id, task, push, press } = await mounted();
     await push(task("a", "plan", 0, { unit: "u1", session: "s1" }));

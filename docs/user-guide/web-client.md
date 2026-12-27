@@ -857,7 +857,7 @@ a slightly different tone from the page, with a thin line between them. On the c
 - **New session**, a floating action button with a plus icon. It opens the New session dialog on its
   list, with the worktree selected in the tree picked if there is one. While no daemon is online it is greyed out and
   its tooltip says why.
-- **Coordinators**, which leads back to the coordinator desk.
+- **Coordinators**, which leads back to the coordinator desk and counts what waits for you on the coordinators.
 - **Overview**, which shows the Overview; it is highlighted while the Overview is shown.
 - A **filter** box: type part of a project's name, a worktree's name or branch, or a session's name, and
   the tree shows only the rows that match, with the rows above them opened so you can see where they

@@ -1,8 +1,9 @@
 // The kit's table (3069 FR-209): a header row and one row per item, the columns sharing the width by
 // their `flex`. Under `BREAKPOINT` of its own width the rows stack into a list, where a column that is
-// `named` says its name before its value. Flat, with a 1 px `outlineVariant` line between rows. A cell
+// `named` says its name before its value, and a row's null cell is left out. A caller with many columns
+// sets the stacking width higher (`stackBelow`), and a cell reads which way it is drawn. Flat, with a 1 px `outlineVariant` line between rows. A cell
 // holds its own controls: the row itself does nothing.
-import React, { useState, type ReactNode } from "react";
+import React, { createContext, useContext, useState, type ReactNode } from "react";
 import { useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { useTheme } from "react-native-paper";
 import { BREAKPOINT } from "../theme/layout";
@@ -35,18 +36,25 @@ export interface AppTableProps {
   label: string;
   columns: readonly AppTableColumn[];
   rows: readonly AppTableRow[];
+  /** The table's own width under which its rows stack. */
+  stackBelow?: number;
   testID?: string;
 }
 
 const DIMMED = 0.6;
 
-export function AppTable({ label, columns, rows, testID }: AppTableProps) {
+const Stacked = createContext(false);
+/** Whether the cell that asks is in a stacked row. */
+export const useTableStacked = (): boolean => useContext(Stacked);
+
+export function AppTable({ label, columns, rows, stackBelow = BREAKPOINT, testID }: AppTableProps) {
   const theme = useTheme();
   const window = useWindowDimensions().width;
   const [measured, setMeasured] = useState<number | null>(null);
-  const stacked = (measured ?? window) < BREAKPOINT;
+  const stacked = (measured ?? window) < stackBelow;
   const line = { borderBottomWidth: 1, borderColor: theme.colors.outlineVariant };
   return (
+    <Stacked.Provider value={stacked}>
     <View testID={testID} role={stacked ? "list" : "table"} accessibilityLabel={label} onLayout={(e: LayoutChangeEvent) => setMeasured(e.nativeEvent.layout.width)}>
       {stacked ? null : (
         <View role="row" style={[{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }, line]}>
@@ -68,6 +76,7 @@ export function AppTable({ label, columns, rows, testID }: AppTableProps) {
         >
           {row.cells.map((cell, at) => {
             const c = columns[at]!;
+            if (stacked && (cell === null || cell === undefined || cell === false)) return null;
             return stacked ? (
               <View key={c.id} style={c.named ? { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs } : { gap: spacing.xs }}>
                 {c.named ? (
@@ -86,5 +95,6 @@ export function AppTable({ label, columns, rows, testID }: AppTableProps) {
         </View>
       ))}
     </View>
+    </Stacked.Provider>
   );
 }

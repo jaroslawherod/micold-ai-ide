@@ -44,3 +44,33 @@ a mock export of that source, Chromium). Green: the same tests after the story's
 | US6, fluid board (T029, T030) | `board.test` widths and menu (2 failed: `task-menu-a` missing, fixed column width); `coordinator-board.spec` SC-202 over `083aad4`'s columns: last column 77 px past the pane | all pass. The first implementation failed SC-202 too (604 px past: the row was as wide as its longest line); the row is now the pane's width. The first form of the browser test passed on the old code (it did not bound the right edge from below) and was tightened. Specs that pressed a card's button open its menu first |
 | US7, packed cards and sidebar status (T031, T032) | `masonry.test` (suite failed: no module), `Overview.test` positions, `useShellDrawer.test` (no `desk-status`), `home.test` and `planUsage.test` over the sidebar (10 failed); `overview.spec` over `HEAD`'s `src/`: cards `relative`, a `status-bar`, no status in the drawer (3 failed) | all pass. `statusBar.test` is deleted with the bar; `planUsage.test` reads the sidebar's status instead |
 | US9, Workers table (T035, T036) | `AppTable.test` and `workersTable.test` over `HEAD`'s sources (6 failed: no `AppTable`, no `table` role); `coordinator-workers.spec`'s kept pod on a phone failed on the first implementation (1009 px in 390: cells sized to their content). The table's own browser test was written after the code | all pass. `rtl.spec` now expects the Project column after State |
+
+## M2 review round 1 fixes
+
+Red: the new tests over the reviewed `src/` (`a349f0d`), before any fix was written (Jest: `npx jest`; browser: a mock
+export of that source, Chromium). Green: the same tests after the fixes.
+
+| Finding | Red | Green |
+|---|---|---|
+| A1, a view outlives the shown column | `deskSide.test`, both: `desk-view` still there after hiding again | pass |
+| A2, an old press takes the keyboard | `desk.spec` "once gone to": the Chat tab is inactive | passes |
+| A3, a held card and its refusal | `deskSide.test`, both: no `question-failure-q1` | pass |
+| A4, chip and repository | `board.test`, one and two repositories: the whole label | pass |
+| A5, packed grid drops back | `Overview.test`: the new idle header is not `absolute` | passes |
+| A6, sign-in notice width | `TranscriptView.test`: no `transcript-sign-in` | passes |
+| B1, the count on Coordinators | `useShellDrawer.test`: no `coordinators-badge` | passes |
+| B1, the way to a question | `Overview.test`, All and Needs you: held before (a guard) | passes |
+| U1, stacking width | `AppTable.test`, `workersTable.test`: `table` under 800; `coordinator-workers.spec`: no list at 1280 | pass |
+| U2, state mark | `workersTable.test`, both widths: no `state-glyph` | pass |
+| U3, opener | `workersTable.test`, both widths: no `minHeight`. The browser assertion at 390 comes after the 1280 one, which failed first, so it had no red run of its own | pass |
+| U4, heading role | `workersTable.test`: no `heading` role | passes |
+| U5, empty stacked value | `AppTable.test`: the name of a null value | passes |
+| U6, card values | `Overview.test`: highest surface, no border. `overview.spec` FR-206 then measured the border as spare height; it now measures inside it | passes |
+
+B3, the US9 browser table test over the source before US9 (`6f5939b`), run after the fact: it failed at its first
+table assertion, 0 column headers under `role=table` "Workers" (there was no table). Nothing after that line ran.
+
+U6 also turned `md3.spec` "distinct tones" red in the full suite (2 failed): it asked for three tones, which held only
+while the Overview card was on the highest surface. It now asks what R-CARD-1 says (the card has the drawer's tone and
+a 1 px border, both off the content) and that menus and dialogs take the card surface.
+

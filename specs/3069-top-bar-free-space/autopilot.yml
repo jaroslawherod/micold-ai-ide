@@ -12,22 +12,23 @@ supervised: false
 worktree_branch: claude/project-thread-kqxbdw
 started: 2026-12-27
 phase: milestones
-next_step: "Review round 2 of M1 on the pushed head, then PR #3083 ready"
+next_step: "M2: review round 2 of the fixes on local branch m2-3069; merge origin/main (PR #3083 is squash 94e194a1) into it, then open the M2 PR"
 prs:
   - pr: 3083
     purpose: "Spec, plan and M1"
-    state: ci
+    state: merged
+    merge: 94e194a16faf52f0c91d859def1795442bc05948
 milestones:
   - id: M1
     deliverable: "One bar, status on press, no Go to"
     tasks: "T001-T024"
     tier: full
-    state: queued
+    state: merged
   - id: M2
     deliverable: "Content uses the space"
     tasks: "T025-T038"
     tier: full
-    state: queued
+    state: review
 tasks:
   - id: S
     unit: Spec 3069
@@ -96,10 +97,10 @@ tasks:
     gates:
       - gate: "client: tsc, eslint, Jest"
         status: run
-        result: "clean; 296 suites, 3244 tests"
+        result: "after the fixes of review round 1: clean; 297 suites, 3264 tests"
       - gate: "Playwright, Chromium, the whole suite"
         status: run
-        result: "602 passed, 1 skipped, 1 failed: drawer.spec's rail tab order lacked the new status mark; the expectation was extended and drawer.spec run again (9 passed). The whole suite was not run again after that one-spec change"
+        result: "after the fixes: 602 passed, 1 skipped, 2 failed (md3.spec tones, light and dark: it asked for the old card surface). The expectation was corrected to R-CARD-1 and md3.spec run again (17 passed); the whole suite was not run again after that one-spec change"
       - gate: "scripts/tests: ui-rules-doc, documentation-set, links, e2e-inventory, no-new-images"
         status: run
         result: "green; links skipped its link checks (no lychee)"
@@ -151,10 +152,9 @@ reviews:
 # reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
 handover: |
-  M1 and the fixes of review round 1 are committed and pushed to draft PR #3083 (T001-T024 ticked).
-  Gates are under tasks M1; reasons per path in drift-M1.md; red runs in tdd/cycle-log.md.
-  Review rounds 2 and 3 are done (CLEAN). Next: PR ready, CI, merge; then M2 on the branch restarted from main.
-  Open note: at 320 px a phone's view title beside the needs-you count is cut to one letter (the bar holds
-  back, state, needs-you, details and menu).
+  M1 is merged (PR #3083). M2 (T025-T038 ticked) and the fixes of its review round 1 (A1-A6, B1-B4, U1-U6) are
+  committed on the local branch m2-3069, not pushed. Checks are under tasks M2; red runs in tdd/cycle-log.md;
+  paths and the T038 gap in drift-M2.md. Next: review round 2, merge origin/main, open the M2 PR, CI, merge;
+  then the close unit (speckit-tdd-verify, pixel baselines in CI).
 escalation: None.
 followups: []

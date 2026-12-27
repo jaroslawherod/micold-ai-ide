@@ -27,6 +27,9 @@ export const BOARD_COLUMN_MIN_WIDTH = 200;
 /** The least widths of the Workers table's columns whose words must not be cut: a time, and a pull request's chip. */
 export const TIME_COLUMN_MIN_WIDTH = 75;
 export const PR_COLUMN_MIN_WIDTH = 180;
+/** The Workers table's own width under which its rows stack: six columns are not read in less (at 1280 beside
+ * the desk's right column it has about 610). */
+export const WORKERS_TABLE_MIN_WIDTH = 800;
 /** The sidebar's width in the wide arrangement. */
 export const SIDEBAR_WIDTH = 300;
 

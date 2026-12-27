@@ -12,6 +12,7 @@ import { useCallerRole, useMayChange } from "../../platform/api/useMayChange";
 import { AppButton } from "../../ui/AppButton";
 import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
 import { AppText } from "../../ui/AppText";
+import { CutText } from "../../ui";
 import { OverflowMenu, type OverflowMenuItem } from "../../ui/OverflowMenu";
 import { RelativeTime } from "../../ui/RelativeTime";
 import type { MessageId } from "../../i18n/catalog";
@@ -57,6 +58,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const unit = task.unit ?? undefined;
   const child = unit === undefined ? undefined : snapshot?.children?.find((c) => c.unit === unit);
   const prs = unit === undefined ? [] : (snapshot?.prs ?? []).filter((p) => p.units?.includes(unit));
+  const manyRepositories = new Set(prs.map((p) => p.repository)).size > 1;
   const { wait, decision, error, hold, first, lacks, holders } = useItemText()(task);
   const bounces = task.bounces ?? 0;
   const maxBounces = snapshot?.projectBoards?.find((b) => b.project === task.project)?.rules.max_ci_bounces;
@@ -170,7 +172,14 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {task.fast_path ? <Mark testID={`task-fast-path-${id}`} icon="fast-forward" text={t("board.fastPath")} /> : null}
       {task.plan?.post_error ? <Mark testID={`task-plan-unposted-${id}`} icon="comment-alert-outline" text={t("board.planNotPosted")} /> : null}
       {prs.map((p) => (
-        <PrChip key={p.key} label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
+        <View key={p.key} style={{ gap: spacing.xs, alignItems: "flex-start", maxWidth: "100%" }}>
+          {manyRepositories ? (
+            <CutText role="caption" tone="muted" testID={`task-pr-repo-${id}-${p.number}`}>
+              {p.repository}
+            </CutText>
+          ) : null}
+          <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
+        </View>
       ))}
       {mayChange && own && deciding && noApproval ? (
         <Text variant="bodySmall" testID={`task-approve-why-${id}`}>

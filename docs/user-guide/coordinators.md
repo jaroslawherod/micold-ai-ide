@@ -272,8 +272,9 @@ needs you and the workers' row are above the chat, and the **⋮** menu opens **
 
 The **Workers** tab lists the workers the coordinator started in a table across the pane, one row each:
 **Task** (its name, or the project's where it has no task), **State**, **Project** (with its repository count),
-**Model and effort**, **Last activity** and **Pull requests**, each as `project/repository #number`. On a phone
-each worker is a stacked row. The states are *working*, *waiting on you* (a question escalated to
+**Model and effort**, **Last activity** and **Pull requests**, each as `#number · state · CI status`. Where the
+table is narrower than 800 pixels, as on a phone or beside the right column of a small window, each worker is a
+stacked row. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
 (its task is done, or the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
 is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept and unreachable ones come first, then rows that need you, then the most
@@ -464,10 +465,12 @@ also warns when the project counts pull requests without checks as green. The bo
 
 ### Pull requests
 
-A worker's pull request chip reads `project/repository #number · state · CI status` once a worker
+A pull request chip reads `project/repository #number · state · CI status` once a worker
 reported it ([the PR tools](agent-tools.md#pull-requests-the-runtime-watches)). The runtime reads
 each pull request from GitHub with the project's token, about every 20 seconds while one is open,
-and keeps the chip current. When GitHub cannot be read, CI shows *unknown* and **Pull requests**
+and keeps the chip current. In the Workers table and on a board card, where the project is already named,
+the chip is `#number · state · CI status`; a card with pull requests in several repositories names each
+one's repository above it. When GitHub cannot be read, CI shows *unknown* and **Pull requests**
 under the workers says why (for example, the project has no GitHub token for the repository).
 When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
 changes the pull request. **Pull requests** lists every pull request the coordinator watches, with

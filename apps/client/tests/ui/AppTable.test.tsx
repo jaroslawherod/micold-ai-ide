@@ -45,3 +45,17 @@ it("stacks its rows where it is narrow, naming the values that ask for it", asyn
   expect(within(row).queryByText("Task")).toBeNull();
   expect(within(row).getByText("10:00")).toBeTruthy();
 });
+
+it("stacks under the width its caller sets", async () => {
+  await renderWithApi(<AppTable testID="t" label="Workers" columns={columns} rows={rows} stackBelow={800} />).view;
+  await measure(700);
+  expect(screen.getByTestId("t").props.role).toBe("list");
+});
+
+it("leaves out a stacked value that is not there, and its name", async () => {
+  await renderWithApi(<AppTable testID="t" label="Workers" columns={columns} rows={[{ key: "c", testID: "row-c", cells: [<AppText key="t">Fix it</AppText>, null] }]} />).view;
+  await measure(390);
+  const row = screen.getByTestId("row-c");
+  expect(within(row).queryByText("Last activity")).toBeNull();
+  expect(row.children).toHaveLength(1);
+});

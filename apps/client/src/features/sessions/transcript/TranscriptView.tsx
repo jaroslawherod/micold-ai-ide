@@ -140,12 +140,13 @@ function Entry({ entry }: { entry: ContentEntry }) {
         <Markdown source={entry.text} final={entry.role !== "assistant"} />
       )}
       {entry.sign_in_needed ? (
-        <>
+        // Prose, so at its width (3069 FR-201).
+        <View testID="transcript-sign-in" style={{ maxWidth: COLUMN_WIDTH, gap: spacing.xs }}>
           <AppText testID="transcript-sign-in-needed" tone="danger" selectable>
             {t("transcript.signInNeeded")}
           </AppText>
           <DocsLink url={CLAUDE_SETUP_DOCS_URL} label={t("claude.setupDocs")} testID="transcript-sign-in-docs" />
-        </>
+        </View>
       ) : null}
       {truncated}
     </View>

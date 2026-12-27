@@ -204,8 +204,12 @@ test("the workers are a table across the pane, each named by its task; a phone s
   const side = await page.getByTestId("desk-side").boundingBox();
   expect(column.width - (side?.width ?? 0) - box.width).toBeLessThanOrEqual(40);
   expect(await violations(page, "coordinator-children")).toEqual([]);
-  // At 1280 beside the right column a pull request's chip still says all of it (CI's fonts are wider).
+  // At 1280 beside the right column there is no room for six columns: the rows stack, the column stays, and
+  // a pull request's chip still says all of it (CI's fonts are wider).
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByRole("list", { name: "Workers" })).toBeVisible();
+  await expect(page.getByRole("columnheader")).toHaveCount(0);
+  await expect(page.getByTestId("desk-side")).toBeVisible();
   const chip = page.getByTestId("child-pr-u1");
   await expect(chip).toContainText("#7");
   expect(await chip.evaluate((el) => [el, ...Array.from(el.querySelectorAll("*"))].every((n) => n.scrollWidth <= n.clientWidth + 1))).toBe(true);
@@ -215,6 +219,11 @@ test("the workers are a table across the pane, each named by its task; a phone s
   await expect(page.getByTestId("child-name-u1")).toHaveText("Fix the parser");
   await expect(page.getByRole("columnheader")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  // The whole width of the row opens the worker, as high as a finger needs.
+  const opener = (await page.getByTestId("child-row-u1").boundingBox())!;
+  const line = (await page.getByTestId("child-line-u1").boundingBox())!;
+  expect(opener.height).toBeGreaterThanOrEqual(40);
+  expect(Math.abs(opener.width - line.width)).toBeLessThanOrEqual(1);
   await page.getByTestId("child-row-u1").click();
   await expect(page.getByTestId("child-transcript")).toBeVisible();
 });

@@ -13,7 +13,7 @@ import { sessionLabel } from "../../sessions/label";
 import { useT } from "../../../i18n/IntlProvider";
 import { useFocusRing } from "../../../platform/focusRing";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing } from "../../../theme/tokens.generated";
 import { RunCountBadge } from "../../coordination/runs/RunCountBadge";
 import { stateLabel, StateIndicator } from "../../../ui/StateIndicator";
 import { shownState } from "../../sessions/attention/attention";
@@ -26,6 +26,9 @@ const LINE_HEIGHT = 32;
 
 /** Room kept at the header's end for the count badge, so a long name ends before it. */
 const BADGE_RESERVE = 40;
+
+/** A card's height before it is measured: its heading of three lines and its session lines. */
+export const estimatedCardHeight = (sessions: number): number => 96 + sessions * (LINE_HEIGHT + spacing.xs);
 
 export interface OverviewCardProps {
   row: LocationRowModel;
@@ -56,7 +59,7 @@ export function OverviewCard({ row, stale, width, place, onLayout, sessions = ro
       role="group"
       accessibilityLabel={t("overview.card", { project: project.name, name: locationTitle(location, t), sessions: row.sessions.length })}
       onLayout={onLayout}
-      style={[{ width, borderRadius: 12, backgroundColor: theme.extraColors.surfaceContainerHighest, opacity: stale ? 0.6 : 1 }, place]}
+      style={[{ width, borderRadius: shape.medium, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow, opacity: stale ? 0.6 : 1 }, place]}
     >
       <Pressable
         testID="overview-card-open"
@@ -66,7 +69,7 @@ export function OverviewCard({ row, stale, width, place, onLayout, sessions = ro
         onFocus={ring.onFocus}
         onBlur={ring.onBlur}
         onPress={() => onOpenChanges?.(row)}
-        style={[StyleSheet.absoluteFill, { borderRadius: 12 }, ring.style]}
+        style={[StyleSheet.absoluteFill, { borderRadius: shape.medium }, ring.style]}
       />
       {onOpenRuns && !stale && runCount >= PARALLEL_MIN ? (
         // A sibling above the card's button, not inside it, and before the lines so focus follows the
@@ -117,7 +120,7 @@ function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: Se
       onBlur={ring.onBlur}
       onPress={() => onOpen?.(session.id)}
       style={({ pressed }) => [
-        { height: LINE_HEIGHT, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: 8 },
+        { height: LINE_HEIGHT, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: shape.small },
         pressed ? { backgroundColor: theme.colors.surfaceVariant } : null,
         ring.style,
       ]}
