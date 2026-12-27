@@ -506,6 +506,24 @@ reviews:
     snapshot: "ae836d7ff78d2d8d48af8caef1bef1b46cb17f12:92d11c8dd4105d2a9384018f44cb394b017987b7"
     head: 76b1773eb4b6685aed5f476530000c5b847aeb7d
     verdict: "CHANGES: 1 MAJOR (a hex, octal or binary number too long to write), 1 MINOR (brackets in a tool), both fixed"
+  - review: Review A M1b
+    round: 3
+    scope: M1b
+    snapshot: "42c3a8759849ba4ec5b7b30d7461c650f8d530d8:ac25c01e1f6cc24abee4a48aefbf0da14005f415"
+    head: ac25c01e1f6cc24abee4a48aefbf0da14005f415
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M1c
+    round: 1
+    scope: M1c
+    snapshot: "42c3a8759849ba4ec5b7b30d7461c650f8d530d8:ac25c01e1f6cc24abee4a48aefbf0da14005f415"
+    head: ac25c01e1f6cc24abee4a48aefbf0da14005f415
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M1c
+    round: 1
+    scope: M1c
+    snapshot: "42c3a8759849ba4ec5b7b30d7461c650f8d530d8:ac25c01e1f6cc24abee4a48aefbf0da14005f415"
+    head: ac25c01e1f6cc24abee4a48aefbf0da14005f415
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: "M1c (T022 to T029) is done and not reviewed. Due: review A of M1b round 3 on the fix commit 76b1773eb (combine.py, lines.py, test_mistakes.py), and reviews A (code-review, high) and B (conformance) of M1c, round 1, on 76b1773eb..HEAD; the unit had no Agent tool. Then M1d (T030 to T035): flow/bin/micold-flow is only for a worker, micold-flow.pyz needs a __main__ of its own at the top of the archive, and cli._program already names a .pyz. Still open from M1a: the CI step The flow framework in the orchestrator's and both daemon images (job e2e images) has not been seen green (B of M1a, BLOCKER, watched by the orchestrator). If it shows that claude does not load the framework, stop and return to the plan; when green, replace the paragraph Not proven here in research.md R2 by the result. For M3a and M3b: the instructions name the full path of bin/micold-flow; worker.md must say that the plan is handed in when next says so (D35). The PR stays a draft until M1d."
 escalation: None.
