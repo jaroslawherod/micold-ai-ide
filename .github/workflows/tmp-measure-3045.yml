@@ -1,0 +1,33 @@
+# TEMPORARY (#3045): removed before the pull request.
+name: tmp-measure-3045
+on:
+  push:
+    branches: [task-04f33d0b]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ["${{ github.sha }}", "0f5fd30c2"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: cp apps/client/e2e/zz-measure.spec.ts /tmp/zz-measure.spec.ts && git checkout -q "${{ matrix.ref }}" && cp /tmp/zz-measure.spec.ts apps/client/e2e/
+      - run: corepack enable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/ci/playwright-install.sh chromium
+      - run: pnpm --filter @micold/client web:export:mock
+      - name: Alone, one worker
+        run: pnpm --filter @micold/client e2e zz-measure --project=chromium --workers=1 --repeat-each=15
+      - name: Alone, the test as it is
+        run: pnpm --filter @micold/client e2e smoke.spec --project=chromium -g "100 ms" --workers=1 --repeat-each=30 --retries=0 || true
+      - name: Under the normal parallel load
+        run: pnpm --filter @micold/client e2e zz-measure smoke.spec sidebar.spec overview.spec --project=chromium --repeat-each=8 --retries=0 || true
