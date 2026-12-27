@@ -11,7 +11,7 @@ Read at entry, before any unit. Every run follows one of five flows, at one effo
 | **plan** (no code) | an epic: write its plan, split it into milestones, create one tracker task per milestone | [plan.md](plan.md) |
 
 Decide in this order. The command's own words win over labels; labels win over your reading. The
-flow the bot expects (the orchestrator block, taken from the issue's `flow:*` labels) counts as
+flow the parent expects (the orchestrator block, taken from the issue's `flow:*` labels) counts as
 those labels: confirm it from the issue and the diff, or override it and say why in the ledger.
 
 1. **The user named it**, with an issue (`bug #702`, `#702 bugfix`, `chore low #587`, `plan #2286`) or with text
@@ -52,7 +52,7 @@ it costs and what it skips. Put the level in the same question's options when it
 
 ## Record it
 
-- Checks, model and effort follow the flow: [cost.md](cost.md). Pass the labels you read, the bot's
+- Checks, model and effort follow the flow: [cost.md](cost.md). Pass the labels you read, the parent's
   expected flow and the flow, level, model and effort you chose to the first unit; it writes them in
   the ledger's `input`, `flow`, `effort` and `model` fields and checks the flow against the diff.
 - Write the choice back to the issue: [../tasks/issue.md](../tasks/issue.md).

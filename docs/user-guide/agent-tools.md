@@ -982,8 +982,6 @@ are `taken` ([Places](daemon-templates.md#places)), and `hold` with its cause wh
 In `warn` mode `admit` is still the decision's verdict: a start that is not admitted goes through
 and the daemon logs it. Without a memory limit only the load check runs.
 
-The coordinator's shell scripts have no cap or gate of their own any more: the coordinator skill reads
-`start_capacity` and gives the verdict to `queue.sh pop <bot> --gate PASS|FAIL "<reason>"`.
 
 ### Refusal codes
 
