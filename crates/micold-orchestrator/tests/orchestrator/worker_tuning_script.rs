@@ -85,9 +85,10 @@ impl Stand {
         there: bool,
     ) -> Value {
         for _ in 0..500 {
-            let shown = self.shown(office, ws, name).await;
+            // Two reads can be on both sides of the change.
+            let shown = setting(&settings(ws, None).await, name);
             if shown.get(member).is_some() == there {
-                return shown;
+                return self.shown(office, ws, name).await;
             }
             tokio::time::sleep(LOOK).await;
         }
@@ -128,6 +129,7 @@ async fn a_failed_script_is_told_once_per_change_of_the_script() {
     let (one, task) = stand.briefed(&office).await;
     let two = stand.another(&office, "two", &[&one]).await;
     stand.runs(&one, |_| {}).await;
+    stand.failures_are(1).await;
     stand.runs(&two, |_| {}).await;
     stand.failures_are(2).await;
     let told = stand.script_told(&office).await;

@@ -2,6 +2,8 @@
 //! sampler reads a cgroup, over their real link.
 
 use micold_core::coordination::worker_tuning::EvidenceKind;
+use micold_core::fleet::daemon_instance::worker_settings::pod_values;
+use micold_core::fleet::provisioning::worker_file::WorkerFile;
 use micold_core::platform::memory::CgroupSource;
 use micold_core::sessions::session::SessionLocation;
 use micold_daemon::platform::memory::Sampler;
@@ -362,7 +364,13 @@ async fn a_change_is_taken_back_and_a_confirmed_model_binds() {
 }
 
 /// The process of `row`'s daemon in its pod, on the volume and the `tmp` of that pod.
-fn daemon_process(stand: &Stand, row: &WorkerRecord, pod: &Path) -> crate::store_slow::KillOnDrop {
+/// The process of `row`'s daemon in its `pod`, which the listener made with `file`.
+fn daemon_process(
+    stand: &Stand,
+    row: &WorkerRecord,
+    pod: &Path,
+    file: &WorkerFile,
+) -> crate::store_slow::KillOnDrop {
     let id = row.instance.as_ref().unwrap();
     let home = stand.listener.home(id).unwrap();
     let run = pod.join("run");
@@ -378,7 +386,7 @@ fn daemon_process(stand: &Stand, row: &WorkerRecord, pod: &Path) -> crate::store
         home.join("projects").display(),
     );
     std::fs::write(pod.join("daemon.toml"), config).unwrap();
-    std::fs::write(pod.join("worker.toml"), "hold_resume = true\n").unwrap();
+    std::fs::write(pod.join("worker.toml"), file.to_text()).unwrap();
     let log = std::fs::File::create(pod.join("log")).unwrap();
     let child = std::process::Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
         .arg("--config")
@@ -418,7 +426,8 @@ async fn a_daemon_that_starts_a_second_time_in_its_pod_waits_for_the_orchestrato
         .await;
     };
 
-    let first = daemon_process(&stand, &row, pod.path());
+    let file = WorkerFile::of(None);
+    let first = daemon_process(&stand, &row, pod.path(), &file);
     until("it resumes by itself", async || runs() == 2).await;
     links().await;
     stand.project_has("8Gi", None);
@@ -428,7 +437,7 @@ async fn a_daemon_that_starts_a_second_time_in_its_pod_waits_for_the_orchestrato
     let data = stand.listener.home(daemon).unwrap().join("data");
     crate::ws_stateless_restart::leave_record(&data, &project.path, location, session);
     stand.goes_offline(daemon).await;
-    let _second = daemon_process(&stand, &row, pod.path());
+    let _second = daemon_process(&stand, &row, pod.path(), &file);
     links().await;
     let because = async || {
         let shown = stand.diagnostics(&office, &row.unit).await;
@@ -446,6 +455,86 @@ async fn a_daemon_that_starts_a_second_time_in_its_pod_waits_for_the_orchestrato
     })
     .await;
     assert!(!stand.is_suspended(&row));
+}
+
+/// The processes that run in `dir`.
+fn processes_in(dir: &Path) -> Vec<PathBuf> {
+    let all = std::fs::read_dir("/proc").unwrap().flatten();
+    let all = all.map(|process| process.path());
+    all.filter(|p| std::fs::read_link(p.join("cwd")).is_ok_and(|at| at == dir))
+        .collect()
+}
+
+/// What `process` runs and its variable `name`; `None` for one that is over.
+fn variable_of(process: &Path, name: &str) -> Option<(String, Option<String>)> {
+    let read = |file: &str| {
+        let bytes = std::fs::read(process.join(file)).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let set = read("environ").filter(|set| !set.is_empty())?;
+    let begins = format!("{name}=");
+    let mut set = set.split('\0');
+    let value = set.find_map(|one| one.strip_prefix(&begins).map(str::to_owned));
+    Some((read("cmdline")?, value))
+}
+
+/// T088, FR-021, FR-022: what the user confirms is in the file that the listener makes the pod with.
+/// The process of the worker's daemon runs the script before the session goes on, both have the
+/// variable, and the coordinator reads how the script went.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confirmed_script_and_variable_reach_the_worker_and_its_session() {
+    let (stand, office) = Stand::proposing().await;
+    let (row, _) = stand.at_work(&office).await;
+    let at = std::fs::canonicalize(stand.worktree(&row)).unwrap();
+    let pod = tempfile::tempdir().unwrap();
+    let ran = pod.path().join("ran");
+    let mut ws = stand.api.client().await;
+    let variable = super::worker_tuning_proposals::text("env:OF_THE_TEST", "a b");
+    stand.confirmed(&office, &mut ws, variable).await;
+    // It counts the starts of the CLI when it ends.
+    let starts = || crate::structured::starts(&at);
+    let script = format!(
+        "sleep 1\necho \"has $OF_THE_TEST\" | tee {0}.new\nmv {0}.new {0}\nexit 7",
+        ran.display()
+    );
+    let script = super::worker_tuning_proposals::text("startup_script", &script);
+    stand.confirmed(&office, &mut ws, script).await;
+
+    let values = stand.values();
+    let made = pod_values(values.as_ref(), &super::worker_tuning_proposals::roomy()).unwrap();
+    stand.goes_away(&row).await;
+    // The played pod's own processes may outlive it for a moment.
+    let earlier = processes_in(&at);
+    let _daemon = daemon_process(&stand, &row, pod.path(), &made.file);
+    until("its session goes on", async || {
+        let on = starts() == 2;
+        assert!(!on || ran.exists(), "it did not wait for the script");
+        on
+    })
+    .await;
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "has a b\n");
+    let mut sessions = processes_in(&at);
+    sessions.retain(|process| !earlier.contains(process));
+    let sessions: Vec<_> = sessions
+        .iter()
+        .filter_map(|process| variable_of(process, "OF_THE_TEST"))
+        .collect();
+    let has = |(_, value): &(String, Option<String>)| value.as_deref() == Some("a b");
+    assert!(
+        !sessions.is_empty() && sessions.iter().all(has),
+        "{sessions:?}"
+    );
+
+    until("the coordinator reads it", async || {
+        stand.later(1);
+        tokio::time::sleep(LOOK * 10).await;
+        let seen = stand.diagnostics(&office, &row.unit).await;
+        seen["startup_script"]["exit_code"] == 7 && seen["startup_script"]["tail"] == "has a b"
+    })
+    .await;
+    let told = stand.told(&office).await;
+    let told = told.iter().filter(|(e, _)| e == "worker_script_failed");
+    assert_eq!(told.count(), 1);
 }
 
 /// T073, SC-004: the user confirms and reverts in the web client, in a browser. Needs Node, Chromium and the export
