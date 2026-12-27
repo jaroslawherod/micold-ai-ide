@@ -4,7 +4,7 @@
   record_phase.py <ledger>           checkpoint.sh: when the ledger's `phase` moved on since the last
                                      call, one `work` row in `phase_times` for the phase that finished,
                                      and the token rows of the worktree's sessions since the last ones
-  record_phase.py <ledger> --close   handoff-check.sh: the run is over, so its open phase finished
+  record_phase.py <ledger> --close   handoff-check.sh --close: the run is over, so its open phase finished
 
 The open phase and its start are kept in .autopilot/phase.json. Without that file (a fresh clone) the
 phase started where the ledger's last work row ended, else when the branch was made. A wait with a row

@@ -30,4 +30,4 @@ diff before the PR):
 - **Cap:** [switch.md](switch.md) *Effort caps*. A chore the user sized `effort:high` may pass the
   line cap when it stays one PR and changes no behaviour; say so in the PR body.
 
-Tokens: the ledger is not committed, so `checkpoint.sh` and `handoff-check.sh` append its rows and the unit returns the `Tokens:` and `Wall:` lines in `DONE`; the orchestrator posts it on the issue.
+Tokens: the ledger is not committed, so `checkpoint.sh` and `handoff-check.sh --close` append its rows and the unit returns the `Tokens:` and `Wall:` lines in `DONE`; the orchestrator posts it on the issue.

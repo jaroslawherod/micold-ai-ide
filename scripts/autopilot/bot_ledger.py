@@ -236,10 +236,10 @@ def cmd_row(args):
 
 
 def done_lines(path):
-    """The `tokens` and `wall` lines of a valid `done` message, for its `done` event."""
+    """The `tokens` and `wall` lines of a valid `done` or `plan-done` message, for its `done` event."""
     try:
         doc = schema.parse(open(path).read())
-        errs = schema.validate("done", doc)
+        errs = schema.validate(schema.done_kind(doc), doc)
     except (schema.YamlError, ValueError, OSError) as e:
         errs = [str(e)]
     if errs:

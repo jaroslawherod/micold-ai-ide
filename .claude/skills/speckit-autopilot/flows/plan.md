@@ -53,4 +53,4 @@ buildable, no dependency cycle), one task per milestone. No code, no tests, no T
 - **Cap:** a plan has at most 12 milestones; more is a plan for each half, split by the epic's own
   seams. Each milestone fits one unit's cap ([switch](switch.md) *Effort caps*).
 
-Tokens: `checkpoint.sh` and `handoff-check.sh` append the rows; the unit returns the `Tokens:` and `Wall:` lines in `DONE`.
+Tokens: `checkpoint.sh` and `handoff-check.sh --close` append the rows; the unit returns the `Tokens:` and `Wall:` lines in `DONE`.

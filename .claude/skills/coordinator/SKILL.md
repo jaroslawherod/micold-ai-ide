@@ -148,7 +148,8 @@ handling).
 | `watcher-dead` | a unit's `wait-merge.sh` is gone while its PR is open |
 
 `scripts/autopilot/bot-status.sh --failures --ledger .orchestrator/<bot-name>.yml [--since <date>]` counts them per
-week; an event without a cause is counted by the keywords of its text.
+week. An event without a cause is counted by the keywords of its text, but a `started`, `merged`, `done`,
+`answered` or `deleted` one only by its cause: give it one when it reports a failure.
 
 **Owner.** The header field `owner` is the session id of the bot acting on the ledger. On a start or
 wake by `/coordinator <bot-name>`, right after the ledger is created or read, run `whoami` and
@@ -353,7 +354,7 @@ Create the messages the bot sends with `schema.sh new <kind>`.
   `sha`), `criteria`, `followups`, `cleanup`, `tokens`, `wall`. Record it with
   `bot-ledger.sh event <bot> done <unit> --done <file>`, which keeps its two measurement lines for
   `token-report.sh --done .orchestrator/<bot-name>.yml`.
-- `plan-done` (a plan unit -> bot, instead of `done`): `flow: plan`, `tasks` (issue numbers in dependency order), `epic_open: true`, `mode`, `tracker`; `prs` stays empty in `issue` mode.
+- `plan-done` (a plan unit -> bot, instead of `done`): `flow: plan`, `tasks` (issue numbers in dependency order), `epic_open: true`, `mode`, `tracker`, `tokens`, `wall`; `prs` stays empty in `issue` mode. Record it with the same `event … done` command.
 - `clear` (child -> bot): `reason` and `state_path`, where the child recorded its state.
 - `status` (child -> bot): `state`, `summary`, `pr`, `next`. `blocked` (child -> bot): `blocker`,
   `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,

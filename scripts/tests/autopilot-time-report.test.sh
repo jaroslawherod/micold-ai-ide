@@ -28,7 +28,7 @@ ok "a row without wall_seconds skips its ledger only" "$("$R" "$tmp/odd" "$TREE"
 ok "the specs/2657 ledger parses" "$("$R" "$ROOT"/specs/2657-*/ 2>&1 | grep -c '^warning')" "0"
 
 # checkpoint.sh appends one phase_times row and the token rows once the ledger's phase moved on, and
-# handoff-check.sh closes a run whose ledger is not committed: no unit writes a row by hand.
+# handoff-check.sh --close closes a run whose ledger is not committed: no unit writes a row by hand.
 S="$ROOT/scripts/autopilot"
 # run_repo <flow> <phase>: a new repo $W on branch wt, its uncommitted ledger $L, its home $H and a transcript $T
 run_repo() {
@@ -81,11 +81,21 @@ set_phase done; cpt >/dev/null
 ok "the wait's seconds are taken off the work row" "$(rows '.phase_times[2] | (.ended_at | fromdate) - (.started_at | fromdate) - .wall_seconds')" "900"
 
 # a run that never ran a checkpoint is recorded by the handoff, after the merge
-mkdir "$tmp/bin"; printf '#!/bin/sh\necho MERGED\n' >"$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
-hand() { (cd "$W" && PATH="$tmp/bin:$PATH" HOME="$H" "$S/handoff-check.sh" "$L" "$@" 2>/dev/null); }
+mkdir "$tmp/bin"; printf '#!/bin/sh\n[ "$1 $2" = "pr list" ] || echo MERGED\n' >"$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+inrun() { (cd "$W" && PATH="$tmp/bin:$PATH" HOME="$H" "$@" 2>/dev/null); }
+hand() { inrun "$S/handoff-check.sh" "$L" --close "$@"; }
 run_repo chore chore; turn m1
 ok "a handoff that is not done records nothing" "$(hand | head -1) $(phases)" "NOT DONE "
 sed -i 's/^    state: running/    state: done/' "$W/$L"
+# a status poll reads a finished run: it writes no row, so none ends when somebody looked
+cp "$W/$L" "$tmp/chore.yml"; set_phase done; cp "$W/$L" "$tmp/before.yml"
+ok "run-status reads the run as done" "$(inrun "$S/run-status.sh" --json . | jq -r .state)" "done"
+ok "run-status leaves the ledger as it was" "$(cmp "$W/$L" "$tmp/before.yml" && echo same)" "same"
+inrun "$S/verify-run.sh" . >/dev/null
+ok "verify-run leaves the ledger as it was" "$(cmp "$W/$L" "$tmp/before.yml" && echo same)" "same"
+ok "a handoff check without --close passes" "$(inrun "$S/handoff-check.sh" "$L" | head -1)" "OK"
+ok "a handoff check without --close records nothing" "$(cmp "$W/$L" "$tmp/before.yml" && echo same)" "same"
+cp "$tmp/chore.yml" "$W/$L"
 out="$(hand)"
 ok "the handoff passes" "$(head -1 <<<"$out")" "OK"
 ok "the handoff records the run" "$(phases)" "chore:work"

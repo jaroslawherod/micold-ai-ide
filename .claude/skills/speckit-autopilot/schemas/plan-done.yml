@@ -18,3 +18,4 @@ fields:
   followups: {type: list, of: string, min: 0, example: []}
   cleanup: {type: text, example: "worktree and session removed"}
   tokens: {type: text, required: false, about: "the Tokens line of the run"}
+  wall: {type: text, required: false, about: "the Wall line of the run: total seconds and seconds per kind, from time-report.sh --done-line"}

@@ -7,7 +7,7 @@
 #   bot-ledger.sh row <bot> <unit> <field>=<value> ...   set fields of one row (not unit, not queue)
 #   bot-ledger.sh event <bot> <event> <unit> [--at <iso>] [--text <t>] [--pr <n>] [--cause <c>] [--done <file>]
 #                                                append an event; --cause names why a unit failed or stopped (enum
-#                                                `cause`), --done copies the Tokens and Wall lines of a `done` message
+#                                                `cause`), --done copies the Tokens and Wall lines of a `done` or `plan-done` message
 #   bot-ledger.sh note <bot> <text>              append a dated note
 #   bot-ledger.sh tick <bot> [<iso>]             set last_tick (default now, UTC)
 # <bot> is a bot name (file .orchestrator/<bot>.yml under $ORCHESTRATOR_DIR, default `.orchestrator`) or a path.

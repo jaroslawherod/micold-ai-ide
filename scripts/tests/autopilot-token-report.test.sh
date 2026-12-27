@@ -81,6 +81,13 @@ ok "the bot records both lines" "$("$ROOT/scripts/autopilot/schema.sh" json "$tm
 "$R" --done "$tmp/bot.yml" "$TREE" >"$tmp/bot.md" 2>/dev/null
 ok "token-report --done reads the bot ledger" "$(grep -c '^| #2484 | 1 | 2 | 3 | 4 | 5 |' "$tmp/bot.md")" "1"
 ok "its week is the event's" "$(grep -c '^| 2026-W51 | 12 | 122 | 11 | 10 | 62 |' "$tmp/bot.md")" "1"
+# a plan unit's message is a plan-done: it is validated as one, and its lines are kept too
+PD="$ROOT/scripts/autopilot/schema.sh"
+{ "$PD" new plan-done; printf 'tokens: "Tokens: #2286 flow=plan input=1"\nwall: "Wall: #2286 flow=plan wall_s=60"\n'; } >"$tmp/pd.yml"
+"$B" event "$tmp/bot.yml" done u2484 --done "$tmp/pd.yml"
+ok "a plan-done message is recorded with both lines" "$("$PD" json "$tmp/bot.yml" | jq -r '.events[1] | "\(.tokens)|\(.wall)"')" "Tokens: #2286 flow=plan input=1|Wall: #2286 flow=plan wall_s=60"
+sed -i '/^mode:/d' "$tmp/pd.yml"
+ok "an invalid plan-done message is refused" "$("$B" event "$tmp/bot.yml" done u2484 --done "$tmp/pd.yml" 2>&1)" "refused: --done: invalid mode: missing"
 echo "msg: DONE" >"$tmp/bad.yml"
 ok "an invalid done message is refused" "$("$B" event "$tmp/bot.yml" done u2484 --done "$tmp/bad.yml" 2>&1 | cut -d: -f1-2)" "refused: --done"
 exit $fail

@@ -19,7 +19,7 @@ is a lower bound: transcripts store usage from the start of the stream.
 
 A run ledger gets its rows without a unit writing them (#2724). `checkpoint.sh` calls
 `scripts/autopilot/record_phase.py`: once the ledger's `phase` moved on, it appends one `phase_times` row for
-the phase that finished and the `tokens` rows of the worktree's sessions. `handoff-check.sh` does it for
+the phase that finished and the `tokens` rows of the worktree's sessions. `handoff-check.sh --close` does it for
 the last phase of a ledger that is not committed. A cloud thread has no transcripts, so it gets the
 time row only.
 
@@ -31,7 +31,8 @@ scripts/autopilot/bot-status.sh --failures --ledger .orchestrator/<bot>.yml --si
 
 Both reports read `specs/*/autopilot.yml` and `specs/quick/*.autopilot.yml`, and skip a ledger they cannot
 read with a warning that names it. The last command counts the coordinator's failure events per cause
-and week.
+and week: by the event's cause, else by keywords of its text. A `started`, `merged`, `done`, `answered` or
+`deleted` event counts only when it has a cause.
 
 ## Baseline, 2026-09-29
 

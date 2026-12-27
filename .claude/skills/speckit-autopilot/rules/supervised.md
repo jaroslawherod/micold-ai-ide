@@ -17,7 +17,7 @@ What the supervisor does when a supervised run stops: [supervisor-close-out.md](
 
 A run under a coordinator is managed by its one worker end to end: the worker merges its own
 PR on green (`wait-merge.sh <n>`, squash), confirms the issue is closed, marks the ledger done, runs
-`handoff-check.sh <ledger>` for the `tokens` and `wall` lines of its message, then
+`handoff-check.sh <ledger> --close` for the `tokens` and `wall` lines of its message, then
 sends its parent the `done` message of [messages.md](../schemas/messages.md): `result: merged`, `prs` with each PR number and
 merge `sha`, `issue`. It runs `scripts/autopilot/schema.sh validate done <file>` first; the bot
 answers an invalid one with `A <unit>: invalid <field>`. The bot does not merge for it.
