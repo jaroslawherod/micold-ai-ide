@@ -15,8 +15,10 @@ export interface BarWidths {
   globals: number;
   /** The leading parts of the path. */
   lead: number;
-  /** The filters as chips; 0 without filters. */
-  filters: number;
+  /** The word beside the needs-you count; 0 without one. */
+  needsWord: number;
+  /** The views or filters side by side; 0 without them. */
+  views: number;
 }
 
 export interface BarFit {
@@ -24,18 +26,24 @@ export interface BarFit {
   figures: boolean;
   globals: boolean;
   lead: boolean;
-  filtersCollapsed: boolean;
+  needsWord: boolean;
+  viewsCollapsed: boolean;
 }
 
 export function barFit(available: number, w: BarWidths): BarFit {
-  const fit: BarFit = { productName: true, figures: true, globals: true, lead: true, filtersCollapsed: false };
-  let need = w.fixed + w.title + w.productName + w.figures + w.globals + w.lead + w.filters;
+  const fit: BarFit = { productName: true, figures: true, globals: true, lead: true, needsWord: true, viewsCollapsed: false };
+  let need = w.fixed + w.title + w.productName + w.figures + w.globals + w.lead + w.views;
   for (const piece of ["productName", "figures", "globals", "lead"] as const) {
     if (need <= available) return fit;
     fit[piece] = false;
     need -= w[piece];
   }
-  // The name is cut by the layout; the filters collapse only when even a cut name leaves no room.
-  fit.filtersCollapsed = w.filters > 0 && need - w.title + Math.min(w.title, TITLE_MIN) > available;
+  // The name is cut by the layout. Only when even a cut name leaves no room does the needs-you word go
+  // (its count stays), and then the views or filters become one control.
+  const cut = () => need - w.title + Math.min(w.title, TITLE_MIN) > available;
+  if (!cut()) return fit;
+  fit.needsWord = false;
+  need -= w.needsWord;
+  fit.viewsCollapsed = w.views > 0 && cut();
   return fit;
 }

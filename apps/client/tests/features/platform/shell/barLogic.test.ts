@@ -16,24 +16,25 @@ describe("barState", () => {
   });
 });
 
-const W: BarWidths = { fixed: 200, title: 200, productName: 60, figures: 120, globals: 96, lead: 150, filters: 400 };
+const W: BarWidths = { fixed: 200, title: 200, productName: 60, figures: 120, globals: 96, lead: 150, needsWord: 50, views: 400 };
 const all = 200 + 200 + 60 + 120 + 96 + 150 + 400;
 
 describe("barFit", () => {
   const kept = (available: number) => barFit(available, W);
   it("drops nothing where all fits", () => {
-    expect(kept(all)).toEqual({ productName: true, figures: true, globals: true, lead: true, filtersCollapsed: false });
+    expect(kept(all)).toEqual({ productName: true, figures: true, globals: true, lead: true, needsWord: true, viewsCollapsed: false });
   });
-  it("gives up in order: product name, figures, globals, path lead, the name's room, then the filters", () => {
+  it("gives up in order: product name, figures, globals, path lead, the name's room, then the needs-you word, then the views", () => {
     expect(kept(all - 1)).toMatchObject({ productName: false, figures: true });
     expect(kept(all - 61)).toMatchObject({ figures: false, globals: true });
     expect(kept(all - 181)).toMatchObject({ globals: false, lead: true });
-    expect(kept(all - 277)).toMatchObject({ lead: false, filtersCollapsed: false });
+    expect(kept(all - 277)).toMatchObject({ lead: false, needsWord: true, viewsCollapsed: false });
     const cut = 200 + TITLE_MIN + 400;
-    expect(kept(cut)).toMatchObject({ filtersCollapsed: false });
-    expect(kept(cut - 1)).toMatchObject({ filtersCollapsed: true });
+    expect(kept(cut)).toMatchObject({ needsWord: true, viewsCollapsed: false });
+    expect(kept(cut - 1)).toMatchObject({ needsWord: false, viewsCollapsed: false });
+    expect(kept(cut - 51)).toMatchObject({ viewsCollapsed: true });
   });
-  it("never collapses filters that are not there", () => {
-    expect(barFit(10, { ...W, filters: 0 }).filtersCollapsed).toBe(false);
+  it("never collapses views that are not there", () => {
+    expect(barFit(10, { ...W, views: 0 }).viewsCollapsed).toBe(false);
   });
 });

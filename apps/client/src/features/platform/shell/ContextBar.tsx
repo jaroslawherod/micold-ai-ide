@@ -55,7 +55,6 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
     identity ? spacing.sm : 0,
     state ? at(keys.state) : 0,
     bar.notes?.length ? at(keys.notes) : 0,
-    wide && tabs ? at(keys.views) : 0,
     needs ? at(keys.needs) : 0,
     bar.details.length ? ICON_TARGET : 0,
     bar.menu.length ? ICON_TARGET : 0,
@@ -70,11 +69,14 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
     figures: figures ? at(keys.figures) + spacing.sm : 0,
     globals: globalsAsButtons,
     lead: path.length ? at(keys.lead) + spacing.sm : 0,
-    filters: filters ? at(keys.views) + spacing.sm : 0,
+    needsWord: needs ? Math.max(0, at(keys.needs) - ICON_TARGET) : 0,
+    views: (wide && tabs) || filters ? at(keys.views) + spacing.sm : 0,
   };
-  const fit: BarFit = wide ? barFit(width, pieces) : { productName: false, figures: false, globals: false, lead: false, filtersCollapsed: true };
+  // A phone keeps the tabs in the menu and the filters in one control.
+  const fit: BarFit = wide ? barFit(width, pieces) : { productName: false, figures: false, globals: false, lead: false, needsWord: false, viewsCollapsed: true };
+  const shownViews = filters ?? (wide ? tabs : undefined);
   // Where there is room left, the screen's name starts at the content pane's edge.
-  const used = pieces.fixed + pieces.title + pieces.filters + (fit.productName ? pieces.productName : 0) + (fit.figures ? pieces.figures : 0) + (fit.globals ? pieces.globals : 0) + (fit.lead ? pieces.lead : 0);
+  const used = pieces.fixed + pieces.title + pieces.views + (fit.productName ? pieces.productName : 0) + (fit.figures ? pieces.figures : 0) + (fit.globals ? pieces.globals : 0) + (fit.lead ? pieces.lead : 0);
   const homeMin = wide && leadWidth ? leadWidth - nav - spacing.xs : 0;
   const homeHas = mark + (fit.productName ? pieces.productName : 0);
   const aligned = homeMin > homeHas && used + homeMin - homeHas <= width ? homeMin : undefined;
@@ -148,19 +150,21 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
             ))}
           </View>
         ) : null}
-        {wide && tabs ? (
-          <View key={keys.views} onLayout={measure(keys.views)} style={fixedPiece}>
-            <Tabs views={tabs} />
-          </View>
-        ) : null}
-        {filters ? (
-          fit.filtersCollapsed ? (
-            <FilterControl views={filters} />
+        {shownViews ? (
+          fit.viewsCollapsed ? (
+            <ViewControl views={shownViews} />
           ) : (
-            <View key={keys.views} testID="session-filters" role="group" onLayout={measure(keys.views)} style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-              {filters.options.map((o) => (
-                <AppChip key={o.id} testID={o.testID} label={optionLabel(o)} selected={o.id === filters.value} onPress={() => filters.onChange(o.id)} />
-              ))}
+            <View
+              key={keys.views}
+              onLayout={measure(keys.views)}
+              style={[fixedPiece, filters ? { flexDirection: "row", alignItems: "center", gap: spacing.xs } : null]}
+              {...(filters ? { testID: "session-filters", role: "group" as const } : {})}
+            >
+              {filters ? (
+                filters.options.map((o) => <AppChip key={o.id} testID={o.testID} label={optionLabel(o)} selected={o.id === filters.value} onPress={() => filters.onChange(o.id)} />)
+              ) : (
+                <Tabs views={shownViews} />
+              )}
             </View>
           )
         ) : null}
@@ -168,14 +172,14 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
         {needs ? (
           <Pressable
             key={keys.needs}
-            onLayout={measure(keys.needs)}
+            onLayout={fit.needsWord ? measure(keys.needs) : undefined}
             testID="desk-needs-badge"
             accessibilityRole="button"
             accessibilityLabel={needs.label}
             onPress={needs.onPress}
             style={{ flexShrink: 0, minWidth: ICON_TARGET, minHeight: ICON_TARGET, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs }}
           >
-            {wide ? (
+            {fit.needsWord ? (
               <AppText role="caption" tone="muted">
                 {t("coordinator.page.needsYou")}
               </AppText>
@@ -230,11 +234,11 @@ function Tabs({ views }: { views: BarViews }) {
   );
 }
 
-/** The filters as one control: the chosen one, which opens all of them. */
-function FilterControl({ views }: { views: BarViews }) {
+/** The views or filters as one control: the chosen one, which opens all of them. */
+function ViewControl({ views }: { views: BarViews }) {
   const { open, setOpen, anchorRef } = useMenuOverlay<React.ComponentRef<typeof View>>();
   const chosen = views.options.find((o) => o.id === views.value) ?? views.options[0]!;
-  const chip = <AppChip ref={anchorRef} testID="session-filter" label={optionLabel(chosen)} {...(views.collapsedLabel ? { accessibilityLabel: views.collapsedLabel } : {})} expanded={open} onPress={() => setOpen(true)} />;
+  const chip = <AppChip ref={anchorRef} testID={views.kind === "filters" ? "session-filter" : "bar-views"} label={optionLabel(chosen)} {...(views.collapsedLabel ? { accessibilityLabel: views.collapsedLabel } : {})} expanded={open} onPress={() => setOpen(true)} />;
   if (!open) return chip;
   return (
     <AppMenu
