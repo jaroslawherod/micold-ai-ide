@@ -195,7 +195,10 @@ impl CoordinationService {
     }
 
     /// The row of coordinator `id` as it is stored now.
-    fn coordinator_row(&self, id: &CoordinatorId) -> Result<CoordinatorRow, TokenFailure> {
+    pub(super) fn coordinator_row(
+        &self,
+        id: &CoordinatorId,
+    ) -> Result<CoordinatorRow, TokenFailure> {
         let record = self.coordinators.get(id)?;
         Ok(record.ok_or(CoordinatorError::NotFound)?.into())
     }
@@ -226,6 +229,7 @@ impl CoordinationService {
                     name: record.name.clone(),
                     projects: record.projects.clone(),
                     choices: (&record.choices).into(),
+                    auto_fix: record.auto_fix,
                     runtime: micold_core::platform::client_api::messages::CoordinatorRuntime::of(
                         &crate::coordination::coordinator_runtime::view(&record, row.as_ref()),
                     ),

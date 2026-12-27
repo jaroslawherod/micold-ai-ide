@@ -2,6 +2,7 @@
 
 mod announce;
 pub mod area_backups;
+pub mod auto_fix;
 pub mod beside_store;
 pub mod board;
 pub mod board_sessions;

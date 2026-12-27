@@ -1882,6 +1882,14 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::SetTaskAutoFix { task, value } => {
+                let (actor, _) = self.decider();
+                self.messages(id, move |c| {
+                    c.told(|s| s.set_task_auto_fix(&actor, &task, value))
+                        .map(|task| ServerBody::Task { task })
+                })
+                .await?
+            }
             RequestBody::RunTaskFirst { task, hold } => {
                 let by = self.decider();
                 self.messages(id, move |c| {
@@ -2103,6 +2111,15 @@ impl Connection {
                 self.token_store(id, move |s| {
                     s.coordination
                         .set_coordinator_choices(&actor, &coordinator, &choices)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            RequestBody::SetCoordinatorAutoFix { coordinator, on } => {
+                let (actor, _) = self.decider();
+                self.token_store(id, move |s| {
+                    s.coordination
+                        .set_coordinator_auto_fix(&actor, &coordinator, on)
                         .map(|coordinator| ServerBody::Coordinator { coordinator })
                 })
                 .await?

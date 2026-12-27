@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock};
 
 use micold_core::access::worker_access::AccessRefusal;
 use micold_core::coordination::board::{
-    BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock, Slot, TroubleRecord,
+    AutoFix, BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock, Slot, TroubleRecord,
 };
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::pr_monitor::CheckLink;
@@ -33,7 +33,7 @@ pub(crate) const COLUMNS: &str =
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
      merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at, \
      on_hold_at, on_hold_by, on_hold_for, resumed_at, hold_note, first_order, first_by, first_at, \
-     orders, trouble";
+     orders, trouble, auto_fix";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +83,8 @@ pub struct StoredTask {
     pub evidence: Evidence,
     /// What is remembered of its failed checks and conflicts (#3072).
     pub trouble: TroubleRecord,
+    /// Whether its worker fixes them without being asked, before what its coordinator says.
+    pub auto_fix: AutoFix,
     /// Why its plan does not hold, until the next one is recorded.
     pub plan_invalid: Option<String>,
     /// Its worker waits for room on its machine to go on.
@@ -145,8 +147,8 @@ impl StoredTask {
     }
 
     /// What a change of raises its version.
-    pub(crate) fn shown(&self) -> (&'static str, BTreeSet<BlockCause>, i64) {
-        (self.phase_text(), self.blocks(), self.orders)
+    pub(crate) fn shown(&self) -> (&'static str, BTreeSet<BlockCause>, i64, AutoFix) {
+        (self.phase_text(), self.blocks(), self.orders, self.auto_fix)
     }
 
     /// Whether a person put it on hold.
@@ -335,6 +337,7 @@ impl SqlQueueStore {
             failure_log: json_of(row, "failure_log")?,
             evidence: json_of(row, "return_evidence")?,
             trouble: json_of(row, "trouble")?,
+            auto_fix: AutoFix::parse(row.try_get("auto_fix")?),
             plan_invalid: row.try_get("plan_invalid")?,
             machine_wait: row.try_get::<i64, _>("machine_wait")? != 0,
             attempt: u32::try_from(row.try_get::<i64, _>("attempt")?).unwrap_or(1),

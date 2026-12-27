@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
-    absorb, merged_without_approval, observe, settle, wants_session, BlockCause, Board, Change,
-    Checks, Ending, Evidence, Facts, FirstMark, Item, ItemState, Judged, MoveCause, Open, Phase,
-    PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
+    absorb, merged_without_approval, observe, settle, wants_session, AutoFix, BlockCause, Board,
+    Change, Checks, Ending, Evidence, Facts, FirstMark, Item, ItemState, Judged, MoveCause, Open,
+    Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
@@ -126,6 +126,9 @@ pub struct Loaded {
     /// The projects with a limit or rule of their own.
     pub overrides: BTreeMap<String, KanbanOverride>,
     pub(crate) facts: BTreeMap<String, Facts>,
+    /// Whether the workers of each coordinator fix failed checks and conflicts without being asked
+    /// (#3072).
+    pub(super) auto_fix: BTreeMap<String, bool>,
     /// The projects that merge without an approval of the owner (FR-049).
     pub approval_off: BTreeSet<String>,
     /// What was decided, void and finished ones too.
@@ -854,6 +857,7 @@ impl SqlQueueStore {
             );
         }
         let approval_off = self.approval_off_in(&mut *conn).await?;
+        let auto_fix = self.auto_fix_in(&mut *conn).await?;
         let (mut facts, reports) = self
             .facts_in(&mut *conn, &tasks, &plans, &approval_off, reads)
             .await?;
@@ -903,6 +907,7 @@ impl SqlQueueStore {
             unstopped,
             starting,
             approval_off,
+            auto_fix,
             let_go,
             block_since,
             board: Board {
@@ -1280,11 +1285,13 @@ impl SqlQueueStore {
             };
             let mut loaded = self.load(&mut tx, reads).await?;
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
+            let auto_fix = loaded.auto_fix.clone();
             let out = f(&mut loaded);
             let changes = loaded.step(reads);
             let ids = loaded.write_back(&before, reads.now);
             let plan = loaded.plan_write.take();
-            if ids.is_empty() && plan.is_none() && loaded.decisions == decided {
+            let same = loaded.decisions == decided && loaded.auto_fix == auto_fix;
+            if ids.is_empty() && plan.is_none() && same {
                 if !beside.is_empty() {
                     tx.commit().await?;
                 }
@@ -1347,6 +1354,8 @@ impl SqlQueueStore {
                     done.no_checks.push(t.task.id.clone());
                 }
             }
+            self.store_auto_fix(&mut tx, &auto_fix, &loaded.auto_fix)
+                .await?;
             for write in &loaded.pods {
                 super::worker_pods_store::write_in(&mut tx, &tenant, write).await?;
             }
@@ -1514,6 +1523,37 @@ impl SqlQueueStore {
         Ok(stored)
     }
 
+    /// The value of each coordinator (#3072).
+    async fn auto_fix_in(
+        &self,
+        conn: &mut AnyConnection,
+    ) -> Result<BTreeMap<String, bool>, sqlx::Error> {
+        let rows: Vec<(String, i64)> =
+            sqlx::query_as("SELECT id, auto_fix FROM coordinators WHERE tenant_id = $1")
+                .bind(self.tenant())
+                .fetch_all(&mut *conn)
+                .await?;
+        Ok(rows.into_iter().map(|(id, on)| (id, on != 0)).collect())
+    }
+
+    /// Writes the values of `after` that are not those of `before`.
+    async fn store_auto_fix(
+        &self,
+        conn: &mut AnyConnection,
+        before: &BTreeMap<String, bool>,
+        after: &BTreeMap<String, bool>,
+    ) -> Result<(), sqlx::Error> {
+        for (id, on) in after.iter().filter(|(id, on)| before.get(*id) != Some(on)) {
+            sqlx::query("UPDATE coordinators SET auto_fix = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tenant())
+                .bind(id.clone())
+                .bind(i64::from(*on))
+                .execute(&mut *conn)
+                .await?;
+        }
+        Ok(())
+    }
+
     async fn store_task(
         &self,
         conn: &mut AnyConnection,
@@ -1541,7 +1581,7 @@ impl SqlQueueStore {
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
              auto_start_held = CASE WHEN $41 = 1 THEN 0 ELSE auto_start_held END, \
-             trouble = $42 \
+             trouble = $42, auto_fix = $43 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1598,6 +1638,7 @@ impl SqlQueueStore {
             &t.trouble,
             t.trouble == TroubleRecord::default(),
         )?)
+        .bind((t.auto_fix != AutoFix::Default).then(|| t.auto_fix.as_str()))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

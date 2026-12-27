@@ -229,6 +229,7 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
         "waits_for_room": matches!(&t.place, ItemState::Open(o)
             if matches!(o.slot, Slot::AfterHold { .. })),
         "first": super::holds::first_value(t, loaded),
+        "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
     })
 }
 
@@ -1010,6 +1011,7 @@ pub fn task_row(
         hold: t.hold.as_ref().map(|h| Box::new(h.row(unstopped))),
         waits_since: t.waits_since(),
         first: super::holds::first_row(t, loaded, sessions).map(Box::new),
+        auto_fix: loaded.auto_fix_of(t),
     }
 }
 
