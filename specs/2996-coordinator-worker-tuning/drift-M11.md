@@ -70,6 +70,8 @@ Checked at `fbb75eeaf`, after #3055 (Kubernetes is the only runtime) and #3039 (
 | `crates/micold-orchestrator/tests/orchestrator/worker_tuning_secrecy.rs` | T083 to T088 | the tests of the milestone, or their shared stand |
 | `crates/micold-orchestrator/tests/orchestrator/ws_facts.rs` | T086 | `DaemonFacts` has one field more and is no longer `Copy` |
 | `crates/micold-orchestrator/tests/pod_home.rs` | T083 to T088 | the tests of the milestone, or their shared stand |
+| `crates/micold-daemon/tests/mcp/ops_extraction.rs` | T084 | review round 1, F7: a delete does not wait for the script |
+| `crates/micold-daemon/tests/session_records_restore.rs` | T084 | review round 1, F5: a session restored while the script runs |
 | `docs/user-guide/agent-tools.md` | T081, T082, T086, T087 | the tools page has to name each event and value of a tool |
 | `packages/protocol/schema/client-api.schema.json` | T082, T087 | the generated types |
 | `packages/protocol/src/generated/client-api.ts` | T082, T087 | the generated types |

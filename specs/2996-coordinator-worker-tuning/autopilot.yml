@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M11: reviews A and B (T080 to T088 are done), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
+next_step: "M11: review round 2 of the fixes (prompt in the handover), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
 prs:
   - pr: 2997
     purpose: Design
@@ -412,19 +412,19 @@ tasks:
     gates:
       - gate: fmt-clippy
         status: run
-        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-daemon and micold-orchestrator, all targets"
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-daemon and micold-orchestrator, all targets; again after the fixes of review round 1"
       - gate: core-tests
         status: run
-        result: "green: the whole crate up to --test main, but two tests of an unreadable settings file, which fail as root (1795 passed there)"
+        result: "green: the whole crate up to --test main, but two tests of an unreadable settings file, which fail as root (1795 passed there). After review round 1: --lib 2137 passed"
       - gate: daemon-tests
         status: run
-        result: "green: the whole crate, but two tests that fail as root (settings_service_write_refuses_failed_read, worktree_delete_blocked_by_an_unremovable_path) and hold_terminal::input_that_waited_counts_as_typed_when_the_hold_ends, once; 6 of 6 green alone"
+        result: "green: the whole crate, but two tests that fail as root (settings_service_write_refuses_failed_read, worktree_delete_blocked_by_an_unremovable_path) and hold_terminal::input_that_waited_counts_as_typed_when_the_hold_ends, once; 6 of 6 green alone. After review round 1, of the touched suites only: main, hold_resume, hold_terminal, session_env, session_records_restore, auto_resume, session_start, worktree_processes, startup_script, mcp ops_extraction"
       - gate: orchestrator-tests
         status: run
-        result: "green with SQLite: --lib (368), --test orchestrator worker_pods:: and ws_facts (182) and the rest (1106), orchestrator_dial (27). listener_reconcile (51) is of T083"
+        result: "green with SQLite: --lib (368), --test orchestrator worker_pods:: and ws_facts (182) and the rest (1106), orchestrator_dial (27). listener_reconcile (51) is of T083. After review round 1, of the touched suites only: worker_pods:: (176)"
       - gate: client
         status: run
-        result: "green: the types of T087 are generated; scripts/tests/api-types, agent-tools-parent-docs, check-doc-set-complete, documentation-set"
+        result: "green: the types of T087 are generated; scripts/tests/api-types, agent-tools-parent-docs, check-doc-set-complete, documentation-set. After review round 1: tsc --noEmit of apps/client and packages/protocol, green"
       - gate: kind-e2e
         status: excluded
         reason: "no kind here; T088 is a real orchestrator and a real daemon over sockets, and the proof on kind is M13"
@@ -1011,6 +1011,18 @@ decisions:
     answer: "worker_setting_reports has a column value_hash more: a row about another value than the one in force is not shown. A pod's report is written only when its settings_source is that of the values in force, read once for each new report. The diagnostics show what that worker's pod was made with, and unknown with the waiting value when its source differs."
     by: agent-resolved
     evidence: "FR-022; worker_diagnostics.rs texts_of, project_settings; worker_evidence.rs reports_of"
+  - id: D98
+    phase: milestones
+    question: "What does a start that waits for the start-up script mean for a hold, a stop and a delete (review of M11, F3, F5, F7)?"
+    answer: "It has a number while it waits. A hold is answered busy meanwhile, since the start was taken and would be lost with the pod; a stop, a delete with stop_sessions and a removal call it off, so they do not wait for the script; a delete without stop_sessions is refused as for a live session. A start under a hold of the orchestrator is refused at once, also while the script runs. A session that resumes after the script, also one restored meanwhile, is no such start: it is shown as starting and a hold is taken, since the resume waits for its end."
+    by: agent-resolved
+    evidence: "D94; platform/state.rs queue_start, call_off_start, resume_after_script"
+  - id: D99
+    phase: milestones
+    question: "What of a script's output is dropped so that no secret is in it (review of M11, F1, F2)?"
+    answer: "The word that a cut falls in, or the whole window when it is one word; the body of a PEM block, by stream; and everything before an end of a block whose begin did not come. A block that never ends hides what follows it in its stream. A known secret with a blank in it can still be cut at that blank."
+    by: agent-resolved
+    evidence: "SC-007; fleet/worker_report.rs tail_of, head_of; access/redact.rs LineScrub"
 reviews:
   - review: Spec review
     round: 1
@@ -1348,6 +1360,18 @@ reviews:
     snapshot: "87f1a447aabcdbdcaeac61610644bf877ec1d134:e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc"
     head: e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc
     verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR kept as a followup"
+  - review: Review A M11
+    round: 1
+    scope: M11
+    snapshot: "eb03d0abdf94acbb40b47a8dd8fea7a93dfab3f6:97665e2c3f1b0cf3196a4934749f2ac8f5042c1d"
+    head: 3febb4fd7d77bd7ae5dd69fd53f31e177e3f3edb
+    verdict: "CHANGES: 6 MAJOR, 3 MINOR (F1 to F9), all fixed, tests first"
+  - review: Review B M11
+    round: 1
+    scope: M11
+    snapshot: "eb03d0abdf94acbb40b47a8dd8fea7a93dfab3f6:97665e2c3f1b0cf3196a4934749f2ac8f5042c1d"
+    head: 3febb4fd7d77bd7ae5dd69fd53f31e177e3f3edb
+    verdict: "CHANGES: 1 MAJOR (F11: no red run logged for T081 to T085, T087, T088; each shown to fail on a fault, cycle 61), 1 MINOR (F10), both fixed"
 declined: []
 tokens:
   - phase: M1
@@ -1816,15 +1840,12 @@ tokens:
     rebuilds: 0
     review_rounds: "-"
 handover: |
-  Milestone M11, unit part 4. Done: T080 to T088, committed and pushed, and the scoped gate, green. Next: review A (code-review, high) and review B (conformance.md) of M11, their fixes, state done, then M12. No review of M11 has run: this unit had no tool to start a subagent. The diff of M11 is fbb75eeaf..HEAD. No PR: delivery 2 is one PR after M13. visual-change.sh exits 1, so no visual pass.
-  To look at in review A:
-  - a stop or a release of a worker while its script runs waits for the end of the script (the start holds the session's gate).
-  - a daemon cuts the output to its last 4 KiB before the orchestrator masks the secrets that it knows, so the end of one that is cut at the begin of the tail stays readable (worker_report.rs masked, startup_script.rs run).
-  - worker_evidence.rs measure: a report is judged once, by the values in force at that look; a value that comes back later does not bring the row back until the next report.
+  Milestone M11, unit part 5. Done: T080 to T088 and the fixes of review round 1 (F1 to F11, all taken), committed and pushed. Next: review round 2 of the fix diff (review-snapshot.sh diff with the snapshot of round 1 in reviews), its fixes, state done, then M12. This unit had no tool to start a subagent. No PR: delivery 2 is one PR after M13. visual-change.sh exits 1, so no visual pass.
   For M12: WorkerReport.not_in_effect takes any setting name; reports_of drops one that Setting::parse does not know, so the names of the additions have to be known there. NotInEffectCause has words() for each cause. For M13 (T094): WorkerSettingRow.script is on the wire and not shown by the client yet.
   The local CLI is /opt/node22/bin/claude, the pinned 2.1.358. checkpoint.sh cannot measure the context here (no transcript). A Bash call needs its `timeout` parameter for a build over 120 s; the orchestrator test executable takes 2 to 5 minutes to build.
 escalation: None.
 followups:
+  - "M11 (review round 1): the_newest_report_of_the_values_in_force_... polls the client's socket, so when a mark never comes it fails by the rate limit (20/s) and not by its deadline."
   - "M11: hold_terminal::input_that_waited_counts_as_typed_when_the_hold_ends (micold-daemon, of M8) failed once in a whole run of the crate, with a log line of its count missing, and is green 6 of 6 alone."
   - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."
   - 'M10: tuning::t3 to t6 have never run. Watch on the first run with run-e2e: the time of the shard workers2 (cap 35 min), a 6Gi pod on the runner (t4), and the forwards after the kubelet of the only node was stopped (t6).'
