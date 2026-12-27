@@ -526,7 +526,8 @@ The web client tells the orchestrator which session it shows, so the daemon read
 clears when the session is open in a browser window that has focus, and no new **Needs you** is
 raised for it while you look at it. A window without focus (another window or tab, or a minimised
 one) reports nothing, and the session is flagged again the next time it needs you. Two windows each
-report their own session.
+report their own session. A worker that waits for you, or whose pod is kept, keeps its flag while you
+look at it: the flag goes when the wait ends.
 
 ## Starting, typing in and ending sessions
 

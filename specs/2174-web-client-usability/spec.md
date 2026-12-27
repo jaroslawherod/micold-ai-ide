@@ -447,7 +447,7 @@ collapsing the drawer to the rail widens the content pane by the difference.
   started it, unless it is a worker whose pod waits for your decision. The status bar count, the
   Overview's needs-you group, the attention list, the badge on All sessions, the browser notifications
   and the needs-you marks on sidebar and run rows MUST all use this one definition. A browser
-  notification for a worker whose row carries a pending question is left to the question's own
+  notification for a worker whose question already waits for the user is left to the question's own
   notification. A worker that finished its turn and does not need you reads as idle, not as waiting
   for you, in the sidebar, the Overview and runs. (Q2)
 - **FR-003**: Pressing the "Need you: N" status MUST open the first session of the needs-you group;

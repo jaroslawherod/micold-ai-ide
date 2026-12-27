@@ -26,6 +26,7 @@ import { AddProjectDialog } from "../../workspaces/AddProjectDialog";
 import { ForgetProjectDialog } from "../../workspaces/ForgetProjectDialog";
 import { NewWorktreeDialog } from "../../workspaces/NewWorktreeDialog";
 import { ProjectSetupDialog } from "../../workspaces/setup/ProjectSetupDialog";
+import { workerRow } from "../../sessions/attention/attention";
 import { AttentionList } from "../../sessions/attention/AttentionList";
 import { useReviewStatus, type ReviewState } from "../../review/useReviewStatus";
 import { spacing } from "../../../theme/tokens.generated";
@@ -258,7 +259,7 @@ export function Sidebar({
   // A viewer is offered no changing entry point and no setup stream is opened for it (#1736 FR-004).
   const mayChange = useMayChange();
   const snapshot = useSnapshot((s) => s.snapshot);
-  const workerOf = (id: string) => snapshot?.children?.findLast((c) => c.session === id);
+  const workerOf = (id: string) => workerRow(snapshot?.children, id as SessionId);
   const failed = useSnapshot((s) => s.failed);
   const connection = useSnapshot((s) => s.connection);
   const updatedAt = useSnapshot((s) => s.updatedAt);

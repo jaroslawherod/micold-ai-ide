@@ -102,6 +102,7 @@ describe("needsYou for workers", () => {
     expect(shownState(session("w", "waiting"), row("w", "done"))).toBe("idle");
     expect(shownState(session("w", "waiting"), row("w", "waiting_on_user"))).toBe("waiting");
     expect(shownState(session("w", "waiting"), row("w", "done", "kept"))).toBe("waiting");
+    expect(shownState(session("w", "waiting"), row("w", "waiting_on_user", "unreachable"))).toBe("waiting");
     expect(shownState(session("w", "working"), row("w", "working"))).toBe("working");
     expect(shownState(session("u", "waiting"), undefined)).toBe("waiting");
   });
@@ -112,6 +113,8 @@ describe("needsYou for workers", () => {
     expect(notified(row("w", "working"))).toEqual([]);
     expect(notified(row("w", "waiting_on_user"))).toEqual(["w"]);
     expect(notified(row("w", "done", "kept"))).toEqual(["w"]);
-    expect(notified(row("w", "waiting_on_user", undefined, "rq-1"))).toEqual([]);
+    expect(notified(row("w", "waiting_on_user", undefined, "rq-1"))).toEqual(["w"]);
+    const asked = workersOf([row("w", "waiting_on_user", undefined, "rq-1")]);
+    expect(toNotify(new Set(), sessions, undefined, false, asked, new Set(["rq-1"]))).toEqual([]);
   });
 });

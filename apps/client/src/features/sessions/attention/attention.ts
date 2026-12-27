@@ -8,6 +8,11 @@ import type { ChildRow, Session, SessionId, SessionState } from "@micold/protoco
 export type Workers = ReadonlyMap<SessionId, ChildRow>;
 const NO_WORKERS: Workers = new Map();
 
+/** The row of the worker that runs as `session`, the latest when a session had several. */
+export function workerRow(children: readonly ChildRow[] | undefined, session: SessionId): ChildRow | undefined {
+  return children?.findLast((c) => c.session === session);
+}
+
 export function workersOf(children: readonly ChildRow[] | undefined): Workers {
   return new Map((children ?? []).flatMap((c) => (c.session ? [[c.session as SessionId, c] as const] : [])));
 }
@@ -32,16 +37,17 @@ export function marked(s: Session, worker: ChildRow | undefined): boolean {
 
 /** The state a row shows: a worker that finished its turn and needs nothing is idle, not "Waiting for you". */
 export function shownState(s: Session, worker: ChildRow | undefined): SessionState {
-  return worker && s.state === "waiting" && !asks(s, worker, true) ? "idle" : s.state;
+  if (!worker || s.state !== "waiting" || worker.state === "waiting_on_user") return s.state;
+  return asks(s, worker, true) ? s.state : "idle";
 }
 
 /**
  * The sessions that newly need attention since `before` and are not in view: each gets one notification
- * (marked ones only). A worker with a pending question is announced by the question's own notification.
+ * (marked ones only). A worker whose question is in `announced` has that question's own notification.
  */
-export function toNotify(before: ReadonlySet<SessionId>, sessions: readonly Session[], open: SessionId | undefined, hidden: boolean, workers: Workers = NO_WORKERS): Session[] {
+export function toNotify(before: ReadonlySet<SessionId>, sessions: readonly Session[], open: SessionId | undefined, hidden: boolean, workers: Workers = NO_WORKERS, announced: ReadonlySet<string> = new Set()): Session[] {
   return sessions.filter((s) => {
     const worker = workers.get(s.id);
-    return marked(s, worker) && !worker?.question && !before.has(s.id) && (s.id !== open || hidden);
+    return marked(s, worker) && !announced.has(worker?.question ?? "") && !before.has(s.id) && (s.id !== open || hidden);
   });
 }
