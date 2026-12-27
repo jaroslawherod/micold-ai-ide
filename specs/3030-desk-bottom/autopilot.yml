@@ -414,6 +414,30 @@ reviews:
     snapshot: "b821d5f2b3c4f32a826c2cc3ff42a94a454997c6:89c73396de29919587da2479dec79b68bec540b4"
     head: 89c73396de29919587da2479dec79b68bec540b4
     verdict: "CHANGES (1 MAJOR: three files of #3001 not in drift-M1.md; fixed in 2df3de3c4)"
+  - review: ui-review
+    round: 10
+    scope: M1
+    snapshot: "b821d5f2b3c4f32a826c2cc3ff42a94a454997c6:89c73396de29919587da2479dec79b68bec540b4"
+    head: 89c73396de29919587da2479dec79b68bec540b4
+    verdict: CLEAN
+  - review: Review A
+    round: 11
+    scope: M1
+    snapshot: "cd4f15e34a0570059b5e71fe92ee0c5b2d331303:9e6c43893252bfc8d457dbbb689034059df4fec2"
+    head: 9e6c43893252bfc8d457dbbb689034059df4fec2
+    verdict: CLEAN
+  - review: Review B
+    round: 11
+    scope: M1
+    snapshot: "cd4f15e34a0570059b5e71fe92ee0c5b2d331303:9e6c43893252bfc8d457dbbb689034059df4fec2"
+    head: 9e6c43893252bfc8d457dbbb689034059df4fec2
+    verdict: CLEAN
+  - review: ui-review
+    round: 11
+    scope: M1
+    snapshot: "cd4f15e34a0570059b5e71fe92ee0c5b2d331303:9e6c43893252bfc8d457dbbb689034059df4fec2"
+    head: 9e6c43893252bfc8d457dbbb689034059df4fec2
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
