@@ -464,7 +464,10 @@ pub fn start_session(
         let _serialized = gate.await;
         // Waits, and is not refused: this is how a worker's first session starts (#2996).
         if !queued.may_start().await {
-            state.finish_start(session);
+            // A start that was asked for after the stop is still on its way.
+            if !state.start_is_queued(session) {
+                state.finish_start(session);
+            }
             state.broadcast_catalog();
             return false;
         }

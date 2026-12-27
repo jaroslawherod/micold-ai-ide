@@ -448,6 +448,8 @@ async fn a_stop_ends_a_start_that_waits_for_the_script() {
     let stopped = ops::stop_session(&state, id);
     let second = begin_start(&state, id);
     assert!(stopped.await.unwrap() && !first.await.unwrap());
+    let shown = format!("{:?}", state.catalog_snapshot());
+    assert!(shown.contains("lifecycle: Starting"), "{shown}");
     let ending = Arc::clone(&state);
     tokio::task::spawn_blocking(move || ending.script_ended())
         .await

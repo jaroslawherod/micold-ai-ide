@@ -530,3 +530,7 @@ These tests were written with or after their code, so what follows proves that e
 - T088 `a_confirmed_script_and_variable_reach_…` (no session gets the variables): its process has none. The Secret of the pod is not in this test: `listener_reconcile` has it (T083)
 - F7 `a_delete_does_not_wait_for_the_start_up_script` (the delete calls no start off): `it does not wait for the script`
 - not broken: `text_diff`'s other four, `a_declined_script_needs_a_newer_failure`, `a_script_and_a_variable_are_proposed_as_they_are`, `the_script_and_each_variable_are_settings_of_their_own`, `a_report_is_optional_on_the_wire_…`, `a_project_without_values_…` and the migration test
+
+### Cycle 62: a start after a stop, both while the script runs (found on the way in F7)
+
+- red: `a_stop_ends_a_start_that_waits_for_the_script`: the session is not `Starting` once the first start was called off, though the second one waits. Green: `hold_resume` 12
