@@ -12,12 +12,15 @@ supervised: false
 worktree_branch: claude/project-thread-kqxbdw
 started: 2026-12-27
 phase: milestones
-next_step: "M2: open the M2 PR from claude/project-thread-kqxbdw (review round 2 fixed), CI, merge"
+next_step: "M2: PR #3101 in CI, merges when green"
 prs:
   - pr: 3083
     purpose: "Spec, plan and M1"
     state: merged
     merge: 94e194a16faf52f0c91d859def1795442bc05948
+  - pr: 3101
+    purpose: "M2"
+    state: open
 milestones:
   - id: M1
     deliverable: "One bar, status on press, no Go to"
@@ -152,12 +155,18 @@ reviews:
     snapshot: "cbf91c25ea6c0cbe1aff37ce458bea1c4b7dea34:c27565b9bb23a8439203af04210481a35541c790"
     head: c27565b9bb23a8439203af04210481a35541c790
     verdict: CLEAN
+  - review: "M2 A+B+ui"
+    round: 3
+    scope: "3101"
+    snapshot: "37a8ad184e46bfd5e7c4bca024b2736bbbab309b:9716ec8e58b63bb5e1bde7a8e3333458c072c8ff"
+    head: 9716ec8e58b63bb5e1bde7a8e3333458c072c8ff
+    verdict: MINOR-ONLY
 # reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
 handover: |
-  M1 is merged (PR #3083). M2 (T025-T038 ticked) and the fixes of its review rounds 1 and 2 (R1-R6) are
-  committed on claude/project-thread-kqxbdw (restarted from main), not pushed. Checks are under tasks M2 and in
-  tdd/cycle-log.md; paths and the T038 gap in drift-M2.md. Next: open the M2 PR, CI, merge; then the close unit
-  (speckit-tdd-verify, pixel baselines in CI).
+  M1 is merged (PR #3083). M2 is PR #3101, reviewed in three rounds; it closes #3069 when it merges. Checks are
+  under tasks M2 and in tdd/cycle-log.md; paths and the T038 gap in drift-M2.md.
 escalation: None.
-followups: []
+followups:
+  - "speckit-tdd-verify was not run"
+  - "The real-stack script shows no worker row: that stack starts no worker"

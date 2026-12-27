@@ -95,3 +95,5 @@ R5 renames the board's preference to `wideSideShown` (not released, so no migrat
 The full Chromium suite after these fixes: 603 passed, 1 skipped, 1 failed: M1's `shortcuts.spec` "there is no Go
 to" timed out, its key arriving before its listener (1 of 20 runs alone). The listener is now installed first; the
 assertions are the same.
+
+M2 review round 3, a write that failed while the card was gone: `cardRequests.test`, two cases failed ("being stored" stayed), then passed.
