@@ -178,7 +178,7 @@ impl Wakes {
 /// cannot be read leave it to the next tick. **Blocking.**
 pub(super) fn look(
     coordination: &crate::coordination::service::CoordinationService,
-    directory: &dyn crate::fleet::directory::LinkDirectory,
+    directory: &dyn super::daemons::SendPrompt,
     handle: &tokio::runtime::Handle,
 ) {
     let Ok(live) = coordination.coordinator_runtime.live() else {
