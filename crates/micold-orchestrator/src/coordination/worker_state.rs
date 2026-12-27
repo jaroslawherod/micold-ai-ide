@@ -1,8 +1,10 @@
-//! What a worker does now, as `list_queue` shows it (#2995 FR-037).
+//! What a worker does now, as `list_queue` (#2995 FR-037) and its diagnostics (#2996) show it: the
+//! one place that says so.
 
 use micold_core::coordination::board::BlockCause;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
+use micold_core::coordination::worker_pod::{WorkerCause, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_resize::Resize;
 use micold_core::platform::client_api::messages::{Session, Snapshot};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -16,11 +18,13 @@ use super::queue_store::StoredTask;
 struct Facts {
     /// Its item has the mark `workspace_lost`.
     lost: bool,
-    /// Its unit; `None` while its pod starts.
+    /// Its unit; `None` while its pod starts, and after a start that ended without a worker.
     unit: Option<UnitState>,
     parked: bool,
     /// The state of the pod it has of its own.
     pod: Option<WorkerState>,
+    /// How far the change of that pod to another size is (#2996).
+    resize: Resize,
     session: Seen,
     /// A question of it is unanswered.
     asks: bool,
@@ -31,11 +35,24 @@ struct Facts {
 /// The first that holds of `f`.
 fn state(f: &Facts) -> &'static str {
     let ended = matches!(f.unit, Some(UnitState::Stopped | UnitState::Failed));
+    let away = matches!(
+        f.resize,
+        Resize::Held | Resize::Suspending | Resize::Starting
+    );
     if f.lost {
         "lost"
     } else if f.unit.is_none() {
+        match f.pod {
+            None | Some(WorkerState::Starting) => "starting",
+            Some(_) => "stopped",
+        }
+    } else if ended || f.parked {
+        "stopped"
+    } else if f.resize == Resize::WaitingForRoom {
+        "waiting_for_room"
+    } else if away && f.pod == Some(WorkerState::Running) {
         "starting"
-    } else if ended || f.parked || f.session == Seen::Down {
+    } else if f.session == Seen::Down {
         "stopped"
     } else if f.pod == Some(WorkerState::Unreachable) || f.session == Seen::Unknown {
         "unreachable"
@@ -67,25 +84,61 @@ fn worker_of(
     if unit.is_none() && pod.is_none() {
         return None;
     }
+    let lost = t.blocks().contains(&BlockCause::WorkspaceLost);
+    Some(does(lost, unit, pod, snapshot, asks))
+}
+
+/// The status of the worker of `unit` in `pod`, whose workspace is `lost`; one of both is there.
+fn does(
+    lost: bool,
+    unit: Option<&StoredUnit>,
+    pod: Option<&WorkerRecord>,
+    snapshot: &Snapshot,
+    asks: &dyn Fn(&str) -> bool,
+) -> Value {
+    let id = unit.map(|unit| unit.record.id.as_str());
     let session: Option<&Session> = unit
         .and_then(|u| u.session_id.as_deref())
         .and_then(|id| snapshot.sessions.iter().find(|s| s.id == id));
     let facts = Facts {
-        lost: t.blocks().contains(&BlockCause::WorkspaceLost),
+        lost,
         unit: unit.map(|u| u.record.state),
         parked: unit.is_some_and(StoredUnit::is_parked),
         pod: pod.map(|p| p.state),
+        resize: pod.map_or(Resize::None, |p| p.resize),
         session: unit.map_or(Seen::Starting, |u| seen(snapshot, u, session)),
         asks: id.is_some_and(asks),
         paused: session.is_some_and(|s| s.paused_on_user),
     };
     let interrupted_at = session.and_then(|s| s.interrupted_at);
-    Some(json!({
+    json!({
         "state": state(&facts),
         "parked": facts.parked,
         "interrupted": interrupted_at.is_some(),
         "interrupted_at": interrupted_at,
-    }))
+    })
+}
+
+/// The status of one worker of `coordinator`, as [`add_workers`] shows it. **Blocking.**
+pub(super) fn of_unit(
+    env: &QueueEnv<'_>,
+    coordinator: &str,
+    snapshot: &Snapshot,
+    unit: Option<&StoredUnit>,
+    pod: Option<&WorkerRecord>,
+) -> Result<Value, CoordinatorCallError> {
+    let messages = env.messages.list(coordinator).map_err(internal)?;
+    let board = env.queue.board(&env.units.units().map_err(internal)?);
+    let board = board.map_err(internal)?;
+    let task = unit.and_then(|unit| {
+        let id = unit.record.id.as_str();
+        board.tasks.iter().find(|t| t.unit.as_deref() == Some(id))
+    });
+    let blocked = task.is_some_and(|t| t.blocks().contains(&BlockCause::WorkspaceLost));
+    let cause = pod.and_then(|pod| pod.cause.as_deref());
+    let lost = blocked || cause == Some(WorkerCause::Lost.key());
+    let asks = |unit: &str| super::messages::asks(&messages, unit);
+    Ok(does(lost, unit, pod, snapshot, &asks))
 }
 
 /// Adds `worker` to each task of `listed`, the answer of `list_queue` to `coordinator`: `null` for one
@@ -123,6 +176,7 @@ mod tests {
                 unit: Some(UnitState::Running),
                 parked: false,
                 pod: Some(WorkerState::Running),
+                resize: Resize::None,
                 session: Seen::Live { idle: true },
                 asks: false,
                 paused: false,
@@ -141,7 +195,9 @@ mod tests {
             of(&|f| (f.asks, f.session) = (true, Seen::Starting)),
             "starting"
         );
-        assert_eq!(of(&|f| f.unit = None), "starting", "no session yet");
+        let start = |pod| of(&|f| (f.unit, f.pod, f.session) = (None, pod, Seen::Starting));
+        assert_eq!(start(Some(WorkerState::Starting)), "starting", "no session");
+        assert_eq!(start(Some(WorkerState::Releasing)), "stopped", "it failed");
         assert_eq!(
             of(&|f| (f.asks, f.session) = (true, Seen::Unknown)),
             "unreachable"
@@ -152,6 +208,21 @@ mod tests {
             of(&|f| (f.parked, f.session) = (true, Seen::Unknown)),
             "stopped"
         );
+        // #2996: its pod changes its size.
+        for (resize, says) in [
+            (Resize::Holding, "stopped"),
+            (Resize::Held, "starting"),
+            (Resize::Suspending, "starting"),
+            (Resize::Starting, "starting"),
+        ] {
+            let down = of(&|f| (f.resize, f.session) = (resize, Seen::Down));
+            assert_eq!(down, says, "{resize:?}");
+            let parked = of(&|f| (f.resize, f.parked) = (resize, true));
+            assert_eq!(parked, "stopped");
+            assert_eq!(of(&|f| (f.resize, f.pod) = (resize, gone)), "unreachable");
+        }
+        let waits = |f: &mut Facts| (f.resize, f.pod) = (Resize::WaitingForRoom, gone);
+        assert_eq!(of(&waits), "waiting_for_room");
         for ended in [UnitState::Failed, UnitState::Stopped] {
             assert_eq!(
                 of(&|f| (f.unit, f.session) = (Some(ended), working)),

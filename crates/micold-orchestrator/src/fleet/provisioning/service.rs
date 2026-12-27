@@ -58,6 +58,8 @@ pub struct CoordinatorTemplate {
     pub api: Arc<dyn super::crd::TemplateApi>,
     /// Where its instances are (#2915: a place is counted by the cluster too).
     pub instances: Arc<dyn super::crd::InstanceApi>,
+    /// Where the projects' values for their workers are (#2996).
+    pub settings: Arc<dyn super::worker_settings::WorkerSettingsApi>,
     /// The template's name.
     pub name: String,
     /// Seconds an instance's daemon may stay unlinked before the pod is lost (FR-008).

@@ -7,6 +7,7 @@
 
 use super::coordinator::WorkerSession;
 use super::coordinator_pod::{text_enum, TemplateSeen};
+use super::worker_resize::{self, HeldSeen, HoldSeen, Resize, SizesSeen};
 
 /// How far a worker's pod got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +83,9 @@ pub enum WorkerCause {
     ListenerNotRunning,
     /// Its session ran and its daemon is away: its pod and volume stay.
     Unreachable,
+    /// Its session ran and its next pod, which asks for more than the last one, finds no room (#2996
+    /// FR-030).
+    WaitingForRoom,
     /// Its session ran and its volume is gone, with all that was not pushed.
     Lost,
 }
@@ -117,6 +121,7 @@ text_enum!(WorkerCause {
     Quota => "worker.pod.quota",
     ListenerNotRunning => "worker.pod.listener_not_running",
     Unreachable => "worker.pod.unreachable",
+    WaitingForRoom => "worker.pod.waiting_for_room",
     Lost => "worker.pod.lost",
 });
 
@@ -212,6 +217,12 @@ pub struct WorkerRecord {
     pub checked_at: Option<i64>,
     /// How its session starts, resolved when the start was accepted (#2811).
     pub session: WorkerSession,
+    /// How far its change to a pod of another size is (#2996).
+    pub resize: Resize,
+    /// The memory that the next pod asks for, while [`Self::resize`] is under way: a quantity.
+    pub resize_memory: Option<String>,
+    /// Its processor.
+    pub resize_cpu: Option<String>,
     /// When the start was accepted.
     pub created_at: i64,
     /// When the row last changed.
@@ -265,6 +276,9 @@ impl WorkerRecord {
             unsaved: None,
             checked_at: None,
             session: start.session,
+            resize: Resize::None,
+            resize_memory: None,
+            resize_cpu: None,
             created_at: now,
             updated_at: now,
         }
@@ -322,7 +336,12 @@ impl WorkerRecord {
         ) || self.state == WorkerState::Running && self.unlinked_since.is_some()
     }
 
-    fn with_cause(&self, cause: WorkerCause, detail: Option<String>) -> Self {
+    /// Whether its next pod asks for more and finds no room (#2996 FR-030): it is not unreachable.
+    pub fn waits_for_room(&self) -> bool {
+        self.state == WorkerState::Unreachable && self.resize == Resize::WaitingForRoom
+    }
+
+    pub(super) fn with_cause(&self, cause: WorkerCause, detail: Option<String>) -> Self {
         Self {
             cause: Some(cause.key().to_owned()),
             cause_detail: detail,
@@ -331,11 +350,12 @@ impl WorkerRecord {
     }
 
     /// The same row without its daemon's absence.
-    fn reached(&self) -> Self {
+    pub(super) fn reached(&self) -> Self {
         let told = self.state == WorkerState::Unreachable;
         Self {
             unlinked_since: None,
             cause: self.cause.clone().filter(|_| !told),
+            cause_detail: self.cause_detail.clone().filter(|_| !told),
             ..self.clone()
         }
     }
@@ -475,6 +495,15 @@ pub struct Seen {
     pub turn_ended: bool,
     /// What a check that began after `session` was observed read.
     pub unsaved: Option<UnsavedSeen>,
+    /// The sizes of its pods, as the cluster says; read only when they decide something (#2996).
+    pub sizes: Option<SizesSeen>,
+    /// Its daemon keeps its sessions from working.
+    pub held: Option<HeldSeen>,
+    /// The limit, in MiB, under which it was killed for want of memory, when that is its last
+    /// failure.
+    pub killed_mib: Option<u64>,
+    /// The answer to [`Effect::Hold`], just now.
+    pub hold_answer: Option<HoldSeen>,
 }
 
 impl Seen {
@@ -498,7 +527,16 @@ impl Seen {
             at_rest: false,
             turn_ended: false,
             unsaved: None,
+            sizes: None,
+            held: None,
+            killed_mib: None,
+            hold_answer: None,
         }
+    }
+
+    /// Whether the session of a daemon that is linked again goes on, or none was due.
+    pub(super) fn resumed(&self) -> bool {
+        self.at_rest || self.session != Some(SessionSeen::Ended)
     }
 }
 
@@ -527,6 +565,8 @@ pub enum Change {
     Kept,
     /// The item's mark and `worker_unreachable`.
     Unreachable,
+    /// The item's mark and `worker_waiting_for_room` (#2996 FR-030).
+    WaitingForRoom,
     /// The mark away again and `worker_back`.
     Back {
         /// Whether its session is there again, or needs none now.
@@ -559,6 +599,14 @@ pub enum Effect {
     EndSession,
     /// Read what is unsaved.
     Check,
+    /// Ask its daemon to run no turn and to begin none (#2996).
+    Hold,
+    /// Tell its daemon that its sessions may work.
+    Resume,
+    /// Suspend the instance: its pod ends, its volume stays.
+    Suspend,
+    /// Take the suspension back: its next pod has the values in force.
+    Unsuspend,
 }
 
 /// The bounds of a worker's pod, in seconds. How long an instance may wait for room or take to
@@ -605,7 +653,7 @@ pub struct Stepped {
 }
 
 impl Stepped {
-    fn new(record: WorkerRecord, effects: Vec<Effect>) -> Self {
+    pub(super) fn new(record: WorkerRecord, effects: Vec<Effect>) -> Self {
         Self {
             record,
             change: None,
@@ -613,11 +661,11 @@ impl Stepped {
         }
     }
 
-    fn stay(record: &WorkerRecord) -> Self {
+    pub(super) fn stay(record: &WorkerRecord) -> Self {
         Self::new(record.clone(), Vec::new())
     }
 
-    fn ask(record: &WorkerRecord, effect: Effect) -> Self {
+    pub(super) fn ask(record: &WorkerRecord, effect: Effect) -> Self {
         Self::new(record.clone(), vec![effect])
     }
 }
@@ -627,10 +675,20 @@ pub fn step(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     let mut stepped = match record.state {
         WorkerState::Starting => starting(record, seen, bounds),
         WorkerState::Running | WorkerState::Unreachable => running(record, seen, bounds),
-        WorkerState::Checking => checking(record, seen, bounds),
-        WorkerState::Kept => kept(record, seen, bounds),
+        WorkerState::Checking => {
+            worker_resize::over(record, seen).unwrap_or_else(|| checking(record, seen, bounds))
+        }
+        WorkerState::Kept => {
+            worker_resize::over(record, seen).unwrap_or_else(|| kept(record, seen, bounds))
+        }
         WorkerState::Releasing => releasing(record, seen),
     };
+    if matches!(
+        record.state,
+        WorkerState::Starting | WorkerState::Checking | WorkerState::Kept
+    ) {
+        stepped = worker_resize::released(stepped, record, seen);
+    }
     if stepped.record != *record {
         stepped.record.updated_at = seen.now;
     }
@@ -893,6 +951,9 @@ fn running(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
             ..lost(record)
         };
     }
+    if let Some(stepped) = worker_resize::running(record, seen, bounds) {
+        return stepped;
+    }
     match seen.linked {
         None => return Stepped::stay(record),
         Some(false) => return unlinked(record, seen, bounds),
@@ -922,7 +983,7 @@ fn lost(record: &WorkerRecord) -> Stepped {
 }
 
 /// Its daemon is away: a restart until the bound is over, unreachable after it, and never lost.
-fn unlinked(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+pub(super) fn unlinked(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     let starts_over = seen.first_look && record.state == WorkerState::Running;
     let since = record
         .unlinked_since
@@ -937,7 +998,7 @@ fn unlinked(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
 }
 
 /// Its daemon is linked again. The worker is back when its session is, or when none is due.
-fn relinked(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+pub(super) fn relinked(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     let online = record.online_at.unwrap_or(seen.now);
     let is_back = match seen.session {
         Some(SessionSeen::InTurn | SessionSeen::Idle) => true,
@@ -953,7 +1014,7 @@ fn relinked(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     if !is_back {
         return unreachable_after(linked, online, seen, bounds);
     }
-    let resumed = seen.at_rest || seen.session != Some(SessionSeen::Ended);
+    let resumed = seen.resumed();
     Stepped {
         change: (record.state == WorkerState::Unreachable).then_some(Change::Back { resumed }),
         ..Stepped::stay(&WorkerRecord {

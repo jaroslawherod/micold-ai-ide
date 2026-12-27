@@ -4,14 +4,16 @@
 //! `keep`, suspend as replicas 0 then resume on the same claim, token endpoint unavailable then
 //! available, already enrolled builds no enrol Secret, a #2689 bare pod migrated. #2794 M2: a
 //! template edit rolls the pod out, unchanged inputs roll nothing, `rolloutConcurrency` paces a
-//! rollout and a failed one holds the queue, a storage change is reported, not rolled out.
+//! rollout and a failed one holds the queue, a storage change is reported, not rolled out. #2996
+//! M2: a worker's pod waits at its gate for the project's values, which never touch a running one.
 
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use micold_core::fleet::daemon_instance::{
-    DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, ParentRef, Phase, Reason,
-    Retention, Role, TemplateEnv, TemplateRef,
+    AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, EndReason,
+    ParentRef, Phase, Reason, Retention, Role, TemplateEnv, TemplateRef, WorkerSettingsRef,
+    WorkerSettingsSpec,
 };
 use micold_orchestrator::fleet::listener::executor::Executor;
 use micold_orchestrator::fleet::listener::lease::{
@@ -125,6 +127,7 @@ fn coordinator(id: &str) -> DaemonInstanceSpec {
         parent: None,
         daemon_id: id.into(),
         display_name: format!("coord {id}"),
+        worker_settings_ref: None,
         suspended: false,
     }
 }
@@ -564,7 +567,7 @@ async fn a_worker_gets_a_pod_with_the_worker_limits_and_leaves_nothing() {
     let name = w.store.create(spec);
     let older = DaemonInstanceStatus::new(Phase::Pending).with_reason(Reason::Unsupported);
     w.store.set_status(&name, &older).await.unwrap();
-    w.passes(3).await;
+    w.passes(4).await;
     assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
     assert_eq!(w.pods_of("micold-w1").len(), 1);
     let spec = &pod_template(&w, "micold-w1")["spec"];
@@ -863,6 +866,12 @@ impl InstanceStore for FailingFor {
     fn templates(&self) -> BoxFuture<'_, Result<Vec<TemplateObject>, String>> {
         self.inner.templates()
     }
+    fn worker_settings<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<WorkerSettingsSpec>, String>> {
+        self.inner.worker_settings(name)
+    }
     fn set_status<'a>(
         &'a self,
         name: &'a str,
@@ -995,6 +1004,12 @@ impl InstanceStore for BrokenStore {
     }
     fn templates(&self) -> BoxFuture<'_, Result<Vec<TemplateObject>, String>> {
         Box::pin(async { Err("api down".to_owned()) })
+    }
+    fn worker_settings<'a>(
+        &'a self,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<Option<WorkerSettingsSpec>, String>> {
+        Box::pin(async { Err("the API server is away".to_owned()) })
     }
     fn set_status<'a>(
         &'a self,
@@ -1235,4 +1250,544 @@ async fn a_storage_change_is_reported_and_not_rolled_out() {
     w.passes(2).await;
     assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
     assert_eq!(w.pods_of("micold-d1"), pods);
+}
+
+// ---- #2996 M2: the project's values, the gate and the worker's strategy ----
+
+/// The values object of the project whose workers these are.
+const VALUES: &str = "project-1";
+
+fn worker(id: &str) -> DaemonInstanceSpec {
+    DaemonInstanceSpec {
+        role: Role::Worker,
+        parent: Some(ParentRef {
+            name: "coordinator-c1".into(),
+        }),
+        worker_settings_ref: Some(WorkerSettingsRef {
+            name: VALUES.into(),
+        }),
+        ..coordinator(id)
+    }
+}
+
+fn values(settings: Value) -> Result<WorkerSettingsSpec, String> {
+    let mut spec = settings;
+    spec["project"] = json!("p");
+    Ok(serde_json::from_value(spec).unwrap())
+}
+
+fn unreadable() -> Result<WorkerSettingsSpec, String> {
+    Err("etcdserver: request timed out".to_owned())
+}
+
+fn memory(quantity: &str) -> Result<WorkerSettingsSpec, String> {
+    values(json!({"memory": {"value": quantity}}))
+}
+
+const GIB: u64 = 1 << 30;
+
+impl World {
+    /// The one pod of `deployment` that is not being deleted, with its body.
+    async fn live(&self, deployment: &str) -> (String, Value) {
+        let selector = format!("micold.dev/instance={deployment}");
+        let pods = self.cluster.list(ObjectKind::Pod, &selector).await.unwrap();
+        let live: Vec<_> = pods.iter().filter(|p| !p.deleting).collect();
+        assert_eq!(live.len(), 1, "{live:?}");
+        let name = live[0].name.clone();
+        let body = self.cluster.body(ObjectKind::Pod, &name).unwrap();
+        (name, body)
+    }
+
+    /// The running worker `id`, made with the values there are.
+    async fn runs(&self, id: &str) -> (String, String) {
+        let name = self.store.create(worker(id));
+        self.passes(3).await;
+        assert_eq!(self.phase(&name), Some((Phase::Ready, None)));
+        let pod = self.live(&name).await.0;
+        (name, pod)
+    }
+
+    async fn kill(&self, pod: &str) {
+        let killed = self.cluster.delete(ObjectKind::Pod, pod, None).await;
+        killed.unwrap();
+    }
+
+    /// `micold-daemon:next` in the template, a change that every pod is made again for.
+    fn edit_template(&self, generation: i64) {
+        let mut t = template(Retention::Delete);
+        t.image = "micold-daemon:next".into();
+        self.store.put_template("default", generation, t);
+    }
+}
+
+fn gated(pod: &Value) -> bool {
+    !pod["spec"]["nodeName"].is_string()
+        && pod["spec"]["schedulingGates"][0]["name"] == "micold.dev/worker-settings"
+}
+
+fn memory_of(pod: &Value) -> u64 {
+    let limit = &pod["spec"]["containers"][0]["resources"]["limits"]["memory"];
+    limit.as_str().unwrap().parse().unwrap()
+}
+
+fn sizes(applied: Option<&AppliedSettings>) -> Option<(u64, &str)> {
+    applied.map(|a| (a.memory.parse().unwrap(), a.cpu.as_str()))
+}
+
+#[tokio::test]
+async fn a_worker_waits_at_its_gate_and_starts_with_the_values_in_force() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("8Gi"));
+    let name = w.store.create(worker("w1"));
+    w.passes(1).await;
+    let (pod, body) = w.live(&name).await;
+    assert!(gated(&body), "{body}");
+    let strategy = &w.cluster.body(ObjectKind::Deployment, &name).unwrap()["spec"]["strategy"];
+    assert_eq!(strategy["type"], "RollingUpdate");
+    assert_eq!(strategy["rollingUpdate"]["maxSurge"], 0);
+    w.passes(1).await;
+    assert_eq!(w.phase(&name), Some((Phase::Starting, None)));
+    let status = status_of(&w, &name);
+    assert_eq!(sizes(status.wanted.as_ref()), Some((8 * GIB, "100m")));
+    assert_eq!(status.applied, None);
+    w.passes(1).await;
+    let (same, body) = w.live(&name).await;
+    assert_eq!(same, pod, "the pod itself goes on");
+    assert!(!gated(&body), "{body}");
+    assert_eq!(memory_of(&body), 8 * GIB);
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    let status = status_of(&w, &name);
+    assert_eq!(sizes(status.applied.as_ref()), Some((8 * GIB, "100m")));
+    assert_eq!(status.wanted, None);
+    assert_eq!(w.count("patch pods"), 1);
+    assert_eq!(w.count("patch deployments"), 0);
+    let config = format!("{name}-config");
+    let files = &w.cluster.body(ObjectKind::Secret, &config).unwrap()["stringData"];
+    assert_eq!(files["worker.toml"], "hold_resume = true\n");
+}
+
+/// The gate of another controller is not the listener's to open.
+#[tokio::test]
+async fn only_the_listeners_own_gate_is_opened() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(worker("w1"));
+    w.passes(1).await;
+    let (pod, _) = w.live(&name).await;
+    let both = json!({"spec": {"schedulingGates":
+        [{"name": "example.com/queue"}, {"name": "micold.dev/worker-settings"}]}});
+    let patched = w.cluster.patch(ObjectKind::Pod, &pod, &both).await;
+    patched.unwrap();
+    w.passes(3).await;
+    let (_, body) = w.live(&name).await;
+    assert_eq!(
+        body["spec"]["schedulingGates"],
+        json!([{"name": "example.com/queue"}])
+    );
+    assert_eq!(w.phase(&name), Some((Phase::Starting, None)));
+}
+
+/// FR-028: the values change under a running worker, and nothing happens until its pod goes.
+#[tokio::test]
+async fn a_change_of_the_values_waits_for_the_next_pod() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    let before = w.writes();
+    let ready = status_of(&w, &name);
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.passes(3).await;
+    assert_eq!(w.writes(), before, "nothing is written to the cluster");
+    assert_eq!(status_of(&w, &name), ready);
+    assert_eq!(w.live(&name).await.0, pod);
+
+    w.kill(&pod).await;
+    let (old, body) = w.live(&name).await;
+    assert!(gated(&body) && memory_of(&body) == 128 << 20, "{body}");
+    w.passes(1).await;
+    let status = status_of(&w, &name);
+    assert_eq!((status.phase, status.reason), (Phase::Starting, None));
+    assert_eq!(sizes(status.applied.as_ref()), Some((128 << 20, "100m")));
+    assert_eq!(sizes(status.wanted.as_ref()), Some((8 * GIB, "100m")));
+    let (new, body) = w.live(&name).await;
+    assert!(new != old && gated(&body), "{body}");
+    w.passes(2).await;
+    let (now, body) = w.live(&name).await;
+    assert_eq!((now, memory_of(&body)), (new, 8 * GIB));
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(w.count("patch deployments"), 1);
+    assert_eq!(w.count("create persistentvolumeclaims"), 1);
+}
+
+/// T055, FR-027, US4.1: a confirmed processor value is what the next pod asks for and may use, and
+/// the running one keeps its own.
+#[tokio::test]
+async fn a_confirmed_cpu_value_reaches_the_next_pod() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    let cpu = |body: &Value| {
+        let resources = &body["spec"]["containers"][0]["resources"];
+        let of = |what: &str| resources[what]["cpu"].as_str().unwrap().to_owned();
+        (of("requests"), of("limits"))
+    };
+    let same = |cpu: &str| (cpu.to_owned(), cpu.to_owned());
+    w.store
+        .put_settings(VALUES, values(json!({"cpu": {"value": "2"}})));
+    w.passes(3).await;
+    let (now, body) = w.live(&name).await;
+    assert_eq!((now, cpu(&body)), (pod.clone(), same("100m")));
+    w.kill(&pod).await;
+    w.passes(3).await;
+    let (_, body) = w.live(&name).await;
+    assert!(body["spec"]["nodeName"].is_string(), "{body}");
+    assert_eq!(cpu(&body), same("2000m"));
+    assert_eq!(memory_of(&body), 128 << 20, "the template's");
+}
+
+/// A suspended worker's new pod is made once, from the values of then.
+#[tokio::test]
+async fn a_resumed_worker_has_the_values_of_then() {
+    let w = world(Retention::Delete);
+    let (name, _) = w.runs("w1").await;
+    w.store.suspend(&name, true);
+    w.passes(2).await;
+    let status = status_of(&w, &name);
+    assert_eq!((status.phase, status.wanted), (Phase::Suspended, None));
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.store.suspend(&name, false);
+    w.passes(1).await;
+    let (pod, body) = w.live(&name).await;
+    assert_eq!(memory_of(&body), 8 * GIB);
+    w.passes(2).await;
+    assert_eq!(w.live(&name).await.0, pod, "made once");
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+}
+
+#[tokio::test]
+async fn values_that_cannot_be_read_hold_the_pod_until_they_can() {
+    let w = world(Retention::Delete);
+    // No pod is made.
+    w.store.put_settings(VALUES, unreadable());
+    let name = w.store.create(worker("w1"));
+    let wait = w.exec.reconcile_all().await.unwrap();
+    assert!(wait <= std::time::Duration::from_secs(5), "{wait:?}");
+    assert!(!w.has(ObjectKind::Deployment, &name));
+    let unread = Some(Reason::Internal);
+    assert_eq!(w.phase(&name), Some((Phase::Pending, unread)));
+    // A coordinator has nothing to do with them.
+    let other = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    assert_eq!(w.phase(&other), Some((Phase::Ready, None)));
+    // Not there is no error: the worker is made without a value.
+    w.store.put_settings(VALUES, values(json!({})));
+    w.passes(1).await;
+    let (pod, _) = w.live(&name).await;
+    // No gate is opened.
+    w.store.put_settings(VALUES, unreadable());
+    w.passes(3).await;
+    assert!(gated(&w.live(&name).await.1));
+    assert_eq!(w.count("patch "), 0, "{:?}", w.cluster.calls());
+    w.store.put_settings(VALUES, values(json!({})));
+    w.passes(2).await;
+    assert_eq!(w.live(&name).await.0, pod);
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    // None is made for a resumed worker, which says why.
+    w.store.suspend(&name, true);
+    w.passes(2).await;
+    w.store.put_settings(VALUES, unreadable());
+    w.store.suspend(&name, false);
+    w.passes(2).await;
+    assert_eq!(w.phase(&name), Some((Phase::Starting, unread)));
+    assert_eq!(w.pods_of(&name), Vec::<String>::new());
+    w.store.put_settings(VALUES, values(json!({})));
+    w.passes(3).await;
+    let (pod, _) = w.live(&name).await;
+    // No pod template is replaced.
+    let ready = status_of(&w, &name);
+    w.store.put_settings(VALUES, unreadable());
+    w.store.suspend(&other, true);
+    w.passes(2).await;
+    w.edit_template(2);
+    let before = w.writes();
+    w.passes(3).await;
+    assert_eq!(w.writes(), before);
+    assert_eq!(status_of(&w, &name), ready);
+    w.store.put_settings(VALUES, values(json!({})));
+    w.passes(3).await;
+    assert_ne!(w.live(&name).await.0, pod);
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+}
+
+/// A pod that is not on a node needs no turn, whatever the others do: one rollout has failed and
+/// holds the queue, and the worker whose pod goes comes back with the new template all the same.
+#[tokio::test]
+async fn a_worker_without_a_placed_pod_does_not_wait_for_a_rollout() {
+    let w = world(Retention::Delete);
+    let (first, _) = w.runs("w1").await;
+    let (second, pod) = w.runs("w2").await;
+    let no_image = json!({"phase": "Pending", "containerStatuses": [
+        {"name": "daemon", "state": {"waiting": {"reason": "ImagePullBackOff"}}}]});
+    w.cluster.set_pod_status(no_image);
+    w.edit_template(2);
+    w.passes(3).await;
+    let failed = Some((Phase::Updating, Some(Reason::ImagePull)));
+    assert_eq!(w.phase(&first), failed);
+    let waits = Some((Phase::Updating, Some(Reason::RolloutPending)));
+    assert_eq!(w.phase(&second), waits);
+    assert_eq!(w.live(&second).await.0, pod, "it still runs");
+
+    w.cluster.set_pod_status(json!({"phase": "Running"}));
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.kill(&pod).await;
+    w.passes(1).await;
+    assert_eq!(w.phase(&second), Some((Phase::Updating, None)));
+    w.passes(2).await;
+    assert_eq!(w.phase(&second), Some((Phase::Ready, None)));
+    let (_, body) = w.live(&second).await;
+    let image = &body["spec"]["containers"][0]["image"];
+    assert_eq!(
+        (image, memory_of(&body)),
+        (&json!("micold-daemon:next"), 8 * GIB)
+    );
+    assert_eq!(w.phase(&first), failed);
+}
+
+/// Research R2: two pods never share the volume. The node of the old pod is lost, so it stays
+/// `Terminating`: the new one is there at once and waits, until 10 seconds after the time the old
+/// one had to be gone by.
+#[tokio::test]
+async fn the_gate_stays_shut_while_another_pod_may_run() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    w.store.put_settings(VALUES, memory("8Gi"));
+    let clock = 1_700_000_000;
+    w.cluster.pods_linger(clock - 10);
+    w.kill(&pod).await;
+    w.passes(4).await;
+    let (new, body) = w.live(&name).await;
+    assert_ne!(new, pod);
+    assert!(gated(&body) && memory_of(&body) == 8 * GIB, "{body}");
+    let status = status_of(&w, &name);
+    assert_eq!(
+        status.pod_name.as_ref(),
+        Some(&new),
+        "the newest that stays"
+    );
+    assert_eq!((status.phase, status.reason), (Phase::Starting, None));
+    let wait = w.exec.reconcile_all().await.unwrap();
+    assert_eq!(wait, std::time::Duration::from_secs(2), "looked at again");
+    let later = Executor {
+        wall_secs: || 1_700_000_001,
+        ..executor(&w.store, &w.cluster, &w.tokens)
+    };
+    later.reconcile_all().await.unwrap();
+    assert!(!gated(&w.live(&name).await.1));
+    assert!(w.has(ObjectKind::Pod, &pod), "it is left where it is");
+}
+
+/// An evicted pod keeps its node's name and stays listed, but nothing runs there: a value that is
+/// made smaller to fit the quota reaches the replacement that the quota refuses.
+#[tokio::test]
+async fn an_ended_pod_is_not_placed() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("8Gi"));
+    let (name, pod) = w.runs("w1").await;
+    let refusal = "pods \"x\" is forbidden: exceeded quota: sessions";
+    w.cluster.refuse_pods(Some(refusal));
+    w.cluster
+        .set_status_of(&pod, json!({"phase": "Failed", "reason": "Evicted"}));
+    w.store.put_settings(VALUES, memory("4Gi"));
+    w.passes(1).await;
+    assert_eq!(w.count("patch deployments"), 1, "at once");
+    assert_eq!(memory_of(&pod_template(&w, &name)), 4 * GIB);
+    let status = status_of(&w, &name);
+    assert_eq!(sizes(status.wanted.as_ref()), Some((4 * GIB, "100m")));
+    assert_eq!(sizes(status.applied.as_ref()), Some((8 * GIB, "100m")));
+    w.passes(2).await;
+    let status = status_of(&w, &name);
+    let no_room = (Phase::Starting, Some(Reason::QuotaExceeded));
+    assert_eq!((status.phase, status.reason), no_room);
+    assert_eq!(status.message.as_deref(), Some(refusal));
+    assert_eq!(sizes(status.wanted.as_ref()), Some((4 * GIB, "100m")));
+    assert_eq!(w.count("patch deployments"), 1, "once");
+
+    w.cluster.refuse_pods(None);
+    w.passes(3).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    let new = status_of(&w, &name).pod_name.unwrap();
+    assert_ne!(new, pod);
+    let body = w.cluster.body(ObjectKind::Pod, &new).unwrap();
+    assert_eq!(memory_of(&body), 4 * GIB);
+}
+
+/// Another pod that has ended holds nothing; one that still runs does, also without a deletion.
+#[tokio::test]
+async fn an_ended_pod_does_not_hold_the_gate() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(worker("w1"));
+    w.passes(1).await;
+    let ours = [("micold.dev/instance", "micold-w1")];
+    // Seeded after it, so it has to be older than the gated one to be no more than another pod.
+    w.cluster
+        .seed_older(ObjectKind::Pod, "micold-w1-evicted", &ours);
+    w.cluster
+        .set_status_of("micold-w1-evicted", json!({"phase": "Running"}));
+    w.passes(3).await;
+    let shut = |w: &World| {
+        let pods = w.pods_of("micold-w1");
+        gated(&w.cluster.body(ObjectKind::Pod, &pods[0]).unwrap())
+    };
+    assert!(shut(&w));
+    for ended in ["Failed", "Succeeded"] {
+        w.cluster
+            .set_status_of("micold-w1-evicted", json!({"phase": ended}));
+    }
+    w.passes(2).await;
+    assert!(!shut(&w));
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+}
+
+/// A worker from before #2996: `Recreate`, no gate, no mark of any values. The first rollout, in
+/// its turn, gives it all three.
+#[tokio::test]
+async fn a_worker_from_before_gets_the_gate_with_its_rollout() {
+    let w = world(Retention::Delete);
+    let (name, _) = w.runs("w1").await;
+    let old = json!({
+        "spec": {
+            "strategy": {"type": "Recreate", "rollingUpdate": null},
+            "template": {
+                "metadata": {"annotations": {
+                    "micold.dev/template-hash": "before",
+                    "micold.dev/worker-settings-hash": null,
+                    "micold.dev/worker-settings-source": null
+                }},
+                "spec": {"schedulingGates": null}
+            }
+        }
+    });
+    let made = w.cluster.patch(ObjectKind::Deployment, &name, &old).await;
+    made.unwrap();
+    let (pod, body) = w.live(&name).await;
+    assert!(!gated(&body), "{body}");
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.passes(1).await;
+    assert_eq!(w.phase(&name), Some((Phase::Updating, None)));
+    w.passes(3).await;
+    let (new, body) = w.live(&name).await;
+    assert_ne!(new, pod);
+    assert_eq!(memory_of(&body), 8 * GIB);
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    let deployment = w.cluster.body(ObjectKind::Deployment, &name).unwrap();
+    assert_eq!(deployment["spec"]["strategy"]["type"], "RollingUpdate");
+}
+
+/// No token while the pod is not placed: the worker says why, and holds nobody's turn.
+#[tokio::test]
+async fn a_failed_replacement_of_a_waiting_pod_is_told_as_a_start() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    w.store.put_settings(VALUES, memory("8Gi"));
+    *w.tokens.down.lock().unwrap() = true;
+    w.kill(&pod).await;
+    w.passes(1).await;
+    let why = Some(Reason::EnrollmentTokenUnavailable);
+    assert_eq!(w.phase(&name), Some((Phase::Starting, why)));
+    let had = status_of(&w, &name).applied;
+    assert_eq!(sizes(had.as_ref()), Some((128 << 20, "100m")), "kept");
+    *w.tokens.down.lock().unwrap() = false;
+    w.passes(3).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(memory_of(&w.live(&name).await.1), 8 * GIB);
+}
+
+/// The status of a pod whose daemon was killed for want of memory and, unless `down`, runs again.
+fn killed(restarts: u32, at: &str, down: bool) -> Value {
+    let end = json!({"terminated": {"reason": "OOMKilled", "exitCode": 137, "finishedAt": at}});
+    let (state, last) = if down {
+        (end, json!({}))
+    } else {
+        (json!({"running": {}}), end)
+    };
+    json!({"phase": "Running", "containerStatuses": [
+        {"name": "daemon", "restartCount": restarts, "state": state, "lastState": last}]})
+}
+
+/// #2996 FR-002, T021: the end of a worker's container is in the instance's status with the limit
+/// it ran with, also after its pod and a pod after it.
+#[tokio::test]
+async fn the_status_says_how_the_container_ended_and_how_often_it_started_again() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("4Gi"));
+    let (name, pod) = w.runs("w1").await;
+    assert_eq!(status_of(&w, &name).last_termination, None);
+    assert_eq!(status_of(&w, &name).restarts, Some(0));
+
+    let ten = "2026-12-25T10:00:00Z";
+    w.cluster.set_status_of(&pod, killed(1, ten, false));
+    w.passes(1).await;
+    let status = status_of(&w, &name);
+    let end = status.last_termination.clone().unwrap();
+    assert_eq!(
+        (end.reason, end.exit_code),
+        (EndReason::OutOfMemory, Some(137))
+    );
+    assert_eq!((end.finished_at.as_str(), end.restart_count), (ten, 1));
+    assert_eq!(
+        (&end.pod_name, end.memory_limit.as_str()),
+        (&pod, "4294967296")
+    );
+    assert_eq!(status.restarts, Some(1));
+
+    w.kill(&pod).await;
+    w.passes(3).await;
+    let next = status_of(&w, &name);
+    assert_ne!(next.pod_name.as_ref(), Some(&pod));
+    assert_eq!(next.last_termination, Some(end.clone()));
+    assert_eq!(next.restarts, Some(2), "the replaced pod counts too");
+
+    // A start that fails keeps them.
+    *w.tokens.down.lock().unwrap() = true;
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.kill(&next.pod_name.unwrap()).await;
+    w.passes(1).await;
+    let failed = status_of(&w, &name);
+    assert_eq!(failed.reason, Some(Reason::EnrollmentTokenUnavailable));
+    assert_eq!(
+        (failed.last_termination, failed.restarts.is_some()),
+        (Some(end), true)
+    );
+}
+
+/// The pod that was evicted is no current pod any more, and how it ended is told all the same.
+#[tokio::test]
+async fn an_eviction_is_told_also_when_another_pod_has_taken_its_place() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    let evicted = json!({"phase": "Failed", "reason": "Evicted", "conditions": [
+        {"type": "DisruptionTarget", "status": "True", "lastTransitionTime": "2026-12-25T10:00:00Z"}]});
+    w.cluster.set_status_of(&pod, evicted);
+    w.passes(3).await;
+    let status = status_of(&w, &name);
+    let end = status.last_termination.unwrap();
+    assert_eq!((end.reason, end.pod_name), (EndReason::Evicted, pod));
+}
+
+/// What the pod says is kept also while the workload cannot be written.
+#[tokio::test]
+async fn an_end_that_is_seen_while_the_workload_cannot_be_written_is_told() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("4Gi"));
+    let (name, pod) = w.runs("w1").await;
+    w.cluster.refuse_pods(Some("exceeded quota: pods"));
+    let evicted = json!({"phase": "Failed", "reason": "Evicted", "conditions": [
+        {"type": "DisruptionTarget", "status": "True", "lastTransitionTime": "2026-12-25T10:00:00Z"}],
+        "containerStatuses": [{"name": "daemon", "restartCount": 2, "state": {}}]});
+    w.cluster.set_status_of(&pod, evicted);
+    *w.tokens.down.lock().unwrap() = true;
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.passes(1).await;
+    let status = status_of(&w, &name);
+    assert_eq!(status.reason, Some(Reason::EnrollmentTokenUnavailable));
+    let end = status.last_termination.expect("the end is told");
+    assert_eq!((end.reason, end.pod_name), (EndReason::Evicted, pod));
+    assert_eq!(status.restarts, Some(2));
 }

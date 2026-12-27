@@ -1336,7 +1336,13 @@ pub fn task_row(
             .into_iter()
             .map(|cause| TaskBlock {
                 cause,
-                detail: None,
+                detail: match cause {
+                    BlockCause::WaitingForRoom => {
+                        let facts = loaded.facts.get(&t.task.id);
+                        facts.and_then(|facts| facts.waits_for_room.clone())
+                    }
+                    _ => None,
+                },
             })
             .collect(),
         waiting: waiting(t, loaded),

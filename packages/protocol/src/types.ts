@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { DefaultModelsWire, ChildRow, ClientPermissionMode, PrRow, TaskRow, CoordinatorView, ProjectBoard, ProjectRepositories, ProvisionedSummary, QuestionRow, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { DefaultModelsWire, ChildRow, ClientPermissionMode, PrRow, TaskRow, CoordinatorView, ProjectBoard, ProjectRepositories, ProvisionedSummary, QuestionRow, CloneReason as WireCloneReason, CloneState as WireCloneState, WorkerSettingsMark } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -147,6 +147,8 @@ export interface Snapshot {
   tasks?: TaskRow[];
   /** The coordinators' PR monitors, keyed by `key` (`<project>/<repository>#<number>`; #2778 M6, FR-071). Read only. */
   prs?: PrRow[];
+  /** A word per project for its workers' settings, keyed by `project` (#2996): when it is another one, the settings are asked for again. */
+  workerSettings?: WorkerSettingsMark[];
   /** The models of a coordinator and of a worker nothing closer chose one for (#2992); absent until they were read. */
   defaultModels?: DefaultModels;
 }
@@ -166,7 +168,8 @@ export type Entity =
   | { type: "question"; value: QuestionRow }
   | { type: "child"; value: ChildRow }
   | { type: "task"; value: TaskRow }
-  | { type: "pr"; value: PrRow };
+  | { type: "pr"; value: PrRow }
+  | { type: "worker-settings"; value: WorkerSettingsMark };
 
 export type EntityRef =
   | { type: "daemon"; id: DaemonId }
@@ -180,7 +183,8 @@ export type EntityRef =
   | { type: "question"; id: string }
   | { type: "child"; id: string }
   | { type: "task"; id: string }
-  | { type: "pr"; id: string };
+  | { type: "pr"; id: string }
+  | { type: "worker-settings"; id: string };
 
 export type Change =
   | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }

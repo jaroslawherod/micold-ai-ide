@@ -13,6 +13,7 @@ pub mod link_outcome;
 pub mod pod;
 pub mod service;
 mod supervisor;
+pub mod worker_settings;
 
 use futures_util::future::BoxFuture;
 use micold_core::fleet::provisioning::{

@@ -5,6 +5,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::termination::{CountedPod, Termination};
 use crate::fleet::provisioning::settings::is_quantity;
 use crate::fleet::provisioning::{AllowedSecret, KubernetesSettings};
 
@@ -58,7 +59,7 @@ pub struct Resources {
 }
 
 /// A processor quantity (`500m`, `2`, `0.5`) in millicpus.
-fn parse_cpu_milli(text: &str) -> Option<u32> {
+pub(crate) fn parse_cpu_milli(text: &str) -> Option<u32> {
     let text = text.trim();
     if let Some(m) = text.strip_suffix('m') {
         return m.parse::<u32>().ok();
@@ -66,6 +67,11 @@ fn parse_cpu_milli(text: &str) -> Option<u32> {
     let cores: f64 = text.parse().ok()?;
     let milli = (cores * 1000.0).round();
     (milli >= 0.0 && milli <= f64::from(u32::MAX)).then_some(milli as u32)
+}
+
+/// A memory quantity (`8Gi`, `512Mi`, bytes) in bytes.
+pub(super) fn memory_bytes(text: &str) -> Option<u64> {
+    crate::fleet::kube_settings::Quantity::parse_k8s(text.trim()).map(|q| q.0)
 }
 
 impl Resources {
@@ -76,7 +82,7 @@ impl Resources {
 
     /// The memory request in bytes; `None` when it is not a quantity.
     pub fn memory_bytes(&self) -> Option<u64> {
-        crate::fleet::kube_settings::Quantity::parse_k8s(self.memory.requests.trim()).map(|q| q.0)
+        memory_bytes(&self.memory.requests)
     }
 }
 
@@ -151,6 +157,59 @@ fn is_one(n: &u32) -> bool {
     *n == 1
 }
 
+/// The smallest and the largest size a project may give its workers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SizeRange {
+    /// The smallest, a Kubernetes quantity.
+    #[schemars(length(min = 1))]
+    pub min: String,
+    /// The largest, a Kubernetes quantity.
+    #[schemars(length(min = 1))]
+    pub max: String,
+}
+
+impl SizeRange {
+    fn new(min: &str, max: &str) -> Self {
+        Self {
+            min: min.into(),
+            max: max.into(),
+        }
+    }
+
+    /// Both sizes as `read` reads them; `None` when one is not a quantity.
+    pub(super) fn range(&self, read: impl Fn(&str) -> Option<u64>) -> Option<(u64, u64)> {
+        Some((read(&self.min)?, read(&self.max)?))
+    }
+}
+
+fn default_memory_limits() -> SizeRange {
+    SizeRange::new("1Gi", "12Gi")
+}
+
+fn default_cpu_limits() -> SizeRange {
+    SizeRange::new("500m", "8")
+}
+
+/// The limits of the values a project's workers may get (#2996, FR-017).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerLimits {
+    /// Memory, 1Gi to 12Gi when it is not given.
+    #[serde(default = "default_memory_limits")]
+    pub memory: SizeRange,
+    /// Processor, 500m to 8 when it is not given.
+    #[serde(default = "default_cpu_limits")]
+    pub cpu: SizeRange,
+}
+
+impl Default for WorkerLimits {
+    fn default() -> Self {
+        Self {
+            memory: default_memory_limits(),
+            cpu: default_cpu_limits(),
+        }
+    }
+}
+
 /// The desired shape of every instance made from a template.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -179,6 +238,10 @@ pub struct DaemonTemplateSpec {
     )]
     #[schemars(range(min = 1))]
     pub rollout_concurrency: u32,
+    /// The limits of a project's own worker sizes (#2996); not in the template hash, so a changed
+    /// limit rolls nothing out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_limits: Option<WorkerLimits>,
 }
 
 fn resources_refusal(role: &str, r: &Resources) -> Option<String> {
@@ -205,16 +268,47 @@ fn resources_refusal(role: &str, r: &Resources) -> Option<String> {
         .is_some_and(|l| parse_cpu_milli(l) != Some(cpu))
     {
         Some(format!("roles.{role}.cpu.limits must equal requests"))
-    } else if r.memory.limits.as_deref().is_some_and(|l| {
-        crate::fleet::kube_settings::Quantity::parse_k8s(l.trim()).map(|q| q.0) != Some(memory)
-    }) {
+    } else if r
+        .memory
+        .limits
+        .as_deref()
+        .is_some_and(|l| memory_bytes(l) != Some(memory))
+    {
         Some(format!("roles.{role}.memory.limits must equal requests"))
     } else {
         None
     }
 }
 
+/// Why `limits` cannot be kept: each is a size that a role may have, the smallest first.
+fn limits_refusal(limits: &WorkerLimits) -> Option<String> {
+    let cpu = |text: &str| parse_cpu_milli(text).map(u64::from);
+    let cpu_bounds = u64::from(CPU_MILLI_MIN)..=u64::from(CPU_MILLI_MAX);
+    let Some((min, max)) = limits.memory.range(memory_bytes) else {
+        return Some("workerLimits.memory must be quantities like 8Gi".into());
+    };
+    let Some((cpu_min, cpu_max)) = limits.cpu.range(cpu) else {
+        return Some("workerLimits.cpu must be quantities like 500m".into());
+    };
+    if min > max {
+        Some("workerLimits.memory.min must not be above max".into())
+    } else if cpu_min > cpu_max {
+        Some("workerLimits.cpu.min must not be above max".into())
+    } else if min < MEMORY_BYTES_MIN {
+        Some("workerLimits.memory.min must be at least 64Mi".into())
+    } else if !cpu_bounds.contains(&cpu_min) || !cpu_bounds.contains(&cpu_max) {
+        Some("workerLimits.cpu must be 50m to 64".into())
+    } else {
+        None
+    }
+}
+
 impl DaemonTemplateSpec {
+    /// The limits of a project's worker sizes, the defaults where the template has none.
+    pub fn limits(&self) -> WorkerLimits {
+        self.worker_limits.clone().unwrap_or_default()
+    }
+
     /// Why the template cannot make pods, in plain words; `None` when it can.
     pub fn refusal(&self) -> Option<String> {
         if self.image.trim().is_empty() {
@@ -233,6 +327,9 @@ impl DaemonTemplateSpec {
         }
         if self.rollout_concurrency == 0 {
             return Some("rolloutConcurrency must be at least 1".into());
+        }
+        if let Some(r) = self.worker_limits.as_ref().and_then(limits_refusal) {
+            return Some(r);
         }
         let mut seen = std::collections::BTreeSet::new();
         for secret in &self.allowed_secrets {
@@ -305,6 +402,14 @@ pub struct ParentRef {
     pub name: String,
 }
 
+/// The project's values for a worker's pod (#2996).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerSettingsRef {
+    /// The `WorkerSettings` object's name. There may be none: the project then has no value.
+    #[schemars(length(min = 1, max = 253))]
+    pub name: String,
+}
+
 /// One daemon the orchestrator asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -322,6 +427,9 @@ pub struct DaemonInstanceSpec {
     /// The daemon's name as people see it.
     #[schemars(length(min = 1, max = 80))]
     pub display_name: String,
+    /// The project's values, for a worker only; may be set once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_settings_ref: Option<WorkerSettingsRef>,
     /// Delete the pod and keep the volume.
     #[serde(default)]
     pub suspended: bool,
@@ -343,6 +451,8 @@ impl DaemonInstanceSpec {
             Some("displayName must be 1 to 80 characters, no control characters")
         } else if (self.role == Role::Worker) != self.parent.is_some() {
             Some("parent is required for a worker and forbidden for a coordinator")
+        } else if self.role != Role::Worker && self.worker_settings_ref.is_some() {
+            Some("workerSettingsRef is for a worker only")
         } else {
             None
         }
@@ -494,6 +604,18 @@ impl Reason {
     }
 }
 
+/// The project's values that a worker's pod is made from (#2996).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedSettings {
+    /// The hash of the values, as the pod carries it.
+    pub settings_hash: String,
+    /// The pod's memory, a quantity.
+    pub memory: String,
+    /// The pod's processor, a quantity.
+    pub cpu: String,
+}
+
 /// What the listener last did with an instance; written only by the listener.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -518,6 +640,21 @@ pub struct DaemonInstanceStatus {
     /// The hash of the template inputs the Deployment's pod template was built from (#2794).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_hash: Option<String>,
+    /// Worker only: what the pod last bound to a node was made from; kept while there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<AppliedSettings>,
+    /// Worker only: what the next pod is made from, while no pod is bound to a node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wanted: Option<AppliedSettings>,
+    /// How the daemon's container ended last (#2996), kept over its pods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_termination: Option<Termination>,
+    /// How often the container started again or the pod was replaced since the instance was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarts: Option<u32>,
+    /// The pod that `restarts` counted last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted_pod: Option<CountedPod>,
     /// Failed attempts so far.
     #[serde(default)]
     pub attempts: u32,
@@ -540,6 +677,11 @@ impl DaemonInstanceStatus {
             workload_name: None,
             template_generation: None,
             template_hash: None,
+            applied: None,
+            wanted: None,
+            last_termination: None,
+            restarts: None,
+            counted_pod: None,
             attempts: 0,
             last_transition_time: None,
             observed_generation: None,
@@ -620,6 +762,45 @@ mod tests {
     }
 
     #[test]
+    fn a_template_refuses_limits_that_no_size_can_keep() {
+        let limits = |memory: (&str, &str), cpu: (&str, &str)| {
+            let mut t = template();
+            t.worker_limits = Some(WorkerLimits {
+                memory: SizeRange::new(memory.0, memory.1),
+                cpu: SizeRange::new(cpu.0, cpu.1),
+            });
+            t.refusal()
+        };
+        assert_eq!(limits(("1Gi", "1Gi"), ("500m", "0.5")), None);
+        let refused = [
+            (limits(("4Gi", "2Gi"), ("500m", "8")), "workerLimits.memory"),
+            (limits(("1Gi", "12Gi"), ("2", "1500m")), "workerLimits.cpu"),
+            (
+                limits(("1Gi", "lots"), ("500m", "8")),
+                "workerLimits.memory",
+            ),
+            (limits(("1Gi", "12Gi"), ("some", "8")), "workerLimits.cpu"),
+            (
+                limits(("1Mi", "12Gi"), ("500m", "8")),
+                "workerLimits.memory",
+            ),
+            (limits(("1Gi", "12Gi"), ("1m", "8")), "workerLimits.cpu"),
+            (limits(("1Gi", "12Gi"), ("500m", "65")), "workerLimits.cpu"),
+        ];
+        for (got, field) in refused {
+            assert!(got.as_deref().is_some_and(|g| g.contains(field)), "{got:?}");
+        }
+    }
+
+    #[test]
+    fn a_limit_that_is_not_given_is_the_default() {
+        assert_eq!(template().limits(), WorkerLimits::default());
+        let some: WorkerLimits =
+            serde_json::from_value(json!({"cpu": {"min": "1", "max": "2"}})).unwrap();
+        assert_eq!(some.memory, SizeRange::new("1Gi", "12Gi"));
+    }
+
+    #[test]
     fn settings_take_the_role_resources_and_the_template_rest() {
         let t = template();
         let c = settings_for(&t, Role::Coordinator);
@@ -648,6 +829,17 @@ mod tests {
         let mut worker = spec.clone();
         worker.role = Role::Worker;
         assert!(worker.refusal().is_some());
+        worker.parent = Some(ParentRef { name: "c".into() });
+        let settings = Some(WorkerSettingsRef {
+            name: "project-1".into(),
+        });
+        worker.worker_settings_ref = settings.clone();
+        assert_eq!(worker.refusal(), None);
+        let mut coordinator = spec.clone();
+        coordinator.worker_settings_ref = settings;
+        assert!(coordinator
+            .refusal()
+            .is_some_and(|r| r.contains("workerSettingsRef")));
         let mut bad = spec;
         bad.daemon_id = "a b".into();
         assert!(bad.refusal().is_some());
