@@ -758,8 +758,7 @@ mod service {
                 Some(About {
                     reference: "app / feat".into(),
                     task: Some("t".into()),
-                    needs_worker: false,
-                    failure: None,
+                    ..About::default()
                 })
             };
             tell_away(&w.env(now), watch, snapshot, &units, &elsewhere, &about)

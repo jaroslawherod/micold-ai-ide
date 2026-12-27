@@ -447,3 +447,10 @@ within the revert reaches it.
 - t5, a daemon that holds is always told to go on: `assertion failed: stand.holds(&row)`; `not in the old pod: left: 2, right: 1`
 - t6, `may_run` does not look at the deletion time: the gate of the next pod is still shut
 - the split of the suite: `ci-plan.test.sh` was red with eight shards where nine are, and `e2e-inventory.test.sh` has a new breach for a shard that does not say its part
+
+### Cycle 48: review round 1 of M10 (A1, A2, A3; tests before the code)
+
+- red: `the_message_of_the_cut_off_turn_waits_for_a_reason_that_comes_late` and `a_failure_told_by_a_read_message_is_not_told_again_when_the_clock_of_the_cluster_is_ahead`: `left: ["worker_interrupted"]`, `right: []`: the message went out before the listener told the end
+- the first was green once the message waits for that end; the second was then red for its own reason: `worker_failed` came beside the read message. Green once the message has the failure's time and that is compared
+- the unit test of the wait (`a_cut_off_turn_waits_for_the_end_of_its_container_to_be_read`) was written with the code
+- green: `worker_` and `cut_off` of the suite 254, `--lib coordination::` 133, clippy of orchestrator and e2e. A2 is a bound of `tuning::t6` and was not run

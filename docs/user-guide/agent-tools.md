@@ -660,7 +660,7 @@ Beside the messages above these are:
 
 | Event | Means |
 |---|---|
-| `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input`. When the pod failed, it has the `reason`, as `worker_failed` has it, and no `worker_failed` comes beside it |
+| `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input`. When the pod failed, it has the `reason`, as `worker_failed` has it, and the time of the failure in `at`, and no `worker_failed` comes beside it |
 | `worker_idle` | the worker ended its turn, its task in PLAN or IMPLEMENT is unfinished and it has no question open: read its last output, then answer it or send it on |
 | `worker_waiting` | the worker stands at a permission prompt or a question for the user |
 | `stuck` | the worker was silent in its turn for 15 minutes |

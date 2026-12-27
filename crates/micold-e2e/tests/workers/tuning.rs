@@ -414,7 +414,8 @@ fn t6_the_pod_after_one_on_a_lost_node_has_the_value_in_force() {
     // Nothing but `kubectl get` and `kubectl delete` works until the kubelet is back.
     let now = ["delete", "pod", &second, "--grace-period=1", "--wait=false"];
     kubectl(&cluster, &now);
-    api.until("a pod past its gate", Duration::from_secs(30), || {
+    // The listener looks at the pods every 30 s.
+    api.until("a pod past its gate", Duration::from_secs(60), || {
         let pods = crew.pods(&daemon);
         let named = |pod: &&Value| pod["metadata"]["name"] == *second;
         let stuck = pods.iter().find(named).expect("the lost pod is listed");

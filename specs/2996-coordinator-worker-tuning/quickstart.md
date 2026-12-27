@@ -23,7 +23,7 @@ Expected: all pass. The listener tests show that a settings change alone gives n
 7. After the user has asked for more in the chat, propose double again with `user_asked`. It is above the largest limit. Expected: open, with the limit named. Confirm: the next pod has it, the DaemonTemplate is unchanged.
 8. Delete the pod of a worker that still has the older value. Expected: its replacement has the value in force from its first start.
 9. A pod stuck `Terminating`, as on a lost node: with a newer value waiting, stop the kubelet of the worker's kind node (`docker exec <node> systemctl stop kubelet`) and delete the worker's pod with a grace period of 1 s.
-   Expected within 30 s, read with `kubectl`: the old pod is still listed as `Terminating`, a second pod has the value in force and no gate. Start the kubelet again; the conversation goes on in the second pod.
+   Expected within 60 s (the listener looks at the pods every 30 s), read with `kubectl`: the old pod is still listed as `Terminating`, a second pod has the value in force and no gate. Start the kubelet again; the conversation goes on in the second pod.
 10. Remove the memory value of a project through a proposal, confirm, and revert that change. Expected: `spec.memory` is absent after the first and back after the second; both changes are listed, none as changed in the cluster.
 11. Scale the listener to 0, let a worker with a larger value waiting run out of memory. Expected: the container is up again and no turn starts, also after 60 s; with the listener back, the conversation goes on in a new pod with the larger limit.
 

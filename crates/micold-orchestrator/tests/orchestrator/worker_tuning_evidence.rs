@@ -7,6 +7,7 @@ use micold_core::fleet::daemon_instance::{EndReason, Termination};
 use micold_core::platform::local_time::rfc3339_utc;
 use micold_orchestrator::coordination::worker_evidence_store::SqlWorkerEvidenceStore;
 
+use super::resize::{after, up, FIRST, KILLED};
 use super::*;
 
 /// In this time the unit supervision, which looks every five seconds, has seen every session.
@@ -472,4 +473,68 @@ async fn a_kill_in_a_turn_is_told_within_a_minute_when_the_worker_is_not_back() 
     let told = stand.told_since(&office).await;
     assert_eq!((told.len(), told[1].0.as_str()), (2, "worker_interrupted"));
     assert_eq!(told[1].1.get("reason"), None, "{}", told[1].1);
+}
+
+/// The container of a worker in its turn is killed, and the listener tells of it only after the session
+/// is back and was cut off for as long as its message waits. The cluster's clock is `ahead` seconds.
+async fn the_reason_comes_late(ahead: i64) {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let (row, task) = stand.in_its_turn(&office).await;
+    tokio::time::sleep(SUPERVISED).await;
+    stand.project_has("4Gi", None);
+    stand.says(&row, up(FIRST, "4Gi"));
+    stand.goes_away(&row).await;
+    let killed = stand.now();
+    stand
+        .listener
+        .starts_again(row.instance.as_ref().unwrap(), 2);
+    stand.settle().await;
+    until("it is marked", async || {
+        stand.task(&office, &task).await["worker"]["interrupted"] == true
+    })
+    .await;
+    tokio::time::sleep(SUPERVISED).await;
+    stand.passes(32).await;
+    tokio::time::sleep(SUPERVISED).await;
+    assert!(stand.now() - killed < 48, "{} s", stand.now() - killed);
+    assert_eq!(stand.events_since(&office).await, Vec::<String>::new());
+
+    let status = after(up(FIRST, "4Gi"), KILLED, 1, killed + ahead);
+    stand.says(&row, status);
+    until("it is told", async || {
+        !stand.events_since(&office).await.is_empty()
+    })
+    .await;
+    let id = office.coordinator.clone();
+    read(stand.dir(), move |db| {
+        let store = SqlMessageStore::new(db, TenantId::default());
+        let read_it = StatePatch {
+            acked_at: Some(1),
+            ..StatePatch::default()
+        };
+        for (told, _) in store.list(&id).unwrap() {
+            assert!(store.patch(&told.id, &read_it).unwrap());
+        }
+    })
+    .await;
+    stand.passes(60).await;
+    let told = stand.told_since(&office).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        (told[0].0.as_str(), &told[0].1["reason"]),
+        ("worker_interrupted", &json!("out_of_memory"))
+    );
+}
+
+/// FR-005: the listener can be half a minute late, so the message of the cut-off turn waits for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_message_of_the_cut_off_turn_waits_for_a_reason_that_comes_late() {
+    the_reason_comes_late(0).await;
+}
+
+/// FR-005: which failure was told does not hang on the clocks of the cluster and the orchestrator.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_told_by_a_read_message_is_not_told_again_when_the_clock_of_the_cluster_is_ahead()
+{
+    the_reason_comes_late(55).await;
 }

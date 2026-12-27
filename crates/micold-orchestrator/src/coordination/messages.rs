@@ -1154,7 +1154,7 @@ fn workers_away(
         })
     };
     let elsewhere = |u: &StoredUnit| own_pod(u) || with_its_coordinator(u);
-    let about = |u: &StoredUnit| super::queue::about(tokens, u);
+    let about = |u: &StoredUnit| super::queue::about(tokens, u, None);
     let pointers = tell_away(&env, watch, snapshot, units, &elsewhere, &about);
     if !pointers.is_empty() {
         tokens.messages_changed();

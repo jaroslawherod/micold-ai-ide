@@ -6,7 +6,9 @@ use micold_core::coordination::message::{
     MessageState, MessageStore as _, NewMessage, StoredMessage,
 };
 use micold_core::coordination::worker_pod::{step, Change, Seen, WorkerRecord, WorkerState};
-use micold_core::coordination::worker_tuning::{self, EvidenceKind, Sources, WorkerFailure};
+use micold_core::coordination::worker_tuning::{
+    self, EvidenceKind, Health, Sources, WorkerFailure,
+};
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
 use serde_json::{json, Value};
@@ -46,11 +48,15 @@ impl WorkerPods {
         if row.over.is_some() || row.state == WorkerState::Releasing {
             return;
         }
-        let facts = self.shared.upgrade().and_then(|s| s.facts().of(id));
+        let shared = self.shared.upgrade();
+        let facts = shared.as_ref().and_then(|s| s.facts().of(id));
         let linked = seen.linked == Some(true);
         let away = !linked || row.state != WorkerState::Running || row.unlinked_since.is_some();
+        let turns = shared.as_ref().map(|s| &s.unit_supervision);
+        // The message of a cut-off turn waits for what the listener says.
+        let awaited = turns.is_some_and(|turns| turns.is_cut_off_untold(&row.unit));
         let status = match status {
-            None if away || *status_age == 0 => self.status(id).await,
+            None if away || awaited || *status_age == 0 => self.status(id).await,
             read => read,
         };
         *status_age = (*status_age + 1) % STATUS_LOOKS;
@@ -58,8 +64,7 @@ impl WorkerPods {
             return;
         }
         let tells = step(row, seen, &self.bounds).change == Some(Change::Unreachable);
-        let shared = self.shared.upgrade();
-        let in_turn = shared.is_some_and(|s| s.unit_supervision.cuts_off_a_turn(&row.unit));
+        let in_turn = turns.is_some_and(|turns| turns.cuts_off_a_turn(&row.unit));
         let row = row.clone();
         let unit = row.unit.clone();
         let stored = self
@@ -151,16 +156,16 @@ fn is_told_as_cut_off(
         }
         let body: Value = serde_json::from_str(&message.body).unwrap_or_default();
         body["reason"] == failure.kind.as_str()
-            && (state.acked_at.is_none() || stored.created_at >= failure.at)
+            && (state.acked_at.is_none() || body["at"] == failure.at)
     })
 }
 
-/// What ended the turn of `unit`'s worker, while nothing told it: for the message of the cut-off turn.
-pub(super) fn of_cut_off(tokens: &TokenService, unit: &str) -> Option<WorkerFailure> {
+/// What is kept of the size and the failures of `unit`'s worker; `None` for one without a pod of its own.
+pub(super) fn health_of(tokens: &TokenService, unit: &str) -> Option<Health> {
     match tokens.worker_evidence.health(unit) {
-        Ok(health) => health?.of_cut_off().cloned(),
+        Ok(health) => health,
         Err(error) => {
-            tracing::warn!(unit, %error, "worker pod: what cut off its turn was not read");
+            tracing::warn!(unit, %error, "worker pod: what it failed of was not read");
             None
         }
     }
@@ -195,13 +200,7 @@ fn tell(tokens: &TokenService, row: &WorkerRecord, failure: &WorkerFailure) -> T
 }
 
 fn last_failure(tokens: &TokenService, row: &WorkerRecord) -> Option<WorkerFailure> {
-    match tokens.worker_evidence.health(&row.unit) {
-        Ok(health) => health?.failure,
-        Err(error) => {
-            tracing::warn!(unit = row.unit, %error, "worker pod: its last failure was not read");
-            None
-        }
-    }
+    health_of(tokens, &row.unit)?.failure
 }
 
 /// When the first failure can have been that belongs to the absence that began at `since`.

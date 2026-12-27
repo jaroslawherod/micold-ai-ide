@@ -21,7 +21,7 @@ use std::sync::Mutex;
 
 use micold_core::coordination::message::{MessageKind, NewMessage, RUNTIME_SENDER};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::coordination::worker_tuning::WorkerFailure;
+use micold_core::coordination::worker_tuning::{WorkerFailure, CUT_OFF_SECS};
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CoordinatorCallError, SessionSummary, WireLifecycle,
 };
@@ -62,6 +62,20 @@ pub struct About {
     /// What its pod failed of, while only the message of the turn that this cut off tells it (#2996
     /// FR-005).
     pub failure: Option<WorkerFailure>,
+    /// Whether the container of its own pod started again, so that the listener has an end of it to tell.
+    pub started_again: bool,
+    /// The newest end of that container that was looked at, in Unix seconds.
+    pub last_end: Option<i64>,
+}
+
+impl About {
+    /// Whether what cut off the turn of the session that is back since `began` is still to be read from
+    /// the listener, which can be half a minute late. After [`CUT_OFF_SECS`] a failure has its own
+    /// message.
+    fn awaits_reason(&self, began: i64, now: i64) -> bool {
+        let known = self.last_end.is_some_and(|end| end >= began - CUT_OFF_SECS);
+        self.started_again && !known && now.saturating_sub(began) < CUT_OFF_SECS
+    }
 }
 
 /// Where [`UnitSupervisor::observe`] looks a unit up, and leaves the pointers it makes.
@@ -533,7 +547,7 @@ impl UnitSupervisor {
     ) -> Option<UnitEvent> {
         let key = unit.record.id.as_str();
         let spell = Spell::of(summary);
-        let event = {
+        let (event, began) = {
             let mut rows = self.rows();
             let row = rows.entry(key.to_owned()).or_default();
             if runs_an_agent(summary) {
@@ -554,7 +568,7 @@ impl UnitSupervisor {
             {
                 return None;
             }
-            event
+            (event, began)
         };
         let idle = event.event_type == IDLE_EVENT;
         let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
@@ -581,6 +595,9 @@ impl UnitSupervisor {
         if idle && !about.needs_worker {
             return None;
         }
+        if event.event_type == INTERRUPTED_EVENT && about.awaits_reason(began, env.now) {
+            return None;
+        }
         tell(env, telling.outbox, unit, &event, &about).ok()?;
         self.spell_told(key, &event);
         Some(event)
@@ -588,13 +605,18 @@ impl UnitSupervisor {
 
     /// Whether the end of `unit`'s pod now cuts off a turn, or cut off one that is still to be told.
     pub fn cuts_off_a_turn(&self, unit: &str) -> bool {
+        self.rows().get(unit).is_some_and(|row| row.works) || self.is_cut_off_untold(unit)
+    }
+
+    /// Whether the turn of `unit` was cut off and its message is still to go out.
+    pub fn is_cut_off_untold(&self, unit: &str) -> bool {
         let rows = self.rows();
         let Some(row) = rows.get(unit) else {
             return false;
         };
         let seen = row.spell_seen.as_ref().map(|(key, _)| key);
         let cut_off = seen.is_some_and(|key| key.starts_with(&format!("{unit}:interrupted:")));
-        row.works || (cut_off && seen != row.spell_told.as_ref())
+        cut_off && seen != row.spell_told.as_ref()
     }
 
     fn spell_told(&self, unit: &str, event: &UnitEvent) {
@@ -652,6 +674,8 @@ fn tell(
     let failure = about.failure.as_ref();
     if let Some(failure) = failure.filter(|_| e.event_type == INTERRUPTED_EVENT) {
         name_failure(&mut body, failure);
+        // Tells this failure from a later one of its kind.
+        body["at"] = json!(failure.at);
         body["cause"] = json!(format!(
             "its workspace {} and started again, which ended its turn: it is back with its \
              conversation, and does nothing",
@@ -1157,7 +1181,7 @@ mod tests {
                 reference: "p / w".into(),
                 task: Some("t".into()),
                 needs_worker: true,
-                failure: None,
+                ..About::default()
             });
             r
         }
@@ -1241,6 +1265,30 @@ mod tests {
                 r.seen(300, spell(250));
                 assert_eq!(r.told(), [kind, kind]);
             }
+        }
+
+        /// #2996 FR-005: what ended the container is waited for, and not for ever.
+        #[test]
+        fn a_cut_off_turn_waits_for_the_end_of_its_container_to_be_read() {
+            let told_at = |edit: &dyn Fn(&mut About)| {
+                let mut r = at_work();
+                edit(r.about.as_mut().unwrap());
+                (100..200).find(|now| r.seen(*now, cut_off(100)) != UnitAction::None)
+            };
+            assert_eq!(
+                told_at(&|_| {}),
+                Some(130),
+                "another pod has no end to tell"
+            );
+            assert_eq!(told_at(&|a| a.started_again = true), Some(150));
+            let ended = |at| {
+                move |a: &mut About| {
+                    a.started_again = true;
+                    a.last_end = Some(at);
+                }
+            };
+            assert_eq!(told_at(&ended(95)), Some(130), "one without a fault, too");
+            assert_eq!(told_at(&ended(20)), Some(150), "that is an earlier one");
         }
 
         /// #2996 FR-005: the message of the cut-off turn says what ended the pod, while nothing else did.
