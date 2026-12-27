@@ -161,6 +161,12 @@ reviews:
     snapshot: "ab093097d2c19dcdcab9fdcd6109301ef97b61fd:79baad53e0e82837d4a3d5f6cd5bbcf495480dd9"
     head: bdbdee74c7dbf0e265ad09b5b34796351f240de4
     verdict: "CLEAN: F1 to F3 MINOR, all fixed, none declined; after speckit-analyze (1 CRITICAL, fixed)"
+  - review: Design revision 2900
+    round: 1
+    scope: design
+    snapshot: "f17ea4a64fc6f4a37b8132c9c672e551fa05aab9:76fa29828b3ac0cc5a823458d18305ecbba93b8d"
+    head: d79a5c85086b608039e7f1ca7858d47146242231
+    verdict: "CLEAN: F1 to F3 MINOR, all fixed, none declined"
 declined: []
 phase_times:
   - phase: spec
@@ -173,6 +179,11 @@ phase_times:
     started_at: "2026-12-27T17:44:06Z"
     ended_at: "2026-12-27T17:52:32Z"
     wall_seconds: 506
+  - phase: design-revision
+    kind: work
+    started_at: "2026-12-27T17:56:55Z"
+    ended_at: "2026-12-27T18:04:32Z"
+    wall_seconds: 457
 handover: None.
 escalation: None.
 followups: []
@@ -625,5 +636,110 @@ tokens:
     cost_eq: 1209139
     wall_s: 972416
     tool_calls: 69
+    rebuilds: 1
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: self
+    input: 6
+    cache_read: 219827
+    cache_write: 1946
+    output: 1406
+    cost_eq: 32910
+    wall_s: 264
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: unit
+    unit: "Tasks 2900 [aaa97a]"
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: unit
+    input: 2
+    cache_read: 82053
+    cache_write: 819
+    output: 386
+    cost_eq: 11161
+    wall_s: 5
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: unit
+    unit: "Review Design revision 2900 [ad4fcf]"
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: unit
+    input: 30
+    cache_read: 1279527
+    cache_write: 131387
+    output: 24939
+    cost_eq: 416911
+    wall_s: 162890
+    tool_calls: 37
+    rebuilds: 0
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: unit
+    unit: "Revise design 2900 [af2b16]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 24
+    cache_read: 878674
+    cache_write: 136607
+    output: 34246
+    cost_eq: 429880
+    wall_s: 162909
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 294
+    cache_read: 8995854
+    cache_write: 1410091
+    output: 207135
+    cost_eq: 3829027
+    wall_s: 2270241
+    tool_calls: 254
+    rebuilds: 2
+    review_rounds: "7"
+  - phase: Revise design 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 146
+    cache_read: 4793741
+    cache_write: 828757
+    output: 128688
+    cost_eq: 2158906
+    wall_s: 1134666
+    tool_calls: 144
+    rebuilds: 1
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 148
+    cache_read: 4202113
+    cache_write: 581334
+    output: 78447
+    cost_eq: 1670121
+    wall_s: 1135575
+    tool_calls: 110
     rebuilds: 1
     review_rounds: -
