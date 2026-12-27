@@ -134,7 +134,7 @@ A task that is planned, held, paused, or waiting for an answer is not moved to C
 - **SC-001**: With GitHub reachable and room in CI, a task whose worker opened a ready pull request on the task's branch and forgot to report it leaves IMPLEMENT within 2 minutes after the worker's turn ended, in 100% of the tested cases. No tested task whose pull request is an unreported draft leaves IMPLEMENT by itself.
 - **SC-002**: For every pull request attached or monitored by a lookup in the tests, `get_pr` answers with its state and never with "no monitored pull request".
 - **SC-003**: In every tested case of User Stories 2 and 3 in which nothing is attached, the task's phase, its monitored pull requests and the messages sent equal those without this feature.
-- **SC-004**: A turn end causes at most one lookup per repository of the task, and none when an open pull request that was reported or attached is already monitored for it.
+- **SC-004**: A turn end causes at most one lookup per repository of the task, and none when the task has an open monitored pull request that is not only monitored (see Terms).
 
 ## Assumptions
 
