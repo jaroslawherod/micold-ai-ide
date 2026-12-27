@@ -31,13 +31,18 @@ some worktrees a parent, one a parent id that is not listed, and one none.
   `needsYou(s, open, workers) = s.id !== open && asks(s, worker, s.state === "waiting" || s.attention === true)`
   (FR-002, A1), where `workers` maps `ChildRow.session` to its row from `snapshot.children` and
   `asks(s, worker, mark)` is: for a worker,
-  `(worker.state === "waiting_on_user" && s.state !== "stopped") || isUsers(worker.pod)`; otherwise
-  `s.state !== "stopped" && mark`.
+  `worker.pod?.state !== "unreachable" && (worker.pod?.state === "kept" ||
+  (worker.state === "waiting_on_user" && s.state !== "stopped"))`; otherwise `s.state !== "stopped" && mark`.
+  An unreachable pod's worker is left to the offline note and the coordinator desk.
+- `shownState(s, worker)`: `"idle"` for a worker whose state is `waiting` and for which
+  `asks(s, worker, true)` is false; else `s.state`. It is what the sidebar, Overview and run rows show;
+  the wire state and the grouping of runs stay.
 - Derived per snapshot; consumers: status bar count, Overview needs-you group, "Need you" jump,
   `AttentionList`, the All sessions badge, and the sidebar row's and run row's marks
   (`asks(s, worker, s.attention === true)`).
 - Notifications (`toNotify`): one for each session for which `asks(s, worker, s.attention === true)` became
-  true, not in view or with the page hidden.
+  true, not in view or with the page hidden, except a worker whose row carries a pending `question`
+  (`useQuestionNotifications` announces that one).
 
 **Bugfix**: 2026-12-27 — [BUG-3075] Updated from bugfix patch.
 

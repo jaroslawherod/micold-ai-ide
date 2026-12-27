@@ -442,10 +442,14 @@ collapsing the drawer to the rail widens the content pane by the difference.
   attention, and it is not the session open in view, with two exceptions (BUG-3075). A coordinator's
   worker (the session a child row names) needs you only while it waits for your own answer (the row is
   waiting on the user: a permission prompt or a question for you) or its pod waits for your decision
-  (kept or unreachable); a finished turn does not count. A stopped session does not need you, whoever
+  (kept); a finished turn does not count, and a worker whose pod is unreachable is not counted (the
+  offline note and the coordinator desk show it). A stopped session does not need you, whoever
   started it, unless it is a worker whose pod waits for your decision. The status bar count, the
   Overview's needs-you group, the attention list, the badge on All sessions, the browser notifications
-  and the needs-you marks on sidebar and run rows MUST all use this one definition. (Q2)
+  and the needs-you marks on sidebar and run rows MUST all use this one definition. A browser
+  notification for a worker whose row carries a pending question is left to the question's own
+  notification. A worker that finished its turn and does not need you reads as idle, not as waiting
+  for you, in the sidebar, the Overview and runs. (Q2)
 - **FR-003**: Pressing the "Need you: N" status MUST open the first session of the needs-you group;
   the control MUST be absent or inert when N is 0. (Q2)
 - **FR-004**: The Overview MUST group sessions as needs you, errors, working, idle (stopped with
@@ -658,7 +662,8 @@ FR-026; the requirements below add only what those do not cover.
 ## Assumptions
 
 - **A1 (Q2)**: "Count both" is chosen over renaming the state: a session needs you when it is
-  waiting or attention-flagged (limited by FR-002, BUG-3075). The state label "Waiting for you" stays.
+  waiting or attention-flagged (limited by FR-002, BUG-3075). The state label "Waiting for you" stays, except
+  on a coordinator's worker that does not need you, which reads "Idle" (FR-002, BUG-3075).
 - **A2**: All changes are in `apps/client` plus `docs/`, except the one protocol change FR-022 needs:
   the client API's location gains the parent worktree's location id, which the orchestrator fills
   from the daemon's existing worktree-parent link. The daemon's default session kind is already

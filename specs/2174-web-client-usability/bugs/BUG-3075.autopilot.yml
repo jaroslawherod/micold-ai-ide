@@ -13,14 +13,14 @@ supervised: false
 worktree_branch: claude/project-thread-y0q1pn
 started: 2026-12-27
 phase: bugfix
-next_step: Orchestrator runs the bug-rubric review from /tmp/scratch-3075/bug-review-prompt.txt, then the M1 unit implements T134-T136
+next_step: M1 unit implements T134-T136, then review A
 prs: []
 milestones:
   - id: M1
     tasks: T134-T136
     tier: light
     deliverable: One needs-you rule for workers and stopped sessions, with jest, e2e and user guide
-    state: queued
+    state: running
 tasks:
   - id: bugfix
     unit: Bugfix 3075
@@ -32,6 +32,20 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: spec files only
+  - id: M1
+    unit: Milestone M1 3075
+    model: sonnet
+    effort: low
+    executes: unit
+    state: running
+    gates:
+      - gate: jest, typecheck, lint, chromium e2e
+        status: run
+      - gate: check-doc-set-complete, check-criteria-observables
+        status: run
+      - gate: scoped-gate (Rust)
+        status: excluded
+        reason: no Rust or script change
 decisions:
   - id: D1
     phase: bugfix
@@ -39,13 +53,31 @@ decisions:
     answer: Client only, one shared rule; the daemon flag and wire format stay
     by: agent-resolved
     evidence: "bugs/BUG-3075.md#decision"
+  - id: D2
+    phase: bugfix
+    question: Count a worker with an unreachable pod
+    answer: No; triage leaves offline daemons out, so it stays in the offline note and on the coordinator desk
+    by: agent-resolved
+    evidence: "patch review F1"
+  - id: D3
+    phase: bugfix
+    question: Two notifications for an escalated question
+    answer: toNotify leaves out a worker whose row carries a pending question
+    by: agent-resolved
+    evidence: "patch review F2"
+  - id: D4
+    phase: bugfix
+    question: State label of a finished worker (A1)
+    answer: Shown as idle through shownState; wire state and user sessions unchanged
+    by: agent-resolved
+    evidence: "orchestrator decision"
 reviews:
   - review: Bug patch
     round: 1
     scope: BUG-3075
     head: 0150fede8f94ac6bcc11ff2498d73d5ce941fafb
     snapshot: "523c567f2cc21c973135b67501ffb3dd790eec85:0150fede8f94ac6bcc11ff2498d73d5ce941fafb"
-    verdict: pending
+    verdict: "CHANGES (F1 F2 MAJOR, F3 MINOR; all fixed in spec, data-model, tasks and BUG record)"
 declined: []
 handover: None.
 escalation: None.
