@@ -14,7 +14,7 @@
 - **The setting**: "fix failed checks and conflicts automatically". ON or OFF. A coordinator has a value, a task can override it. **The value in force** for a task is its override, else its coordinator's value, else ON.
 - **Return**: the task goes back to IMPLEMENT and its worker is told why, as today.
 - **Handed over**: trouble the worker was given to fix: it returned the task, or the worker was told of it while at work (FR-009). Trouble belongs to one commit: a new commit that fails or conflicts has new trouble.
-- **Held for the go-ahead**: the setting is OFF and the task has trouble that was not handed over. This is a blocked mark. It is not the user's "Put on hold".
+- **Held for the go-ahead**: the setting is OFF and the task has trouble that was neither handed over nor answered with **Go on**. This is a blocked mark. It is not the user's "Put on hold".
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -33,7 +33,7 @@ A user who changes nothing gets a worker that fixes its own pull request. When a
 3. **Given** the setting is ON and the worker of a task is at work in IMPLEMENT, **When** its reported pull request begins to conflict, **Then** the task stays in IMPLEMENT and the worker gets one message about the conflict.
 4. **Given** the worker of a task in IMPLEMENT was handed a conflict, by a return or by a message, **When** it reports the pull request without a new commit and the conflict is still there, **Then** the report is refused, saying that the conflict remains, and the task stays in IMPLEMENT.
 5. **Given** the setting is ON and the failed attempts reach the project's limit, **When** the check fails that last time, **Then** the user is asked the existing question about too many failed checks, and no go-ahead question.
-6. **Given** the setting is ON and the worker was handed a conflict, **When** it pushes a new commit that still conflicts and reports, **Then** the report is accepted and the task returns again with the conflict.
+6. **Given** the setting is ON and the worker was handed a conflict, **When** it pushes a new commit that still conflicts and reports before it was told of that commit's conflict, **Then** the report is accepted and the task returns again with the conflict.
 
 ---
 
@@ -104,7 +104,7 @@ The user changes a value while tasks run. The change holds from the next look at
 **Acceptance Scenarios**:
 
 1. **Given** tasks held for the go-ahead, including one answered **Leave it**, **When** the value in force becomes ON, **Then** at the next look each returns with its trouble and its open question closes.
-2. **Given** a task already returned for trouble, **When** the value in force becomes OFF, **Then** that fix goes on, and trouble not yet returned asks.
+2. **Given** a task already returned for trouble, **When** the value in force becomes OFF, **Then** that fix goes on, and trouble not yet handed over asks.
 3. **Given** a running worker that started under the other value, **When** it next reports its pull request or its task returns, **Then** the message it gets states the rule now in force, and its instructions tell it that the latest such message wins.
 4. **Given** a running worker, **When** the value changes, **Then** its session is neither restarted nor interrupted; its instructions carry the new value from its next start or resume.
 
@@ -153,7 +153,7 @@ The user changes a value while tasks run. The change holds from the next look at
 
 - **FR-008**: With ON, a failed check or a conflict on a reported pull request of a task in CI or REVIEW/SHIP MUST return the task and tell its worker once per trouble, with the failed checks and their links or the conflict and its base.
 - **FR-009**: With ON, a conflict that appears on a reported pull request while its task is in IMPLEMENT MUST be told to the worker once, without moving the task.
-- **FR-010**: A report of a pull request without a new commit, whose conflict was already handed over and still exists, MUST be refused with the reason and the way to resolve it, as is done for failed checks. A new commit that still conflicts is new trouble.
+- **FR-010**: A report of a pull request without a new commit, whose conflict was already handed over and still exists, MUST be refused with the reason and the way to resolve it, as is done for failed checks. "Without a new commit" means that the reported commit is the one whose conflict was handed over. A new commit that still conflicts is new trouble; once the worker was told of it (FR-009), it is handed over too.
 - **FR-011**: A conflict that cleared and reappeared MUST be treated as new, also on the same commit.
 - **FR-012**: With ON, the project's limit of failed attempts MUST apply to failed checks as today. A conflict alone MUST NOT count.
 
