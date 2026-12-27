@@ -86,8 +86,8 @@ place; resume. Then, still with one place: let a task report its pull request, s
    the place; when the task needs its worker again and there is a place, the same conversation goes on with the same files.
 4. **Given** a task whose worker reported its pull request, **When** it waits in CI, **Then** within 60 seconds after the worker was parked its
    pod is gone and another start can use the place.
-5. **Given** such a task, **When** its checks fail, **Then** it returns to IMPLEMENT as in #2814, its pod comes back before any new start gets a
-   place, and the same conversation reads the failure.
+5. **Given** such a task, **When** its checks fail, **Then** it returns to IMPLEMENT as in #2814, its pod comes back before any new start that is
+   not a first task (#2956 FR-013, FR-018) gets a place, and the same conversation reads the failure.
 6. **Given** such a task, **When** its checks are green, **Then** it takes a REVIEW/SHIP slot also with no free pod place, and no pod is made
    for it; **When** changes are then asked for or its merge meets a conflict, **Then** it returns to IMPLEMENT and its pod comes back.
 7. **Given** a worker with an unanswered question to the user, **When** nothing else happens, **Then** its pod stays.
@@ -175,11 +175,13 @@ see that no pod was made.
     daemon is away;
   - **over** with unsaved work: FR-001.
 
+  A pod given back while its daemon is away marks no task as unreachable and clears such a mark that is already set. The coordinator is
+  told nothing, unless it was told before that the worker cannot be reached: then it is told once that the mark cleared.
   A worker with an unanswered question to the user keeps its pod unless its task is on hold. The pod comes back only when the worker has work:
   a resume, a return (failed checks, asked changes, a conflict), the admission of a task that waited for a slot, or an owner or operator who
   starts its session. It then takes its pod place, its phase slot and the other room it needs together, as #2956 FR-029 says.
 - **FR-016**: Phase slots MUST stay as #2814 and #2956 set them; only the pod place is new. A task that waits for its checks holds a CI slot and
-  none in IMPLEMENT; failed checks return it to IMPLEMENT ahead of new tasks; green checks move it to REVIEW/SHIP, where it takes its slot
+  none in IMPLEMENT; failed checks return it to IMPLEMENT ahead of every new start that is not a first task (#2956 FR-013, FR-018); green checks move it to REVIEW/SHIP, where it takes its slot
   without needing a pod place.
 - **FR-005**: Giving a pod back MUST keep the worker's files, its conversation, its identity and its access. A place counts as free only when the pod is gone,
   and all who count places (starts, come-backs, coordinators, the picks of "run first", the cluster's own limit) MUST agree on it.
@@ -190,7 +192,7 @@ see that no pod was made.
 **Coming back**
 
 - **FR-007**: A resume, and a parked worker that has work again (FR-004), MUST bring the pod back as #2956 FR-029 says. **Start session** of a finished worker MUST bring it back as #2956 FR-030 says, whether or
-  not its task was on hold when it ended. Either takes its place only together with the other room it needs. A worker that comes back MUST get a place before any new start, in the
+  not its task was on hold when it ended. Either takes its place only together with the other room it needs. A worker that comes back MUST get a place before any new start that is not a first task, in the
   order of #2956 FR-013 and FR-018 and #2814 FR-008.
 - **FR-008**: A come-back MUST work however long the worker was away, also past its certificate's life, by the re-enrolment of #3064 and with
   no other exception to a check of the link.
@@ -213,8 +215,8 @@ see that no pod was made.
 **Showing it**
 
 - **FR-012**: **Workers** MUST show for a worker without a pod that its files are kept and take no place, what is unsaved and when that was read, and, when it is
-  asked for, that it waits for room or why it did not come back. The board MUST show a resumed or returning task that waits so as in #2956 FR-035; a task that is paused or waits for
-  checks, a review or an approval keeps its own text. The
+  asked for, that it waits for room or why it did not come back. The board MUST show every task whose worker has work and waits for a pod place as waiting for room, as in #2956 FR-035; a task whose
+  worker has no work (paused, or waiting for checks, a review or an approval) keeps its own text. The
   coordinator MUST read the same from its tools. No text may say that such a worker holds a place or cannot be reached. For each worker without a pod the runtime MUST
   also keep, across restarts, since when it has had none and when it was last active, and its row MUST show both.
 - **FR-013**: Every new text MUST exist in every language of the web client (today English and Polish).
@@ -223,7 +225,7 @@ see that no pod was made.
 
 - **FR-014**: An end-to-end test with a real orchestrator and a real daemon MUST cover: a hold, the certificate's expiry during it, another start in
   the freed place, and the resume with the same files and conversation; a task that waits for its checks, whose worker gives its place to another, comes back to
-  IMPLEMENT ahead of a new start on failed checks, and on green takes a REVIEW/SHIP slot with no pod; a paused task likewise; and a finished worker with unsaved work that gives its place to another
+  IMPLEMENT ahead of a new start that is not a first task on failed checks, and on green takes a REVIEW/SHIP slot with no pod; a paused task likewise; and a finished worker with unsaved work that gives its place to another
   start, comes back, saves and goes. That a pod goes, its claim stays and the limit holds MUST be tested on a cluster.
 - **FR-015**: The user guide (coordinators) and the coordinator's instructions MUST describe the new behaviour in the same change.
 
@@ -236,6 +238,9 @@ see that no pod was made.
 | #2915 FR-019: the session starts at once in the kept pod | The pod has to come back first and may wait for room (FR-007). |
 | #2915 FR-033: the pod of a failed or stopped unit stays | Unchanged, except on hold (#2956) and once the unit is over (FR-001). |
 | #2956 as shipped (M1): a held worker's pod stays and keeps its place | It is given back (FR-004). |
+| #2915 FR-034, #2956 table: an unlinked worker of a held or parked task is BLOCKED as unreachable until its daemon is back | Once its pod is given back, no unreachable mark is set and one that is set clears (FR-004). |
+| #2915 FR-035, US2.12: while an item is open (in CI, in REVIEW/SHIP) its unit is not closed and its pod and conversation stay | The unit still stays open and the conversation is kept; the pod is given back (FR-004, FR-005). |
+| #2915 FR-026: after a restart each running worker has exactly one pod | Only a worker that has work has one; a worker without a pod stays without it (FR-004). |
 | #2956 table, *closed on hold*: only then do files stay without a pod | Every kept worker's do (FR-001). |
 | #2915 FR-012 and #2956 table: a parked worker's pod takes a place and is not released; #2814 FR-031: parking frees only the slot | Parking also gives the pod back and frees the place (FR-004). |
 | #2814 FR-032, FR-043: a return resumes the parked worker; the merge uses no session | The pod has to come back first and may wait for a place (FR-004, FR-007). A move to REVIEW/SHIP and the merge need no pod (FR-016). |
@@ -261,7 +266,7 @@ see that no pod was made.
   the same conversation goes on.
 - **SC-003**: Over all tests, with failures, restarts and full clusters at any point, 0 files with unsaved work are removed without a user's confirmation, and
   the number of pods never passes the limit.
-- **SC-004**: A done worker with nothing unsaved leaves no pod and no volume 60 seconds after its session ended, also when its project was changed meanwhile.
+- **SC-004**: A done worker with nothing unsaved leaves no pod and no volume 60 seconds after its unit is over and its session has ended, also when its project was changed meanwhile.
 - **SC-005**: Where workers have no pods of their own, the installation behaves as before: its existing tests pass unchanged.
 
 ## Assumptions
