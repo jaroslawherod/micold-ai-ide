@@ -7,7 +7,7 @@
 // (2174 FR-008, FR-014).
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { ActivityIndicator, Button, Card, Text, useTheme } from "react-native-paper";
+import { ActivityIndicator, useTheme } from "react-native-paper";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { isAuthFailure, type AuthFailureReason, type AuthProvider } from "@micold/protocol";
 import { useApi } from "../src/platform/api/ApiProvider";
@@ -16,6 +16,7 @@ import { useSession } from "../src/features/access/SessionProvider";
 import { useT } from "../src/i18n/IntlProvider";
 import { useTitle } from "../src/i18n/useTitle";
 import { spacing } from "../src/theme/tokens.generated";
+import { AppBanner, AppButton, AppCard, AppText } from "../src/ui";
 
 type Providers = AuthProvider[] | "loading" | "failed";
 /** `provider` is absent for a return that no sign-in of this tab started. */
@@ -115,54 +116,42 @@ export default function SignIn() {
       contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: spacing.md }}
     >
       <View testID="sign-in-card" style={{ width: "100%", maxWidth: CARD_MAX_WIDTH, alignSelf: "center" }}>
-        <Card mode="elevated">
-          <Card.Content style={{ gap: spacing.md, paddingVertical: spacing.lg }}>
-            <Text variant="headlineSmall" accessibilityRole="header">
-              {t("signin.title")}
-            </Text>
-            {completing && (
-              <>
-                <ActivityIndicator accessibilityLabel={t("signin.completing")} />
-                <Text>{t("signin.completing")}</Text>
-              </>
-            )}
-            {!completing && lostNotice && !failure && <Text accessibilityRole="alert">{t("signin.expired")}</Text>}
-            {!completing && providers === "loading" && <ActivityIndicator accessibilityLabel={t("signin.loading")} />}
-            {!completing && providers === "failed" && (
-              <>
-                <Text accessibilityRole="alert">{t("signin.loadFailed")}</Text>
-                <Button mode="outlined" onPress={load} accessibilityLabel={t("signin.retry")}>
-                  {t("signin.retry")}
-                </Button>
-              </>
-            )}
-            {!completing && Array.isArray(providers) && providers.length === 0 && <Text>{t("signin.notSetUp")}</Text>}
-            {!completing &&
-              Array.isArray(providers) &&
-              providers.map((p) => (
-                <Button
-                  key={p.id}
-                  mode="contained"
-                  disabled={busy}
-                  onPress={() => void signIn(p)}
-                  accessibilityLabel={t("signin.with", { provider: p.name })}
-                >
-                  {t("signin.with", { provider: p.name })}
-                </Button>
-              ))}
-            {going !== null && <Text>{t("signin.redirecting", { provider: going })}</Text>}
-            {!completing && failure && (
-              <View style={{ gap: spacing.sm }}>
-                <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>
-                  {t(FAILURE_MESSAGE[failure.reason], { provider: failure.provider?.name ?? "" })}
-                </Text>
-                <Button mode="outlined" onPress={() => (failure.provider ? void signIn(failure.provider) : load())} accessibilityLabel={t("signin.retry")}>
-                  {t("signin.retry")}
-                </Button>
-              </View>
-            )}
-          </Card.Content>
-        </Card>
+        <AppCard testID="sign-in-surface" padding="lg" gap="md">
+          <AppText role="title">{t("signin.title")}</AppText>
+          {completing && (
+            <>
+              <ActivityIndicator accessibilityLabel={t("signin.completing")} />
+              <AppText tone="muted">{t("signin.completing")}</AppText>
+            </>
+          )}
+          {!completing && lostNotice && !failure && <AppText accessibilityRole="alert">{t("signin.expired")}</AppText>}
+          {!completing && providers === "loading" && <ActivityIndicator accessibilityLabel={t("signin.loading")} />}
+          {!completing && providers === "failed" && (
+            <AppBanner testID="sign-in-load-failed" tone="error" text={t("signin.loadFailed")} action={{ label: t("signin.retry"), onPress: load }} />
+          )}
+          {!completing && Array.isArray(providers) && providers.length === 0 && <AppText>{t("signin.notSetUp")}</AppText>}
+          {!completing &&
+            Array.isArray(providers) &&
+            providers.map((p) => (
+              // One provider is the view's primary action; several are equal choices (R-BTN-1).
+              <AppButton
+                key={p.id}
+                emphasis={providers.length === 1 ? "primary" : "tonal"}
+                disabled={busy}
+                onPress={() => void signIn(p)}
+                label={t("signin.with", { provider: p.name })}
+              />
+            ))}
+          {going !== null && <AppText tone="muted">{t("signin.redirecting", { provider: going })}</AppText>}
+          {!completing && failure && (
+            <AppBanner
+              testID="sign-in-failure"
+              tone="error"
+              text={t(FAILURE_MESSAGE[failure.reason], { provider: failure.provider?.name ?? "" })}
+              action={{ label: t("signin.retry"), onPress: () => (failure.provider ? void signIn(failure.provider) : load()) }}
+            />
+          )}
+        </AppCard>
       </View>
     </ScrollView>
   );

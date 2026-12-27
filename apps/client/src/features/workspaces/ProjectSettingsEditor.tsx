@@ -6,8 +6,8 @@
 // sees the values and is refused `forbidden` on save (FR-004).
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import type { RegistryPatch, RegistryProjectEntry } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
@@ -99,22 +99,12 @@ export function ProjectSettingsEditor({ project, busy, onSave, part = "all", hea
   const input = (key: keyof Fields) => {
     const label = t(LABELS[key], { project: project.name });
     return (
-      <TextInput
-        key={key}
-        dense
-        label={label}
-        accessibilityLabel={label}
-        value={fields[key]}
-        onChangeText={(text) => setFields({ ...fields, [key]: text })}
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy}
-      />
+      <AppTextField key={key} label={label} value={fields[key]} onChangeText={(text) => setFields({ ...fields, [key]: text })} autoCapitalize="none" autoCorrect={false} disabled={busy} />
     );
   };
   return (
     <View testID={part === "all" ? `project-settings-${project.identity}` : `project-settings-${part}-${project.identity}`} style={{ gap: spacing.xs }}>
-      {headed && part === "all" ? <Text variant="labelMedium">{t("settings.orchestratorProjects.config.title")}</Text> : null}
+      {headed && part === "all" ? <AppText role="bodyStrong">{t("settings.orchestratorProjects.config.title")}</AppText> : null}
       {part !== "jira" ? (
         <>
           {input("repositoryUrl")}
@@ -123,8 +113,8 @@ export function ProjectSettingsEditor({ project, busy, onSave, part = "all", hea
       ) : null}
       {part !== "repository" ? (
         <>
-          {headed ? <Text variant="labelMedium">{t("settings.jira")}</Text> : null}
-          <Text variant="bodySmall">{t("settings.orchestratorProjects.config.jiraHint")}</Text>
+          {headed ? <AppText role="bodyStrong">{t("settings.jira")}</AppText> : null}
+          <AppText role="caption" tone="muted">{t("settings.orchestratorProjects.config.jiraHint")}</AppText>
           {input("jiraSite")}
           {input("jiraKey")}
           {input("jiraEmail")}
@@ -132,14 +122,7 @@ export function ProjectSettingsEditor({ project, busy, onSave, part = "all", hea
         </>
       ) : null}
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button
-          compact
-          disabled={busy || !changed}
-          onPress={() => onSave(partPatchOf(part, fields, stored))}
-          accessibilityLabel={t(save, { project: project.name })}
-        >
-          {t(save, { project: project.name })}
-        </Button>
+        <AppButton label={t(save, { project: project.name })} emphasis="tonal" disabled={busy || !changed} onPress={() => onSave(partPatchOf(part, fields, stored))} />
       </View>
     </View>
   );

@@ -192,16 +192,30 @@ mod service {
     };
     use serde_json::{json, Value};
 
+    use micold_core::fleet::record::TenantId;
+    use micold_orchestrator::coordination::outbox::Outbox;
+    use micold_orchestrator::coordination::queue::QueueEnv;
+    use micold_orchestrator::coordination::queue_store::SqlQueueStore;
+    use micold_orchestrator::platform::store::StoreHandle;
+
     struct World {
         messages: MemoryMessageStore,
         units: MemoryUnitStore,
+        queue: SqlQueueStore,
+        outbox: Outbox,
+        _dir: tempfile::TempDir,
     }
 
     impl World {
         fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
             let w = Self {
                 messages: MemoryMessageStore::default(),
                 units: MemoryUnitStore::default(),
+                queue: SqlQueueStore::new(handle, TenantId::default()),
+                outbox: Outbox::default(),
+                _dir: dir,
             };
             for (worktree, session) in [("feat", "w1"), ("fix", "w2")] {
                 w.units
@@ -221,6 +235,17 @@ mod service {
                 messages: &self.messages,
                 units: &self.units,
                 now,
+            }
+        }
+
+        /// The board, which has no task: none of these workers was started for one.
+        fn queue_env<'a>(&'a self, messages: &'a dyn MessageStore) -> QueueEnv<'a> {
+            QueueEnv {
+                queue: &self.queue,
+                messages,
+                units: &self.units,
+                outbox: &self.outbox,
+                now: 10,
             }
         }
 
@@ -244,7 +269,8 @@ mod service {
             tool: &str,
             args: Value,
         ) -> Result<(Value, Vec<Pointer>), String> {
-            serve(&self.env(10), caller, tool, &args.to_string()).map_err(|e| e.code)
+            let env = self.queue_env(&self.messages);
+            serve(&env, caller, tool, &args.to_string()).map_err(|e| e.code)
         }
     }
 
@@ -416,11 +442,7 @@ mod service {
         let failing = Failing(MemoryMessageStore::default(), |m| {
             m.kind == micold_core::coordination::message::MessageKind::Answer
         });
-        let env = MessageEnv {
-            messages: &failing,
-            units: &w.units,
-            now: 10,
-        };
+        let env = w.queue_env(&failing);
         let ask = json!({"subject": "Base?", "request_id": "q1"}).to_string();
         serve(&env, &w.worker("w1"), "ask_coordinator", &ask).unwrap();
         let answer = json!({"request_id": "q1", "text": "main"}).to_string();

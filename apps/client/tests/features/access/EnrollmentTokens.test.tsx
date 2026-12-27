@@ -54,6 +54,15 @@ describe("enrollment tokens (#1729 US5)", () => {
     expect(screen.queryByText(/mce_/)).toBeNull();
   });
 
+  it("titles the token dialog and keeps Close in its action row, outside the scrolled part (#2381 M5.7)", async () => {
+    await openSettings();
+    await press(within(section()).getByRole("button", { name: "Create token" }));
+    const scrolled = screen.getByTestId("enroll-token-body");
+    expect(within(scrolled).getByTestId("enroll-token-secret-value")).toBeTruthy();
+    expect(within(scrolled).queryByRole("button", { name: "Close" })).toBeNull();
+    expect(within(screen.getByTestId("enroll-token-dialog")).getByRole("header", { name: "Enrollment token created" })).toBeTruthy();
+  });
+
   it("shows a refused revoke in words", async () => {
     const mock = await openSettings();
     await press(within(section()).getByRole("button", { name: "Create token" }));
@@ -62,6 +71,7 @@ describe("enrollment tokens (#1729 US5)", () => {
     await act(async () => mock.api.orchestrator.revokeEnrollmentToken("tok1"));
     await press(within(section()).getByRole("button", { name: "Revoke token tok1" }));
     expect(await screen.findByText(/Only a pending token can be revoked/)).toBeTruthy();
+    expect(screen.getByTestId("enroll-failure").props.accessibilityRole).toBe("alert");
   });
 
   it("shows no token or revoke control to a user who is not the Owner", async () => {
