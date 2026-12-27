@@ -161,7 +161,7 @@ describe("received environment names", () => {
     );
     await view;
     await act(async () => {});
-    expect(screen.getByTestId("session-start-failure")).toHaveTextContent("This session did not start: Claude Code isn't in micold-daemon:dev.");
+    expect(within(screen.getByTestId("session-start-failure")).getByText("This session did not start: Claude Code isn't in micold-daemon:dev.")).toBeTruthy();
     await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...s, state: "idle", startFailure: "stale" } } }));
     expect(screen.queryByTestId("session-start-failure")).toBeNull();
   });

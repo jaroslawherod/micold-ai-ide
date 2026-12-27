@@ -102,7 +102,7 @@ describe("the coordinator route", () => {
     const { view } = renderWithApi(<Coordinator />, mock);
     await view;
     await act(async () => {});
-    expect(within(screen.getByTestId("desk-header")).getByText("payments")).toBeTruthy();
+    expect(screen.getByTestId("coordinator-name")).toHaveTextContent("payments");
     expect(routerCalls.replace).not.toHaveBeenCalled();
   });
 });

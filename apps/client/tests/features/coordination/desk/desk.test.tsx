@@ -15,7 +15,11 @@ beforeEach(() => {
   localeStore.getState().setLocale("en");
 });
 
-const named = (name: string) => within(screen.getByTestId("desk-header")).queryByText(name);
+// The top bar's name (3069): the coordinator shown.
+const named = (name: string) => {
+  const title = screen.queryByTestId("coordinator-name");
+  return title?.props.children === name ? title : null;
+};
 
 it("shows loading before the first snapshot, and neither an empty state nor a redirect", async () => {
   const mock = createMockApi();
