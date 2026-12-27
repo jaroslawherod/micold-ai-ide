@@ -194,3 +194,16 @@ tasks:
         status: excluded
         reason: cloud thread without mise; CI on the PR is the gate
     note: "Agent-neutral: core structured/acp (envelope, update decode, encoders, login link, stream-json synth lines so saved histories re-parse) and daemon structured/backend/acp.rs (AcpBackend with AcpOptions; backend_for(cli, BackendStart) maps Antigravity to it; the provider still owns command, args, env, home). Seam grew LineOutcome (on_line: events plus writes back to stdin) and provider_session_id; StructuredSession::spawn_resuming. StructuredEvent::Notice {kind Info|AuthRequired|Steered, text} added (D3), saved as SavedEvent::Notice, transcript Raw row with RawReason::Notice. NOT done: model catalog fetch (needsModelList), version probe, images in prompts, permission prompts (requests are declined, M2), steer, persisting provider_session_id across a daemon restart (state.rs still calls spawn)."
+  - id: T012
+    unit: milestone unit M1 part E (CI red session_start)
+    model: sonnet
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test session_start (red 6 failed, then green 30 passed); cargo test -p micold-daemon --tests --no-fail-fast; cargo clippy -p micold-daemon --tests -D warnings; cargo fmt
+        status: passed
+      - gate: mise run gate
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
+    note: "Cause: session_start tests looped AiCli::ALL but start_session_gated refuses non-offered Antigravity first (stays Idle). Fix in tests only: loops use AiCli::offered(); new test a_cli_that_is_not_offered_is_refused_at_start. Full daemon tests: only root-only permission failures (sessions mutation_semantics::worktree_delete_blocked_by_an_unremovable_path_still_archives_and_reports, settings settings_service_write_refuses_failed_read::a_service_write_over_an_unreadable_settings_file_is_refused)."
