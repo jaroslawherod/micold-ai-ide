@@ -17,8 +17,8 @@ Migration `0042_auto_fix.sql` in `crates/micold-orchestrator/migrations/{postgre
 - `PrTrouble`: `head`, `checks: Vec<CheckLink>`, `checks_key: Option<String>` (none: no failed check), `conflict: bool`, `base: Option<String>`. One without a failed check and without a conflict does not exist.
 - `Trouble`: `BTreeMap<String, PrTrouble>` by `PrFacts::key`. *Same or less than* another: for every pull request the same head, every check name in it (without names: `checks_key` not newer), and a conflict only where the other has one.
 - `TroubleRecord`: `seq: u32`, `hold: Option<TroubleHold>`, `returned: Option<Given>`, `told: Option<ToldConflict>`.
-- `Given`: `trouble`, `cleared: bool`, `by: Option<String>` (who picked **Go on**). What the last return tells the worker of trouble. Written with every return for trouble, and with one for requested changes while there is trouble (`cleared: false`); any other return clears it. A return with ON has `cleared: true` and no `by`. It outlives the hold.
-- `ToldConflict`: `n: u32`, `trouble`. The last conflict told in IMPLEMENT, for `returned:<task>:conflict:<n>`; told again only while no report was accepted since. A return clears it.
+- `Given`: `trouble`, `cleared: bool`, `by: Option<String>` (who picked **Go on**). What the last return tells the worker of trouble. Written with every return made while there is trouble, also one for requested changes. `cleared` says whether that trouble went into the evidence: `true` with ON (no `by`) and with `GoOn` (with `by`), `false` only for requested changes with OFF and no `GoOn`. It outlives the hold; an accepted report, or a return without trouble, clears it.
+- `ToldConflict`: `n: u32`, `trouble`. The last conflict told in IMPLEMENT, for `returned:<task>:conflict:<n>`; an accepted report or a return clears it.
 - `TroubleHold`: `since`, `trouble: Trouble`, `state`:
   - `Unasked`: held while the user has the task on hold; no question yet.
   - `Asked { n }`: question `go_ahead:<task>:<n>` is open.
