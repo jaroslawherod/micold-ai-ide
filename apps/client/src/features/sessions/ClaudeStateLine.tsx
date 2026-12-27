@@ -8,7 +8,6 @@
 // stale.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text } from "react-native-paper";
 import { assertNever, type ClaudeMethod, type ClaudeStateReport, type ClaudeUnknownReason, type DaemonId } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { DocsLink } from "../../ui/DocsLink";
@@ -19,6 +18,7 @@ import { CLAUDE_SETUP_DOCS_URL } from "../../platform/docs";
 import { useNow } from "../../platform/useNow";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
+import { AppButton, AppText } from "../../ui";
 
 /** How old a check may be before the row shows its time and a refresh (FR-011): five minutes. */
 export const CLAUDE_STATE_FRESH_SECS = 5 * 60;
@@ -61,26 +61,24 @@ export function ClaudeStateLine({ daemon, name, report, online, canCheck }: Clau
   return (
     <View style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, flexWrap: "wrap" }}>
-        <Text variant="bodySmall" testID={`daemon-claude-${daemon}`}>
+        <AppText role="caption" tone="muted" testID={`daemon-claude-${daemon}`}>
           {stateText(t, shown)}
-        </Text>
+        </AppText>
         {stale && checkedAt > 0 ? (
           <>
-            <Text variant="bodySmall">· {t("settings.daemons.claude.checked")}</Text>
+            <AppText role="caption" tone="muted">· {t("settings.daemons.claude.checked")}</AppText>
             <RelativeTime at={checkedAt * 1000} testID={`daemon-claude-checked-${daemon}`} />
           </>
         ) : null}
         {offerCheck ? (
-          <Button compact disabled={busy || !online} onPress={() => run(() => orchestrator.refreshClaudeState(daemon), (next) => setChecked({ report: next, at: Date.now() / 1000 }))} accessibilityLabel={t("settings.daemons.claude.refresh", { name })}>
-            {t("settings.daemons.claude.refreshShort")}
-          </Button>
+          <AppButton label={t("settings.daemons.claude.refreshShort")} compact disabled={busy || !online} onPress={() => run(() => orchestrator.refreshClaudeState(daemon), (next) => setChecked({ report: next, at: Date.now() / 1000 }))} accessibilityLabel={t("settings.daemons.claude.refresh", { name })} />
         ) : null}
       </View>
       <DocsLink url={CLAUDE_SETUP_DOCS_URL} label={t("claude.setupDocs")} testID={`daemon-claude-docs-${daemon}`} />
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );
