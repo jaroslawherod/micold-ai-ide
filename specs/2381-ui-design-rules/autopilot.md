@@ -63,6 +63,12 @@ None. Plan unit done (plan.md, research.md, data-model.md, contracts/, quickstar
 - T064-T066 done. `speckit-tdd-run`: no `tdd/` list for 2381, so red was taken from `tests/features/coordination/restyle.test.tsx`
   (4 of 4 failed on the old look) before the change.
 
+### Handover notes (resume after OOM restart)
+
+- Done: e396109a5 (restyle + tests), main merged (incl. M5.7 #3070). Workspace limit 2 GiB: one heavy step at a time,
+  `NODE_OPTIONS=--max-old-space-size=900` for eslint, `jest -i` in shards, no subagents alongside.
+- Left: lint, typecheck, Jest, review + ui-review, screenshots (scratchpad `shoot.js`), PR (#2381, `visual-update`), report_pr.
+
 ### Follow-ups (not filed)
 
 - Desk: the count badges are Paper's `Badge`. Its error fill makes a waiting count read as an error (R-COLOR-2); the kit needs a badge.

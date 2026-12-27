@@ -155,3 +155,11 @@ Runs screen are `EmptyState`s. A mark is `Mark` (`muted` or `danger`). A pull re
 `role="link"`, or `role="text"` when it has no page. A heading in the board's outline passes `level` to
 `AppText`. The desk's count badges and its segmented tabs are still Paper's.
 
+
+### Setup and onboarding
+
+`app/sign-in.tsx` is one flat `AppCard`, centred, at most 400 px wide. With one configured provider its button is
+`primary`; with several they are all `tonal`, so that none is favoured. A failed load or sign-in is an error
+`AppBanner` holding the retry. The enrollment token section (`features/access/EnrollmentTokens.tsx`, inside
+Settings › Daemons) creates a token in an `AppDialog` whose values (`CopyField`, mono, wrapping) scroll in an
+`AppDialogScroll`. A build without a client shows an error `AppBanner` (`platform/api/ApiProvider.tsx`).
