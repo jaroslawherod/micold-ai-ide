@@ -31,8 +31,8 @@
 
 ## Notes
 
-- Three markers are open for the clarify unit: FR-019 (this repository's workers until M3), FR-027 (is
-  `micold-flow` public) and FR-034 (a message after the hand-off, #2947).
+- Two markers wait for the owner: FR-027 (is `micold-flow` public) and FR-034 (a message after the
+  hand-off, #2947).
 - Scenarios for FR-017 and FR-018: story 2, 10 to 12, and story 7, 4.
 - The file paths, exit codes, variable prefix and commands are the interface a project's developers use,
   so they are requirements here, not implementation details. The code locations and technical concerns

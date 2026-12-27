@@ -28,6 +28,17 @@ item is stored, not delivered", which this feature settles.
 - **Hand-off**: the worker's last turn, after the merge, or after the success report of a task without a pull
   request.
 
+## Clarifications
+
+### Session 2026-12-27
+
+- Q: What do this repository's own workers follow until M3 moves the autopilot into the framework? → A: Today's
+  instructions, kept by a file that replaces the worker's instructions, and no flow file (FR-019)
+  _(agent-resolved: issue #3060#Scope, "Out: moving today's autopilot (M3)")_
+- Q: Where do the actions of To do run, when that column has no worker? → A: At the beginning of the worker's
+  session, before the plan, while the board shows the task in Plan (Assumptions) _(agent-resolved:
+  docs/user-guide/coordinators.md#board, "The task waits until the coordinator starts it")_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A project without any file goes from issue to merge (Priority: P1)
@@ -420,11 +431,10 @@ read and write. Their form is therefore part of this specification.
     (FR-020). The show command MUST say that such a file is in force.
 - **FR-018**: The text the runtime itself gives a worker, in its instructions and its first message, MUST
   NOT contradict the combined flow, and MUST NOT repeat what an action already says.
-- **FR-019**: What this repository's own workers do until M3 MUST be defined; today they are told to run
-  today's autopilot, which moves into the framework only in M3. [NEEDS CLARIFICATION: Does this repository
-  keep today's worker instructions until M3, by a file that replaces them (FR-017; recommended: nothing in a
-  running way of work changes twice), or does it add a flow file now that puts its autopilot skill in place
-  of the actions?]
+- **FR-019**: Until M3 this repository MUST hold no flow file. It MUST hold a `.micold/prompts/worker.md`
+  that replaces the worker's instructions (FR-017) with today's text, without its section on finishing after
+  the merge, which `hand-off` takes over. Its workers so keep running today's autopilot, which this feature
+  does not change.
 
 **Mistakes**
 
