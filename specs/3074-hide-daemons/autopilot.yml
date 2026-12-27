@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
-phase: clarify
-next_step: "Dispatch spec review round 3 (sonnet, fresh context, the last counted round) with the prompt /tmp/scratch-daemons/spec-review-r3.md; when it is CLEAN or MINOR-only, run the plan unit"
+phase: plan
+next_step: "Dispatch plan review round 1 (opus, fresh context) with /tmp/scratch-daemons/plan-review-r1.md; act on it, then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -20,11 +20,21 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: spec-review
         status: run
-        result: "round 1 CHANGES (5 MAJOR, 1 MINOR), all fixed; round 2 not run yet: the unit has no Agent tool, the orchestrator dispatches it"
+        result: "3 counted rounds, every finding fixed; the fixes of round 3 are checked by the plan review"
+  - id: plan
+    unit: Plan 3074
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: plan-review
+        status: run
+        result: "round 1 due: the unit has no Agent tool, the orchestrator dispatches it"
 decisions:
   - id: D1
     phase: spec
@@ -121,8 +131,14 @@ reviews:
     round: 3
     scope: design
     snapshot: "09be5a9dbc63a62d941cafbfa70aa2920495b2f5:8d7e126d37bd5f93045ad1b97f5e1f9fc5d99e51"
-    head: 8d7e126d37bd5f93045ad1b97f5e1f9fc5d99e51
-    verdict: "pending: prompt written, reviewer not dispatched yet; covers the round 2 fixes and the clarify answers"
+    head: eba58d57f071f21bb252bb6d37e2b51190cbddd1
+    verdict: "CHANGES: 1 MAJOR (F1), 3 MINOR (F2 to F4); all fixed in this head. Last counted round; the plan review checks the fixes"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "ac3c1b10006148e0307871063aef5e9a5bb60244:eba58d57f071f21bb252bb6d37e2b51190cbddd1"
+    head: eba58d57f071f21bb252bb6d37e2b51190cbddd1
+    verdict: "pending: prompt written, reviewer not dispatched yet"
 declined: []
 handover: None.
 escalation: None.
