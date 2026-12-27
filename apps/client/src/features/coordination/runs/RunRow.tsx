@@ -4,6 +4,8 @@ import React from "react";
 import { Pressable, View } from "react-native";
 import { useTheme } from "react-native-paper";
 import type { SessionId } from "@micold/protocol";
+import { marked, shownState } from "../../sessions/attention/attention";
+import { useWorkerRow } from "../../sessions/attention/useWorkerRow";
 import { sessionLabel } from "../../sessions/label";
 import type { Run } from "./runs";
 import en from "../../../i18n/en.json";
@@ -27,6 +29,8 @@ export function RunRow({ run, onOpen }: RunRowProps) {
   const ring = useFocusRing(theme.colors.primary);
   const { session, available } = run;
   const name = sessionLabel(session, t);
+  const worker = useWorkerRow(session.id);
+  const state = shownState(session, worker);
   const kind = t(session.kind === "terminal" ? "runs.kind.terminal" : "runs.kind.structured");
   const effortId = `effort.${session.effort ?? ""}`;
   const effort = session.effort ? (effortId in en ? t(effortId as MessageId) : session.effort) : undefined;
@@ -34,7 +38,7 @@ export function RunRow({ run, onOpen }: RunRowProps) {
     <Pressable
       testID="run-row"
       accessibilityRole="button"
-      accessibilityLabel={t("runs.row", { name, kind, state: t(stateLabel(session.state)) })}
+      accessibilityLabel={t("runs.row", { name, kind, state: t(stateLabel(state)) })}
       accessibilityState={{ disabled: !available }}
       disabled={!available}
       focusable={available}
@@ -57,7 +61,7 @@ export function RunRow({ run, onOpen }: RunRowProps) {
         ring.style,
       ]}
     >
-      <StateIndicator state={session.state} />
+      <StateIndicator state={state} />
       <View style={{ flex: 1, minWidth: 120 }}>
         <AppText testID="run-name" numberOfLines={1}>
           {name}
@@ -72,7 +76,7 @@ export function RunRow({ run, onOpen }: RunRowProps) {
             {t("runs.effort", { effort })}
           </AppText>
         ) : null}
-        {session.attention ? <StateMark glyph="●" tone="attention" label={t("runs.attention")} textTestID="run-attention" /> : null}
+        {marked(session, worker) ? <StateMark glyph="●" tone="attention" label={t("runs.attention")} textTestID="run-attention" /> : null}
         {!available ? (
           <AppText testID="run-unavailable" role="caption" tone="muted">
             {t("runs.unavailable")}

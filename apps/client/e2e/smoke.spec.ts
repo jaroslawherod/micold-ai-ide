@@ -14,33 +14,47 @@ test("sign-in shows the sidebar and the Overview", async ({ page }) => {
   await expect(page).toHaveTitle("Micold");
 });
 
-test("a state change reaches the indicator within 100 ms and keeps every row in place", async ({ page, browserName }) => {
-  await signIn(page);
-  const before = await rowNames(page);
-  expect(before[0]).toBe("session 1, Working");
-  const elapsed = await page.evaluate(
-    () =>
+// SC-002. The time is one re-render of the page, so it is CPU time: one sample next to the other tests read
+// 101 to 135 ms on a CI runner, against a median of 49 ms alone (#3045). So the check takes the median of
+// several changes, and CI runs `@latency` in Chromium by itself (one worker).
+const SAMPLES = 11; // odd: a middle value, and the last change leaves the row in the error state
+
+/** Pushes `state` for the first session and resolves with the time until its row's label says so. */
+const timeStateChange = (page: Page, state: string, label: string) =>
+  page.evaluate(
+    ({ state, label }) =>
       new Promise<number>((resolve, reject) => {
         const row = document.querySelector('[data-testid="session-row"]');
         if (!row) return reject(new Error("no session row"));
         const start = performance.now();
-        const done = () => row.getAttribute("aria-label") === "session 1, Error";
+        const timeout = setTimeout(() => reject(new Error("the indicator did not change within 1 s")), 1000);
         new MutationObserver((_, obs) => {
-          if (done()) {
-            obs.disconnect();
-            resolve(performance.now() - start);
-          }
+          if (row.getAttribute("aria-label") !== label) return;
+          obs.disconnect();
+          clearTimeout(timeout);
+          resolve(performance.now() - start);
         }).observe(row, { attributes: true, subtree: true, characterData: true, childList: true });
         (globalThis as unknown as { __micoldMock: { pushChange(c: unknown): void } }).__micoldMock.pushChange({
           kind: "session-state",
           sessionId: "d1-p1-l1-s1",
-          state: "error",
+          state,
         });
-        setTimeout(() => reject(new Error("the indicator did not change within 1 s")), 1000);
       }),
+    { state, label },
   );
+
+test("a state change reaches the indicator within 100 ms and keeps every row in place", { tag: "@latency" }, async ({ page, browserName }) => {
+  await signIn(page);
+  const before = await rowNames(page);
+  expect(before[0]).toBe("session 1, Working");
+  const elapsed: number[] = [];
+  for (let i = 0; i < SAMPLES; i += 1) {
+    const [state, label] = i % 2 === 0 ? ["error", "session 1, Error"] : ["working", "session 1, Working"];
+    elapsed.push(await timeStateChange(page, state, label));
+  }
+  const median = [...elapsed].sort((a, b) => a - b)[(SAMPLES - 1) / 2]!;
   // SC-002's 100 ms is measured in Chromium, the reference browser; the other engines check the order only.
-  if (browserName === "chromium") expect(elapsed).toBeLessThan(100);
+  if (browserName === "chromium") expect(median, `samples (ms): ${elapsed.map(Math.round).join(", ")}`).toBeLessThan(100);
   const after = await rowNames(page);
   expect(after).toEqual(["session 1, Error", ...before.slice(1)]);
 });
