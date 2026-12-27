@@ -42,6 +42,8 @@ fn migration_0025_and_one_monitor_per_pr_on_each_dialect() {
             ("pr_monitors", "ci_reason"),
             ("pr_monitors", "ended_at"),
             ("pr_monitor_units", "linked_seq"),
+            ("pr_monitors", "base"),
+            ("queue_tasks", "trouble"),
         ] {
             assert!(
                 columns.iter().any(|(t, c)| t == table && c == column),
@@ -82,10 +84,17 @@ fn migration_0025_and_one_monitor_per_pr_on_each_dialect() {
             Some("h1"),
             "{dialect}: the failed head is kept"
         );
+        // The base branch (#3072): nothing before a read that names it.
+        assert_eq!(a.record.details.base, None, "{dialect}");
+        failed.details.base = Some("release/2".into());
+        assert!(s.save(&a.id, 2, &failed, false, 23, None).unwrap());
+        let based = s.get(&a.id).unwrap().unwrap().record.details.base;
+        assert_eq!(based.as_deref(), Some("release/2"), "{dialect}");
         // An ended monitor frees the key: a reopened PR is a new registration.
         assert!(s.end(&a.id, 30).unwrap());
         let c = monitor(s.register("c2", "p", "api", 12, None, 31).unwrap());
         assert_ne!(c.id, a.id, "{dialect}");
+        assert_eq!(c.record.details, failed.details, "{dialect}: seeded");
         s.remove_coordinator("c1").unwrap();
         assert_eq!(s.list(None).unwrap().len(), 1, "{dialect}");
     }

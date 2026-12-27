@@ -1007,7 +1007,7 @@ impl SqlQueueStore {
         for row in &sqlx::query(
             "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at, \
              m.head_sha, m.check_details, m.checks_at, m.changes_review, m.mergeable, \
-             m.merge_state, m.draft, m.review_required \
+             m.merge_state, m.draft, m.review_required, m.base \
              FROM pr_monitor_units u JOIN pr_monitors m \
              ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
              WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version",
@@ -1031,8 +1031,11 @@ impl SqlQueueStore {
                     .try_get::<Option<String>, _>("head_sha")?
                     .unwrap_or_default(),
                 checks_key: details.checks_key,
+                checks: details.checks.clone(),
                 changes_review: details.changes_review.as_ref().map(|r| r.id.clone()),
                 conflict: details.mergeable == Mergeable::Conflicting,
+                conflict_unknown: details.mergeable == Mergeable::Unknown,
+                base: details.base,
                 behind: details.merge_state == "behind",
                 draft: details.draft,
                 review_required: details.review_required,

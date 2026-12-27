@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::kanban::Limits;
 use super::message::Outcome;
-use super::pr_monitor::{Ci, CiReason, PrState};
+use super::pr_monitor::{CheckLink, Ci, CiReason, PrState};
 
 /// A phase an unended item is in (FR-001), in board order.
 #[derive(
@@ -856,10 +856,16 @@ pub struct PrFacts {
     pub head: String,
     /// The start of its newest failed check, in a form that sorts by time; empty when none failed.
     pub checks_key: String,
+    /// The failed checks GitHub named, with their pages.
+    pub checks: Vec<CheckLink>,
     /// The latest review that asks for changes and still stands.
     pub changes_review: Option<String>,
     /// GitHub says that it conflicts with its base.
     pub conflict: bool,
+    /// GitHub has not said yet whether it conflicts.
+    pub conflict_unknown: bool,
+    /// Its base branch, once a read named it.
+    pub base: Option<String>,
     /// GitHub says that it is behind a base it has to be up to date with.
     pub behind: bool,
     /// It is a draft.

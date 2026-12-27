@@ -1595,11 +1595,17 @@ fn the_worker_reads_one_message_with_what_brought_its_item_back() {
         reported(&w.env(), &unit, report_ms()).unwrap();
         w.store_read(&monitor, PrDetails::default(), "h3", Ci::Pending);
         w.advance();
+        let facts = || w.queue.board(&[]).unwrap().pulls(&task).remove(0);
+        assert!(facts().conflict_unknown && !facts().conflict);
+        assert_eq!(facts().base, None, "nothing was read of it");
         let conflict = PrDetails {
             mergeable: Mergeable::Conflicting,
+            base: Some("release/2".to_owned()),
             ..PrDetails::default()
         };
         w.store_read(&monitor, conflict, "h3", Ci::Pending);
+        assert!(facts().conflict && !facts().conflict_unknown);
+        assert_eq!(facts().base.as_deref(), Some("release/2"));
         w.advance();
         let told = w.bodies("returned", Some(&session));
         assert_eq!(told[2]["cause"], "conflict");

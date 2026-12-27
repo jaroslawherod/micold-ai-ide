@@ -160,6 +160,8 @@ pub struct PrDetails {
     pub draft: bool,
     /// GitHub waits for a review that a rule of the repository requires.
     pub review_required: bool,
+    /// Its base branch; none before a read that names it.
+    pub base: Option<String>,
 }
 
 /// What the runtime keeps of a monitored PR (FR-071).
@@ -291,6 +293,10 @@ pub fn apply(previous: &PrRecord, read: &PrRead) -> PrRecord {
                         Mergeable::Unknown if head == previous.head => previous.details.mergeable,
                         read => read,
                     },
+                    base: details
+                        .base
+                        .clone()
+                        .or_else(|| previous.details.base.clone()),
                     ..(**details).clone()
                 },
                 head,
@@ -545,6 +551,7 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
                 .to_lowercase(),
             draft: pr["isDraft"].as_bool().unwrap_or(false),
             review_required: pr["reviewDecision"].as_str() == Some("REVIEW_REQUIRED"),
+            base: None,
         }),
     }
 }
@@ -943,6 +950,21 @@ mod tests {
     }
 
     #[test]
+    fn a_read_names_the_base_branch_and_one_without_it_keeps_the_known_one() {
+        let of = |more: Value| parse_read(&answer(more, Value::Null), 0);
+        assert_eq!(PrRecord::new().details.base, None, "nothing was read yet");
+        let known = apply(
+            &PrRecord::new(),
+            &of(serde_json::json!({ "baseRefName": "release/2" })),
+        );
+        assert_eq!(known.details.base.as_deref(), Some("release/2"));
+        let silent = apply(&known, &of(Value::Null));
+        assert_eq!(silent.details.base.as_deref(), Some("release/2"));
+        let moved = apply(&known, &of(serde_json::json!({ "baseRefName": "main" })));
+        assert_eq!(moved.details.base.as_deref(), Some("main"));
+    }
+
+    #[test]
     fn a_failure_past_the_first_page_of_checks_is_not_green() {
         let of = |total: u64, state: &str| {
             details_of(&answer(
@@ -1010,6 +1032,7 @@ mod tests {
             "mergeable",
             "mergeStateStatus",
             "isDraft",
+            "baseRefName",
         ] {
             assert_eq!(q.matches(field).count(), 2, "{field}: {q}");
         }
