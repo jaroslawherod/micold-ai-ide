@@ -137,6 +137,12 @@ reviews:
     snapshot: "0ecbf55d132526efb3477453886e4ce74c068af7:f34b5563e3b1ac0115c9eb39bb2503bc35954c8d"
     head: 0b64b65cab231eae3eaa65f08b3b88d7b469e176
     verdict: "CLEAN: F1 and F2 MINOR, both fixed, none declined"
+  - review: Tasks 2900
+    round: 1
+    scope: tasks
+    snapshot: "ab093097d2c19dcdcab9fdcd6109301ef97b61fd:79baad53e0e82837d4a3d5f6cd5bbcf495480dd9"
+    head: bdbdee74c7dbf0e265ad09b5b34796351f240de4
+    verdict: "CLEAN: F1 to F3 MINOR, all fixed, none declined; after speckit-analyze (1 CRITICAL, fixed)"
 declined: []
 phase_times:
   - phase: spec
@@ -481,5 +487,125 @@ tokens:
     cost_eq: 780901
     wall_s: 647332
     tool_calls: 44
+    rebuilds: 1
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: self
+    input: 4
+    cache_read: 107541
+    cache_write: 1594
+    output: 575
+    cost_eq: 16822
+    wall_s: 301
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: "Plan 2900 part 2 [a20f07]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 4
+    cache_read: 167247
+    cache_write: 1502
+    output: 638
+    cost_eq: 21796
+    wall_s: 9
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: "general-purpose [a6e5db]"
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: unit
+    input: 14
+    cache_read: 298183
+    cache_write: 73388
+    output: 11524
+    cost_eq: 179187
+    wall_s: 162330
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: "Tasks 2900 [aaa97a]"
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: unit
+    input: 24
+    cache_read: 589941
+    cache_write: 82053
+    output: 14129
+    cost_eq: 232229
+    wall_s: 162453
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: "Review Tasks 2900 [ab9404]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 12
+    cache_read: 260332
+    cache_write: 97762
+    output: 8971
+    cost_eq: 193103
+    wall_s: 162438
+    tool_calls: 13
+    rebuilds: 1
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 232
+    cache_read: 6535773
+    cache_write: 1139332
+    output: 146158
+    cost_eq: 2938165
+    wall_s: 1944173
+    tool_calls: 188
+    rebuilds: 2
+    review_rounds: "6"
+  - phase: Tasks 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 122
+    cache_read: 3915067
+    cache_write: 692150
+    output: 94442
+    cost_eq: 1729026
+    wall_s: 971757
+    tool_calls: 119
+    rebuilds: 1
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 110
+    cache_read: 2620706
+    cache_write: 447182
+    output: 51716
+    cost_eq: 1209139
+    wall_s: 972416
+    tool_calls: 69
     rebuilds: 1
     review_rounds: -
