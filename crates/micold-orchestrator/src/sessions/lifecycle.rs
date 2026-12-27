@@ -10,8 +10,8 @@ use std::sync::Arc;
 use micold_core::access::auth::{Role, UserId};
 use micold_core::platform::client_api::messages::RequestBody;
 
+use crate::access::audit_log::AuditLog;
 use crate::fleet::directory::ApiError;
-use crate::trackers::tokens::TokenService;
 
 /// What one lifecycle request asks for. Never holds the `prompt` of a `create_session`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,7 +232,7 @@ pub(crate) fn actor(user: Option<&UserId>, role: Role) -> String {
 /// The writer of one connection's lifecycle rows.
 #[derive(Clone)]
 pub(crate) struct LifecycleAudit {
-    pub(crate) tokens: Arc<TokenService>,
+    pub(crate) log: Arc<AuditLog>,
     pub(crate) actor: String,
 }
 
@@ -245,14 +245,13 @@ impl LifecycleAudit {
         started: Option<&str>,
         outcome: Outcome,
     ) {
-        let tokens = Arc::clone(&self.tokens);
+        let log = Arc::clone(&self.log);
         let actor = self.actor.clone();
         let action = cmd.action();
         let target = cmd.target(started);
         let detail = outcome.detail();
         let done =
-            tokio::task::spawn_blocking(move || tokens.audit(&actor, action, &target, &detail))
-                .await;
+            tokio::task::spawn_blocking(move || log.record(&actor, action, &target, &detail)).await;
         if done.is_err() {
             tracing::warn!(action, "lifecycle audit row not written");
         }
@@ -481,10 +480,9 @@ mod tests {
     fn write_appends_exactly_one_row_from_inside_a_runtime() {
         let tmp = tempfile::tempdir().unwrap();
         let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
-        let tokens =
-            Arc::new(TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap());
+        let log = Arc::new(AuditLog::open(Arc::clone(&db), Arc::new(Wall)));
         let audit = LifecycleAudit {
-            tokens,
+            log,
             actor: "user:u-1".into(),
         };
         let start = LifecycleCommand::of(&create_session()).unwrap();

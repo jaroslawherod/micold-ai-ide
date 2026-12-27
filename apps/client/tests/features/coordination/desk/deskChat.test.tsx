@@ -35,6 +35,18 @@ it("says that a recovered session does not restore the earlier conversation", as
   expect(screen.getByTestId("coordinator-recovered")).toHaveTextContent(en["coordinator.page.recovered"]);
 });
 
+// #3064: an attempt that failed is counted for as long as the coordinator runs, also when its session comes back by itself.
+it("does not say so over the earlier conversation, nor while it cannot be read", async () => {
+  const { mock } = await chat(1);
+  await act(async () => mock.control.dropConnection());
+  expect(screen.queryByTestId("coordinator-recovered")).toBeNull();
+  await act(async () => mock.control.restoreConnection());
+  expect(await screen.findByTestId("coordinator-recovered")).toBeTruthy();
+  const session = (await mock.api.orchestrator.getSnapshot()).sessions[0]!.id;
+  await act(async () => mock.control.addPrompts(session, ["first", "second"]));
+  expect(screen.queryByTestId("coordinator-recovered")).toBeNull();
+});
+
 it("shows no question above the chat", async () => {
   const { mock, id } = await chat();
   await act(async () =>

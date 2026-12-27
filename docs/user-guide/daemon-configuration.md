@@ -391,7 +391,7 @@ file is an error (V15), and a `key_file` or `enrollment_token_file` readable by 
 | `orchestrator.key_file` | none | Secret. The certificate's private key. Given with `cert_file`. |
 | `orchestrator.enrollment_token_file` | none | Secret. A one-time token that enrolls the daemon. |
 | `orchestrator.ca_sha256` | none | The SHA-256 of the orchestrator's CA certificate, 64 lower-case hex characters. Pins the CA when there is no `ca_file` yet. |
-| `orchestrator.enroll_url` | none | The `https://` address `micold-daemon enroll` enrolls at, the `enroll_url` the orchestrator showed with the token. |
+| `orchestrator.enroll_url` | none | The `https://` address `micold-daemon enroll` enrolls at, the `enroll_url` the orchestrator showed with the token. A provisioned daemon whose certificate expired gets a new one there. |
 
 Rules, each reported as `file:line:column: message` with exit status 2:
 

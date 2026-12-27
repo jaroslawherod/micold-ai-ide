@@ -11,9 +11,7 @@ use micold_core::coordination::board::{
     WaitCause,
 };
 use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
-use micold_core::coordination::message::{
-    AnsweredBy, MessageKind, MessageStore, NewMessage, StatePatch,
-};
+use micold_core::coordination::message::{MessageKind, MessageStore, NewMessage, StatePatch};
 use micold_core::coordination::pr_monitor::{Ci, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord};
@@ -31,21 +29,24 @@ use micold_orchestrator::coordination::board::{
 };
 use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks, SessionsEnv};
 use micold_orchestrator::coordination::board_store::{Loaded, Reads};
-use micold_orchestrator::coordination::coordinator_calls::apply_room;
+use micold_orchestrator::coordination::daemons::*;
 use micold_orchestrator::coordination::decisions_store::NewDecision;
 use micold_orchestrator::coordination::holds::{
     guard, units_at, wakes, worker_may_act, Named, OrderedBy,
 };
 use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{
-    answer, serve as serve_message, settle_exited, stopped_sessions, Answers, Caller, LostWatch,
+    serve as serve_message, settle_exited, stopped_sessions, Answers, Caller, LostWatch,
     MessageEnv, Pointer,
 };
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
+use micold_orchestrator::coordination::operations::answer_question;
+use micold_orchestrator::coordination::operations::start_task::claim;
 use micold_orchestrator::coordination::outbox::Outbox;
+use micold_orchestrator::coordination::placing::apply_room;
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
 use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv};
-use micold_orchestrator::coordination::queue::{claim, serve, task_branch, QueueEnv};
+use micold_orchestrator::coordination::queue::{serve, task_branch, QueueEnv};
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 use micold_orchestrator::coordination::reservations_store::SqlReservationStore;
 use micold_orchestrator::coordination::unit_supervision::{
@@ -53,7 +54,7 @@ use micold_orchestrator::coordination::unit_supervision::{
 };
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
-use micold_orchestrator::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
+use micold_orchestrator::fleet::directory::{ApiError, CreateOptions};
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
@@ -131,24 +132,26 @@ fn session_row(id: &str, location: &str) -> Session {
     .unwrap()
 }
 
-impl LinkDirectory for Fake {
+impl ListSessions for Fake {
     fn list(&self) -> BoxFuture<'_, Snapshot> {
         *self.listed.lock().unwrap() += 1;
         let snapshot = self.snapshot.lock().unwrap().clone();
         async move { snapshot }.boxed()
     }
+}
+
+impl ReadSession for Fake {
     fn read_session<'a>(
         &'a self,
         _: &'a str,
         _: &'a str,
         _: &'a str,
-        _: bool,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
         async { Ok(Vec::new()) }.boxed()
     }
-    fn changed(&self) -> BoxFuture<'_, ()> {
-        futures_util::future::pending().boxed()
-    }
+}
+
+impl StopSession for Fake {
     fn stop_session<'a>(
         &'a self,
         _: &'a str,
@@ -165,6 +168,9 @@ impl LinkDirectory for Fake {
         self.state(session, SessionState::Stopped);
         async { Ok(()) }.boxed()
     }
+}
+
+impl RestartSession for Fake {
     fn restart_session<'a>(
         &'a self,
         _: &'a str,
@@ -176,6 +182,9 @@ impl LinkDirectory for Fake {
         }
         async { Ok(()) }.boxed()
     }
+}
+
+impl OpenSession for Fake {
     fn create_session<'a>(
         &'a self,
         _: &'a str,
@@ -196,12 +205,14 @@ impl LinkDirectory for Fake {
         };
         async { made }.boxed()
     }
+}
+
+impl SendPrompt for Fake {
     fn send_prompt<'a>(
         &'a self,
         _: &'a str,
         session: &'a str,
         text: &'a str,
-        _: Vec<micold_core::platform::protocol::messages::ImageAttachment>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         if *self.deaf.lock().unwrap() {
             self.call(format!("unheard {session}"));
@@ -540,7 +551,7 @@ impl World {
             unit: Box::new(self.unit(unit)),
             session: session.to_owned(),
         };
-        serve_message(&self.message_env(), &caller, "read_inbox", "{}")
+        serve_message(&self.env(), &caller, "read_inbox", "{}")
             .unwrap()
             .0
     }
@@ -712,7 +723,7 @@ fn a_worker_whose_unit_was_closed_during_its_last_turn_is_stopped_once() {
             session: "s-c".to_owned(),
         };
         let args = json!({"session": session}).to_string();
-        serve_message(&w.message_env(), &caller, "close_unit", &args).unwrap();
+        serve_message(&w.env(), &caller, "close_unit", &args).unwrap();
         w.look();
         w.look();
         assert!(w.fake.called().is_empty(), "its turn runs");
@@ -1080,15 +1091,7 @@ fn a_session_that_does_not_come_back_is_replaced_and_the_new_one_reads_its_messa
         let u = w.unit(&unit);
         assert_eq!(u.session_id.as_deref(), Some("s-new"));
         assert_eq!(u.parking, Default::default());
-        let env = w.message_env();
-        let typed = answer(
-            &env,
-            C,
-            "q1",
-            &AnsweredBy::Coordinator,
-            "coordinator",
-            "left",
-        );
+        let typed = answer_question::by_coordinator(&w.env(), C, "coordinator", "q1", "left");
         typed.unwrap();
         let inbox = w.inbox(&unit, "s-new");
         assert_eq!(inbox["events"][0]["type"], "returned", "{inbox}");
@@ -1362,7 +1365,7 @@ fn a_returned_worker_that_exits_is_marked_although_it_reported_done_before() {
             session: session.clone(),
         };
         let done = json!({"outcome": "succeeded", "prs": [{"number": 12}]});
-        serve_message(&w.message_env(), &caller, "report_done", &done.to_string()).unwrap();
+        serve_message(&w.env(), &caller, "report_done", &done.to_string()).unwrap();
         let monitor = w.report(&unit);
         let needed = || needed_units(&w.env()).unwrap();
         assert!(needed().is_empty(), "in CI it may exit");

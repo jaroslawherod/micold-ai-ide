@@ -66,7 +66,9 @@ The orchestrator watches a running coordinator's daemon. Its pod counts as lost 
 
 - its `DaemonInstance` is gone or failed (the pod and its claim were deleted, the node went away);
 - its daemon stays unlinked longer than the relink bound, `provisioner.crd.relinkSeconds` (180 s),
-  unless `provisioner.crd.onUnlinked` is `keep`;
+  unless `provisioner.crd.onUnlinked` is `keep`. While the daemon's certificate is expired the bound does not run:
+  the cluster was off, and the daemon [gets a new certificate](enrolling-daemons.md) once it runs again. If it
+  does not come back within the bound, its pod and volume stay and the orchestrator logs a warning;
 - its daemon comes back without the state area: its volume is new.
 
 With `provisioner.crd.onUnlinked: keep`, which the [local stack](web-client.md) sets, a pod that is only
@@ -187,7 +189,7 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   **Workers**; each coordinator keeps the tab you chose. The **⋮** menu holds **Start** (never started) or **Start
   again** (after a failure), **Edit projects and models** and **Remove**.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
-  conversation is not restored. In a very low window, such as a phone on its side, the chat has no session header and no row of
+  conversation is not restored, until you write in the new one. In a very low window, such as a phone on its side, the chat has no session header and no row of
   workers, so that the message box fits: open the session from **All sessions** to rename, restart or end it, and the workers
   from the **Workers** tab or the **⋮** menu.
 - **The right column** shows [**Needs you**](#needs-you), the workers in short and the queue: the tasks still in **To do**, in the

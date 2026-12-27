@@ -62,6 +62,7 @@ struct Rig {
     instances: Arc<FakeInstances>,
     lease: Arc<MemoryLease>,
     links: Arc<LinkOutcomeSink>,
+    minter: Arc<FakeMinter>,
     provisioner: Arc<CrdProvisioner>,
     waits: Arc<Mutex<Vec<RoomWait>>>,
 }
@@ -90,6 +91,7 @@ async fn rig(lease_fresh: bool) -> Rig {
         instances,
         lease,
         links: Arc::new(LinkOutcomeSink::new()),
+        minter: FakeMinter::new(),
         provisioner,
         waits: Arc::default(),
     }
@@ -115,7 +117,7 @@ impl Rig {
                     waits.lock().unwrap().push(wait);
                 }
             }),
-            minter: FakeMinter::new(),
+            minter: self.minter.clone(),
             links: self.links.clone(),
             ledger: Ledger::detached(),
         };
@@ -225,6 +227,7 @@ async fn stop_suspends_and_a_restart_resumes_the_same_instance_without_a_duplica
 
     // A new orchestrator process over the same instances (US4.2).
     let restarted = Rig {
+        minter: FakeMinter::new(),
         instances: rig.instances.clone(),
         lease: rig.lease.clone(),
         links: Arc::new(LinkOutcomeSink::new()),
@@ -301,6 +304,7 @@ async fn a_failed_status_from_an_earlier_generation_is_ignored_on_takeover() {
 
     let links = Arc::new(LinkOutcomeSink::new());
     let restarted = Rig {
+        minter: FakeMinter::new(),
         instances: rig.instances.clone(),
         lease: rig.lease.clone(),
         links: links.clone(),
@@ -399,6 +403,24 @@ async fn an_owners_daemon_waits_for_room_within_the_enrol_bound() {
     assert_eq!(cause(start.await.unwrap()), FailureCause::LinkTimeout);
     assert!(since.elapsed() <= Duration::from_secs(125));
     assert!(rig.waits.lock().unwrap().is_empty());
+}
+
+/// #3064: the retention `delete` takes the volume with the instance, so one whose daemon did not link
+/// because its certificate expired is suspended and stays.
+#[tokio::test(start_paused = true)]
+async fn an_expired_daemon_that_does_not_link_keeps_its_instance_and_volume() {
+    let rig = rig(true).await;
+    rig.minter.all_expired();
+    let start = rig.start();
+    advance(3).await;
+    rig.status(Phase::Starting, None);
+    assert_eq!(cause(start.await.unwrap()), FailureCause::LinkTimeout);
+    let kept =
+        micold_orchestrator::fleet::provisioning::crd::InstanceApi::list(rig.instances.as_ref())
+            .await
+            .unwrap();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].1.spec.suspended);
 }
 
 /// #2915: an image that is not pulled and a volume that is not bound are told as such.

@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M13: fix the 3 minors of M12 review round 2 first, then T094-T097; then the delivery 2 PR (label run-e2e) and close."
+next_step: "M13 (part 0, the merge of main, is done, D100): fix the 3 minors of M12 review round 2 first, then T094-T097; then the delivery 2 PR (label run-e2e) and close."
 prs:
   - pr: 2997
     purpose: Design
@@ -1048,6 +1048,12 @@ decisions:
     answer: "The word that a cut falls in, or the whole window when it is one word; the body of a PEM block, by stream; and everything before an end of a block whose begin did not come. A block that never ends hides what follows it in its stream. A known secret with a blank in it can still be cut at that blank."
     by: agent-resolved
     evidence: "SC-007; fleet/worker_report.rs tail_of, head_of; access/redact.rs LineScrub"
+  - id: D100
+    phase: milestones
+    question: "Where does delivery 2 go after main split the daemon's state (#3006), the token service (#3005) and the coordinator's operations (#3007)?"
+    answer: "The migration is 0042_worker_script, since main took 0041 (#3064). The two holds, the starts that wait for the script and the sessions that resume after it are in sessions/input_queues.rs, under the lock of the input that waits: a turn, a typed line or a start checks them in that section. The orchestrator code reads the masks through CoordinationService. To keep platform/ free of domains: ScriptResult is a type of the client API, worker_file and the launch arguments of the additions are in sessions/startup_script.rs, hook-guard is wired in runtime.rs. Hold, Release and WorkerStart are new in platform-imports.baseline, as the parts that #3006 gave DaemonState."
+    by: agent-resolved
+    evidence: "scripts/checks/check-platform-imports.py; sessions/input_queues.rs each_hold_ends_by_itself_and_a_start_waits_for_the_script_only"
 reviews:
   - review: Spec review
     round: 1

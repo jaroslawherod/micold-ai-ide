@@ -4,7 +4,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::fleet::worker_report::{ScriptReport, ScriptResult};
 use crate::platform::text_enum::text_enum;
 
 /// The smallest and the largest size a project may give its workers.
@@ -177,6 +176,18 @@ pub enum Mark {
     NotInEffect,
 }
 
+/// How a start-up script ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ScriptResult {
+    /// It ended well.
+    Ok,
+    /// It ended with an error, or did not run.
+    Failed,
+    /// It did not end in its time.
+    TimedOut,
+}
+
 /// How the start-up script of a project's workers ran last.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ScriptRun {
@@ -189,17 +200,6 @@ pub struct ScriptRun {
     pub duration_ms: u64,
     /// The end of its output, without secrets.
     pub tail: String,
-}
-
-impl From<&ScriptReport> for ScriptRun {
-    fn from(report: &ScriptReport) -> Self {
-        Self {
-            result: report.result,
-            exit_code: report.exit_code,
-            duration_ms: report.duration_ms,
-            tail: report.tail.clone(),
-        }
-    }
 }
 
 /// One setting as a coordinator reads it.

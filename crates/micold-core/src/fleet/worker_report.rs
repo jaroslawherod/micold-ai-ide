@@ -1,25 +1,15 @@
 //! What a worker's daemon tells of the settings of its project (#2996, FR-021, FR-022): how the
 //! start-up script went, and which confirmed value its session does not have. Pure.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::platform::client_api::worker_tuning::ScriptRun;
 use crate::sessions::secret_mask::SecretMask;
+
+pub use crate::platform::client_api::worker_tuning::ScriptResult;
 
 /// The most bytes of a script's output that are kept: its end.
 pub const TAIL_BYTES: usize = 4096;
-
-/// How a start-up script ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ScriptResult {
-    /// It ended well.
-    Ok,
-    /// It ended with an error, or did not run.
-    Failed,
-    /// It did not end in its time.
-    TimedOut,
-}
 
 /// The last run of the start-up script.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,6 +35,17 @@ impl ScriptReport {
             (ScriptResult::TimedOut, _) => "did not end in its time".to_owned(),
             (ScriptResult::Failed, Some(code)) => format!("failed (exit code {code})"),
             (ScriptResult::Failed, None) => "failed".to_owned(),
+        }
+    }
+}
+
+impl From<&ScriptReport> for ScriptRun {
+    fn from(report: &ScriptReport) -> Self {
+        Self {
+            result: report.result,
+            exit_code: report.exit_code,
+            duration_ms: report.duration_ms,
+            tail: report.tail.clone(),
         }
     }
 }

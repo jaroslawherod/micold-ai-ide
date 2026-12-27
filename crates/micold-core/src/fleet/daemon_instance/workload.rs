@@ -28,7 +28,7 @@ pub const SETTINGS_SOURCE: &str = "micold.dev/worker-settings-source";
 /// The pod builder's own version, part of [`template_hash`]: bump it when `pod::build` or
 /// [`deployment`] makes a different pod from the same inputs, so a listener upgrade rolls every
 /// instance once; unchanged, a new listener leaves running pods alone.
-pub const POD_BUILDER_VERSION: u32 = 2;
+pub const POD_BUILDER_VERSION: u32 = 3;
 
 impl From<&PodValues> for AppliedSettings {
     fn from(values: &PodValues) -> Self {

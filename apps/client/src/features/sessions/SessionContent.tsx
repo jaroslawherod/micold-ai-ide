@@ -37,6 +37,7 @@ export function SessionContent({
   wide = true,
   tight = false,
   onWantsHeight,
+  onFresh,
 }: {
   sessionId: SessionId;
   /** The header's back arrow, and the breadcrumb's project part: up to the list (2174 FR-006). */
@@ -53,6 +54,7 @@ export function SessionContent({
   tight?: boolean;
   /** See TranscriptView. */
   onWantsHeight?: (height: number) => void;
+  onFresh?: (fresh: boolean) => void;
 }) {
   const t = useT();
   const mayChange = useMayChange();
@@ -200,7 +202,7 @@ export function SessionContent({
       />
       {!terminal && daemon && projectId && session ? (
         online ? (
-          <TranscriptView key={sessionId} tight={tight} {...(onWantsHeight ? { onWantsHeight } : {})} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} {...(coordinator !== undefined ? { coordinator } : {})} />
+          <TranscriptView key={sessionId} tight={tight} {...(onWantsHeight ? { onWantsHeight } : {})} {...(onFresh ? { onFresh } : {})} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} {...(coordinator !== undefined ? { coordinator } : {})} />
         ) : (
           <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )

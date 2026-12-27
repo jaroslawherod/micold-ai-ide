@@ -104,6 +104,14 @@ taller than the window goes in an `AppDialogScroll`. `ConfirmDialog` asks for a 
 removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a value), never Paper's `Menu`;
 `tests/lint/kitOnly.test.ts` keeps Paper's `Dialog`, `Menu` and `Searchbar` inside the kit.
 
+### Settings
+
+`features/platform/settings/SettingsPage.tsx` draws the section index as tabs (`SectionIndex`) over one scrolling grid.
+A section is a card (`SettingsCard level="section"`); a group is a block under a divider, never a second card. The
+sections in `SHORT` share a row two at a time (`rowsOf`), and `topsOf` / `currentSection` follow rows, not cards.
+A full-width card puts its groups in `SettingsColumns` (CSS columns: the groups stay siblings, so a resize keeps
+unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the grid.
+
 ### Shell chrome
 
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then
@@ -145,3 +153,11 @@ beside the list or the session) when the content pane passes `fitsBeside`, else 
 the session behind it (`?session=…&changes=…`, `features/platform/navigation/history.ts`). In the panel
 `ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
 `AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.
+
+### Setup and onboarding
+
+`app/sign-in.tsx` is one flat `AppCard`, centred, at most 400 px wide. With one configured provider its button is
+`primary`; with several they are all `tonal`, so that none is favoured. A failed load or sign-in is an error
+`AppBanner` holding the retry. The enrollment token section (`features/access/EnrollmentTokens.tsx`, inside
+Settings › Daemons) creates a token in an `AppDialog` whose values (`CopyField`, mono, wrapping) scroll in an
+`AppDialogScroll`. A build without a client shows an error `AppBanner` (`platform/api/ApiProvider.tsx`).

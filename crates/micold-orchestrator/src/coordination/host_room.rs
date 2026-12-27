@@ -18,14 +18,14 @@ use sqlx::AnyConnection;
 
 use super::board_sessions::STOP_SECS;
 use super::board_store::Reads;
-use super::coordinator_calls::{candidates_for, fresh_facts, online_daemons, placed_of};
 use super::coordinator_runtime_store::{runtime_rows_in, RuntimeRow};
+use super::placing::{candidates_for, fresh_facts, online_daemons, placed_of};
 use super::queue::attempt_branch;
 use super::queue_store::{SqlQueueStore, StoredTask};
 use super::reservations_store::SqlReservationStore;
 use super::worker_pods_store::{book_from, rows_in, Cluster};
+use crate::coordination::service::CoordinationService;
 use crate::platform::runtime::Shared;
-use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::ProjectRow;
 
 /// A daemon that answers, as the last look saw it.
@@ -55,15 +55,17 @@ impl Look {
     /// is given on it. **Blocking.**
     pub(crate) fn at(
         shared: &Shared,
-        tokens: &TokenService,
+        coordination: &CoordinationService,
         own_pods: bool,
         cluster: Option<Cluster>,
     ) -> Self {
         let facts = fresh_facts(shared);
-        let reservations =
-            SqlReservationStore::new(Arc::clone(&tokens.reservations_db), Default::default());
+        let reservations = SqlReservationStore::new(
+            Arc::clone(&coordination.reservations_db),
+            Default::default(),
+        );
         let machine = |daemon: String| {
-            let held = reservations.held(&daemon, tokens.now()).ok()?;
+            let held = reservations.held(&daemon, coordination.now()).ok()?;
             let facts = facts.get(&daemon).cloned();
             Some((daemon, Machine { facts, held }))
         };
@@ -71,7 +73,7 @@ impl Look {
             .into_iter()
             .filter_map(machine)
             .collect();
-        let rows = tokens.projects.list().unwrap_or_default();
+        let rows = coordination.projects().rows.list().unwrap_or_default();
         let takes = |row: &ProjectRow| {
             let candidates = candidates_for(shared, &rows, &row.identity);
             let order = choose_daemon(&candidates, &placed_of(row)).unwrap_or_default();

@@ -136,6 +136,10 @@ async fn serve(config: ListenerConfig) -> std::io::Result<()> {
             tokens: Arc::new(tokens),
             namespace: config.namespace.clone(),
             advertise_url: config.advertise_url,
+            enroll_url: format!(
+                "{}/v1/enroll",
+                config.orchestrator_url.trim_end_matches('/')
+            ),
             helper_image: config.helper_image,
             volumes_persist: config.volumes_persist,
             wall_secs,

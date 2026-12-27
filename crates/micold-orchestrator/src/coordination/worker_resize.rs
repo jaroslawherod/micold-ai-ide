@@ -17,7 +17,7 @@ use serde_json::json;
 
 use super::worker_diagnostics::Cluster;
 use super::worker_pods::{of_worker, ref_of, text, WorkerPods, WAITING_EVENT};
-use crate::trackers::tokens::TokenService;
+use crate::coordination::service::CoordinationService;
 
 impl Cluster {
     /// The size that a worker's pod made now gets; `None` when one of both was not read.
@@ -100,8 +100,8 @@ impl WorkerPods {
         // What waits for room already goes by what its next pod asks for.
         let no_room = sizes.no_room && row.resize != Resize::WaitingForRoom;
         if killed || no_room || seen.held.is_some() {
-            let tokens = self.hands.tokens().ok()?;
-            let cluster = Cluster::read(self, &tokens, &row.project).await;
+            let coordination = self.hands.coordination().ok()?;
+            let cluster = Cluster::read(self, &coordination, &row.project).await;
             sizes.in_force = cluster.in_force();
             sizes.confirmed = cluster.confirmed();
         }
@@ -118,7 +118,7 @@ impl WorkerPods {
     async fn killed_under(&self, row: &WorkerRecord) -> Option<u64> {
         let unit = row.unit.clone();
         let health = self
-            .db(move |tokens| tokens.worker_evidence.health(&unit).map_err(text))
+            .db(move |coordination| coordination.worker_evidence.health(&unit).map_err(text))
             .await;
         match health {
             Ok(health) => killed_mib(health?.failure.as_ref()?),
@@ -183,7 +183,7 @@ pub(super) fn killed_mib(failure: &WorkerFailure) -> Option<u64> {
 
 /// The one message that the next workspace of `new`'s worker, away since `old`, finds no room.
 pub(super) fn waits_for_room(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     old: &WorkerRecord,
     new: &WorkerRecord,
 ) -> NewMessage {
@@ -191,7 +191,7 @@ pub(super) fn waits_for_room(
     let size = new.cause_detail.as_deref().unwrap_or("more");
     let body = json!({
         "task": new.task,
-        "ref": ref_of(tokens, new),
+        "ref": ref_of(coordination, new),
         "cause": format!(
             "its workspace has to start again and asks for more than before ({size}), for which the \
              cluster has no room now; nothing in it is lost"

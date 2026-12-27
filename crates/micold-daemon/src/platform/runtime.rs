@@ -17,11 +17,16 @@ pub(super) fn hold_resume_on_another_start(state: &DaemonState, starts: Option<u
     }
 }
 
+/// The binary's entry point for `hook-guard` (#2996); returns the process exit status.
+pub(super) fn hook_guard(args: &[std::ffi::OsString]) -> i32 {
+    crate::sessions::hook_guard::main(args)
+}
+
 /// Start the start-up script of the project's workers, if the pod was made with one (#2996).
 pub(super) fn begin_startup_script(state: &Arc<DaemonState>) {
-    use crate::sessions::startup_script::{begin, TIME_LIMIT};
+    use crate::sessions::startup_script::{begin, worker_file, TIME_LIMIT};
     if let Some(config) = &crate::platform::settings::current().config_path {
-        let file = crate::platform::config_load::worker_file(config);
+        let file = worker_file(config);
         begin(state, file, TIME_LIMIT);
     }
 }

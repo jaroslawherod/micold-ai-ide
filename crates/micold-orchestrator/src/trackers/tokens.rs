@@ -9,40 +9,24 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use micold_core::access::audit::{AuditStore, NewAuditEntry, MAX_DETAIL_BYTES};
 use micold_core::access::scoped_credential::SecretToken;
-use micold_core::coordination::coordinator::{
-    validate_set, CoordinatorChoices, CoordinatorError, CoordinatorRecord, DefaultModels,
-    NewCoordinator, SessionPicks,
-};
-use micold_core::coordination::coordinator_pod::PodState;
-use micold_core::coordination::unit::CoordinatorId;
+use micold_core::coordination::coordinator::CoordinatorError;
 use micold_core::fleet::record::TenantId;
-use micold_core::fleet::store::{CoordinatorStore, StoreError};
-use micold_core::platform::client_api::messages::{
-    CoordinatorChoicesWire, CoordinatorRow, DefaultModelRole, DefaultModelsWire, ErrorCode,
-    GithubTokenRow, ServerMessage,
-};
+use micold_core::fleet::store::StoreError;
+use micold_core::platform::client_api::messages::{ErrorCode, GithubTokenRow, ServerMessage};
 use micold_core::platform::protocol::messages::SecretText;
-use micold_core::sessions::structured::model::{ModelChoice, MODEL_SHORTCUTS};
 use micold_core::trackers::github_token_store::{
     self, parse_value, TokenId, TokenName, TokenOwner, TokenRefusal, ValueFiles,
 };
-use micold_core::workspaces::project_identity::ProjectIdentity;
 use micold_core::workspaces::project_registry::{
     choose_project_token, ProjectTokenChoice, TokenCandidate,
 };
 
-use crate::access::audit_store::SqlAuditStore;
-use crate::access::handovers_store::SqlHandoverStore;
-use crate::coordination::task_book_store::SqlTaskBookStore;
-use crate::fleet::daemon_migrations_store::SqlMigrationStore;
+use crate::access::audit_log::AuditLog;
 use crate::platform::runtime::Clock;
 use crate::platform::store::StoreHandle;
-use crate::sessions::env_notices_store::SqlEnvNoticeStore;
 use crate::trackers::tokens_store::{Removal, SqlTokenStore, TokenRow};
-use crate::workspaces::projects_store::{RowChange, RowUpdate, SqlProjectStore};
-use crate::workspaces::setup_store::SqlSetupStore;
+use crate::workspaces::projects_store::RowUpdate;
 
 /// Audit actions (contracts/client-api.md *Audit*).
 pub const ADDED: &str = "token.added";
@@ -53,16 +37,8 @@ pub const REMOVED: &str = "token.removed";
 /// See [`ADDED`].
 pub const MAPPED: &str = "token.mapped";
 
-/// Audit actions of the coordinator requests (#2451, FR-007).
-pub const COORDINATOR_CREATED: &str = "coordinator.created";
-/// See [`COORDINATOR_CREATED`].
-pub const COORDINATOR_PROJECTS_SET: &str = "coordinator.projects_set";
-/// See [`COORDINATOR_CREATED`].
-pub const COORDINATOR_CHOICES_SET: &str = "coordinator.choices_set";
-/// The audit action of a changed default model of Settings (#2992 FR-011); its target is the role.
-pub const DEFAULT_MODEL_SET: &str = "default_model.set";
-
-/// Why a token request was not done.
+/// Why a request on the stored configuration was not done: a token's, a project's or a
+/// coordinator's. The client's typed errors are made of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenFailure {
     /// The input is not valid.
@@ -227,207 +203,41 @@ pub enum ChosenToken {
     None,
 }
 
-/// The token store of one orchestrator.
+/// The GitHub tokens of one orchestrator: their rows, their value files and the audit trail.
 pub struct TokenService {
     pub(crate) rows: SqlTokenStore,
-    pub(crate) projects: SqlProjectStore,
-    /// Each project's setup command (#2061 M6a2b T219), on the same store.
-    pub(crate) setups: SqlSetupStore,
-    /// Each daemon's migration into the registry (#2126 M6, migration 0008).
-    pub(crate) migrations: SqlMigrationStore,
-    /// One import at a time: two daemons on one repository read and extend the same placements.
-    pub(crate) importing: std::sync::Mutex<()>,
-    /// Each daemon's pending upgrade notice (#2175, FR-046), on the same store.
-    pub(crate) env_notices: SqlEnvNoticeStore,
-    /// The task book and each daemon's last boot id (#2309, migration 0013), on the same store.
-    pub(crate) task_book: Arc<SqlTaskBookStore>,
-    /// The handover notes of running tasks (#2309, migration 0014), on the same store.
-    pub(crate) handover_notes: Arc<SqlHandoverStore>,
-    /// The units of started structured sessions (#2450, migration 0017), on the same store.
-    pub(crate) units: Arc<crate::coordination::units_store::SqlUnitStore>,
-    /// The coordinators and their project selections (#2451, migration 0018), on the same store.
-    pub(crate) coordinators: Arc<crate::coordination::coordinators_store::SqlCoordinatorStore>,
-    /// The default models of Settings (#2992, migration 0039), on the same store.
-    pub(crate) default_models: crate::coordination::default_models_store::SqlDefaultModelsStore,
-    /// The coordinators' runtime and state areas (#2460, migration 0019), on the same store.
-    pub(crate) coordinator_runtime:
-        crate::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore,
-    /// The coordinators' messages (#2778 M3, migration 0023), on the same store.
-    pub(crate) messages: Arc<crate::coordination::messages_store::SqlMessageStore>,
-    /// The rows of workers' pods (#2915, migration 0032), on the same store.
-    pub(crate) worker_pods: crate::coordination::worker_pods_store::SqlWorkerPodStore,
-    /// What they failed of and used (#2996, migration 0040), on the same store.
-    pub(crate) worker_evidence: crate::coordination::worker_evidence_store::SqlWorkerEvidenceStore,
-    /// What coordinators propose to change of their workers (#2996, migration 0040).
-    pub(crate) worker_proposals:
-        crate::coordination::worker_proposals_store::SqlWorkerProposalStore,
-    /// What users confirmed of it, and the writes to the cluster under way (#2996).
-    pub(crate) worker_changes: crate::coordination::worker_settings_store::SqlWorkerSettingsStore,
-    /// What the cluster last said of the settings of each project's workers (#2996).
-    pub(crate) settings_seen: crate::coordination::worker_settings::SeenSettings,
-    /// What makes them, where the backend does.
-    worker_service: std::sync::OnceLock<Arc<crate::coordination::worker_pods::WorkerPods>>,
-    /// The coordinators' task queues (#2778 M5, migration 0024), on the same store.
-    pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
-    /// What a board change still has to tell (#2814).
-    pub(crate) outbox: crate::coordination::outbox::Outbox,
-    /// The sessions of `running` units found lost, as the exit watch last saw it (#2823).
-    pub(crate) lost: std::sync::Mutex<std::collections::BTreeSet<String>>,
-    /// Held by the run that posts plans (#2814): one at a time in this process.
-    pub(crate) posting: std::sync::Mutex<()>,
-    /// Held by the run of the merge gate (#2814 M3): one at a time.
-    pub(crate) merging: std::sync::Mutex<()>,
-    /// What the last look at the workers' sessions saw (#2814 FR-030).
-    pub(crate) looks: crate::coordination::board_sessions::Looks,
-    /// What the last look at the coordinators' sessions saw (#2995 FR-038).
-    pub(crate) wakes: crate::coordination::coordinator_wakes::Wakes,
-    /// The PR monitors (#2778 M6, migration 0025), on the same store.
-    pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
-    /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
-    pub(crate) issue_writes: crate::trackers::issue_writes_store::SqlIssueWriteStore,
-    /// Wakes the PR poller: a monitor was registered (#2778 M6).
-    pub(crate) prs_wake: Arc<tokio::sync::Notify>,
     pub(crate) files: ValueFiles,
-    /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
-    pub upstreams: crate::access::upstreams::UpstreamService,
-    /// Each project's Jira API token (#2341, research R2), under `<data_dir>/jira-tokens`.
-    pub(crate) jira_tokens: super::jira_tokens::JiraTokenStore,
-    /// What a created coordinator starts (#2460 M2, research R1); none without provisioning.
-    coordinator_hooks:
-        std::sync::OnceLock<Arc<dyn crate::coordination::coordinator_hooks::CoordinatorHooks>>,
-    audit: SqlAuditStore,
-    /// The store the start flow's reservations live in (#2778, migration 0022).
-    pub(crate) reservations_db: Arc<StoreHandle>,
-    clock: Arc<dyn Clock>,
+    log: Arc<AuditLog>,
 }
 
 impl TokenService {
-    /// The store over `db`, with values under `<data_dir>/github-tokens`. A value file whose row
+    /// The tokens over `db`, with values under `<data_dir>/github-tokens`. A value file whose row
     /// is gone is deleted (data-model.md); a row whose file is gone is listed not saved.
     pub fn open(
         db: Arc<StoreHandle>,
         data_dir: &Path,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, TokenFailure> {
-        let tenant = TenantId::default();
+        let log = Arc::new(AuditLog::open(Arc::clone(&db), clock));
+        Self::logging_to(db, data_dir, log)
+    }
+
+    /// [`Self::open`], appending to `log`.
+    pub(crate) fn logging_to(
+        db: Arc<StoreHandle>,
+        data_dir: &Path,
+        log: Arc<AuditLog>,
+    ) -> Result<Self, TokenFailure> {
         let service = Self {
-            rows: SqlTokenStore::new(Arc::clone(&db), tenant.clone()),
-            projects: SqlProjectStore::new(Arc::clone(&db), tenant.clone()).holding({
-                let jira_tokens = super::jira_tokens::JiraTokenStore::new(data_dir);
-                move |identity| jira_tokens.saved(identity)
-            }),
-            setups: SqlSetupStore::new(Arc::clone(&db), tenant.clone()),
-            migrations: SqlMigrationStore::new(Arc::clone(&db), tenant.clone()),
-            importing: std::sync::Mutex::new(()),
-            env_notices: SqlEnvNoticeStore::new(Arc::clone(&db), tenant.clone()),
-            task_book: Arc::new(SqlTaskBookStore::new(Arc::clone(&db), tenant.clone())),
-            handover_notes: Arc::new(SqlHandoverStore::new(Arc::clone(&db), tenant.clone())),
-            units: Arc::new(crate::coordination::units_store::SqlUnitStore::new(
-                Arc::clone(&db),
-                tenant.clone(),
-            )),
-            coordinators: Arc::new(
-                crate::coordination::coordinators_store::SqlCoordinatorStore::new(
-                    Arc::clone(&db),
-                    tenant.clone(),
-                ),
-            ),
-            default_models: crate::coordination::default_models_store::SqlDefaultModelsStore::new(
-                Arc::clone(&db),
-                tenant.clone(),
-            ),
-            messages: Arc::new(crate::coordination::messages_store::SqlMessageStore::new(
-                Arc::clone(&db),
-                tenant.clone(),
-            )),
-            worker_pods: crate::coordination::worker_pods_store::SqlWorkerPodStore::new(
-                Arc::clone(&db),
-                tenant.clone(),
-            ),
-            worker_evidence:
-                crate::coordination::worker_evidence_store::SqlWorkerEvidenceStore::new(
-                    Arc::clone(&db),
-                    tenant.clone(),
-                ),
-            worker_proposals:
-                crate::coordination::worker_proposals_store::SqlWorkerProposalStore::new(
-                    Arc::clone(&db),
-                    tenant.clone(),
-                ),
-            worker_changes: crate::coordination::worker_settings_store::SqlWorkerSettingsStore::new(
-                Arc::clone(&db),
-                tenant.clone(),
-            ),
-            settings_seen: Default::default(),
-            worker_service: std::sync::OnceLock::new(),
-            queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
-                Arc::clone(&db),
-                tenant.clone(),
-            )),
-            outbox: Default::default(),
-            lost: Default::default(),
-            posting: Default::default(),
-            merging: Default::default(),
-            looks: Default::default(),
-            wakes: Default::default(),
-            prs: Arc::new(crate::coordination::pr_monitors_store::SqlPrStore::new(
-                Arc::clone(&db),
-                tenant.clone(),
-            )),
-            issue_writes: crate::trackers::issue_writes_store::SqlIssueWriteStore::new(
-                Arc::clone(&db),
-                tenant.clone(),
-            ),
-            prs_wake: Arc::new(tokio::sync::Notify::new()),
-            coordinator_runtime:
-                crate::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore::new(
-                    Arc::clone(&db),
-                    tenant.clone(),
-                ),
+            rows: SqlTokenStore::new(Arc::clone(&db), TenantId::default()),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
-            upstreams: crate::access::upstreams::UpstreamService::open(
-                Arc::clone(&db),
-                data_dir,
-                Arc::clone(&clock),
-            )?,
-            jira_tokens: super::jira_tokens::JiraTokenStore::new(data_dir),
-            coordinator_hooks: std::sync::OnceLock::new(),
-            audit: SqlAuditStore::new(Arc::clone(&db), tenant),
-            reservations_db: db,
-            clock,
+            log,
         };
         service
             .files
             .remove_temporaries()
             .map_err(|e| io_failure(&e))?;
-        service
-            .reservations_db
-            .mask_values_of(service.files.clone());
-        // #2277 (FR-004, data-model.md): rows no operation removes (left by a migration, a manual
-        // add or a forget before the registry followed the sidebar) go before any daemon links.
-        // Placements on revoked daemons and of coordinator state areas, kept by earlier builds.
-        match service.projects.drop_stale_placements() {
-            Ok(0) => {}
-            Ok(gone) => tracing::info!(gone, "stale registry placements removed"),
-            Err(error) => tracing::warn!(error = %error, "stale registry placements not swept"),
-        }
-        match service.projects.prune_empty_unplaced() {
-            Ok(0) => {}
-            Ok(gone) => tracing::info!(gone, "empty unplaced registry projects removed"),
-            Err(error) => {
-                tracing::warn!(error = %error, "empty unplaced registry projects not swept")
-            }
-        }
-        // #2778 (data-model.md): a restart releases every placement reservation.
-        let reservations = crate::coordination::reservations_store::SqlReservationStore::new(
-            Arc::clone(&service.reservations_db),
-            TenantId::default(),
-        );
-        match reservations.clear_all() {
-            Ok(0) => {}
-            Ok(gone) => tracing::info!(gone, "placement reservations released at start"),
-            Err(error) => tracing::warn!(error = %error, "placement reservations not released"),
-        }
+        db.mask_values_of(service.files.clone());
         let known: Vec<String> = service.rows.list()?.into_iter().map(|r| r.id).collect();
         for id in service.files.ids().map_err(|e| io_failure(&e))? {
             if !known.iter().any(|k| k == id.as_str()) {
@@ -435,6 +245,10 @@ impl TokenService {
             }
         }
         Ok(service)
+    }
+
+    fn audit(&self, actor: &str, action: &str, target: &str, detail: &str) {
+        self.log.record(actor, action, target, detail);
     }
 
     /// Every token, in name order, with the projects mapped to it; never a value.
@@ -481,7 +295,7 @@ impl TokenService {
             name: name.as_str().to_owned(),
             owner: owner.as_ref().map(|o| o.as_str().to_owned()),
         };
-        match self.rows.insert(&row, self.clock.wall_secs()) {
+        match self.rows.insert(&row, self.log.wall_secs()) {
             Ok(true) => {}
             Ok(false) => {
                 let _ = self.files.remove(&id);
@@ -541,43 +355,6 @@ impl TokenService {
             }
         }
         self.list()
-    }
-
-    /// Map `project` (an identity) to token `token`, or clear its mapping for `None`.
-    pub fn map(
-        &self,
-        actor: &str,
-        project: &str,
-        token: Option<&str>,
-    ) -> Result<Vec<GithubTokenRow>, TokenFailure> {
-        self.map_changed(actor, project, token)
-            .map(|(rows, _)| rows)
-    }
-
-    /// [`Self::map`], also saying whether the project's mapping changed.
-    pub fn map_changed(
-        &self,
-        actor: &str,
-        project: &str,
-        token: Option<&str>,
-    ) -> Result<(Vec<GithubTokenRow>, bool), TokenFailure> {
-        let project = ProjectIdentity::new(project.trim().to_owned())
-            .map_err(|_| TokenFailure::UnknownProject)?;
-        let name = match token {
-            Some(token) => Some(self.known(token)?),
-            None => None,
-        };
-        let change = RowChange {
-            token: Some(name.as_ref().map(|(id, _)| id.as_str().to_owned())),
-            ..RowChange::default()
-        };
-        let new_id = name.as_ref().map(|(id, _)| id.as_str());
-        let moved = mapping_changed(self.projects.update(project.as_str(), &change)?, new_id)?;
-        if moved {
-            let target = name.map_or_else(String::new, |(_, name)| name);
-            self.audit(actor, MAPPED, &target, project.as_str());
-        }
-        Ok((self.list()?, moved))
     }
 
     /// The token project `identity`, whose repository `repo_owner` owns, reads GitHub with
@@ -651,321 +428,6 @@ impl TokenService {
             .map(|row| (parsed, row.name))
             .ok_or(TokenFailure::UnknownToken)
     }
-
-    /// Create a coordinator named `name` selecting `projects` (#2451, FR-003, FR-005): the input
-    /// is validated, every project must be in the registry, the store writes both in one step and
-    /// one audit entry follows the commit (FR-007).
-    pub fn create_coordinator(
-        &self,
-        actor: &str,
-        name: &str,
-        projects: Vec<String>,
-        choices: &CoordinatorChoicesWire,
-    ) -> Result<CoordinatorRow, TokenFailure> {
-        let choices = CoordinatorChoices::parse(choices)?;
-        let new = NewCoordinator::new(name, projects)?.with_choices(choices);
-        self.require_registered(new.projects())?;
-        let record = self.coordinators.create(new, actor)?;
-        self.coordinator_runtime.changes().notify_waiters();
-        self.audit(
-            actor,
-            COORDINATOR_CREATED,
-            record.id.as_str(),
-            &created_detail(&record),
-        );
-        // Its dedicated pod starts after the commit, in the background (#2460, FR-001).
-        if let Some(hooks) = self.coordinator_hooks.get() {
-            hooks.created(record.id.as_str());
-        }
-        Ok(record.into())
-    }
-
-    /// Install what a created coordinator starts (#2460 M2); set once, at wiring.
-    pub fn set_coordinator_hooks(
-        &self,
-        hooks: Arc<dyn crate::coordination::coordinator_hooks::CoordinatorHooks>,
-    ) {
-        let _ = self.coordinator_hooks.set(hooks);
-    }
-
-    /// Install what makes workers' pods (#2915); set once, at wiring.
-    pub(crate) fn set_worker_service(
-        &self,
-        pods: Arc<crate::coordination::worker_pods::WorkerPods>,
-    ) {
-        let _ = self.worker_service.set(pods);
-    }
-
-    /// What makes a pod for each worker; `None` where workers go to the daemons there are
-    /// (plan *Design* 1: the one switch, FR-006).
-    pub(crate) fn worker_service(
-        &self,
-    ) -> Option<&Arc<crate::coordination::worker_pods::WorkerPods>> {
-        self.worker_service.get()
-    }
-
-    /// What a created coordinator starts, when provisioning makes dedicated pods.
-    pub(crate) fn coordinator_hooks(
-        &self,
-    ) -> Option<&Arc<dyn crate::coordination::coordinator_hooks::CoordinatorHooks>> {
-        self.coordinator_hooks.get()
-    }
-
-    /// Replace coordinator `coordinator`'s selection with `projects` (#2451, FR-004, FR-005). A
-    /// changed set appends one audit entry after the commit; the same set appends none.
-    pub fn set_coordinator_projects(
-        &self,
-        actor: &str,
-        coordinator: &str,
-        projects: Vec<String>,
-    ) -> Result<CoordinatorRow, TokenFailure> {
-        let id = CoordinatorId::new(coordinator);
-        let projects = validate_set(&id, projects)?;
-        self.require_registered(&projects)?;
-        let change = self.coordinators.set_projects(&id, projects)?;
-        if change.changed() {
-            self.audit(
-                actor,
-                COORDINATOR_PROJECTS_SET,
-                id.as_str(),
-                &change_detail(&change.added(), &change.removed()),
-            );
-            self.withdraw_lost(id.as_str(), |project| {
-                let mut all = change.after.iter();
-                all.any(|entry| {
-                    crate::coordination::coordinator_calls::names_project(project, "", entry)
-                })
-            });
-            self.coordinator_runtime.changes().notify_waiters();
-        }
-        self.coordinator_row(&id)
-    }
-
-    /// Replace what coordinator `coordinator`'s own session and its workers start on (#2811, FR-005,
-    /// FR-010): stored for the starts after it, no running session is touched. Changed values append
-    /// one audit entry after the commit; the same values append none.
-    pub fn set_coordinator_choices(
-        &self,
-        actor: &str,
-        coordinator: &str,
-        choices: &CoordinatorChoicesWire,
-    ) -> Result<CoordinatorRow, TokenFailure> {
-        let id = CoordinatorId::new(coordinator);
-        if id == CoordinatorId::implicit() {
-            return Err(CoordinatorError::ReservedName.into());
-        }
-        let choices = CoordinatorChoices::parse(choices)?;
-        let change = self.coordinators.set_choices(&id, choices)?;
-        if change.changed() {
-            let detail = format!(
-                "before={} after={}",
-                choices_detail(&change.before),
-                choices_detail(&change.after)
-            );
-            self.audit(actor, COORDINATOR_CHOICES_SET, id.as_str(), &detail);
-            self.coordinator_runtime.changes().notify_waiters();
-        }
-        self.coordinator_row(&id)
-    }
-
-    /// The default models of Settings (#2992 FR-001).
-    pub fn default_models(&self) -> Result<DefaultModels, TokenFailure> {
-        Ok(self.default_models.read()?)
-    }
-
-    /// [`Self::default_models`] for a start: a failed read counts as "Default" and never stops the
-    /// start (#2992 FR-009). Blocks on the store.
-    pub(crate) fn default_models_for_start(&self) -> DefaultModels {
-        self.default_models.read().unwrap_or_else(|error| {
-            tracing::warn!(%error, "the default models were not read; a start goes on without them");
-            DefaultModels::default()
-        })
-    }
-
-    /// The model a new worker of `coordinator` takes when nothing names one: the coordinator's own
-    /// choice for its workers, else Settings' (#2992 FR-005). Blocks on the store.
-    pub(crate) fn worker_model(&self, coordinator: &str) -> ModelChoice {
-        let record = self.coordinators.get(&CoordinatorId::new(coordinator));
-        if let Err(error) = &record {
-            tracing::warn!(%error, "a coordinator's choices were not read; its worker starts without them");
-        }
-        let workers = record.ok().flatten().map(|r| r.choices.workers);
-        let default = self.default_models_for_start().worker;
-        workers.unwrap_or_default().or_model(&default).model
-    }
-
-    /// Change the default model of `role` to `model`: `default`, or a name the pickers offer (#2992
-    /// FR-002, FR-003). It holds for the starts after it, no running session is touched. A changed
-    /// value appends one audit entry after the commit (FR-011) and wakes the feed (FR-012); the same
-    /// value does neither. Answers the pair as stored.
-    pub fn set_default_model(
-        &self,
-        actor: &str,
-        role: DefaultModelRole,
-        model: &str,
-    ) -> Result<DefaultModelsWire, TokenFailure> {
-        let named = Some(model).filter(|name| *name != ModelChoice::Default.cli_value());
-        if named.is_some_and(|name| !MODEL_SHORTCUTS.contains(&name)) {
-            return Err(CoordinatorError::InvalidChoice("model").into());
-        }
-        let choice = SessionPicks::stored(named.map(str::to_owned), None).model;
-        let (before, after) = self.default_models.set(role, choice)?;
-        if before != after {
-            let detail = format!("before={} after={}", before.cli_value(), after.cli_value());
-            self.audit(actor, DEFAULT_MODEL_SET, role.as_str(), &detail);
-            self.coordinator_runtime.changes().notify_waiters();
-        }
-        Ok((&self.default_models()?).into())
-    }
-
-    /// The row of coordinator `id` as it is stored now.
-    fn coordinator_row(&self, id: &CoordinatorId) -> Result<CoordinatorRow, TokenFailure> {
-        let record = self.coordinators.get(id)?;
-        Ok(record.ok_or(CoordinatorError::NotFound)?.into())
-    }
-
-    /// Every coordinator but `implicit` and the removed ones, by name, with its runtime and no daemon
-    /// (#2778, FR-001, FR-007).
-    pub fn coordinator_views(
-        &self,
-    ) -> Result<Vec<micold_core::platform::client_api::messages::CoordinatorView>, TokenFailure>
-    {
-        let implicit = CoordinatorId::implicit();
-        let mut out = Vec::new();
-        for record in self.coordinators.list()? {
-            if record.id == implicit {
-                continue;
-            }
-            let row = self
-                .coordinator_runtime
-                .get(record.id.as_str())
-                .map_err(|e| TokenFailure::Store(e.to_string()))?;
-            // Its record stays for the units' foreign key; to a client it is gone.
-            if row.as_ref().is_some_and(|r| r.state == PodState::Removed) {
-                continue;
-            }
-            out.push(
-                micold_core::platform::client_api::messages::CoordinatorView {
-                    id: record.id.to_string(),
-                    name: record.name.clone(),
-                    projects: record.projects.clone(),
-                    choices: (&record.choices).into(),
-                    runtime: micold_core::platform::client_api::messages::CoordinatorRuntime::of(
-                        &crate::coordination::coordinator_runtime::view(&record, row.as_ref()),
-                    ),
-                },
-            );
-        }
-        out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
-        Ok(out)
-    }
-
-    /// Every id in `projects` is in the tenant's project registry (FR-005), else the whole request
-    /// is refused `unknown_project` naming the ids not found.
-    fn require_registered(&self, projects: &[String]) -> Result<(), TokenFailure> {
-        let known: std::collections::BTreeSet<String> = self
-            .projects
-            .list()?
-            .into_iter()
-            .map(|row| row.identity)
-            .collect();
-        let unknown: Vec<String> = projects
-            .iter()
-            .filter(|p| !known.contains(*p))
-            .cloned()
-            .collect();
-        if unknown.is_empty() {
-            Ok(())
-        } else {
-            Err(TokenFailure::ProjectRefused {
-                reason: "unknown_project",
-                names: unknown,
-            })
-        }
-    }
-
-    /// The service clock's wall time, unix seconds.
-    pub(crate) fn now(&self) -> i64 {
-        i64::try_from(self.clock.wall_secs()).unwrap_or(i64::MAX)
-    }
-
-    /// One audit row naming the token and project, never a value (FR-016). A failed append is
-    /// logged and does not undo the change.
-    pub(crate) fn audit(&self, actor: &str, action: &str, target: &str, detail: &str) {
-        let appended = NewAuditEntry::new(self.clock.wall_secs(), actor, action, target, detail)
-            .and_then(|entry| self.audit.append(&entry));
-        if let Err(error) = appended {
-            tracing::warn!(action, target, error = %error, "audit row not written");
-        }
-    }
-}
-
-/// The audit detail of a new coordinator: its selection, and its choices when it has any (#2811).
-fn created_detail(record: &CoordinatorRecord) -> String {
-    if record.choices == CoordinatorChoices::default() {
-        return change_detail(&record.projects, &[]);
-    }
-    let choices = choices_detail(&record.choices);
-    let projects = change_detail(&record.projects, &[]);
-    format!("choices={choices} {projects}")
-}
-
-/// The four values as an audit detail names them.
-fn choices_detail(choices: &CoordinatorChoices) -> String {
-    let wire = CoordinatorChoicesWire::from(choices);
-    [
-        ("model", wire.model),
-        ("effort", wire.effort),
-        ("worker_model", wire.worker_model),
-        ("worker_effort", wire.worker_effort),
-    ]
-    .map(|(name, value)| format!("{name}:{}", value.as_deref().unwrap_or("default")))
-    .join(",")
-}
-
-/// The audit detail of a selection change: `added=[…] removed=[…]`, each list cut to half of
-/// [`MAX_DETAIL_BYTES`] so neither is lost (FR-007).
-fn change_detail(added: &[String], removed: &[String]) -> String {
-    const FRAME: &str = "added=[] removed=[]";
-    let half = (MAX_DETAIL_BYTES - FRAME.len()) / 2;
-    format!(
-        "added=[{}] removed=[{}]",
-        bounded_list(added, half),
-        bounded_list(removed, half)
-    )
-}
-
-/// `ids` space separated within `budget` bytes; a longer list keeps its leading ids and ends with
-/// `… +N`, N the ids dropped. Cut on a char boundary.
-fn bounded_list(ids: &[String], budget: usize) -> String {
-    let full = ids.join(" ");
-    if full.len() <= budget {
-        return full;
-    }
-    // Room for ` … +N` with N up to 99999.
-    let room = budget.saturating_sub(" … +99999".len());
-    let mut kept = String::new();
-    let mut shown = 0;
-    for id in ids {
-        let sep = usize::from(!kept.is_empty());
-        if kept.len() + sep + id.len() > room {
-            break;
-        }
-        if sep == 1 {
-            kept.push(' ');
-        }
-        kept.push_str(id);
-        shown += 1;
-    }
-    if shown == 0 {
-        let mut end = room.min(ids[0].len());
-        while !ids[0].is_char_boundary(end) {
-            end -= 1;
-        }
-        kept.push_str(&ids[0][..end]);
-        shown = 1;
-    }
-    format!("{kept} … +{}", ids.len() - shown)
 }
 
 /// Whether a stored update moved the mapping to `new` (`UnknownToken` when the token vanished
@@ -983,6 +445,10 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+    use crate::access::audit_store::SqlAuditStore;
+    use crate::workspaces::projects_store::{RowChange, SqlProjectStore};
+    use crate::workspaces::service::ProjectService;
+    use micold_core::access::audit::AuditStore;
 
     struct Wall;
 
@@ -1023,7 +489,7 @@ mod tests {
         let values = ["github_pat_LOGA", "github_pat_LOGB", "github_pat_LOGC"];
         tracing::subscriber::with_default(subscriber, || {
             let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
-            let service = TokenService::open(db, tmp.path(), Arc::new(Wall)).unwrap();
+            let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
             let rows = service
                 .add("t", "a", &SecretText::new(values[0]), Some("acme"))
                 .unwrap();
@@ -1038,7 +504,10 @@ mod tests {
             service
                 .replace("t", &id, &SecretText::new(values[2]), None)
                 .unwrap();
-            service
+            // Mapping is the project domain's step: it spans the two.
+            let log = Arc::new(AuditLog::open(Arc::clone(&db), Arc::new(Wall)));
+            let service = Arc::new(service);
+            ProjectService::open(db, tmp.path(), Arc::clone(&service), log)
                 .map("t", "remote:github.com/a/b", Some(&id))
                 .unwrap();
             service.remove("t", &id, true).unwrap();
@@ -1047,117 +516,6 @@ mod tests {
         for value in values {
             assert!(!text.contains(value), "a log line holds a value");
         }
-    }
-
-    #[test]
-    fn a_mapping_is_audited_only_when_it_changes_and_other_fields_by_name() {
-        use micold_core::platform::client_api::messages::ProjectPatch;
-        let tmp = tempfile::tempdir().unwrap();
-        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
-        let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
-        let project = "remote:github.com/a/b";
-        let clear = ProjectPatch {
-            token: Some(None),
-            ..ProjectPatch::default()
-        };
-        service.update_project("t", project, &clear).unwrap();
-        let url = ProjectPatch {
-            repository_url: Some("https://github.com/a/b.git".into()),
-            ..ProjectPatch::default()
-        };
-        service.update_project("t", project, &url).unwrap();
-        let trail = SqlAuditStore::new(db, TenantId::default())
-            .recent(10, None)
-            .unwrap();
-        assert!(!trail.iter().any(|e| e.action == MAPPED), "{trail:?}");
-        let updated: Vec<_> = trail
-            .iter()
-            .filter(|e| e.action == crate::workspaces::projects::PROJECT_UPDATED)
-            .collect();
-        assert_eq!(updated.len(), 1, "{trail:?}");
-        assert_eq!(updated[0].target, project);
-        assert_eq!(updated[0].detail, "repository_url");
-    }
-
-    /// #2126 M5b (T043, FR-008, FR-011, FR-016): a clone order carries the token the URL's owner
-    /// chooses, its hand-over is audited by token and project without the value, a project no
-    /// token serves gets none, and two tokens for one owner build no order.
-    #[test]
-    fn a_clone_order_hands_over_the_owners_token_and_is_audited_without_the_value() {
-        use micold_core::coordination::work_order::{TaskId, WorkOrderKind};
-        let tmp = tempfile::tempdir().unwrap();
-        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
-        let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
-        let url = "https://github.com/max-speed/max-speed.git";
-        let identity = ProjectIdentity::new("remote:github.com/max-speed/max-speed").unwrap();
-        let none = service
-            .clone_order("t", &identity, TaskId::new("t0"), url)
-            .unwrap()
-            .unwrap();
-        assert!(
-            none.order.token.is_none() && none.token.is_none(),
-            "no token serves it"
-        );
-
-        service
-            .add(
-                "t",
-                "org",
-                &SecretText::new("github_pat_ORGVALUE"),
-                Some("max-speed"),
-            )
-            .unwrap();
-        let handed = service
-            .clone_order("t", &identity, TaskId::new("t1"), url)
-            .unwrap()
-            .unwrap();
-        assert_eq!(handed.order.kind, WorkOrderKind::Clone);
-        let token = handed.order.token.as_ref().expect("the owner's token");
-        assert_eq!(
-            (token.name.as_str(), token.value.expose()),
-            ("org", "github_pat_ORGVALUE")
-        );
-        assert_eq!(
-            token.lease_secs,
-            micold_core::coordination::work_order::LEASE_SECS
-        );
-        assert_eq!(
-            handed.token.as_ref().map(|(_, name)| name.as_str()),
-            Some("org")
-        );
-
-        let trail = SqlAuditStore::new(Arc::clone(&db), TenantId::default())
-            .recent(10, None)
-            .unwrap();
-        let rows: Vec<_> = trail
-            .iter()
-            .filter(|e| e.action == crate::workspaces::projects::HANDED)
-            .collect();
-        assert_eq!(rows.len(), 1, "{trail:?}");
-        assert_eq!(
-            (rows[0].target.as_str(), rows[0].detail.as_str()),
-            ("org", identity.as_str())
-        );
-        assert!(
-            !format!("{trail:?}").contains("ORGVALUE"),
-            "the audit trail holds no value"
-        );
-
-        service
-            .add(
-                "t",
-                "org2",
-                &SecretText::new("github_pat_OTHER"),
-                Some("max-speed"),
-            )
-            .unwrap();
-        let refused = service
-            .clone_order("t", &identity, TaskId::new("t2"), url)
-            .unwrap();
-        assert_eq!(
-            refused.err().map(|r| r.code()),
-            Some("github_token_ambiguous")
-        );
     }
 
     #[test]
@@ -1207,364 +565,42 @@ mod tests {
         assert!(!temporary.exists());
     }
 
-    const A: &str = "remote:github.com/acme/a";
-    const B: &str = "remote:github.com/acme/b";
-    const C: &str = "remote:github.com/acme/c";
-
-    /// A service with `registered` projects in its registry, and the audit trail it appends to.
-    fn coordinator_service(
-        tmp: &Path,
-        registered: &[&str],
-    ) -> (Arc<StoreHandle>, TokenService, SqlAuditStore) {
-        use micold_core::platform::client_api::messages::ProjectPatch;
-        let db = StoreHandle::open_sqlite(tmp).unwrap();
-        let service = TokenService::open(Arc::clone(&db), tmp, Arc::new(Wall)).unwrap();
-        for project in registered {
-            service
-                .update_project("t", project, &ProjectPatch::default())
-                .unwrap();
-        }
-        let trail = SqlAuditStore::new(Arc::clone(&db), TenantId::default());
-        (db, service, trail)
-    }
-
-    fn actions(trail: &SqlAuditStore) -> Vec<(String, String, String)> {
-        let mut entries = trail.recent(50, None).unwrap();
-        entries.retain(|e| e.action.starts_with("coordinator."));
-        entries.reverse();
-        entries
-            .into_iter()
-            .map(|e| (e.action, e.target, e.detail))
-            .collect()
-    }
-
-    fn exec(db: &StoreHandle, sql: &'static str) {
-        db.run(async { sqlx::query(sql).execute(db.pool()).await.map(|_| ()) })
-            .unwrap();
-    }
-
-    fn strings(ids: &[&str]) -> Vec<String> {
-        ids.iter().map(|id| (*id).to_owned()).collect()
-    }
-
-    /// #2451 (FR-005, FR-007): a creation stores the coordinator and appends one audit entry, an
-    /// unknown project is refused with nothing stored and no entry.
+    /// #3005: removing a token and clearing the projects' mappings to it span two domains; a
+    /// failure in the middle of it leaves neither half stored.
     #[test]
-    fn a_creation_is_audited_once_and_an_unknown_project_stores_nothing() {
+    fn a_removal_that_fails_halfway_keeps_the_token_and_its_project_mapping() {
         let tmp = tempfile::tempdir().unwrap();
-        let (_db, service, trail) = coordinator_service(tmp.path(), &[A, B]);
-        let row = service
-            .create_coordinator("client:owner", "api", strings(&[B, A]), &Default::default())
-            .unwrap();
-        assert_eq!(
-            (row.name.as_str(), row.projects.clone()),
-            ("api", strings(&[A, B]))
-        );
-        assert_eq!(
-            actions(&trail),
-            vec![(
-                COORDINATOR_CREATED.to_owned(),
-                row.id.clone(),
-                format!("added=[{A} {B}] removed=[]")
-            )]
-        );
-        let refused = service.create_coordinator(
-            "client:owner",
-            "other",
-            strings(&[A, "remote:github.com/acme/unknown"]),
-            &Default::default(),
-        );
-        assert_eq!(
-            refused.unwrap_err(),
-            TokenFailure::ProjectRefused {
-                reason: "unknown_project",
-                names: strings(&["remote:github.com/acme/unknown"])
-            }
-        );
-        assert_eq!(
-            service.coordinators.list().unwrap().len(),
-            1,
-            "only api is stored"
-        );
-        assert_eq!(actions(&trail).len(), 1, "a refusal appends no entry");
-    }
-
-    #[test]
-    fn a_refused_creation_maps_each_store_rule_to_its_reason() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (_db, service, trail) = coordinator_service(tmp.path(), &[A]);
-        service
-            .create_coordinator("client:owner", "api", vec![], &Default::default())
-            .unwrap();
-        let reason = |name: &str, projects: Vec<String>| match service
-            .create_coordinator("client:owner", name, projects, &Default::default())
-            .unwrap_err()
-        {
-            TokenFailure::ProjectRefused { reason, .. } => reason,
-            other => panic!("{other:?}"),
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        let tokens =
+            Arc::new(TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap());
+        let id = tokens
+            .add("t", "a", &SecretText::new("github_pat_A"), None)
+            .unwrap()[0]
+            .id
+            .clone();
+        let projects = SqlProjectStore::new(Arc::clone(&db), TenantId::default());
+        let change = RowChange {
+            token: Some(Some(id.clone())),
+            ..RowChange::default()
         };
-        assert_eq!(reason("api", vec![]), "duplicate_name");
-        assert_eq!(reason("implicit", vec![]), "reserved_name");
-        assert_eq!(reason(" ", vec![]), "invalid_name");
-        assert_eq!(reason("x", vec![String::new()]), "invalid_project");
-        let many: Vec<String> = (0..257).map(|i| format!("p{i}")).collect();
-        assert_eq!(reason("x", many), "too_many_projects");
-        assert_eq!(actions(&trail).len(), 1);
-    }
-
-    /// #2451 (US3, SC-003): a changed selection appends one entry with the ids added and removed,
-    /// an unchanged one none, an unknown coordinator or project refuses and changes nothing.
-    #[test]
-    fn a_changed_selection_is_audited_once_and_an_unchanged_one_not_at_all() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (_db, service, trail) = coordinator_service(tmp.path(), &[A, B, C]);
-        let made = service
-            .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
-            .unwrap();
-        service
-            .set_coordinator_projects("client:operator", &made.id, strings(&[B, A]))
-            .unwrap();
-        service
-            .set_coordinator_projects("client:operator", &made.id, strings(&[A, B]))
-            .unwrap();
-        let swapped = service
-            .set_coordinator_projects("client:operator", &made.id, strings(&[C]))
-            .unwrap();
-        assert_eq!(swapped.projects, strings(&[C]));
-        let trail_rows = actions(&trail);
-        assert_eq!(
-            trail_rows[1..],
-            [
-                (
-                    COORDINATOR_PROJECTS_SET.to_owned(),
-                    made.id.clone(),
-                    format!("added=[{B}] removed=[]")
-                ),
-                (
-                    COORDINATOR_PROJECTS_SET.to_owned(),
-                    made.id.clone(),
-                    format!("added=[{C}] removed=[{A} {B}]")
-                ),
-            ]
-        );
-        assert_eq!(
-            service
-                .set_coordinator_projects("client:owner", "ghost", vec![])
-                .unwrap_err(),
-            TokenFailure::UnknownCoordinator
-        );
+        projects.update("remote:github.com/a/b", &change).unwrap();
+        // The mapping is deleted first, then the token: the second delete fails.
+        db.run(async {
+            sqlx::query(
+                "CREATE TRIGGER keep_tokens BEFORE DELETE ON github_tokens \
+                 BEGIN SELECT RAISE(ABORT, 'injected'); END",
+            )
+            .execute(db.pool())
+            .await
+            .map(|_| ())
+        })
+        .unwrap();
         assert!(matches!(
-            service.set_coordinator_projects(
-                "client:owner",
-                &made.id,
-                strings(&["remote:github.com/acme/zz"])
-            ),
-            Err(TokenFailure::ProjectRefused {
-                reason: "unknown_project",
-                ..
-            })
+            tokens.remove("t", &id, true),
+            Err(TokenFailure::Store(_))
         ));
-        assert_eq!(
-            service
-                .coordinators
-                .get(&CoordinatorId::new(made.id))
-                .unwrap()
-                .unwrap()
-                .projects,
-            [C]
-        );
-        assert_eq!(actions(&trail).len(), 3);
-    }
-
-    /// #2811 FR-005, FR-010: changed choices are stored and audited once; the same values and a
-    /// refused value append nothing.
-    #[test]
-    fn changed_choices_are_stored_and_audited_once() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (_db, service, trail) = coordinator_service(tmp.path(), &[A]);
-        let made = service
-            .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
-            .unwrap();
-        let wire = micold_core::platform::client_api::messages::CoordinatorChoicesWire {
-            model: Some("opus".to_owned()),
-            worker_effort: Some("low".to_owned()),
-            ..Default::default()
-        };
-        let set = |wire| service.set_coordinator_choices("client:owner", &made.id, wire);
-        assert_eq!(set(&wire).unwrap().choices, wire);
-        assert_eq!(actions(&trail).len(), 2);
-        assert_eq!(set(&wire).unwrap().choices, wire);
-        let mut refused = wire.clone();
-        refused.effort = Some("most".to_owned());
-        assert!(set(&refused).is_err());
-        assert_eq!(actions(&trail).len(), 2);
-        assert_eq!(service.coordinator_views().unwrap()[0].choices, wire);
-    }
-
-    /// #2992 FR-005, FR-009: a coordinator's choice for its workers wins over Settings' default, and
-    /// what cannot be read counts as "Default".
-    #[test]
-    fn default_models_of_a_new_worker_follow_its_coordinator_then_settings() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (db, service, _trail) = coordinator_service(tmp.path(), &[A]);
-        let wire = micold_core::platform::client_api::messages::CoordinatorChoicesWire {
-            worker_model: Some("opus".to_owned()),
-            ..Default::default()
-        };
-        let make = |name: &str, choices| {
-            let made = service.create_coordinator("client:owner", name, strings(&[A]), choices);
-            made.unwrap().id
-        };
-        let (own, none) = (make("own", &wire), make("none", &Default::default()));
-        let of = |id: &str| service.worker_model(id).cli_value().to_owned();
-        assert_eq!([of(&own), of(&none)], ["opus", "default"]);
-        let role = micold_core::platform::client_api::messages::DefaultModelRole::Worker;
-        service
-            .set_default_model("client:owner", role, "haiku")
-            .unwrap();
-        assert_eq!(
-            [of(&own), of(&none), of("gone")],
-            ["opus", "haiku", "haiku"]
-        );
-        exec(&db, "ALTER TABLE coordinators RENAME TO coordinators_gone");
-        assert_eq!(of(&own), "haiku");
-        exec(
-            &db,
-            "ALTER TABLE default_models RENAME TO default_models_gone",
-        );
-        assert_eq!(of(&own), "default");
-    }
-
-    /// FR-007: a failed audit append does not fail the request; a failing store gives the
-    /// store-failure variant and appends no entry.
-    #[test]
-    fn a_failed_audit_append_keeps_the_request_and_a_failing_store_audits_nothing() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (db, service, trail) = coordinator_service(tmp.path(), &[A]);
-        exec(&db, "ALTER TABLE audit_log RENAME TO audit_log_gone");
-        let made = service
-            .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
-            .expect("the audit failure does not fail the request");
-        assert_eq!(service.coordinators.list().unwrap().len(), 1);
-        exec(&db, "ALTER TABLE audit_log_gone RENAME TO audit_log");
-        exec(
-            &db,
-            "ALTER TABLE coordinator_projects RENAME TO coordinator_projects_gone",
-        );
-        let failed = service.set_coordinator_projects("client:owner", &made.id, vec![]);
-        assert!(matches!(failed, Err(TokenFailure::Store(_))), "{failed:?}");
-        let created =
-            service.create_coordinator("client:owner", "two", strings(&[A]), &Default::default());
-        assert!(
-            matches!(created, Err(TokenFailure::Store(_))),
-            "{created:?}"
-        );
-        assert!(actions(&trail).is_empty(), "{:?}", actions(&trail));
-    }
-
-    /// FR-007: 256 long ids in one change keep `added` and `removed` within the 2048-byte detail,
-    /// each with a `… +N` tail, cut on a char boundary.
-    #[test]
-    fn the_audit_detail_of_a_large_change_stays_within_its_budget() {
-        let long = |prefix: &str, n: usize| -> Vec<String> {
-            (0..n)
-                .map(|i| format!("{prefix}{i:03}-é{}", "x".repeat(60)))
-                .collect()
-        };
-        let (added, removed) = (long("a", 256), long("r", 256));
-        let detail = change_detail(&added, &removed);
-        assert!(
-            detail.len() <= micold_core::access::audit::MAX_DETAIL_BYTES,
-            "{}",
-            detail.len()
-        );
-        let (first, second) = detail.split_once("] removed=[").unwrap();
-        assert!(first.starts_with("added=[a000-é"), "{first}");
-        assert!(
-            first.contains(" … +") && second.contains(" … +"),
-            "{detail}"
-        );
-        NewAuditEntry::new(0, "client:owner", COORDINATOR_PROJECTS_SET, "c", &detail).unwrap();
-        let few = change_detail(&strings(&["x", "y"]), &[]);
-        assert_eq!(few, "added=[x y] removed=[]");
-        // One id longer than the budget is cut on a char boundary.
-        let huge = vec!["é".repeat(2000)];
-        let cut = bounded_list(&huge, 1000);
-        assert!(cut.len() <= 1000 && cut.ends_with(" … +0"), "{}", cut.len());
-    }
-
-    /// #2992 FR-003, FR-011 (SC-006): a changed default is audited once with both values, an
-    /// unchanged one is not; a name the pickers do not offer is refused and nothing is stored.
-    #[test]
-    fn default_models_are_audited_once_per_change_and_only_offered_names_are_stored() {
-        use micold_core::platform::client_api::messages::DefaultModelRole::{Coordinator, Worker};
-        let tmp = tempfile::tempdir().unwrap();
-        let (_db, service, trail) = coordinator_service(tmp.path(), &[]);
-        let audited = || {
-            let mut entries = trail.recent(50, None).unwrap();
-            entries.retain(|e| e.action == DEFAULT_MODEL_SET);
-            entries.reverse();
-            let kept = entries.into_iter().map(|e| (e.actor, e.target, e.detail));
-            kept.collect::<Vec<_>>()
-        };
-        let set = |role, model: &str| service.set_default_model("client:owner", role, model);
-        for name in MODEL_SHORTCUTS {
-            let stored = set(Coordinator, name).unwrap();
-            assert_eq!(stored.coordinator.as_deref(), Some(name));
-        }
-        let last = *MODEL_SHORTCUTS.last().unwrap();
-        assert_eq!(audited().len(), MODEL_SHORTCUTS.len());
-        assert_eq!(set(Coordinator, last).unwrap().worker, None);
-        assert_eq!(audited().len(), MODEL_SHORTCUTS.len(), "unchanged");
-        for bad in ["gpt-5", "", "a b", "Opus", "DEFAULT"] {
-            let refused = set(Worker, bad);
-            assert!(
-                matches!(&refused, Err(TokenFailure::ProjectRefused { reason, .. }) if *reason == "invalid_choice"),
-                "{bad}: {refused:?}"
-            );
-        }
-        assert_eq!(
-            service.default_models().unwrap().worker,
-            ModelChoice::Default
-        );
-        set(Coordinator, "default").unwrap();
-        let entries = audited();
-        assert_eq!(entries.len(), MODEL_SHORTCUTS.len() + 1);
-        let want = (
-            "client:owner".to_owned(),
-            "coordinator".to_owned(),
-            format!("before={last} after=default"),
-        );
-        assert_eq!(entries.last(), Some(&want));
-    }
-
-    /// #2992 FR-012: only a changed value wakes the feed; a store that does not take it is a store
-    /// failure, audited nowhere.
-    #[test]
-    fn default_models_wake_the_feed_only_when_changed_and_a_failing_store_audits_nothing() {
-        use futures_util::FutureExt as _;
-        use micold_core::platform::client_api::messages::DefaultModelRole::Worker;
-        let tmp = tempfile::tempdir().unwrap();
-        let (db, service, trail) = coordinator_service(tmp.path(), &[]);
-        let woken = |model: &str| {
-            let changes = service.coordinator_runtime.changes();
-            let mut waiting = std::pin::pin!(changes.notified());
-            waiting.as_mut().enable();
-            let _ = service.set_default_model("client:owner", Worker, model);
-            waiting.now_or_never().is_some()
-        };
-        assert!(woken("haiku"));
-        assert!(!woken("haiku"));
-        assert!(!woken("gpt-5"));
-        exec(
-            &db,
-            "ALTER TABLE default_models RENAME TO default_models_gone",
-        );
-        assert!(!woken("opus"));
-        let failed = service.set_default_model("client:owner", Worker, "opus");
-        assert!(matches!(failed, Err(TokenFailure::Store(_))), "{failed:?}");
-        let entries = trail.recent(50, None).unwrap();
-        let ours = entries.iter().filter(|e| e.action == DEFAULT_MODEL_SET);
-        assert_eq!(ours.count(), 1);
+        let row = &tokens.list().unwrap()[0];
+        assert_eq!(row.id, id);
+        assert_eq!(row.mapped_projects, ["remote:github.com/a/b"]);
     }
 }

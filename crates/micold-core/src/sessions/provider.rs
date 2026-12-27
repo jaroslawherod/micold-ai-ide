@@ -383,6 +383,11 @@ pub trait AiCliProvider {
     /// the first typed prompt. Added to every launch of the session, resumes and respawns too.
     fn role_prompt_args(&self, prompt: &str) -> Option<Vec<String>>;
 
+    /// The arguments that give a session its [`system_prompt`] from `role` and `added` (#2996).
+    fn system_prompt_args(&self, role: Option<&str>, added: Option<&str>) -> Option<Vec<String>> {
+        self.role_prompt_args(&system_prompt(role, added)?)
+    }
+
     fn tool_server_support(&self) -> ToolServerSupport;
 
     /// The signal that says a freshly started session is ready for its first prompt (FR-017,

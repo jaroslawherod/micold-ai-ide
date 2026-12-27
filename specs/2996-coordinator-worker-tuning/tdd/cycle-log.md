@@ -155,7 +155,7 @@ rows of the workers' tables); delivery 2 has `0040`.
 ### Merge of main
 
 Main took migration 0039 (#2992), so T024's is `0040_worker_tuning.sql` with the fixtures `v0040.sql` (main's `v0039.sql` and the rows of
-the workers' tables); delivery 2 has `0041`.
+the workers' tables); delivery 2 has `0042` (main took `0041`).
 
 ### Cycle 17: findings of reviews A and B of M4, round 1 (tests first)
 

@@ -10,7 +10,6 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use micold_core::fleet::provisioning::worker_file::{WorkerFile, WORKER_FILE};
 use micold_core::platform::daemon_config::{self, ConfigError, DaemonConfig, Kind, Severity};
 use micold_core::platform::protocol::hashing::sha256;
 
@@ -201,26 +200,6 @@ pub fn fingerprint(config_bytes: &[u8], secrets: &[&Path]) -> String {
         input.extend_from_slice(&bytes);
     }
     sha256(&input).iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// What the pod of a worker was made with (#2996): the file that the listener writes beside the
-/// configuration file `config`. Without one, or with one that cannot be read, nothing.
-#[must_use]
-pub fn worker_file(config: &Path) -> WorkerFile {
-    let path = config.with_file_name(WORKER_FILE);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(path = %path.display(), %error, "the worker's file was not read");
-            }
-            return WorkerFile::default();
-        }
-    };
-    WorkerFile::parse(&text).unwrap_or_else(|error| {
-        tracing::warn!(path = %path.display(), %error, "the worker's file cannot be understood");
-        WorkerFile::default()
-    })
 }
 
 /// Reads and validates the file at `path`.

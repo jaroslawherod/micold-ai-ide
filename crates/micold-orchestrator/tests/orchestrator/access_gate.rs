@@ -13,8 +13,10 @@ use micold_core::fleet::store::MemoryUnitStore;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_orchestrator::access::project_access;
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
+use micold_orchestrator::coordination::operations::start_task::{admit, link_start};
+use micold_orchestrator::coordination::operations::{cancel_task, Asker};
 use micold_orchestrator::coordination::outbox::Outbox;
-use micold_orchestrator::coordination::queue::{admit, cancel, link_start, QueueEnv};
+use micold_orchestrator::coordination::queue::QueueEnv;
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 
 use crate::coordinator_calls::{api, World};
@@ -166,7 +168,7 @@ fn the_board_keeps_the_reason_of_the_last_refused_start_only() {
         let later = enqueue("two", Some(task.as_str()));
         assert_eq!(start("c1", &later, &bad).unwrap_err().code, "task_waiting");
         assert_eq!(asked.borrow().len(), before, "{name}");
-        cancel(&env, "c1", &task).unwrap();
+        cancel_task::run(&env, Asker::Coordinator("c1"), &task).unwrap();
         assert_eq!(kept(&task), None, "{name}");
     }
 }

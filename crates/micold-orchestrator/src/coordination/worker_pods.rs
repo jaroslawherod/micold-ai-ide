@@ -40,6 +40,7 @@ use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, Projects};
 use super::board_sessions;
 use super::board_store::Loaded;
+use super::daemons::{ListSessions as _, PodHost, RemoveWorktree as _, WorkerDaemon as _};
 use super::messages::event;
 use super::pod_ports::{NewInstance, PodHands};
 use super::queue::QueueEnv;
@@ -47,14 +48,14 @@ use super::reservations_store::SqlReservationStore;
 use super::start_flow::{start_unit, StartOps as _, StartRefusal};
 use super::worker_pods_store::{Inserted, PodWrite};
 use super::worker_settings::SETTLE_LOOKS;
-use crate::fleet::directory::{InProcess, LinkDirectory};
+use crate::coordination::service::CoordinationService;
+use crate::fleet::directory::InProcess;
 use crate::fleet::link_start::{project_holding, LinkStartOps};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
 use crate::fleet::provisioning::worker_settings::{refer_to_settings, SettingsError};
 use crate::fleet::provisioning::{ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::runtime::Shared;
-use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::{GoneProjects, ProjectRow, Reconcile};
 
 /// The event of a start whose worker runs.
@@ -147,13 +148,13 @@ pub(super) struct Memory {
 }
 
 impl WorkerPods {
-    /// The worker pods of `tokens`, made from the template of `provisioning`, and a task for every
+    /// The worker pods of `coordination`, made from the template of `provisioning`, and a task for every
     /// row that is stored. `None`, and nothing installed, where the backend makes no pods. The
     /// tasks end when the guard returned is dropped. Call it inside the runtime.
     pub fn install(
         shared: &Arc<Shared>,
-        tokens: &Arc<TokenService>,
-        directory: Weak<dyn LinkDirectory>,
+        coordination: &Arc<CoordinationService>,
+        directory: Weak<dyn PodHost>,
         provisioning: &Arc<ProvisioningService>,
         enrollment: Option<&Arc<EnrollmentService>>,
         poll: Duration,
@@ -164,7 +165,7 @@ impl WorkerPods {
             ..Bounds::default()
         };
         let pods = Arc::new(Self {
-            hands: PodHands::new(tokens, directory, provisioning, enrollment, template),
+            hands: PodHands::new(coordination, directory, provisioning, enrollment, template),
             shared: Arc::downgrade(shared),
             runtime: tokio::runtime::Handle::current(),
             bounds,
@@ -175,9 +176,9 @@ impl WorkerPods {
             stopped: CancellationToken::new(),
         });
         let guard = pods.stopped.clone().drop_guard();
-        tokens.set_worker_service(Arc::clone(&pods));
+        coordination.set_worker_service(Arc::clone(&pods));
         pods.boot();
-        pods.drop_settings(tokens.projects.gone());
+        pods.drop_settings(coordination.projects().rows.gone());
         pods.keep_settling();
         Some(guard)
     }
@@ -188,7 +189,7 @@ impl WorkerPods {
         let boot = async move {
             loop {
                 let read = pods
-                    .db(|tokens| tokens.worker_pods.list().map_err(text))
+                    .db(|coordination| coordination.worker_pods.list().map_err(text))
                     .await;
                 match read {
                     Ok(rows) => {
@@ -234,11 +235,14 @@ impl WorkerPods {
     /// since has it, so one pass over all of them is enough.
     async fn refer_to_settings(&self) -> Result<(), String> {
         let workers = self
-            .db(|tokens| {
-                let rows = tokens.worker_pods.list().map_err(text)?.into_iter();
+            .db(|coordination| {
+                let rows = coordination.worker_pods.list().map_err(text)?.into_iter();
                 let named = rows.filter_map(|row| {
                     let instance = instance_name(row.instance.as_deref()?);
-                    Some((instance, tokens.worker_pods.settings_name(&row.project)))
+                    Some((
+                        instance,
+                        coordination.worker_pods.settings_name(&row.project),
+                    ))
                 });
                 Ok(named.collect::<Vec<_>>())
             })
@@ -300,7 +304,11 @@ impl WorkerPods {
     }
 
     async fn settings_deleted(&self, project: &str) -> Result<(), String> {
-        let name = self.hands.tokens()?.worker_pods.settings_name(project);
+        let name = self
+            .hands
+            .coordination()?
+            .worker_pods
+            .settings_name(project);
         match self.hands.template.settings.delete(&name).await {
             Ok(()) | Err(SettingsError::NotFound) => Ok(()),
             Err(error) => Err(format!("{error:?}")),
@@ -342,10 +350,10 @@ impl WorkerPods {
     /// Run `work` on the stores, off the runtime.
     pub(super) async fn db<T: Send + 'static>(
         &self,
-        work: impl FnOnce(&Arc<TokenService>) -> Result<T, String> + Send + 'static,
+        work: impl FnOnce(&Arc<CoordinationService>) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
-        let tokens = self.hands.tokens()?;
-        tokio::task::spawn_blocking(move || work(&tokens))
+        let coordination = self.hands.coordination()?;
+        tokio::task::spawn_blocking(move || work(&coordination))
             .await
             .map_err(text)?
     }
@@ -392,16 +400,16 @@ impl WorkerPods {
         let cluster = read.await.map_err(unread)?;
         let unit = row.unit.clone();
         let inserted = self
-            .db(move |tokens| {
-                if there_is_one(tokens, &row)? {
+            .db(move |coordination| {
+                if there_is_one(coordination, &row)? {
                     return Ok(None);
                 }
-                let env = tokens.queue_env();
+                let env = coordination.queue_env();
                 let kept = super::queue::kept_host_room(&env, row.task.as_deref());
                 if let Some(title) = kept.map_err(|e| e.message)?.remove(&Pool::Pods) {
                     return Ok(Some(Inserted::KeptForFirst(title)));
                 }
-                let inserted = tokens.worker_pods.insert(&row, &cluster);
+                let inserted = coordination.worker_pods.insert(&row, &cluster);
                 inserted.map(Some).map_err(text)
             })
             .await
@@ -422,13 +430,16 @@ impl WorkerPods {
     /// goes on after that.
     pub(super) async fn until_stored(
         self: &Arc<Self>,
-        work: impl Fn(&TokenService) -> Result<(), CoordinatorCallError> + Send + Sync + 'static,
+        work: impl Fn(&CoordinationService) -> Result<(), CoordinatorCallError> + Send + Sync + 'static,
     ) {
         let (pods, work) = (Arc::clone(self), Arc::new(work));
         let trying = async move {
             loop {
                 let work = Arc::clone(&work);
-                match pods.db(move |tokens| work(tokens).map_err(told)).await {
+                match pods
+                    .db(move |coordination| work(coordination).map_err(told))
+                    .await
+                {
                     Ok(()) => break,
                     Err(error) => {
                         tracing::warn!(%error, "worker pods: a change was not stored: it is tried again");
@@ -436,8 +447,8 @@ impl WorkerPods {
                 }
                 tokio::time::sleep(pods.poll).await;
             }
-            if let Ok(tokens) = pods.hands.tokens() {
-                tokens.messages_changed();
+            if let Ok(coordination) = pods.hands.coordination() {
+                coordination.messages_changed();
             }
         };
         let stopped = self.stopped.clone();
@@ -474,10 +485,10 @@ impl WorkerPods {
             .shared
             .upgrade()
             .ok_or("the orchestrator is stopping")?;
-        let tokens = self.hands.tokens()?;
+        let services = shared.services().cloned();
         Ok(Arc::new(
             InProcess::new(shared)
-                .with_tokens(Some(tokens))
+                .with_services(services)
                 .acting_as(format!("coordinator:{coordinator}")),
         ))
     }
@@ -485,7 +496,7 @@ impl WorkerPods {
     async fn look(self: &Arc<Self>, unit: &str, memory: &mut Memory) -> Looked {
         let id = unit.to_owned();
         let row = self
-            .db(move |tokens| tokens.worker_pods.get(&id).map_err(text))
+            .db(move |coordination| coordination.worker_pods.get(&id).map_err(text))
             .await;
         let mut row = match row {
             Ok(Some(row)) => row,
@@ -537,33 +548,39 @@ impl WorkerPods {
         memory: &mut Memory,
         started: &mut Option<StartedAs>,
     ) -> Seen {
-        let now = self.hands.tokens().map_or(row.updated_at, |t| t.now());
+        let now = self
+            .hands
+            .coordination()
+            .map_or(row.updated_at, |t| t.now());
         let next = format!("{PROVISIONED_ID_PREFIX}{}", uuid::Uuid::new_v4().simple());
         let mut seen = Seen::nothing(now, &next);
         let coordinator = row.coordinator.clone();
         let unit = row.unit.clone();
         let (deleted, lost) = (row.over == Some(Over::Deleted), row.is_lost());
         let asked = self
-            .db(move |tokens| {
+            .db(move |coordination| {
                 if deleted {
                     // The call that deleted it may have been cut off before its unit ended.
-                    super::worker_calls::stop_deleted(tokens, &unit).map_err(told)?;
+                    super::worker_calls::stop_deleted(coordination, &unit).map_err(told)?;
                 }
                 if lost {
-                    let env = tokens.queue_env();
+                    let env = coordination.queue_env();
                     let env = env.message_env();
                     super::messages::close_questions_of(&env, &coordinator, &unit).map_err(told)?;
                 }
-                let runtime = tokens.coordinator_runtime.get(&coordinator).map_err(text)?;
+                let runtime = coordination
+                    .coordinator_runtime
+                    .get(&coordinator)
+                    .map_err(text)?;
                 let removed = match runtime {
                     Some(row) => matches!(row.state, PodState::Removing | PodState::Removed),
-                    None => tokens
+                    None => coordination
                         .coordinators
                         .get(&CoordinatorId::new(coordinator))
                         .map_err(text)?
                         .is_none(),
                 };
-                let units = tokens.units.units().map_err(text)?;
+                let units = coordination.units.units().map_err(text)?;
                 let unit = units.iter().find(|u| u.record.id.as_str() == unit);
                 let closed = unit.is_some_and(|u| u.record.state == UnitState::Done);
                 let at_rest =
@@ -660,8 +677,8 @@ impl WorkerPods {
     /// Whether a coordinator that needs a pod goes before the next attempt of a worker.
     async fn hold(&self) -> Result<bool, String> {
         let cluster = self.cluster().await?;
-        self.db(move |tokens| {
-            let book = tokens.worker_pods.book(&cluster).map_err(text)?;
+        self.db(move |coordination| {
+            let book = coordination.worker_pods.book(&cluster).map_err(text)?;
             Ok(book.hold())
         })
         .await
@@ -691,8 +708,8 @@ impl WorkerPods {
     /// The registry's row of `row`'s project.
     async fn project(&self, row: &WorkerRecord) -> Result<ProjectRow, String> {
         let identity = row.project.clone();
-        self.db(move |tokens| {
-            let rows = tokens.projects.list().map_err(text)?;
+        self.db(move |coordination| {
+            let rows = coordination.projects().rows.list().map_err(text)?;
             rows.into_iter()
                 .find(|r| r.identity == identity)
                 .ok_or_else(|| "the project left the registry".to_owned())
@@ -706,7 +723,7 @@ impl WorkerPods {
         let directory = self.directory_for(&row.coordinator).ok()?;
         let snapshot = directory.list().await;
         let mut all = CloneSeen::Listed;
-        for repository in super::coordinator_calls::placed_of(&project) {
+        for repository in super::placing::placed_of(&project) {
             let Some(there) = project_holding(&snapshot.projects, daemon, &repository) else {
                 all = CloneSeen::Absent;
                 continue;
@@ -765,7 +782,9 @@ impl WorkerPods {
     ) -> Result<bool, String> {
         let (old, new) = (old.clone(), new.clone());
         let stored = self
-            .db(move |tokens| store_change(tokens, &old, new, change, started).map_err(told))
+            .db(move |coordination| {
+                store_change(coordination, &old, new, change, started).map_err(told)
+            })
             .await?;
         self.tell(stored.1).await;
         Ok(stored.0)
@@ -773,22 +792,23 @@ impl WorkerPods {
 
     /// Type what a change told, and show it.
     pub(super) async fn tell(&self, pointers: Vec<super::messages::Pointer>) {
-        let (Ok(tokens), Ok(directory)) = (self.hands.tokens(), self.hands.directory()) else {
+        let (Ok(coordination), Ok(directory)) = (self.hands.coordination(), self.hands.directory())
+        else {
             return;
         };
-        tokens.messages_changed();
+        coordination.messages_changed();
         if pointers.is_empty() {
             return;
         }
         let handle = self.runtime.clone();
         let typed = tokio::task::spawn_blocking(move || {
             let left = super::coordinator_calls::deliver_pointers(
-                &tokens,
+                &coordination,
                 &*directory,
                 &handle,
                 &pointers,
             );
-            tokens.outbox.park(tokens.now(), left);
+            coordination.outbox.park(coordination.now(), left);
         });
         if let Err(error) = typed.await {
             tracing::warn!(%error, "worker pod: a pointer was not typed");
@@ -844,8 +864,10 @@ impl WorkerPods {
     async fn make(&self, row: &WorkerRecord, id: String) {
         let coordinator = row.coordinator.clone();
         let creator = self
-            .db(move |tokens| {
-                let record = tokens.coordinators.get(&CoordinatorId::new(coordinator));
+            .db(move |coordination| {
+                let record = coordination
+                    .coordinators
+                    .get(&CoordinatorId::new(coordinator));
                 Ok(record.map_err(text)?.and_then(|c| c.creator))
             })
             .await;
@@ -898,9 +920,10 @@ impl WorkerPods {
             return false;
         }
         let dropped = self
-            .db(move |tokens| {
-                tokens
-                    .projects
+            .db(move |coordination| {
+                coordination
+                    .projects()
+                    .rows
                     .reconcile(&id, &[], Reconcile::Full)
                     .map_err(text)
             })
@@ -921,7 +944,7 @@ impl WorkerPods {
             return;
         };
         let snapshot = directory.list().await;
-        for repository in super::coordinator_calls::placed_of(&project) {
+        for repository in super::placing::placed_of(&project) {
             if project_holding(&snapshot.projects, daemon, &repository).is_some() {
                 continue;
             }
@@ -949,7 +972,7 @@ impl WorkerPods {
             // A daemon that linked again tells what it has a moment later. One that never does is
             // given up when its clone would be.
             let since = row.online_at.unwrap_or(row.updated_at);
-            let waited = self.hands.tokens().ok()?.now().saturating_sub(since);
+            let waited = self.hands.coordination().ok()?.now().saturating_sub(since);
             return (waited >= self.bounds.clone)
                 .then(|| StartSeen::Failed("its daemon does not list the repository".to_owned()));
         }
@@ -970,7 +993,7 @@ impl WorkerPods {
                 )));
             }
         }
-        let placed = super::coordinator_calls::placed_of(&project);
+        let placed = super::placing::placed_of(&project);
         let handle = self.runtime.clone();
         let (branch, key) = (
             row.branch.clone(),
@@ -978,9 +1001,9 @@ impl WorkerPods {
         );
         let (asked, session) = (daemon.clone(), row.session.clone());
         let made = self
-            .db(move |tokens| {
+            .db(move |coordination| {
                 let reservations = SqlReservationStore::new(
-                    Arc::clone(&tokens.reservations_db),
+                    Arc::clone(&coordination.reservations_db),
                     Default::default(),
                 );
                 let ops = LinkStartOps::new(
@@ -1001,7 +1024,7 @@ impl WorkerPods {
                     &placed,
                     &key,
                     &branch,
-                    tokens.now(),
+                    coordination.now(),
                 ))
             })
             .await;
@@ -1028,8 +1051,8 @@ impl WorkerPods {
     async fn brief(&self, row: &WorkerRecord, started: Option<&StartedAs>) -> bool {
         let (task, unit) = (row.task.clone(), row.unit.clone());
         let read = self
-            .db(move |tokens| {
-                let session = tokens
+            .db(move |coordination| {
+                let session = coordination
                     .units
                     .units()
                     .map_err(text)?
@@ -1039,11 +1062,15 @@ impl WorkerPods {
                 let Some(id) = task else {
                     return Ok((None, session));
                 };
-                let Some(task) = tokens.queue.get(&id).map_err(text)? else {
+                let Some(task) = coordination.queue.get(&id).map_err(text)? else {
                     return Ok((None, session));
                 };
-                let plan = tokens.queue.plan(&id).map_err(text)?.map(|(plan, _)| plan);
-                let prompt = super::coordinator_calls::first_prompt(&task, plan);
+                let plan = coordination
+                    .queue
+                    .plan(&id)
+                    .map_err(text)?
+                    .map(|(plan, _)| plan);
+                let prompt = super::operations::start_task::first_prompt(&task, plan);
                 Ok((Some(prompt), session))
             })
             .await;
@@ -1062,7 +1089,7 @@ impl WorkerPods {
         let Ok(directory) = self.hands.directory() else {
             return false;
         };
-        let sent = directory.send_prompt(daemon, &session, &prompt, Vec::new());
+        let sent = directory.send_prompt(daemon, &session, &prompt);
         if let Err(error) = sent.await {
             tracing::warn!(unit = row.unit, error = %error.message, "worker pod: the brief was not typed");
             return false;
@@ -1087,8 +1114,8 @@ impl WorkerPods {
 
     /// The newest heads of the pull requests seen on GitHub, of `project` when it is known.
     async fn saved(&self, project: Option<String>) -> Vec<String> {
-        let read = self.db(move |tokens| {
-            let mut seen = tokens.prs.list(None).map_err(text)?;
+        let read = self.db(move |coordination| {
+            let mut seen = coordination.prs.list(None).map_err(text)?;
             seen.retain(|m| project.as_ref().is_none_or(|p| m.project == *p));
             seen.sort_by_key(|m| std::cmp::Reverse(m.read_at));
             let heads = seen.into_iter().filter_map(|m| m.record.head);
@@ -1109,11 +1136,11 @@ impl WorkerPods {
                 made.insert(view.spec.daemon_id);
             }
         }
-        self.db(move |tokens| {
-            for row in tokens.worker_pods.list().map_err(text)? {
+        self.db(move |coordination| {
+            for row in coordination.worker_pods.list().map_err(text)? {
                 row.instance.map(|id| made.remove(&id));
             }
-            for unit in tokens.units.units().map_err(text)? {
+            for unit in coordination.units.units().map_err(text)? {
                 if unit.record.state != UnitState::Done {
                     made.remove(&unit.daemon);
                 }
@@ -1180,7 +1207,7 @@ impl WorkerPods {
         };
         let snapshot = directory.list().await;
         let mut asked: Vec<(String, String)> = Vec::new();
-        for repository in super::coordinator_calls::placed_of(&project) {
+        for repository in super::placing::placed_of(&project) {
             let Some(there) = project_holding(&snapshot.projects, daemon, &repository) else {
                 return UnsavedWork::unknown(match self.hands.linked(daemon).await {
                     Some(true) => Why::GitFailed,
@@ -1203,12 +1230,12 @@ impl WorkerPods {
 }
 
 /// Whether a worker works, or starts to, under the ref of `row`.
-fn there_is_one(tokens: &TokenService, row: &WorkerRecord) -> Result<bool, String> {
-    let live = tokens.units.live_unit(&row.project, &row.worktree);
+fn there_is_one(coordination: &CoordinationService, row: &WorkerRecord) -> Result<bool, String> {
+    let live = coordination.units.live_unit(&row.project, &row.worktree);
     if live.map_err(text)?.is_some() {
         return Ok(true);
     }
-    let rows = tokens.worker_pods.list().map_err(text)?;
+    let rows = coordination.worker_pods.list().map_err(text)?;
     Ok(rows.iter().any(|r| {
         r.state == WorkerState::Starting && r.project == row.project && r.worktree == row.worktree
     }))
@@ -1342,7 +1369,7 @@ fn listed(daemon: &str, project: &ProjectRow, snapshot: &Snapshot) -> bool {
         let there = project_holding(&snapshot.projects, daemon, r);
         there.is_some_and(|p| snapshot.locations.iter().any(|l| l.project_id == p.id))
     };
-    super::coordinator_calls::placed_of(project).iter().all(has)
+    super::placing::placed_of(project).iter().all(has)
 }
 
 /// The location of `row`'s branch on `daemon`, and the session in it.
@@ -1352,7 +1379,7 @@ fn work_of<'s>(
     project: &ProjectRow,
     snapshot: &'s Snapshot,
 ) -> (Option<&'s Location>, Option<String>) {
-    let mine: BTreeSet<&str> = super::coordinator_calls::placed_of(project)
+    let mine: BTreeSet<&str> = super::placing::placed_of(project)
         .iter()
         .filter_map(|r| project_holding(&snapshot.projects, daemon, r))
         .map(|p| p.id.as_str())
@@ -1416,14 +1443,15 @@ fn sessions_of(snapshot: &Snapshot, daemon: &str) -> Option<SessionSeen> {
 }
 
 /// `project / worktree` of `row`, as its coordinator names it.
-pub(super) fn ref_of(tokens: &TokenService, row: &WorkerRecord) -> String {
-    ref_at(tokens, &row.project, &row.worktree)
+pub(super) fn ref_of(coordination: &CoordinationService, row: &WorkerRecord) -> String {
+    ref_at(coordination, &row.project, &row.worktree)
 }
 
 /// `project / worktree` as the coordinator reads it, of the project with this identity. **Blocking.**
-pub(super) fn ref_at(tokens: &TokenService, project: &str, worktree: &str) -> String {
-    let name = tokens
-        .projects
+pub(super) fn ref_at(coordination: &CoordinationService, project: &str, worktree: &str) -> String {
+    let name = coordination
+        .projects()
+        .rows
         .list()
         .ok()
         .and_then(|rows| rows.into_iter().find(|r| r.identity == project))
@@ -1435,10 +1463,14 @@ pub(super) fn ref_at(tokens: &TokenService, project: &str, worktree: &str) -> St
 }
 
 /// The message of `row`'s start that ended without a worker, for `cause` in plain words.
-pub(super) fn start_failed(tokens: &TokenService, row: &WorkerRecord, cause: &str) -> NewMessage {
+pub(super) fn start_failed(
+    coordination: &CoordinationService,
+    row: &WorkerRecord,
+    cause: &str,
+) -> NewMessage {
     let body = json!({
         "task": row.task,
-        "ref": ref_of(tokens, row),
+        "ref": ref_of(coordination, row),
         "cause": cause,
         "attempts": row.attempts,
         "next": "it is not announced again: start it again when the cause is cured",
@@ -1485,7 +1517,11 @@ pub(super) fn cause_text(row: &WorkerRecord) -> String {
 
 /// Beside the row of a worker that is lost: its unit stops and its coordinator is told once. The
 /// mark of its item follows from the row.
-pub(super) fn tell_lost(tokens: &TokenService, beside: &mut Beside, row: &WorkerRecord) {
+pub(super) fn tell_lost(
+    coordination: &CoordinationService,
+    beside: &mut Beside,
+    row: &WorkerRecord,
+) {
     beside.stop = Some(row.unit.clone());
     let cause = match row.confirmed_by {
         Some(_) => "a user discarded its workspace",
@@ -1493,7 +1529,7 @@ pub(super) fn tell_lost(tokens: &TokenService, beside: &mut Beside, row: &Worker
     };
     let body = json!({
         "task": row.task,
-        "ref": ref_of(tokens, row),
+        "ref": ref_of(coordination, row),
         "branch": row.branch,
         "cause": format!("{cause}: its work that was not pushed is lost"),
         "next": "it is not started again by itself: look at what was pushed to its branch, close \
@@ -1532,13 +1568,13 @@ pub(super) fn of_worker(
 /// The change from `old` to `new` with the unit, the item and the message that belong to it, in
 /// one transaction: whether it was stored, and the pointers to type. **Blocking.**
 fn store_change(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     old: &WorkerRecord,
     new: WorkerRecord,
     change: Option<Change>,
     started: Option<StartedAs>,
 ) -> Result<(bool, Vec<super::messages::Pointer>), CoordinatorCallError> {
-    let env = tokens.queue_env();
+    let env = coordination.queue_env();
     let task = new.task.clone();
     let mut beside = Beside {
         placed: old.step == Some(StartStep::Pod) && new.step == Some(StartStep::Clone),
@@ -1563,7 +1599,7 @@ fn store_change(
             unit = Some(running_unit(&new, &at));
             beside.unit = Some((new.unit.clone(), made));
             beside.link = task.clone().map(|task| (task, new.unit.clone()));
-            let body = json!({ "task": task, "ref": ref_of(tokens, &new) });
+            let body = json!({ "task": task, "ref": ref_of(coordination, &new) });
             beside.messages.push(event(
                 &new.coordinator,
                 None,
@@ -1581,16 +1617,16 @@ fn store_change(
                 NoWorker::Failed => {
                     beside.ended_start = ended(LastStart::Failed);
                     let mut cause = cause_text(&new);
-                    if let Some(failed) = super::worker_evidence::of_start(tokens, old) {
+                    if let Some(failed) = super::worker_evidence::of_start(coordination, old) {
                         cause = format!("{cause}; its workspace {failed}");
                     }
-                    let message = start_failed(tokens, &new, &cause);
+                    let message = start_failed(coordination, &new, &cause);
                     beside.messages.push(message);
                 }
                 NoWorker::NoRoom { quiet } => {
                     beside.ended_start = ended(LastStart::NoRoom);
                     beside.quiet = quiet;
-                    beside.messages.push(no_room(tokens, &new));
+                    beside.messages.push(no_room(coordination, &new));
                 }
                 // Its coordinator is gone: nobody reads.
                 NoWorker::Cancelled => {}
@@ -1602,7 +1638,7 @@ fn store_change(
                 .as_deref()
                 .and_then(|text| serde_json::from_str(text).ok())
                 .unwrap_or(Value::Null);
-            let body = json!({ "ref": ref_of(tokens, &new), "unsaved": left });
+            let body = json!({ "ref": ref_of(coordination, &new), "unsaved": left });
             beside.messages.push(of_worker(
                 &new,
                 &format!("{KEPT_EVENT}:{}", new.unit),
@@ -1615,7 +1651,7 @@ fn store_change(
             // Both name the same absence: a worker that goes away again is told again.
             let since = old.unlinked_since.unwrap_or(new.updated_at);
             let absence = format!("{UNREACHABLE_EVENT}:{}:{since}", new.unit);
-            let away = match super::worker_evidence::of_absence(tokens, &new, since) {
+            let away = match super::worker_evidence::of_absence(coordination, &new, since) {
                 Some(failed) => {
                     format!("its workspace {failed} and does not answer; nothing in it is lost")
                 }
@@ -1651,7 +1687,7 @@ fn store_change(
             };
             let body = json!({
                 "task": task,
-                "ref": ref_of(tokens, &new),
+                "ref": ref_of(coordination, &new),
                 "cause": cause,
                 "next": next,
             });
@@ -1659,11 +1695,13 @@ fn store_change(
             beside.messages.push(message);
         }
         Some(Change::WaitingForRoom) => {
-            beside
-                .messages
-                .push(super::worker_resize::waits_for_room(tokens, old, &new));
+            beside.messages.push(super::worker_resize::waits_for_room(
+                coordination,
+                old,
+                &new,
+            ));
         }
-        Some(Change::Lost) => tell_lost(tokens, &mut beside, &new),
+        Some(Change::Lost) => tell_lost(coordination, &mut beside, &new),
     }
     let now = env.now;
     let stored = change_beside(&env, &Projects::default(), None, &beside, unit, |board| {
@@ -1675,18 +1713,21 @@ fn store_change(
         return Ok((false, Vec::new()));
     };
     if change == Some(Change::Back { resumed: true }) {
-        pointers.extend(unread_of(tokens, &new));
+        pointers.extend(unread_of(coordination, &new));
     }
     Ok((true, pointers))
 }
 
 /// What the live session of `row` has to be told once it is back: a pointer that was stored while it
 /// was away is dropped after a while (FR-034). The board tells a parked one when it resumes it.
-fn unread_of(tokens: &TokenService, row: &WorkerRecord) -> Option<super::messages::Pointer> {
-    let units = tokens.units.units().ok()?;
+fn unread_of(
+    coordination: &CoordinationService,
+    row: &WorkerRecord,
+) -> Option<super::messages::Pointer> {
+    let units = coordination.units.units().ok()?;
     let live = |u: &&StoredUnit| u.record.id.as_str() == row.unit && !u.is_parked();
     let session = units.iter().find(live)?.session_id.as_deref()?;
-    let env = tokens.queue_env();
+    let env = coordination.queue_env();
     match super::messages::unread_pointer(&env.message_env(), &row.coordinator, session) {
         Ok(pointer) => pointer,
         Err(error) => {
@@ -1713,10 +1754,10 @@ fn end_start(board: &mut Loaded, task: &str, end: NoWorker, now: i64) {
     }
 }
 
-fn no_room(tokens: &TokenService, row: &WorkerRecord) -> NewMessage {
+fn no_room(coordination: &CoordinationService, row: &WorkerRecord) -> NewMessage {
     let body = json!({
         "task": row.task,
-        "ref": ref_of(tokens, row),
+        "ref": ref_of(coordination, row),
         "cause": cause_text(row),
         "next": if row.task.is_some() {
             "you are told when to try again"

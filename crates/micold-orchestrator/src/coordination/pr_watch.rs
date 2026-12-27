@@ -19,6 +19,8 @@ use micold_core::trackers::github::{GhRunner, GithubRepo};
 use serde_json::{json, Value};
 
 use super::messages::{store_event_for, Caller, MessageEnv, Pointer};
+use super::operations::{get_pr, list_prs, report_pr, watch_pr};
+use super::queue::QueueEnv;
 use crate::coordination::pr_monitors_store::{Link, Monitor, Registered, SqlPrStore};
 
 /// The PR tools (contracts/mcp-tools.md, *PR tools*): `report_pr` is a worker's, the rest a
@@ -34,6 +36,17 @@ pub struct PrEnv<'a> {
     pub messages: &'a dyn MessageStore,
     pub units: &'a dyn UnitStore,
     pub now: i64,
+}
+
+impl crate::coordination::service::CoordinationService {
+    pub(crate) fn pr_env(&self, now: i64) -> PrEnv<'_> {
+        PrEnv {
+            prs: &self.prs,
+            messages: &*self.messages,
+            units: &*self.units,
+            now,
+        }
+    }
 }
 
 impl PrEnv<'_> {
@@ -83,11 +96,11 @@ pub fn project_repos(
         })
 }
 
-fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
+pub(super) fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
     CoordinatorCallError::new(code, message)
 }
 
-fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
+pub(super) fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
     tracing::warn!(%error, "PR monitor store failed");
     refusal(
         "internal",
@@ -134,7 +147,7 @@ fn unit_labels(unit: &StoredUnit) -> Vec<String> {
 
 /// The ref of unit `id` as the coordinator's tools name it, `<project name> / <worktree>`; the id
 /// itself for a unit no longer stored.
-fn unit_ref(
+pub(super) fn unit_ref(
     units: &[StoredUnit],
     project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
     id: &str,
@@ -226,17 +239,24 @@ fn record_value(m: &Monitor) -> Value {
     })
 }
 
+/// What a report or a watch registered: the poller wakes, and the item of `unit` is reported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Registration {
+    pub unit: Option<String>,
+}
+
 /// Serve PR `tool` for `caller` (FR-070, FR-071). `project_of` names a project's identity and
 /// labels by any name the call uses; `selection` is a coordinator's (identities). The result and
-/// whether a monitor was registered (the poller wakes).
+/// what was registered, if anything.
 pub fn serve(
     env: &PrEnv<'_>,
+    queue: &QueueEnv<'_>,
     caller: &Caller,
     selection: &[String],
     project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
     tool: &str,
     args: &str,
-) -> Result<(Value, bool), CoordinatorCallError> {
+) -> Result<(Value, Option<Registration>), CoordinatorCallError> {
     let args: Value =
         serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))?;
     match (tool, caller) {
@@ -250,95 +270,73 @@ pub fn serve(
         )),
         ("report_pr", Caller::Worker { unit, .. }) => {
             let number = number_arg(&args)?;
-            let named = args.get("repository").and_then(Value::as_str);
-            let repository = link_check(unit, project_of, named)?;
-            match register(env, unit, &repository, number)? {
-                Some(m) => Ok((record_value(&m), true)),
-                None => Err(refusal(
-                    "pr_watched_elsewhere",
-                    "another coordinator already monitors this pull request; nothing was linked",
-                )),
-            }
+            let repository = args.get("repository").and_then(Value::as_str);
+            let monitor = report_pr::run(env, queue, unit, project_of, repository, number)?;
+            let unit = Some(unit.record.id.as_str().to_owned());
+            Ok((record_value(&monitor), Some(Registration { unit })))
         }
         ("watch_pr", Caller::Coordinator { id, .. }) => {
-            let (project, repository, number) = target(&args, selection, project_of)?;
-            match env
-                .prs
-                .register(id, &project, &repository, number, None, env.now)
-                .map_err(internal)?
-            {
-                Registered::Monitor(m) => Ok((record_value(&m), true)),
-                Registered::Elsewhere => Err(refusal(
-                    "pr_watched_elsewhere",
-                    "another coordinator already monitors this pull request",
-                )),
-            }
+            let pr = named_pr(&args)?;
+            let task = args.get("task").and_then(Value::as_str);
+            let (monitor, unit) = watch_pr::run(env, queue, id, selection, project_of, &pr, task)?;
+            Ok((record_value(&monitor), Some(Registration { unit })))
         }
         ("list_prs", Caller::Coordinator { id, .. }) => {
-            let monitors = env.prs.list(Some(id)).map_err(internal)?;
-            let links = env.prs.links().map_err(internal)?;
-            let units = env.units.units().map_err(internal)?;
-            let ready = readiness(&monitors, &links, &units);
-            let ref_of = |id: &str| unit_ref(&units, project_of, id);
-            let rows: Vec<Value> = monitors
-                .iter()
-                .map(|m| monitor_value(m, &links, &ready, &ref_of))
-                .collect();
-            Ok((json!({ "prs": rows }), false))
+            let rows = list_prs::run(env, id, project_of)?;
+            Ok((json!({ "prs": rows }), None))
         }
         ("get_pr", Caller::Coordinator { id, .. }) => {
-            let (project, repository, number) = target(&args, &[], project_of)?;
-            let monitors = env.prs.list(Some(id)).map_err(internal)?;
-            let m = monitors
-                .iter()
-                .rev()
-                .find(|m| m.project == project && m.repository == repository && m.number == number)
-                .ok_or_else(|| refusal("unknown_pr", "no monitored pull request matches"))?;
-            let links = env.prs.links().map_err(internal)?;
-            let units = env.units.units().map_err(internal)?;
-            let ready = readiness(&monitors, &links, &units);
-            let ref_of = |id: &str| unit_ref(&units, project_of, id);
-            Ok((monitor_value(m, &links, &ready, &ref_of), false))
+            Ok((get_pr::run(env, id, project_of, &named_pr(&args)?)?, None))
         }
         _ => Err(refusal("not_found", "no such tool")),
     }
 }
 
-/// `watch_pr`'s and `get_pr`'s (project, repository, number); with a non-empty `selection` the
-/// project must be in it.
-fn target(
-    args: &Value,
-    selection: &[String],
-    project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
-) -> Result<(String, String, u64), CoordinatorCallError> {
-    let named = args
+/// The pull request that a call of `watch_pr` or `get_pr` names.
+#[derive(Debug, Clone, Copy)]
+pub struct NamedPr<'a> {
+    /// By any name of the project.
+    pub project: &'a str,
+    /// Its label; none names the project's only one.
+    pub repository: Option<&'a str>,
+    pub number: u64,
+}
+
+fn named_pr(args: &Value) -> Result<NamedPr<'_>, CoordinatorCallError> {
+    let project = args
         .get("project")
         .and_then(Value::as_str)
         .filter(|p| !p.trim().is_empty())
         .ok_or_else(|| refusal("invalid_argument", "project must be one non-empty string"))?;
-    let number = number_arg(args)?;
-    let project = project_of(named).ok_or_else(|| {
-        refusal(
-            "project_not_assigned",
-            format!("project {named} is not in your selection; ask the user to add it"),
-        )
-    })?;
-    if !selection.is_empty() && !selection.contains(&project.identity) {
-        return Err(refusal(
-            "project_not_assigned",
-            format!("project {named} is not in your selection; ask the user to add it"),
-        ));
-    }
-    let repository = repository_of(
-        &project.labels,
-        args.get("repository").and_then(Value::as_str),
-    )?;
-    Ok((project.identity, repository, number))
+    Ok(NamedPr {
+        project,
+        repository: args.get("repository").and_then(Value::as_str),
+        number: number_arg(args)?,
+    })
+}
+
+/// The (project, repository) of `pr`; with a non-empty `selection` the project must be in it.
+pub(super) fn target(
+    pr: &NamedPr<'_>,
+    selection: &[String],
+    project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
+) -> Result<(String, String), CoordinatorCallError> {
+    let named = pr.project;
+    let project = project_of(named)
+        .filter(|p| selection.is_empty() || selection.contains(&p.identity))
+        .ok_or_else(|| {
+            refusal(
+                "project_not_assigned",
+                format!("project {named} is not in your selection; ask the user to add it"),
+            )
+        })?;
+    let repository = repository_of(&project.labels, pr.repository)?;
+    Ok((project.identity, repository))
 }
 
 /// The repository a worker's PR is for (FR-070): one of its unit's stored set; a label of the
 /// project outside the set is `not_in_unit`, one the project lacks `unknown_repository`.
-fn link_check(
+pub(super) fn link_check(
     unit: &StoredUnit,
     project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
     named: Option<&str>,
@@ -367,27 +365,9 @@ fn link_check(
     }
 }
 
-/// Refuses a `watch_pr` (`args`) whose pull request cannot be of `unit`'s item (#2814): one of
-/// another project, or of a repository the unit does not hold.
-pub fn check_watched(
-    unit: &StoredUnit,
-    selection: &[String],
-    project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
-    args: &Value,
-) -> Result<(), CoordinatorCallError> {
-    let (project, repository, _) = target(args, selection, project_of)?;
-    if project != unit.record.project {
-        return Err(refusal(
-            "not_in_unit",
-            "the pull request is of another project than the task",
-        ));
-    }
-    link_check(unit, project_of, Some(&repository)).map(|_| ())
-}
-
 /// Register `unit`'s PR (`repository`, `number`) for its coordinator and link the unit; `None`
 /// when another coordinator monitors it.
-fn register(
+pub(super) fn register(
     env: &PrEnv<'_>,
     unit: &StoredUnit,
     repository: &str,
@@ -802,7 +782,7 @@ pub fn mark_children(
     }
 }
 
-impl crate::trackers::tokens::TokenService {
+impl crate::coordination::service::CoordinationService {
     /// The PR monitors of `coordinator`, or of every coordinator (#2778 M6, `list_prs`, the
     /// feed's `prs`). **Blocking.**
     pub fn pr_views(
@@ -870,14 +850,17 @@ pub fn repository_url_of(
 
 /// The repository and token of the repository `label` of `project`.
 pub(crate) fn source_in(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     rows: &[crate::workspaces::projects_store::ProjectRow],
     project: &str,
     label: &str,
 ) -> Source {
     let url = repository_url_of(project, label, rows);
     let repo = url.as_deref().and_then(GithubRepo::from_remote_url);
-    let token = match tokens.resolve_for_repository(project, url.as_deref()) {
+    let token = match coordination
+        .tokens()
+        .resolve_for_repository(project, url.as_deref())
+    {
         Ok(crate::trackers::tokens::ChosenToken::Token { value, .. }) => Some(value),
         _ => None,
     };
@@ -887,11 +870,11 @@ pub(crate) fn source_in(
 /// One cycle of the shared poller over the orchestrator's stores: reads every open monitor, stores
 /// the events, types the pointers. Whether a monitor is still open. **Blocking.**
 fn cycle(
-    tokens: &crate::trackers::tokens::TokenService,
-    directory: &dyn crate::fleet::directory::LinkDirectory,
+    coordination: &crate::coordination::service::CoordinationService,
+    directory: &dyn super::daemons::SendPrompt,
     handle: &tokio::runtime::Handle,
 ) -> bool {
-    let open = match tokens.prs.open() {
+    let open = match coordination.prs.open() {
         Ok(open) if !open.is_empty() => open,
         Ok(_) => return false,
         Err(error) => {
@@ -899,8 +882,8 @@ fn cycle(
             return true;
         }
     };
-    let rows = tokens.projects.list().unwrap_or_default();
-    let source_of = |m: &Monitor| source_in(tokens, &rows, &m.project, &m.repository);
+    let rows = coordination.projects().rows.list().unwrap_or_default();
+    let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
     let base = micold_daemon::trackers::github_http::base_url();
     let runner_of = |token| -> Box<dyn GhRunner> {
         Box::new(micold_daemon::trackers::github_http::HttpGh::new(
@@ -908,39 +891,42 @@ fn cycle(
         ))
     };
     let env = PrEnv {
-        prs: &tokens.prs,
-        messages: &*tokens.messages,
-        units: &*tokens.units,
-        now: tokens.now(),
+        prs: &coordination.prs,
+        messages: &*coordination.messages,
+        units: &*coordination.units,
+        now: coordination.now(),
     };
     match poll_once(&env, &open, &source_of, &runner_of) {
         Ok((pointers, changed)) => {
             if changed || !pointers.is_empty() {
-                tokens.messages_changed();
+                coordination.messages_changed();
             }
-            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
+            super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
         }
         Err(error) => tracing::warn!(error = %error.message, "PR poller: a cycle failed"),
     }
     // A read may move an item on, also when it says what was known before its report.
-    super::queue::board_changed(tokens, directory, handle, false);
-    tokens.prs.open().map_or(true, |open| !open.is_empty())
+    super::queue::board_changed(coordination, directory, handle, false);
+    coordination
+        .prs
+        .open()
+        .map_or(true, |open| !open.is_empty())
 }
 
 /// The pull requests of `unit`'s item are reported now. When something brought the item back before,
 /// GitHub is read first, so that a push the poller did not see yet counts and the failure that
 /// brought it back does not (#2814 FR-018). The pointers to type. **Blocking.**
 pub(crate) fn reported_fresh(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     env: &PrEnv<'_>,
     unit: &str,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let queue = tokens.queue_env();
+    let queue = coordination.queue_env();
     let at = super::board::wall_ms();
     let mut read = Vec::new();
     if super::board::returned_before(&queue, unit)? {
-        let rows = tokens.projects.list().unwrap_or_default();
-        let source_of = |m: &Monitor| source_in(tokens, &rows, &m.project, &m.repository);
+        let rows = coordination.projects().rows.list().unwrap_or_default();
+        let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
         let base = micold_daemon::trackers::github_http::base_url();
         let runner_of = |token| -> Box<dyn GhRunner> {
             Box::new(micold_daemon::trackers::github_http::HttpGh::new(
@@ -959,21 +945,20 @@ pub(crate) fn reported_fresh(
 /// for a registration. The first cycle after a boot is the reconcile read of FR-077.
 pub(crate) fn watch(
     shared: std::sync::Weak<crate::platform::runtime::Shared>,
-    tokens: std::sync::Arc<crate::trackers::tokens::TokenService>,
+    coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
 ) {
     tokio::spawn(async move {
-        let wake = std::sync::Arc::clone(&tokens.prs_wake);
+        let wake = std::sync::Arc::clone(&coordination.prs_wake);
         loop {
             let Some(strong) = shared.upgrade() else {
                 return;
             };
-            let directory: std::sync::Arc<dyn crate::fleet::directory::LinkDirectory> =
-                std::sync::Arc::new(
-                    crate::fleet::directory::InProcess::new(strong)
-                        .with_tokens(Some(std::sync::Arc::clone(&tokens))),
-                );
+            let services = strong.services().cloned();
+            let directory: std::sync::Arc<dyn super::daemons::SendPrompt> = std::sync::Arc::new(
+                crate::fleet::directory::InProcess::new(strong).with_services(services),
+            );
             let handle = tokio::runtime::Handle::current();
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let open = tokio::task::spawn_blocking(move || cycle(&store, &*directory, &handle))
                 .await
                 .unwrap_or(true);

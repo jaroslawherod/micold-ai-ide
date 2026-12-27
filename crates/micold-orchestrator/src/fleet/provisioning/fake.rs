@@ -248,6 +248,7 @@ impl Provisioner for FakeProvisioner {
 pub struct FakeMinter {
     revoked: Mutex<Vec<String>>,
     enrolled: Mutex<Vec<String>>,
+    expired: std::sync::atomic::AtomicBool,
 }
 
 impl FakeMinter {
@@ -264,6 +265,12 @@ impl FakeMinter {
     /// `daemon_id` has enrolled: a further mint for it is refused [`MintError::Enrolled`].
     pub fn enrolled(&self, daemon_id: &str) {
         self.enrolled.lock().unwrap().push(daemon_id.to_owned());
+    }
+
+    /// Every daemon's certificate has expired (#3064).
+    pub fn all_expired(&self) {
+        self.expired
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -286,6 +293,11 @@ impl EnrollmentMinter for FakeMinter {
         Box::pin(async move {
             self.revoked.lock().unwrap().push(daemon_id.to_owned());
         })
+    }
+
+    fn expired<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
+        let expired = self.expired.load(std::sync::atomic::Ordering::Relaxed);
+        Box::pin(async move { expired })
     }
 }
 

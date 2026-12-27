@@ -12,13 +12,13 @@ use micold_core::fleet::provisioning::{KindSettings, ProvisionKind, ProvisionSta
 use micold_core::platform::client_api::messages::DaemonStatus;
 
 use super::coordinator_pods::InsertFailure;
+use super::daemons::PodHost;
 use super::worker_pods_store::Cluster;
-use crate::fleet::directory::LinkDirectory;
+use crate::coordination::service::CoordinationService;
 use crate::fleet::provisioned_store::{Desired, Insert, MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::{
     CoordinatorTemplate as Template, ProvisioningService, Refusal, TargetState,
 };
-use crate::trackers::tokens::TokenService;
 
 /// How many times a release asks again while a start task's start is still being taken.
 const RELEASE_TRIES: u32 = 20;
@@ -71,8 +71,8 @@ pub(super) struct NewInstance {
 
 /// The orchestrator as the drivers of pods use it.
 pub(super) struct PodHands {
-    tokens: Weak<TokenService>,
-    directory: Weak<dyn LinkDirectory>,
+    coordination: Weak<CoordinationService>,
+    directory: Weak<dyn PodHost>,
     provisioning: Weak<ProvisioningService>,
     /// Revokes the daemon id of an instance that is gone (#2460 US3.4); none without a CA.
     enrollment: Option<Weak<EnrollmentService>>,
@@ -81,16 +81,16 @@ pub(super) struct PodHands {
 }
 
 impl PodHands {
-    /// The hands of `tokens` over `directory` and `provisioning`.
+    /// The hands of `coordination` over `directory` and `provisioning`.
     pub(super) fn new(
-        tokens: &Arc<TokenService>,
-        directory: Weak<dyn LinkDirectory>,
+        coordination: &Arc<CoordinationService>,
+        directory: Weak<dyn PodHost>,
         provisioning: &Arc<ProvisioningService>,
         enrollment: Option<&Arc<EnrollmentService>>,
         template: Template,
     ) -> Arc<Self> {
         Arc::new(Self {
-            tokens: Arc::downgrade(tokens),
+            coordination: Arc::downgrade(coordination),
             directory,
             provisioning: Arc::downgrade(provisioning),
             enrollment: enrollment.map(Arc::downgrade),
@@ -98,15 +98,15 @@ impl PodHands {
         })
     }
 
-    pub(super) fn tokens(&self) -> Result<Arc<TokenService>, String> {
-        self.tokens.upgrade().ok_or_else(|| GONE.to_owned())
+    pub(super) fn coordination(&self) -> Result<Arc<CoordinationService>, String> {
+        self.coordination.upgrade().ok_or_else(|| GONE.to_owned())
     }
 
     pub(super) fn provisioning(&self) -> Result<Arc<ProvisioningService>, String> {
         self.provisioning.upgrade().ok_or_else(|| GONE.to_owned())
     }
 
-    pub(super) fn directory(&self) -> Result<Arc<dyn LinkDirectory>, String> {
+    pub(super) fn directory(&self) -> Result<Arc<dyn PodHost>, String> {
         self.directory.upgrade().ok_or_else(|| GONE.to_owned())
     }
 
@@ -148,7 +148,7 @@ impl PodHands {
             .ok_or_else(|| InsertFailure::Transient(format!("the template {name} is gone")))?;
         let provisioning = self.provisioning().map_err(InsertFailure::Transient)?;
         let now = self
-            .tokens()
+            .coordination()
             .map_err(InsertFailure::Transient)?
             .now()
             .max(0)
@@ -221,6 +221,19 @@ impl PodHands {
         )
     }
 
+    /// Whether the certificate of daemon `id` has expired (#3064); `false` when that cannot be told.
+    pub(super) async fn expired(&self, id: &str) -> bool {
+        let Some(service) = self.enrollment.as_ref().and_then(Weak::upgrade) else {
+            return false;
+        };
+        let (Ok(daemon), Ok(coordination)) = (id.parse(), self.coordination()) else {
+            return false;
+        };
+        let now = coordination.now().max(0).unsigned_abs();
+        let expired = tokio::task::spawn_blocking(move || service.is_expired(&daemon, now)).await;
+        matches!(expired, Ok(Ok(true)))
+    }
+
     /// Remove row `id`, a start in flight on it cancelled first (FR-007, review A M3 F3): whether
     /// it is gone.
     pub(super) async fn release_row(&self, id: &str) -> bool {
@@ -251,8 +264,8 @@ impl PodHands {
             return true;
         };
         let Ok(now) = self
-            .tokens()
-            .map(|tokens| tokens.now().max(0).unsigned_abs())
+            .coordination()
+            .map(|coordination| coordination.now().max(0).unsigned_abs())
         else {
             return false;
         };

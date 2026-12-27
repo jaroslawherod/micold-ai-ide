@@ -58,6 +58,8 @@ pub struct PodConfig {
     pub namespace: String,
     /// The in-cluster URL the daemon dials (FR-015).
     pub advertise_url: String,
+    /// The orchestrator's enrollment URL, for a daemon whose certificate expired (#3064).
+    pub enroll_url: String,
     /// The image of the `seed` and `clone` init containers.
     pub helper_image: String,
     /// The time bounds.
@@ -67,11 +69,18 @@ pub struct PodConfig {
 }
 
 impl PodConfig {
-    /// A configuration for `namespace` dialing `advertise_url`, with the default bounds.
-    pub fn new(namespace: &str, advertise_url: &str, availability: Availability) -> Self {
+    /// A configuration for `namespace` dialing `advertise_url` and enrolling at `enroll_url`, with the
+    /// default bounds.
+    pub fn new(
+        namespace: &str,
+        advertise_url: &str,
+        enroll_url: &str,
+        availability: Availability,
+    ) -> Self {
         Self {
             namespace: namespace.to_owned(),
             advertise_url: advertise_url.to_owned(),
+            enroll_url: enroll_url.to_owned(),
             helper_image: DEFAULT_HELPER_IMAGE.to_owned(),
             bounds: StepBounds::default(),
             availability,
@@ -306,6 +315,7 @@ impl PodProvisioner {
             namespace: &self.config.namespace,
             settings: &settings,
             advertise_url: &self.config.advertise_url,
+            enroll_url: &self.config.enroll_url,
             helper_image: &self.config.helper_image,
             enrollment: grant.as_ref().map(|grant| EnrollInputs {
                 enroll_url: &grant.enroll_url,

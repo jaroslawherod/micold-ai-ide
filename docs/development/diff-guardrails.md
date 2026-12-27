@@ -52,7 +52,8 @@ rest of that run's mutants are not tested later. A shard that tested none stays 
 
 The job is on demand (#2568): a pull request labeled `run-mutants` (or `full-ci`), a dispatch, and the nightly on
 main, which mutates what changed since the previous nightly and opens or updates one `mutants-survivor` issue
-when a mutant survives (`scripts/ci/mutants-report.sh`). A pull request without the label starts no shard.
+when a mutant survives (`scripts/ci/mutants-report.sh`). The nightly sets `MUTANTS_ADVISORY`, so a
+survivor does not turn its run red. A pull request without the label starts no shard.
 
 ## Output
 

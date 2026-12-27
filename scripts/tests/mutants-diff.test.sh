@@ -72,4 +72,13 @@ run finished MUTANTS_BUDGET=30 STUB_EXIT=4
 check "within budget keeps cargo-mutants' exit code (was $rc)" [ "$rc" = 4 ]
 check "within budget is not reported as partial" eval '! has "$summary" "time budget"'
 
+# The nightly: survivors go to the tracking issue, so they must not turn the run red (#3052).
+run advisory MUTANTS_ADVISORY=true STUB_MISSED=1 STUB_EXIT=2
+check "advisory with a survivor exits 0 (was $rc)" [ "$rc" = 0 ]
+check "advisory still lists the survivor" has "$summary" "src/a.rs:1:1: survivor"
+run advisory-timeout MUTANTS_ADVISORY=true STUB_EXIT=3
+check "advisory with a timeout exits 0 (was $rc)" [ "$rc" = 0 ]
+run advisory-broken MUTANTS_ADVISORY=true STUB_EXIT=4
+check "advisory keeps a failed baseline red (was $rc)" [ "$rc" = 4 ]
+
 exit "$fails"

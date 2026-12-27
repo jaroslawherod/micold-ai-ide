@@ -48,6 +48,8 @@ pub struct Executor {
     pub namespace: String,
     /// The in-cluster URL the daemon dials.
     pub advertise_url: String,
+    /// The orchestrator's enrollment URL, for a daemon whose certificate expired (#3064).
+    pub enroll_url: String,
     /// The image of the init containers.
     pub helper_image: String,
     /// The claims keep their directory when they are made again (the local stack, BUG-2829): a new
@@ -579,6 +581,7 @@ impl Executor {
             namespace: &self.namespace,
             settings: made.settings,
             advertise_url: &self.advertise_url,
+            enroll_url: &self.enroll_url,
             helper_image: &self.helper_image,
             enrollment,
             worker: worker.then_some(&file),

@@ -11,9 +11,10 @@ use std::process::{Command, Stdio};
 
 use micold_core::platform::daemon_config::Kind;
 use micold_daemon::platform::config_load::{
-    load_startup, parse_args, worker_file, DefaultLocations, LoadError, StartupArgs,
+    load_startup, parse_args, DefaultLocations, LoadError, StartupArgs,
 };
 use micold_daemon::platform::settings::DaemonSettings;
+use micold_daemon::sessions::startup_script::worker_file;
 
 const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 

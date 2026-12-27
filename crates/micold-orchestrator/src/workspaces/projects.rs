@@ -1,13 +1,13 @@
 //! The orchestrator's project registry service (#2126 M4, FR-005, FR-023): list the registry with
 //! each project's token choice, and change one project (its mapping, repository, git identity and
-//! placements), adding it when its identity is new. Rows live in `db::projects`; the service
-//! shares the token store's handle so a mapping always names a token that exists.
+//! placements), adding it when its identity is new. Rows live in `projects_store`; the database is
+//! the tokens', so a mapping always names a token that exists.
 //!
 //! Every method blocks on the store: call it from `spawn_blocking`.
 
 use micold_core::access::scoped_credential::SecretToken;
 use micold_core::platform::client_api::messages::{
-    ProjectPatch, ProjectRepositories, RegistryProject, RepositoryView,
+    GithubTokenRow, ProjectPatch, ProjectRepositories, RegistryProject, RepositoryView,
 };
 use micold_core::platform::protocol::messages::SecretText;
 use micold_core::sessions::prompt_template::{validate_project_prompt, MAX_PROJECT_PROMPT_CHARS};
@@ -24,9 +24,11 @@ use micold_core::coordination::work_order::{
     OrderRefusal, OrderRequest, RepositoryGrant, TaskId, WorkOrder, WorkspaceAccess,
 };
 
+use crate::platform::runtime::Services;
 use crate::trackers::jira_tokens::CREDENTIAL_NAME as JIRA_TOKEN;
-use crate::trackers::tokens::{mapping_changed, TokenFailure, TokenService, MAPPED};
+use crate::trackers::tokens::{mapping_changed, TokenFailure, MAPPED};
 use crate::workspaces::projects_store::{ProjectRow, RowChange, RowDelete};
+use crate::workspaces::service::ProjectService;
 
 /// Audit action for a change to a project's other fields; the detail names the fields, never
 /// their values (FR-016).
@@ -70,17 +72,48 @@ pub struct Handed {
     pub token: Option<(TokenId, String)>,
 }
 
-impl TokenService {
-    /// Wakes the client feed after a registry change (#2778, SC-014): its next list re-reads
-    /// [`TokenService::project_repository_views`].
-    fn feed_changed(&self) {
-        self.coordinator_runtime.changes().notify_waiters();
+impl ProjectService {
+    /// Map `project` (an identity) to token `token`, or clear its mapping for `None`.
+    pub fn map(
+        &self,
+        actor: &str,
+        project: &str,
+        token: Option<&str>,
+    ) -> Result<Vec<GithubTokenRow>, TokenFailure> {
+        self.map_changed(actor, project, token)
+            .map(|(rows, _)| rows)
+    }
+
+    /// [`Self::map`], also saying whether the project's mapping changed.
+    pub fn map_changed(
+        &self,
+        actor: &str,
+        project: &str,
+        token: Option<&str>,
+    ) -> Result<(Vec<GithubTokenRow>, bool), TokenFailure> {
+        let project = ProjectIdentity::new(project.trim().to_owned())
+            .map_err(|_| TokenFailure::UnknownProject)?;
+        let name = match token {
+            Some(token) => Some(self.tokens.known(token)?),
+            None => None,
+        };
+        let change = RowChange {
+            token: Some(name.as_ref().map(|(id, _)| id.as_str().to_owned())),
+            ..RowChange::default()
+        };
+        let new_id = name.as_ref().map(|(id, _)| id.as_str());
+        let moved = mapping_changed(self.rows.update(project.as_str(), &change)?, new_id)?;
+        if moved {
+            let target = name.map_or_else(String::new, |(_, name)| name);
+            self.audit(actor, MAPPED, &target, project.as_str());
+        }
+        Ok((self.tokens.list()?, moved))
     }
 
     /// Each registry project's repositories, by identity, for the client feed (#2778, SC-014).
     pub fn project_repository_views(&self) -> Result<Vec<ProjectRepositories>, TokenFailure> {
         Ok(self
-            .projects
+            .rows
             .list()?
             .into_iter()
             .map(|row| ProjectRepositories {
@@ -95,7 +128,7 @@ impl TokenService {
         let parsed = self.parsed_tokens()?;
         let candidates = candidates(&parsed);
         Ok(self
-            .projects
+            .rows
             .list()?
             .into_iter()
             .filter_map(|row| {
@@ -191,7 +224,7 @@ impl TokenService {
         labels: &[String],
         task: TaskId,
     ) -> Result<WorkspaceAccess, TokenFailure> {
-        let rows = self.projects.list()?;
+        let rows = self.rows.list()?;
         let author = rows.iter().find(|row| row.identity == identity);
         let author = author.and_then(|row| row.git_author.clone());
         let mut grants = Vec::new();
@@ -202,7 +235,10 @@ impl TokenService {
             let Some(repository) = named.and_then(|named| named.strip_prefix("remote:")) else {
                 continue;
             };
-            let token = match self.resolve_for_repository(identity, url.as_deref())? {
+            let token = match self
+                .tokens
+                .resolve_for_repository(identity, url.as_deref())?
+            {
                 crate::trackers::tokens::ChosenToken::Token { name, value } => {
                     Some(HandedToken::new(name, value))
                 }
@@ -232,8 +268,9 @@ impl TokenService {
         let Some(id) = token else {
             return Ok(Handed { order, token: None });
         };
-        let (_, name) = self.known(id.as_str())?;
+        let (_, name) = self.tokens.known(id.as_str())?;
         let Some(value) = self
+            .tokens
             .files
             .read(&id)
             .map_err(|e| crate::trackers::tokens::io_failure(&e))?
@@ -257,7 +294,7 @@ impl TokenService {
         let parsed = self.parsed_tokens()?;
         let candidates = candidates(&parsed);
         let row = self
-            .projects
+            .rows
             .list()?
             .into_iter()
             .find(|row| row.identity == identity.as_str());
@@ -291,7 +328,7 @@ impl TokenService {
         if identity.as_str() == access {
             return Ok((entry, choice));
         }
-        let rows = self.projects.list()?;
+        let rows = self.rows.list()?;
         let row = rows.into_iter().find(|row| row.identity == access);
         let (author, token) = row.map_or((None, None), |row| (row.git_author, row.token));
         entry.git_identity = author.map(|(name, email)| GitIdentity { name, email });
@@ -307,6 +344,7 @@ impl TokenService {
     /// Every stored token's id and declared owner; a row whose id does not parse is left out.
     fn parsed_tokens(&self) -> Result<Vec<(TokenId, Option<TokenOwner>)>, TokenFailure> {
         Ok(self
+            .tokens
             .rows
             .list()?
             .iter()
@@ -315,6 +353,130 @@ impl TokenService {
                 Some((id, TokenOwner::parse(row.owner.as_deref()).ok().flatten()))
             })
             .collect())
+    }
+
+    /// `tracker` as it is stored (#2341): checked with the patch's Jira settings, or the stored
+    /// ones, against the host of the patch's repository URL, or the stored one, or the identity's
+    /// forge; `origin` `user` and no notice whatever the client sent, and a dismissal once made
+    /// is kept.
+    pub(crate) fn checked_tracker(
+        &self,
+        identity: &ProjectIdentity,
+        tracker: &ProjectTracker,
+        patch: &ProjectPatch,
+    ) -> Result<ProjectTracker, TokenFailure> {
+        let row = self
+            .rows
+            .list()?
+            .into_iter()
+            .find(|r| r.identity == identity.as_str());
+        let jira = patch
+            .jira
+            .as_ref()
+            .or_else(|| row.as_ref().and_then(|r| r.jira.as_ref()));
+        let url = patch
+            .repository_url
+            .as_deref()
+            .or_else(|| row.as_ref().and_then(|r| r.repository_url.as_deref()))
+            .map(str::trim)
+            .filter(|url| !url.is_empty());
+        let forge = ProjectEntry::new(identity.clone()).forge;
+        let host = url
+            .and_then(split_remote)
+            .map(|(host, _, _)| host.to_owned())
+            .or(forge);
+        tracker
+            .check(jira, host.as_deref())
+            .map_err(|problem| tracker_refusal(&problem))?;
+        let dismissed = row
+            .and_then(|r| r.tracker)
+            .is_some_and(|kept| kept.notice_dismissed);
+        Ok(ProjectTracker {
+            origin: TrackerOrigin::User,
+            notice: None,
+            notice_dismissed: dismissed || tracker.notice_dismissed,
+            ..tracker.clone()
+        })
+    }
+
+    /// Project `identity`'s stored tracker, if any.
+    pub(crate) fn stored_tracker(
+        &self,
+        identity: &ProjectIdentity,
+    ) -> Result<Option<ProjectTracker>, TokenFailure> {
+        Ok(self
+            .rows
+            .list()?
+            .into_iter()
+            .find(|r| r.identity == identity.as_str())
+            .and_then(|r| r.tracker))
+    }
+
+    /// Store project `identity`'s Jira API token, or remove it for `None` or a blank text
+    /// (#2341, FR-006); whether one is saved now. The value is never logged or audited.
+    pub fn set_project_jira_token(
+        &self,
+        actor: &str,
+        identity: &str,
+        token: Option<&SecretText>,
+    ) -> Result<bool, TokenFailure> {
+        let identity = identity.trim();
+        self.registered(identity)?;
+        let value = token
+            .map(|t| t.expose().trim())
+            .filter(|value| !value.is_empty());
+        let written = match value {
+            Some(value) => self.jira_tokens.set(identity, &SecretToken::new(value)),
+            None => self.jira_tokens.clear(identity),
+        };
+        written.map_err(|e| crate::trackers::tokens::io_failure(&e))?;
+        let detail = if value.is_some() { "set" } else { "cleared" };
+        self.audit(actor, PROJECT_JIRA_TOKEN, identity, detail);
+        Ok(self.jira_tokens.saved(identity))
+    }
+
+    /// Dismiss project `identity`'s tracker notice for good (#2341); nothing to do when none is
+    /// pending.
+    pub fn dismiss_tracker_notice(&self, identity: &str) -> Result<(), TokenFailure> {
+        let _tracker_write = tracker_writes();
+        let row = self.registered(identity.trim())?;
+        let Some(tracker) = row.tracker.filter(|t| t.notice.is_some()) else {
+            return Ok(());
+        };
+        let change = RowChange {
+            tracker: Some(ProjectTracker {
+                notice: None,
+                notice_dismissed: true,
+                ..tracker
+            }),
+            ..RowChange::default()
+        };
+        self.rows.update(&row.identity, &change)?;
+        Ok(())
+    }
+
+    /// The registry row of `identity`, or `unknown_project`.
+    fn registered(&self, identity: &str) -> Result<ProjectRow, TokenFailure> {
+        self.rows
+            .list()?
+            .into_iter()
+            .find(|r| r.identity == identity)
+            .ok_or(TokenFailure::ProjectRefused {
+                reason: "unknown_project",
+                names: Vec::new(),
+            })
+    }
+}
+
+/// The project changes the coordinators hear of: each spans the workspaces and coordination.
+impl Services {
+    /// Wakes the client feed after a registry change (#2778, SC-014): its next list re-reads
+    /// [`ProjectService::project_repository_views`].
+    fn feed_changed(&self) {
+        self.coordination
+            .coordinator_runtime
+            .changes()
+            .notify_waiters();
     }
 
     /// Delete project `identity`, placed nowhere, with its token and upstream mappings and the
@@ -330,6 +492,7 @@ impl TokenService {
         let identity = identity.trim();
         let Some(row) = self
             .projects
+            .rows
             .list()?
             .into_iter()
             .find(|r| r.identity == identity)
@@ -341,7 +504,7 @@ impl TokenService {
         }
         let mut sole = self.upstreams.sole_use_names(identity)?;
         // #2341 (FR-015): the project's Jira token is its own credential.
-        let jira_token = self.jira_tokens.saved(identity);
+        let jira_token = self.projects.jira_tokens.saved(identity);
         if jira_token {
             sole.push(JIRA_TOKEN.to_owned());
             sole.sort();
@@ -352,13 +515,13 @@ impl TokenService {
         if confirmed != sole {
             return Err(refused("credentials_changed", sole));
         }
-        match self.projects.delete(identity)? {
+        match self.projects.rows.delete(identity)? {
             RowDelete::Done => {}
             RowDelete::Unknown => return Err(refused("unknown_project", Vec::new())),
             RowDelete::StillPlaced => return Err(refused("still_placed", Vec::new())),
         }
         if jira_token {
-            if let Err(error) = self.jira_tokens.clear(identity) {
+            if let Err(error) = self.projects.jira_tokens.clear(identity) {
                 tracing::warn!(project = %identity, error = %error, "a deleted project's Jira token was not removed");
             }
         }
@@ -371,7 +534,7 @@ impl TokenService {
         }
         self.audit(actor, PROJECT_DELETED, identity, &sole.join(" "));
         self.feed_changed();
-        self.registry()
+        self.projects.registry()
     }
 
     /// Add, remove or make harness one of project `identity`'s repositories (#2778, FR-083,
@@ -389,22 +552,23 @@ impl TokenService {
                 url,
                 default_branch,
             } => {
-                let done = self.projects.add_repository(identity, url.trim())?;
+                let done = self.projects.rows.add_repository(identity, url.trim())?;
                 if let (RepositoryChange::Done(after), Some(branch)) = (&done, default_branch) {
                     if let Some(added) = after.last() {
                         self.projects
+                            .rows
                             .set_repository_branch(identity, &added.id, branch)?;
                     }
                 }
                 (done, PROJECT_REPOSITORY_ADDED, url.trim().to_owned())
             }
             RepositoryRequest::Remove { repository } => (
-                self.projects.remove_repository(identity, repository)?,
+                self.projects.rows.remove_repository(identity, repository)?,
                 PROJECT_REPOSITORY_REMOVED,
                 repository.clone(),
             ),
             RepositoryRequest::Harness { repository } => (
-                self.projects.set_harness(identity, repository)?,
+                self.projects.rows.set_harness(identity, repository)?,
                 PROJECT_HARNESS_SET,
                 repository.clone(),
             ),
@@ -417,11 +581,11 @@ impl TokenService {
         }
         self.audit(actor, action, identity, &detail);
         self.feed_changed();
-        self.registry()
+        self.projects.registry()
     }
 
     /// Apply `patch` to project `identity`, adding it when it is new; a mapping change is audited
-    /// `token.mapped` like [`TokenService::map`].
+    /// `token.mapped` like [`ProjectService::map`].
     pub fn update_project(
         &self,
         actor: &str,
@@ -431,7 +595,7 @@ impl TokenService {
         let identity = ProjectIdentity::new(identity.trim().to_owned())
             .map_err(|_| TokenFailure::UnknownProject)?;
         let token = match &patch.token {
-            Some(Some(token)) => Some(Some(self.known(token)?)),
+            Some(Some(token)) => Some(Some(self.tokens.known(token)?)),
             Some(None) => Some(None),
             None => None,
         };
@@ -464,10 +628,10 @@ impl TokenService {
             patch.tracker.is_some() || patch.jira.is_some() || patch.repository_url.is_some();
         let _tracker_write = touches_tracker.then(tracker_writes);
         let tracker = match &patch.tracker {
-            Some(tracker) => Some(self.checked_tracker(&identity, tracker, patch)?),
+            Some(tracker) => Some(self.projects.checked_tracker(&identity, tracker, patch)?),
             None if touches_tracker => {
-                if let Some(kept) = self.stored_tracker(&identity)? {
-                    self.checked_tracker(&identity, &kept, patch)?;
+                if let Some(kept) = self.projects.stored_tracker(&identity)? {
+                    self.projects.checked_tracker(&identity, &kept, patch)?;
                 }
                 None
             }
@@ -502,7 +666,7 @@ impl TokenService {
         // #2814 (FR-012): checked against the install's defaults before anything is written.
         let kanban = match &patch.kanban {
             Some(own) => {
-                own.resolve(&self.queue.kanban().limits)
+                own.resolve(&self.coordination.queue.kanban().limits)
                     .map_err(TokenFailure::Kanban)?;
                 let text =
                     serde_json::to_string(own).map_err(|e| TokenFailure::Store(e.to_string()))?;
@@ -549,7 +713,7 @@ impl TokenService {
             kanban,
             require_approval: patch.require_approval,
         };
-        let outcome = self.projects.update(identity.as_str(), &change)?;
+        let outcome = self.projects.rows.update(identity.as_str(), &change)?;
         if let Some(token) = token {
             let new_id = token.as_ref().map(|(id, _)| id.as_str());
             if mapping_changed(outcome, new_id)? {
@@ -559,125 +723,13 @@ impl TokenService {
         }
         if limits_changed {
             // A raised limit is room: the waiting coordinators hear of it (FR-016).
-            self.queue.bump_capacity()?;
+            self.coordination.queue.bump_capacity()?;
         }
         if !fields.is_empty() {
             self.audit(actor, PROJECT_UPDATED, identity.as_str(), &fields.join(","));
         }
         self.feed_changed();
-        self.registry()
-    }
-
-    /// `tracker` as it is stored (#2341): checked with the patch's Jira settings, or the stored
-    /// ones, against the host of the patch's repository URL, or the stored one, or the identity's
-    /// forge; `origin` `user` and no notice whatever the client sent, and a dismissal once made
-    /// is kept.
-    fn checked_tracker(
-        &self,
-        identity: &ProjectIdentity,
-        tracker: &ProjectTracker,
-        patch: &ProjectPatch,
-    ) -> Result<ProjectTracker, TokenFailure> {
-        let row = self
-            .projects
-            .list()?
-            .into_iter()
-            .find(|r| r.identity == identity.as_str());
-        let jira = patch
-            .jira
-            .as_ref()
-            .or_else(|| row.as_ref().and_then(|r| r.jira.as_ref()));
-        let url = patch
-            .repository_url
-            .as_deref()
-            .or_else(|| row.as_ref().and_then(|r| r.repository_url.as_deref()))
-            .map(str::trim)
-            .filter(|url| !url.is_empty());
-        let forge = ProjectEntry::new(identity.clone()).forge;
-        let host = url
-            .and_then(split_remote)
-            .map(|(host, _, _)| host.to_owned())
-            .or(forge);
-        tracker
-            .check(jira, host.as_deref())
-            .map_err(|problem| tracker_refusal(&problem))?;
-        let dismissed = row
-            .and_then(|r| r.tracker)
-            .is_some_and(|kept| kept.notice_dismissed);
-        Ok(ProjectTracker {
-            origin: TrackerOrigin::User,
-            notice: None,
-            notice_dismissed: dismissed || tracker.notice_dismissed,
-            ..tracker.clone()
-        })
-    }
-
-    /// Project `identity`'s stored tracker, if any.
-    fn stored_tracker(
-        &self,
-        identity: &ProjectIdentity,
-    ) -> Result<Option<ProjectTracker>, TokenFailure> {
-        Ok(self
-            .projects
-            .list()?
-            .into_iter()
-            .find(|r| r.identity == identity.as_str())
-            .and_then(|r| r.tracker))
-    }
-
-    /// Store project `identity`'s Jira API token, or remove it for `None` or a blank text
-    /// (#2341, FR-006); whether one is saved now. The value is never logged or audited.
-    pub fn set_project_jira_token(
-        &self,
-        actor: &str,
-        identity: &str,
-        token: Option<&SecretText>,
-    ) -> Result<bool, TokenFailure> {
-        let identity = identity.trim();
-        self.registered(identity)?;
-        let value = token
-            .map(|t| t.expose().trim())
-            .filter(|value| !value.is_empty());
-        let written = match value {
-            Some(value) => self.jira_tokens.set(identity, &SecretToken::new(value)),
-            None => self.jira_tokens.clear(identity),
-        };
-        written.map_err(|e| crate::trackers::tokens::io_failure(&e))?;
-        let detail = if value.is_some() { "set" } else { "cleared" };
-        self.audit(actor, PROJECT_JIRA_TOKEN, identity, detail);
-        Ok(self.jira_tokens.saved(identity))
-    }
-
-    /// Dismiss project `identity`'s tracker notice for good (#2341); nothing to do when none is
-    /// pending.
-    pub fn dismiss_tracker_notice(&self, identity: &str) -> Result<(), TokenFailure> {
-        let _tracker_write = tracker_writes();
-        let row = self.registered(identity.trim())?;
-        let Some(tracker) = row.tracker.filter(|t| t.notice.is_some()) else {
-            return Ok(());
-        };
-        let change = RowChange {
-            tracker: Some(ProjectTracker {
-                notice: None,
-                notice_dismissed: true,
-                ..tracker
-            }),
-            ..RowChange::default()
-        };
-        self.projects.update(&row.identity, &change)?;
-        Ok(())
-    }
-
-    /// The registry row of `identity`, or `unknown_project`.
-    fn registered(&self, identity: &str) -> Result<ProjectRow, TokenFailure> {
-        self.projects
-            .list()?
-            .into_iter()
-            .find(|r| r.identity == identity)
-            .ok_or(TokenFailure::ProjectRefused {
-                reason: "unknown_project",
-                names: Vec::new(),
-            })
+        self.projects.registry()
     }
 }
 
@@ -808,7 +860,7 @@ fn candidates(parsed: &[(TokenId, Option<TokenOwner>)]) -> Vec<TokenCandidate<'_
         .collect()
 }
 
-/// One change [`TokenService::change_repository`] makes (#2778).
+/// One change [`Services::change_repository`] makes (#2778).
 #[derive(Debug, Clone)]
 pub enum RepositoryRequest {
     /// `add_project_repository`.
@@ -888,4 +940,152 @@ fn to_wire(
             .collect(),
         repositories: row.repositories.into_iter().map(repository_view).collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use micold_core::access::audit::AuditStore;
+    use micold_core::fleet::record::TenantId;
+
+    use super::*;
+    use crate::access::audit_log::AuditLog;
+    use crate::access::audit_store::SqlAuditStore;
+    use crate::platform::runtime::Clock;
+    use crate::platform::store::StoreHandle;
+    use crate::trackers::tokens::TokenService;
+
+    struct Wall;
+
+    impl Clock for Wall {
+        fn now(&self) -> std::time::Instant {
+            std::time::Instant::now()
+        }
+
+        fn wall_secs(&self) -> u64 {
+            1_700_000_000
+        }
+    }
+
+    /// The registry and the tokens it reads, with no coordination opened.
+    fn projects_over_tokens(
+        db: &Arc<StoreHandle>,
+        data_dir: &std::path::Path,
+    ) -> (Arc<TokenService>, ProjectService) {
+        let tokens =
+            Arc::new(TokenService::open(Arc::clone(db), data_dir, Arc::new(Wall)).unwrap());
+        let log = Arc::new(AuditLog::open(Arc::clone(db), Arc::new(Wall)));
+        let projects = ProjectService::open(Arc::clone(db), data_dir, Arc::clone(&tokens), log);
+        (tokens, projects)
+    }
+
+    #[test]
+    fn a_mapping_is_audited_only_when_it_changes_and_other_fields_by_name() {
+        use micold_core::platform::client_api::messages::ProjectPatch;
+        let tmp = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        // The change spans domains (the coordinators hear of it), so it is written on `Services`.
+        let service = Services::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
+        let project = "remote:github.com/a/b";
+        let clear = ProjectPatch {
+            token: Some(None),
+            ..ProjectPatch::default()
+        };
+        service.update_project("t", project, &clear).unwrap();
+        let url = ProjectPatch {
+            repository_url: Some("https://github.com/a/b.git".into()),
+            ..ProjectPatch::default()
+        };
+        service.update_project("t", project, &url).unwrap();
+        let trail = SqlAuditStore::new(db, TenantId::default())
+            .recent(10, None)
+            .unwrap();
+        assert!(!trail.iter().any(|e| e.action == MAPPED), "{trail:?}");
+        let updated: Vec<_> = trail
+            .iter()
+            .filter(|e| e.action == PROJECT_UPDATED)
+            .collect();
+        assert_eq!(updated.len(), 1, "{trail:?}");
+        assert_eq!(updated[0].target, project);
+        assert_eq!(updated[0].detail, "repository_url");
+    }
+
+    /// #2126 M5b (T043, FR-008, FR-011, FR-016): a clone order carries the token the URL's owner
+    /// chooses, its hand-over is audited by token and project without the value, a project no
+    /// token serves gets none, and two tokens for one owner build no order.
+    #[test]
+    fn a_clone_order_hands_over_the_owners_token_and_is_audited_without_the_value() {
+        use micold_core::coordination::work_order::{TaskId, WorkOrderKind};
+        let tmp = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        let (tokens, projects) = projects_over_tokens(&db, tmp.path());
+        let url = "https://github.com/max-speed/max-speed.git";
+        let identity = ProjectIdentity::new("remote:github.com/max-speed/max-speed").unwrap();
+        let none = projects
+            .clone_order("t", &identity, TaskId::new("t0"), url)
+            .unwrap()
+            .unwrap();
+        assert!(
+            none.order.token.is_none() && none.token.is_none(),
+            "no token serves it"
+        );
+
+        tokens
+            .add(
+                "t",
+                "org",
+                &SecretText::new("github_pat_ORGVALUE"),
+                Some("max-speed"),
+            )
+            .unwrap();
+        let handed = projects
+            .clone_order("t", &identity, TaskId::new("t1"), url)
+            .unwrap()
+            .unwrap();
+        assert_eq!(handed.order.kind, WorkOrderKind::Clone);
+        let token = handed.order.token.as_ref().expect("the owner's token");
+        assert_eq!(
+            (token.name.as_str(), token.value.expose()),
+            ("org", "github_pat_ORGVALUE")
+        );
+        assert_eq!(
+            token.lease_secs,
+            micold_core::coordination::work_order::LEASE_SECS
+        );
+        assert_eq!(
+            handed.token.as_ref().map(|(_, name)| name.as_str()),
+            Some("org")
+        );
+
+        let trail = SqlAuditStore::new(Arc::clone(&db), TenantId::default())
+            .recent(10, None)
+            .unwrap();
+        let rows: Vec<_> = trail.iter().filter(|e| e.action == HANDED).collect();
+        assert_eq!(rows.len(), 1, "{trail:?}");
+        assert_eq!(
+            (rows[0].target.as_str(), rows[0].detail.as_str()),
+            ("org", identity.as_str())
+        );
+        assert!(
+            !format!("{trail:?}").contains("ORGVALUE"),
+            "the audit trail holds no value"
+        );
+
+        tokens
+            .add(
+                "t",
+                "org2",
+                &SecretText::new("github_pat_OTHER"),
+                Some("max-speed"),
+            )
+            .unwrap();
+        let refused = projects
+            .clone_order("t", &identity, TaskId::new("t2"), url)
+            .unwrap();
+        assert_eq!(
+            refused.err().map(|r| r.code()),
+            Some("github_token_ambiguous")
+        );
+    }
 }

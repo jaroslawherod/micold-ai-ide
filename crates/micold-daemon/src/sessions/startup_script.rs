@@ -4,28 +4,50 @@
 //! daemon's own `[startup]` script is `platform/startup_script.rs`.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use micold_core::access::redact::{scrub, LineScrub, ScrubbedLine, REDACTED};
-use micold_core::fleet::provisioning::worker_file::WorkerFile;
+use micold_core::fleet::provisioning::worker_file::{WorkerFile, WORKER_FILE};
 use micold_core::fleet::worker_report::{
     head_of, tail_of, NotInEffect, ScriptReport, ScriptResult, WorkerReport,
 };
 use micold_core::platform::process::Stream;
 use micold_core::platform::protocol::hashing::sha256_hex;
 use micold_core::sessions::additions::Additions;
-use micold_core::sessions::session::AiCli;
+use micold_core::sessions::session::{AiCli, SessionId};
 use micold_core::sessions::session_env::set_by_repository;
 use micold_core::workspaces::env_include::{run_script, ScriptEnd};
 
+use super::additions::{dir_of, lay_out, Place};
 use crate::platform::startup_script::Tail;
 use crate::platform::state::DaemonState;
 
 /// How long the script may run.
 pub const TIME_LIMIT: Duration = Duration::from_secs(600);
+
+/// What the pod of a worker was made with (#2996): the file that the listener writes beside the
+/// configuration file `config`. Without one, or with one that cannot be read, nothing.
+#[must_use]
+pub fn worker_file(config: &Path) -> WorkerFile {
+    let path = config.with_file_name(WORKER_FILE);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(path = %path.display(), %error, "the worker's file was not read");
+            }
+            return WorkerFile::default();
+        }
+    };
+    WorkerFile::parse(&text).unwrap_or_else(|error| {
+        tracing::warn!(path = %path.display(), %error, "the worker's file cannot be understood");
+        WorkerFile::default()
+    })
+}
 
 /// What this daemon got from the settings of its project's workers, and what became of it.
 #[derive(Debug, Default)]
@@ -76,6 +98,39 @@ impl WorkerStart {
         let mut held = self.held();
         held.left_out.retain(|dir, _| dir.exists());
         held.left_out.insert(cwd.to_owned(), left_out);
+    }
+
+    /// What a launch of `session` gets of the harness additions (FR-023): the arguments that name its
+    /// plugin directory, laid out anew, and the added instructions. What it does not get is
+    /// reported. `others` are the worktrees of its other repositories.
+    pub fn launch_of(
+        &self,
+        session: SessionId,
+        cwd: &Path,
+        others: &[PathBuf],
+        cli: AiCli,
+    ) -> (Vec<OsString>, Option<String>) {
+        let additions = self.additions();
+        if additions == Additions::default() {
+            return (Vec::new(), None);
+        }
+        let place = Place {
+            dir: &dir_of(session),
+            daemon: &std::env::current_exe().unwrap_or_else(|_| "micold-daemon".into()),
+            cwd,
+            others,
+            cli,
+        };
+        let laid = lay_out(&additions, &place);
+        self.leaves_out(cwd, laid.not_in_effect);
+        let plugin = laid.plugin.into_iter();
+        let args = plugin.flat_map(|dir| ["--plugin-dir".into(), dir.into_os_string()]);
+        (args.collect(), laid.instructions)
+    }
+
+    /// `session` is gone, and its harness additions with it.
+    pub fn session_is_gone(&self, session: SessionId) {
+        let _ = super::additions::forget(&dir_of(session));
     }
 
     /// A session of `cli` starts in `cwd`: look which variables its repository sets itself. Only

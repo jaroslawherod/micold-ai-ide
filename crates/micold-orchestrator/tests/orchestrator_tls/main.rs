@@ -15,6 +15,7 @@ mod linked_daemon;
 #[path = "../orchestrator_resume/rig.rs"]
 mod rig;
 
+mod returning;
 mod shutdown;
 mod tls_support;
 

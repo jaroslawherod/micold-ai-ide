@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::platform::ranked_lock::{ranks, RankedMutex};
 use micold_core::platform::protocol::messages::{
     DaemonMsg, PermissionRequest, PromptChoice, PromptId, Resolution, WithdrawReason,
 };
@@ -93,6 +94,14 @@ impl PlanApproved {
     pub fn answer(self) {
         let _ = self.answer.send(self.reply);
     }
+}
+
+/// The registry with its own lock, a leaf under the daemon's core lock (#3006).
+pub type Prompts = std::sync::Arc<RankedMutex<PromptRegistry>>;
+
+/// An empty [`Prompts`].
+pub fn prompts() -> Prompts {
+    std::sync::Arc::new(RankedMutex::new(ranks::PROMPTS, PromptRegistry::default()))
 }
 
 impl PromptRegistry {
@@ -405,5 +414,25 @@ mod tests {
         assert!(!ending.fired.is_cancelled());
         endings.end(session, WithdrawReason::ProcessEnded);
         assert_eq!(ending.ended().await, WithdrawReason::ProcessEnded);
+    }
+
+    #[test]
+    fn a_pending_request_is_replayed_until_its_session_is_withdrawn() {
+        let prompts = prompts();
+        let session = SessionId(uuid::Uuid::new_v4());
+        let call = PromptCall {
+            tool_name: "Bash".into(),
+            input: Default::default(),
+            tool_use_id: None,
+        };
+        let opened = prompts.lock().open(session, call, RequestKind::Tool);
+        assert!(matches!(opened, Opened::Pending { .. }));
+        assert!(prompts.lock().has_pending(session));
+        assert_eq!(prompts.lock().replay().len(), 1);
+        let withdrawn = prompts
+            .lock()
+            .withdraw_session(session, WithdrawReason::ProcessEnded);
+        assert_eq!(withdrawn.len(), 1);
+        assert!(prompts.lock().replay().is_empty());
     }
 }

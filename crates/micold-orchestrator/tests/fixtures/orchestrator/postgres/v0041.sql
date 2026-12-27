@@ -1,4 +1,4 @@
--- Schema version 41 seed (#2996): version 40's rows, and one row in each table of the workers' reports.
+-- Schema version 41 seed (#3064): version 40's rows, the daemon let back in after an expiry and not linked yet.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -11,7 +11,7 @@ INSERT INTO refresh_tokens VALUES ('default','rh','u1','f1',107,207,NULL);
 INSERT INTO cert_serials VALUES ('default','0a','d1',108,208);
 INSERT INTO cert_revocations VALUES ('default','0b',109,'superseded');
 INSERT INTO enrollments (tenant_id, token_hash, token_id, created_by, created_at, expires_at, label, bound_daemon_id, redeemed_daemon_id, redeemed_at, revoked_at) VALUES ('default','eh','t1','u1',110,210,'edge box',NULL,'d1',111,NULL);
-INSERT INTO enrolled_daemons VALUES ('default','d1',111,'t1','0a',208,NULL,NULL);
+INSERT INTO enrolled_daemons VALUES ('default','d1',111,'t1','0a',208,NULL,NULL,'09',209);
 INSERT INTO audit_log (tenant_id, at, actor, action, target, detail) VALUES ('default',112,'u1','login','u1','{}');
 INSERT INTO imports VALUES ('default','registry.json','sha256:00',113);
 INSERT INTO github_tokens VALUES ('default','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','acme','acme-org',114,'u1');
@@ -69,6 +69,3 @@ INSERT INTO worker_evidence VALUES ('default','e1','remote:github.com/acme-org/t
 INSERT INTO worker_proposals VALUES ('default','q1','remote:github.com/acme-org/tool','memory',NULL,'8Gi','its build was killed','[]',0,NULL,NULL,'c1',NULL,'applying',NULL,NULL,NULL,139);
 INSERT INTO worker_changes VALUES ('default','h1','remote:github.com/acme-org/tool','cpu',NULL,NULL,'2',NULL,NULL,NULL,'c1','u1','slow builds',140);
 INSERT INTO worker_settings_writes VALUES ('default','remote:github.com/acme-org/tool','memory','h2','q1',NULL,'u1',141,'jo',NULL,NULL,'8Gi',NULL);
-UPDATE worker_pods SET script_result = '{"hash":"h","result":"failed","exit_code":3,"duration_ms":5,"tail":"no jq"}', not_in_effect = '{"settings_source":"s","not_in_effect":[]}';
-INSERT INTO worker_script_told VALUES ('default','remote:github.com/acme-org/tool','c1','h',142);
-INSERT INTO worker_setting_reports VALUES ('default','remote:github.com/acme-org/tool','env:HUB','unit-pod','v',143,NULL,'repository');

@@ -40,9 +40,9 @@ use micold_core::coordination::work_order::{
 };
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, HeldToken,
-    HoldAnswer, ListRows, OperationResult, ProjectSnapshot, PromptId, QueueEntryId, SecretText,
-    SessionProcess, SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor,
-    TurnId, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
+    ListRows, OperationResult, ProjectSnapshot, PromptId, QueueEntryId, SecretText, SessionProcess,
+    SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, TurnId,
+    WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::platform::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::platform::protocol::version::QUEUE_EDIT_CHECK_PROTOCOL_VERSION;
@@ -58,6 +58,8 @@ use micold_core::workspaces::worktree::{BranchOrigin, CreateMode};
 use tokio::sync::mpsc;
 
 use micold_core::access::scoped_credential::SecretToken;
+
+mod for_coordination;
 
 use super::link_start::{root_name, unit_key};
 use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
@@ -79,7 +81,7 @@ fn watched_daemons(units: &[micold_core::coordination::unit::StoredUnit]) -> BTr
         .collect()
 }
 
-use crate::platform::runtime::Shared;
+use crate::platform::runtime::{Coordinating, Shared};
 use crate::sessions::create_session::CreateHost;
 use crate::sessions::end_session::{EndHost, TaskRelease};
 use crate::sessions::host::{find_session, no_session, SessionHost};
@@ -197,6 +199,11 @@ pub struct CreateOptions<'a> {
 
 /// What the client API asks of the daemons.
 pub trait LinkDirectory: Send + Sync {
+    /// The coordinators' operations, which ask the daemons through interfaces of their own and not
+    /// through this one (#3007); `None` where no coordinators are kept.
+    fn coordinating(self: Arc<Self>) -> Option<Coordinating> {
+        None
+    }
     /// Whether `daemon`'s link has a bandwidth cap, so its senders wait their turn.
     fn outbound_capped(&self, _daemon: &str) -> bool {
         false
@@ -217,9 +224,9 @@ pub trait LinkDirectory: Send + Sync {
         session: &'a str,
         raw: bool,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>>;
-    /// The orchestrator's GitHub token store (#2126); `None` where there is none (a test double,
+    /// The orchestrator's domain services over its store; `None` where there is none (a test double,
     /// a JSON-store orchestrator), and its requests are refused.
-    fn github_token_store(&self) -> Option<Arc<crate::trackers::tokens::TokenService>> {
+    fn services(&self) -> Option<Arc<crate::platform::runtime::Services>> {
         None
     }
     /// Whether `daemon` announced `issue-tracker/1` (#2341); `None` when this directory does not
@@ -271,27 +278,6 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
     fn end_session<'a>(
-        &'a self,
-        daemon: &'a str,
-        session: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        let _ = (daemon, session);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// Start a session no process hosts again, resuming its conversation (#2823), as Start does; one
-    /// that runs is left as it is. Its lifecycle afterwards, by the name an agent reads: not
-    /// `running` when it failed to start or another session of its worktree runs.
-    fn start_session<'a>(
-        &'a self,
-        daemon: &'a str,
-        session: &'a str,
-    ) -> BoxFuture<'a, Result<&'static str, ApiError>> {
-        let _ = (daemon, session);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// Stop a session's process and keep its record, conversation and worktree (#2814 FR-030):
-    /// [`Self::restart_session`] starts it again.
-    fn stop_session<'a>(
         &'a self,
         daemon: &'a str,
         session: &'a str,
@@ -388,7 +374,7 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session, turn);
         async { Err(unsupported()) }.boxed()
     }
-    /// [`Self::stop_session`] for a structured session only: a terminal one is `not_structured`,
+    /// `StopSession` for a structured session only: a terminal one is `not_structured`,
     /// and a coordinator's is `coordinator_session` (#3001).
     fn halt_session<'a>(
         &'a self,
@@ -525,73 +511,6 @@ pub trait LinkDirectory: Send + Sync {
     /// The provisioning service (#1957), where provisioning is enabled.
     fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
         None
-    }
-    /// Ask `daemon` about a coordinator's state area (#2460, contracts/link-protocol.md); refused
-    /// `daemon_too_old` for a daemon that did not announce `coordinator-area/1`. A test double
-    /// holds no areas.
-    fn coordinator_area<'a>(
-        &'a self,
-        _daemon: &'a str,
-        _ask: crate::coordination::coordinator_runtime::AreaAsk,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        async {
-            Err(ApiError::refused(
-                "unsupported",
-                "no daemon holds a state area here",
-            ))
-        }
-        .boxed()
-    }
-    /// Lay out a several-repository workspace root on `daemon` and start the session there
-    /// (#2778 M2); refused `daemon_too_old` for a daemon that did not announce
-    /// `workspace-provision/1`. A test double has no daemon to ask.
-    fn provision_workspace<'a>(
-        &'a self,
-        _daemon: &'a str,
-        _ask: super::link_start::WorkspaceAsk,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        async { Err(unsupported()) }.boxed()
-    }
-    /// What is saved nowhere but on `daemon` (#2915 FR-018), within 8 seconds: in `repositories`
-    /// (label, project id), which must all be there, and in every other clone that it has. `saved`
-    /// are commits known to be saved. Whatever goes wrong is an answer that it is unknown. A test
-    /// double has no daemon to ask.
-    fn check_unsaved_work<'a>(
-        &'a self,
-        _daemon: &'a str,
-        _repositories: Vec<(String, String)>,
-        _saved: Vec<String>,
-    ) -> BoxFuture<'a, UnsavedWork> {
-        async { UnsavedWork::unknown(Why::NotSupported) }.boxed()
-    }
-    /// Ask the worker's `daemon` to run no turn and to begin none (#2996 R5): `None` for one that
-    /// did not announce `worker-hold/1`. A test double has no daemon to ask.
-    fn hold_worker<'a>(
-        &'a self,
-        _daemon: &'a str,
-    ) -> BoxFuture<'a, Result<Option<HoldAnswer>, ApiError>> {
-        async { Ok(None) }.boxed()
-    }
-    /// Tell the worker's `daemon`, which holds, that its sessions may go on in this pod (#2996 R5).
-    fn resume_worker<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
-        async { Ok(()) }.boxed()
-    }
-    /// Restore a coordinator's state area on `daemon` from its backup (#2460 M5, FR-024): the
-    /// bundle in parts on one conversation, the last part's answer handed back. Refused
-    /// `daemon_too_old` for a daemon that did not announce `coordinator-area-restore/1`, and
-    /// `bundle_invalid` when the daemon could not verify it. A test double holds no areas.
-    fn restore_coordinator_area<'a>(
-        &'a self,
-        _daemon: &'a str,
-        _restore: crate::coordination::coordinator_hooks::AreaRestore,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        async {
-            Err(ApiError::refused(
-                "unsupported",
-                "no daemon holds a state area here",
-            ))
-        }
-        .boxed()
     }
     /// The time the enrollment rules read, Unix seconds.
     fn enrollment_now(&self) -> u64 {
@@ -1166,12 +1085,12 @@ impl RenameHost for InProcess {
 
 impl StopHost for InProcess {
     async fn runs_a_coordinator(&self, session: &str) -> Result<bool, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(coordination) = self.services().map(|s| Arc::clone(&s.coordination)) else {
             return Ok(false);
         };
         let session = session.to_owned();
         blocking(move || {
-            let live = tokens.coordinator_runtime.live().map_err(internal)?;
+            let live = coordination.coordinator_runtime.live().map_err(internal)?;
             Ok(live.iter().any(|r| r.session.as_ref() == Some(&session)))
         })
         .await
@@ -1453,8 +1372,8 @@ pub struct InProcess {
     last: Mutex<Snapshot>,
     /// Each session's input serial while a relay of it is open (Edge *Concurrency*).
     serials: Mutex<std::collections::HashMap<(String, SessionId, u64), InputLane>>,
-    /// The GitHub token store (#2126).
-    tokens: Option<Arc<crate::trackers::tokens::TokenService>>,
+    /// The domain services over the orchestrator's store (#2126).
+    services: Option<Arc<crate::platform::runtime::Services>>,
     /// The GitHub API the reads go to (#2126, FR-018).
     github_api: String,
     /// Where the orchestrator reads a project's Jira tickets with its token (#2341).
@@ -1485,7 +1404,7 @@ impl InProcess {
             shared,
             last: Mutex::default(),
             serials: Mutex::default(),
-            tokens: None,
+            services: None,
             github_api: micold_daemon::trackers::github_http::base_url(),
             jira: crate::trackers::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
@@ -1575,11 +1494,12 @@ impl InProcess {
         let worktree = if dir.is_empty() { "." } else { dir }.to_owned();
         let (project, daemon, session) =
             (project.to_owned(), daemon.to_owned(), session.to_owned());
-        let tokens = self.tokens.clone();
+        let services = self.services.clone();
         let recorded = tokio::task::spawn_blocking(move || {
             // A unit started on a coordinator's dedicated daemon is that coordinator's (#2460 R8).
-            let owner = tokens.and_then(|tokens| {
-                tokens
+            let owner = services.and_then(|services| {
+                services
+                    .coordination
                     .coordinator_runtime
                     .dedicated_on(&daemon)
                     .unwrap_or_else(|error| {
@@ -1614,12 +1534,12 @@ impl InProcess {
         }
     }
 
-    /// This directory, serving the GitHub token store `tokens` (#2126).
-    pub fn with_tokens(
+    /// This directory, serving `services` (#2126).
+    pub fn with_services(
         mut self,
-        tokens: Option<Arc<crate::trackers::tokens::TokenService>>,
+        services: Option<Arc<crate::platform::runtime::Services>>,
     ) -> Self {
-        self.tokens = tokens;
+        self.services = services;
         self
     }
 
@@ -1648,7 +1568,7 @@ impl InProcess {
     /// token store and the daemon takes work orders and holds task tokens. Only then is the
     /// daemon's own token retired and migrated.
     fn hands_tokens_to(&self, daemon: &str) -> bool {
-        self.tokens.is_some() && self.takes_work_orders(daemon) && self.takes_task_tokens(daemon)
+        self.services.is_some() && self.takes_work_orders(daemon) && self.takes_task_tokens(daemon)
     }
 
     /// Whether `daemon` announced `work-order/1` (#2126 M5a, FR-025).
@@ -1726,7 +1646,7 @@ impl InProcess {
             ApiError::refused(r.code(), r.to_string())
         };
         let identity = identity.clone();
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return build_work_order(
                 &ProjectEntry::new(identity),
                 &ProjectTokenChoice::None,
@@ -1746,7 +1666,9 @@ impl InProcess {
             let access = self.working_for.clone();
             let handed = tokio::task::spawn_blocking(move || {
                 let access = access.as_deref().unwrap_or(identity.as_str());
-                tokens.work_order_handed(&actor, &identity, access, request)
+                services
+                    .projects
+                    .work_order_handed(&actor, &identity, access, request)
             })
             .await
             .map_err(|e| internal(&e))?
@@ -1762,12 +1684,13 @@ impl InProcess {
             return Ok(order);
         }
         let task = request.task_id.clone();
-        let order = tokio::task::spawn_blocking(move || tokens.work_order(&identity, request))
-            .await
-            .map_err(|e| internal(&e))?
-            .map_err(|e| internal(&e))?
-            .map(|built| built.order)
-            .map_err(refused)?;
+        let order =
+            tokio::task::spawn_blocking(move || services.projects.work_order(&identity, request))
+                .await
+                .map_err(|e| internal(&e))?
+                .map_err(|e| internal(&e))?
+                .map(|built| built.order)
+                .map_err(refused)?;
         let order = self.with_upstreams(daemon, order).await?;
         self.note_upstreams(daemon, task, &order);
         Ok(order)
@@ -1777,7 +1700,7 @@ impl InProcess {
     /// credentials mapped to project `identity`, is refused `upstream_unsupported` rather than
     /// started without them (#2175 M16, FR-039).
     async fn require_relay(&self, daemon: &str, identity: &str) -> Result<bool, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(false);
         };
         if self.announced(daemon, micold_core::coordination::work_order::CAP_MCP_RELAY) {
@@ -1786,10 +1709,11 @@ impl InProcess {
         let identity = identity.to_owned();
         let internal =
             |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
-        let mapped = tokio::task::spawn_blocking(move || tokens.upstreams.mapped_names(&identity))
-            .await
-            .map_err(|e| internal(&e))?
-            .map_err(|e| internal(&e))?;
+        let mapped =
+            tokio::task::spawn_blocking(move || services.upstreams.mapped_names(&identity))
+                .await
+                .map_err(|e| internal(&e))?
+                .map_err(|e| internal(&e))?;
         if mapped.is_empty() {
             return Ok(false);
         }
@@ -1807,7 +1731,7 @@ impl InProcess {
     /// hand-over ([`Self::note_upstreams`]) once the order is sent, so a change of a credential
     /// reaches the work (FR-042).
     async fn with_upstreams(&self, daemon: &str, order: WorkOrder) -> Result<WorkOrder, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(order);
         };
         if !self.require_relay(daemon, &order.project_identity).await? {
@@ -1817,7 +1741,7 @@ impl InProcess {
             |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
         let identity = order.project_identity.clone();
         let grants = tokio::task::spawn_blocking(move || {
-            tokens.upstreams.grants_for("orchestrator", &identity)
+            services.upstreams.grants_for("orchestrator", &identity)
         })
         .await
         .map_err(|e| internal(&e))?
@@ -1945,8 +1869,8 @@ impl InProcess {
         hold: Hold,
     ) -> Result<Option<TaskId>, ApiError> {
         let track = hold == Hold::Begin;
-        let Some(tokens) = self
-            .tokens
+        let Some(services) = self
+            .services
             .clone()
             .filter(|_| self.takes_task_tokens(daemon))
         else {
@@ -1965,10 +1889,18 @@ impl InProcess {
         let handed = tokio::task::spawn_blocking(move || {
             let access = match given {
                 Some(access) => access,
-                None => project_of_location(&tokens, &on, &identity, &location, &dir_name)
-                    .map_err(|e| crate::trackers::tokens::TokenFailure::Store(e.to_string()))?,
+                None => project_of_location(
+                    &services.coordination,
+                    &on,
+                    &identity,
+                    &location,
+                    &dir_name,
+                )
+                .map_err(|e| crate::trackers::tokens::TokenFailure::Store(e.to_string()))?,
             };
-            tokens.location_order(&actor, &identity, &access, asked, &dir_name)
+            services
+                .projects
+                .location_order(&actor, &identity, &access, asked, &dir_name)
         })
         .await
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
@@ -2050,7 +1982,7 @@ impl InProcess {
         self.shared.handovers().forget_task(daemon, task);
     }
 
-    /// [`LinkDirectory::start_session`]. The start is fire-and-forget on the wire, so the outcome
+    /// `StartSession`. The start is fire-and-forget on the wire, so the outcome
     /// is read from the daemon's catalogue, where a start in flight shows `Starting`.
     async fn start_again(&self, daemon: &str, session: &str) -> Result<&'static str, ApiError> {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
@@ -2683,7 +2615,7 @@ impl InProcess {
         which: impl Fn(&ProjectSnapshot) -> bool,
         mode: Reconcile,
     ) -> bool {
-        let Some(store) = self.shared.token_store().cloned() else {
+        let Some(services) = self.shared.services().cloned() else {
             return true;
         };
         let listed = match self.welcome(daemon).await {
@@ -2701,8 +2633,10 @@ impl InProcess {
             }
         };
         let id = daemon.to_owned();
-        let placed =
-            tokio::task::spawn_blocking(move || store.projects.reconcile(&id, &listed, mode)).await;
+        let placed = tokio::task::spawn_blocking(move || {
+            services.projects.rows.reconcile(&id, &listed, mode)
+        })
+        .await;
         if !matches!(placed, Ok(Ok(()))) {
             tracing::warn!(
                 daemon,
@@ -2788,10 +2722,11 @@ impl InProcess {
         daemon: &str,
         known: &[(String, ProjectIdentity, std::path::PathBuf, String)],
     ) -> Vec<(String, ProjectIdentity, std::path::PathBuf, String)> {
-        let Some(store) = self.shared.token_store().cloned() else {
+        let Some(services) = self.shared.services().cloned() else {
             return Vec::new();
         };
-        let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || store.projects.list()).await else {
+        let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || services.projects.rows.list()).await
+        else {
             return Vec::new();
         };
         // A daemon that lists a project of its own (a coordinator's state area is none) is left as
@@ -2962,8 +2897,8 @@ impl InProcess {
         repo: &micold_core::trackers::github_url::RepoIdentity,
         url: &str,
     ) -> Result<Option<WorkOrder>, ApiError> {
-        let Some(tokens) = self
-            .tokens
+        let Some(services) = self
+            .services
             .clone()
             .filter(|_| self.takes_task_tokens(daemon))
         else {
@@ -2973,7 +2908,9 @@ impl InProcess {
         let (task, url) = (TaskId::generate(), url.to_owned());
         let asked = task.clone();
         let handed = tokio::task::spawn_blocking(move || {
-            tokens.clone_order("orchestrator", &identity, asked, &url)
+            services
+                .projects
+                .clone_order("orchestrator", &identity, asked, &url)
         })
         .await
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
@@ -3093,10 +3030,13 @@ impl InProcess {
         // #2277 (FR-002, data-model.md *Commit before ack*): the placement goes, committed before
         // the forget is answered, so a relink at once does not list the project again. A store
         // that fails is logged; the next full reconcile drops it.
-        if let Some(store) = self.shared.token_store().cloned() {
+        if let Some(services) = self.shared.services().cloned() {
             let id = daemon.to_owned();
             let dropped = tokio::task::spawn_blocking(move || {
-                store.projects.drop_placement(&identity, &id, &placed)
+                services
+                    .projects
+                    .rows
+                    .drop_placement(&identity, &id, &placed)
             })
             .await;
             if !matches!(dropped, Ok(Ok(_))) {
@@ -3164,7 +3104,7 @@ impl InProcess {
         ask: &ClientMsg,
         issues: Issues,
     ) -> Result<OperationResult, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Self::github(conversation, ask).await;
         };
         let Some((catalog, settings)) = conversation.welcomed().cloned() else {
@@ -3172,7 +3112,14 @@ impl InProcess {
         };
         let (base, ask) = (self.github_api.clone(), ask.clone());
         let read = tokio::task::spawn_blocking(move || {
-            crate::trackers::github_api::answer(&base, &tokens, &catalog, &settings, &issues, &ask)
+            crate::trackers::github_api::answer(
+                &base,
+                &services.tokens,
+                &catalog,
+                &settings,
+                &issues,
+                &ask,
+            )
         });
         match tokio::time::timeout(GITHUB_DEADLINE, read).await {
             Ok(Ok(Ok(answer))) => Ok(answer),
@@ -3311,16 +3258,18 @@ impl InProcess {
         &self,
         identity: &ProjectIdentity,
     ) -> Result<Option<crate::workspaces::projects_store::ProjectRow>, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(None);
         };
         let wanted = identity.as_str().to_owned();
-        Ok(tokio::task::spawn_blocking(move || tokens.projects.list())
-            .await
-            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-            .into_iter()
-            .find(|row| row.identity == wanted))
+        Ok(
+            tokio::task::spawn_blocking(move || services.projects.rows.list())
+                .await
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+                .into_iter()
+                .find(|row| row.identity == wanted),
+        )
     }
 
     /// The tracker a read of project `identity` follows (#2341, FR-010): the registry's, read once
@@ -3347,13 +3296,13 @@ impl InProcess {
         jira: Option<ProjectJira>,
         search: Option<&str>,
     ) -> Result<Option<OperationResult>, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(None);
         };
         let (reader, identity) = (self.jira.clone(), identity.as_str().to_owned());
         let search = search.map(str::to_owned);
         let read = tokio::task::spawn_blocking(move || {
-            let token = tokens.jira_tokens.read(&identity)?;
+            let token = services.projects.jira_tokens.read(&identity)?;
             Some(crate::trackers::jira_api::answer(
                 &reader,
                 jira.as_ref(),
@@ -3588,9 +3537,11 @@ impl InProcess {
     /// (#2460, FR-020). Runs until dropped.
     pub async fn remove_areas_linked(self: Arc<Self>) {
         self.on_each_link(|this, daemon| async move {
-            if let Some(tokens) = this.tokens.clone() {
+            if let Some(services) = this.services.clone() {
                 crate::coordination::coordinator_runtime::remove_pending_on(
-                    &*this, tokens, &daemon,
+                    &*this,
+                    services.coordination.clone(),
+                    &daemon,
                 )
                 .await;
             }
@@ -3641,7 +3592,7 @@ impl InProcess {
     /// format 2, bringing each project's Jira settings into the registry; the daemon deletes
     /// nothing for it.
     pub async fn migrate(&self, daemon: &str) -> Result<(), ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(());
         };
         if !self.hands_tokens_to(daemon)
@@ -3649,10 +3600,10 @@ impl InProcess {
         {
             return Ok(());
         }
-        self.migration_step(&tokens, daemon, None).await?;
+        self.migration_step(&services, daemon, None).await?;
         if self.announced(daemon, micold_core::fleet::migration::CAP_MIGRATION_2) {
             let format = Some(micold_core::fleet::migration::FORMAT_2);
-            self.migration_step(&tokens, daemon, format).await?;
+            self.migration_step(&services, daemon, format).await?;
         }
         Ok(())
     }
@@ -3660,7 +3611,7 @@ impl InProcess {
     /// One step of [`Self::migrate`]: `format` `None` is step 1, `Some(2)` step 2.
     async fn migration_step(
         &self,
-        tokens: &Arc<crate::trackers::tokens::TokenService>,
+        services: &Arc<crate::platform::runtime::Services>,
         daemon: &str,
         format: Option<u32>,
     ) -> Result<(), ApiError> {
@@ -3674,8 +3625,8 @@ impl InProcess {
         };
         let migration_id = upload.migration_id.clone();
         let imported = {
-            let (tokens, daemon) = (Arc::clone(tokens), daemon.to_owned());
-            tokio::task::spawn_blocking(move || tokens.import_migration(&daemon, &upload))
+            let (services, daemon) = (Arc::clone(services), daemon.to_owned());
+            tokio::task::spawn_blocking(move || services.import_migration(&daemon, &upload))
                 .await
                 .map_err(|e| internal(&e))?
         };
@@ -3702,9 +3653,12 @@ impl InProcess {
             _ => return Err(ApiError::new(ErrorCode::Internal, "no migration complete")),
         }
         {
-            let (tokens, daemon, id) =
-                (Arc::clone(tokens), daemon.to_owned(), migration_id.clone());
-            tokio::task::spawn_blocking(move || tokens.confirm_migration(&daemon, &id))
+            let (services, daemon, id) = (
+                Arc::clone(services),
+                daemon.to_owned(),
+                migration_id.clone(),
+            );
+            tokio::task::spawn_blocking(move || services.confirm_migration(&daemon, &id))
                 .await
                 .map_err(|e| internal(&e))?
                 .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
@@ -3801,7 +3755,7 @@ impl InProcess {
         .await
     }
 
-    /// [`LinkDirectory::provision_workspace`]: refused before any conversation when the daemon
+    /// `LayOutWorkspace`: refused before any conversation when the daemon
     /// would not decode the request; the daemon's `Refused` reasons (`harness_missing`,
     /// `provision_failed`) and `Busy` (`occupied`) come back as their own codes.
     async fn provision_workspace_of(
@@ -3873,7 +3827,7 @@ impl InProcess {
         answer.map(Some)
     }
 
-    /// [`LinkDirectory::check_unsaved_work`], without its bound.
+    /// `WorkerDaemon::check_unsaved_work`, without its bound.
     async fn check_unsaved_work_of(
         &self,
         daemon: &str,
@@ -3940,29 +3894,31 @@ impl InProcess {
         unit: &str,
         labels: Vec<String>,
     ) -> Result<Option<WorkspaceAccess>, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(None);
         };
         let task = TaskId::for_location(&format!("workspace-{unit}"));
         let identity = identity.to_owned();
         let internal =
             |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
-        tokio::task::spawn_blocking(move || tokens.workspace_access(&identity, &labels, task))
-            .await
-            .map_err(|e| internal(&e))?
-            .map(Some)
-            .map_err(|e| internal(&e))
+        tokio::task::spawn_blocking(move || {
+            services.projects.workspace_access(&identity, &labels, task)
+        })
+        .await
+        .map_err(|e| internal(&e))?
+        .map(Some)
+        .map_err(|e| internal(&e))
     }
 
     /// Audit that the tokens `names` of project `identity` were handed over (FR-016).
     async fn audit_handed(&self, identity: &str, names: Vec<String>) {
-        let Some(tokens) = self.tokens.clone().filter(|_| !names.is_empty()) else {
+        let Some(services) = self.services.clone().filter(|_| !names.is_empty()) else {
             return;
         };
         let (actor, identity) = (self.actor.clone(), identity.to_owned());
         let written = tokio::task::spawn_blocking(move || {
             for name in &names {
-                tokens.audit(&actor, crate::workspaces::projects::HANDED, name, &identity);
+                services.audit(&actor, crate::workspaces::projects::HANDED, name, &identity);
             }
         });
         if let Err(error) = written.await {
@@ -3972,10 +3928,10 @@ impl InProcess {
 
     /// The stored units and the registry's rows.
     async fn units_and_projects(&self) -> Option<(Vec<StoredUnit>, Vec<ProjectRow>)> {
-        let tokens = self.tokens.clone()?;
+        let services = self.services.clone()?;
         let read = move || {
-            let units = tokens.units.units();
-            units.and_then(|units| Ok((units, tokens.projects.list()?)))
+            let units = services.coordination.units.units();
+            units.and_then(|units| Ok((units, services.projects.rows.list()?)))
         };
         let read = tokio::task::spawn_blocking(read).await.ok()?;
         read.inspect_err(|error| tracing::warn!(%error, "the units were not read"))
@@ -4057,7 +4013,7 @@ impl InProcess {
         held.map(drop)
     }
 
-    /// [`LinkDirectory::restore_coordinator_area`]: each part is a request of its own on one
+    /// `StateAreas::restore_coordinator_area`: each part is a request of its own on one
     /// conversation, so no frame holds the link past its deadline (review A M4 F1); an answer other
     /// than the part's acknowledgement ends it.
     async fn restore_area_of(
@@ -4223,8 +4179,8 @@ impl InProcess {
     /// when none is set, there is no store, or the store fails (logged), so the daemon-wide
     /// template applies.
     async fn project_prompt(&self, identity: String) -> Option<String> {
-        let store = self.shared.token_store().cloned()?;
-        let rows = tokio::task::spawn_blocking(move || store.projects.list()).await;
+        let services = self.shared.services().cloned()?;
+        let rows = tokio::task::spawn_blocking(move || services.projects.rows.list()).await;
         match rows {
             Ok(Ok(rows)) => rows
                 .into_iter()
@@ -4948,7 +4904,7 @@ impl InProcess {
     /// The setup command kept for `project`: in the orchestrator's store when it has one (#2061
     /// M6a2b T219, so it outlives a restart of either side), else in memory.
     async fn held_setup(&self, daemon: &str, project: &str) -> Result<Option<String>, ApiError> {
-        let Some(store) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(self
                 .setup_commands
                 .lock()
@@ -4957,7 +4913,7 @@ impl InProcess {
                 .cloned());
         };
         let (daemon, project) = (daemon.to_owned(), project.to_owned());
-        kept_setup(move || store.setups.get(&daemon, &project)).await
+        kept_setup(move || services.projects.setups.get(&daemon, &project)).await
     }
 
     /// Keep `command` for `project`, or forget it when `None`, where [`Self::held_setup`] reads it.
@@ -4967,7 +4923,7 @@ impl InProcess {
         project: &str,
         command: Option<&str>,
     ) -> Result<(), ApiError> {
-        let Some(store) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             let mut held = self
                 .setup_commands
                 .lock()
@@ -4981,7 +4937,13 @@ impl InProcess {
         };
         let (daemon, project) = (daemon.to_owned(), project.to_owned());
         let command = command.map(str::to_owned);
-        kept_setup(move || store.setups.set(&daemon, &project, command.as_deref())).await
+        kept_setup(move || {
+            services
+                .projects
+                .setups
+                .set(&daemon, &project, command.as_deref())
+        })
+        .await
     }
 
     /// The lock of `project`'s setup command on `daemon`.
@@ -5006,11 +4968,12 @@ impl InProcess {
     /// Remove the registry's placements on `daemon`; a failure is logged, and a revoked daemon's
     /// are swept at the next start.
     async fn unplace_daemon(&self, daemon: &str) {
-        let Some(store) = self.shared.token_store().cloned() else {
+        let Some(services) = self.shared.services().cloned() else {
             return;
         };
         let id = daemon.to_owned();
-        let dropped = tokio::task::spawn_blocking(move || store.projects.drop_daemon(&id)).await;
+        let dropped =
+            tokio::task::spawn_blocking(move || services.projects.rows.drop_daemon(&id)).await;
         if !matches!(dropped, Ok(Ok(_))) {
             tracing::warn!(daemon, "a removed daemon's placements were not removed");
         }
@@ -5041,11 +5004,11 @@ impl InProcess {
             .retain(|(d, _), _| d != daemon);
         self.shared.tasks().forget_daemon(daemon);
         self.shared.handovers().forget_daemon(daemon);
-        let Some(store) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return;
         };
         let owned = daemon.to_owned();
-        if let Err(e) = kept_setup(move || store.setups.forget_daemon(&owned)).await {
+        if let Err(e) = kept_setup(move || services.projects.setups.forget_daemon(&owned)).await {
             tracing::warn!(daemon, error = %e.message, "a forgotten daemon's setup commands were not forgotten");
         }
         drop(held);
@@ -5260,7 +5223,182 @@ impl InProcess {
     }
 }
 
+impl InProcess {
+    /// Every daemon with what is known of it.
+    async fn daemon_details(&self) -> Result<Vec<DaemonDetail>, ApiError> {
+        // The notices are in the store: read them off the runtime's thread.
+        let shared = Arc::clone(&self.shared);
+        let mut notices = tokio::task::spawn_blocking(move || shared.env_notices())
+            .await
+            .unwrap_or_default();
+        let mut memory = self.shared.memories();
+        let mut claude = self.shared.claude_states();
+        let details: Vec<DaemonDetail> = self
+            .shared
+            .registry()
+            .list()
+            .iter()
+            .map(|record| {
+                let mut detail = detail_of(record);
+                detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
+                detail.memory = memory.remove(&detail.id);
+                // An older daemon never reports: absent, which a client shows as unknown.
+                let reports = detail
+                    .capabilities
+                    .iter()
+                    .any(|c| c == micold_core::coordination::work_order::CAP_CLAUDE_STATE);
+                detail.claude_state = claude.remove(&detail.id).filter(|_| reports);
+                detail
+            })
+            .collect();
+        crate::access::enroll_api::with_certs(
+            self.enrollment_service(),
+            details,
+            self.enrollment_now(),
+        )
+        .await
+    }
+
+    /// What the daemons have, as they last said.
+    async fn snapshot(&self) -> Snapshot {
+        let records = self.shared.registry().list();
+        let merged =
+            list::gather_watched(&self.shared, ListKind::Projects, Some(&self.watches)).await;
+        let answered = match merged.rows {
+            ListRows::Projects(rows) => rows,
+            _ => Vec::new(),
+        };
+        // `None` when the store did not answer: the rows of the last list stay.
+        let provisioned = match self.shared.provisioning() {
+            Some(service) => service.rows().await.ok(),
+            None => Some(Vec::new()),
+        };
+        // #2778 FR-001: the coordinators, read off the runtime's threads; `None` keeps the last.
+        let coordinators = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.coordinator_views().ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2992 FR-012: the default models of Settings; `None` keeps the last.
+        let default_models = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.default_models().ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => None,
+        };
+        // #2778 SC-014: each registry project's repositories; `None` keeps the last.
+        let project_repositories = match LinkDirectory::services(self) {
+            Some(services) => tokio::task::spawn_blocking(move || {
+                services.projects.project_repository_views().ok()
+            })
+            .await
+            .ok()
+            .flatten(),
+            None => Some(Vec::new()),
+        };
+        // #2778 M3 FR-032: the coordinators' questions; `None` keeps the last.
+        let questions = match LinkDirectory::services(self) {
+            Some(services) => tokio::task::spawn_blocking(move || {
+                services.coordination.question_views(None, None).ok()
+            })
+            .await
+            .ok()
+            .flatten(),
+            None => Some(Vec::new()),
+        };
+        // #2778 M4 FR-020: the coordinators' children; `None` keeps the last.
+        let children = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.child_views(None).ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2778 M5 FR-064: the coordinators' queues; `None` keeps the last.
+        let tasks = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.task_views(None).ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2778 M6 FR-071: the coordinators' PR monitors; `None` keeps the last.
+        let prs = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.pr_views(None).ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2814: the boards of the registry's projects; `None` keeps the last.
+        let boards = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.board_views().ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        // #2996: the projects whose workers' settings were changed; `None` keeps the last.
+        let settings = match LinkDirectory::services(self) {
+            Some(services) => {
+                tokio::task::spawn_blocking(move || services.coordination.settings_marks().ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => Some(Vec::new()),
+        };
+        let mut last = self
+            .last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut next = snapshot_of(&records, &answered, &last);
+        next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
+        next.coordinators = coordinators.unwrap_or_else(|| last.coordinators.clone());
+        next.default_models = default_models
+            .map(|pair| (&pair).into())
+            .or_else(|| last.default_models.clone());
+        next.project_repositories =
+            project_repositories.unwrap_or_else(|| last.project_repositories.clone());
+        next.questions = questions.unwrap_or_else(|| last.questions.clone());
+        next.children = children.unwrap_or_else(|| last.children.clone());
+        next.tasks = tasks.unwrap_or_else(|| last.tasks.clone());
+        next.prs = prs.unwrap_or_else(|| last.prs.clone());
+        next.project_boards = boards.unwrap_or_else(|| last.project_boards.clone());
+        next.worker_settings = settings.unwrap_or_else(|| last.worker_settings.clone());
+        let prompting = crate::coordination::messages::prompting_sessions(&answered);
+        crate::coordination::messages::mark_prompting(&mut next.children, |s| {
+            prompting.contains(s)
+        });
+        *last = next;
+        last.clone()
+    }
+}
+
 impl LinkDirectory for InProcess {
+    fn coordinating(self: Arc<Self>) -> Option<Coordinating> {
+        Some(Coordinating {
+            coordination: Arc::clone(&self.services.as_ref()?.coordination),
+            daemons: self,
+            handle: tokio::runtime::Handle::current(),
+        })
+    }
+
     fn outbound_capped(&self, _daemon: &str) -> bool {
         self.shared.hub().link_capped()
     }
@@ -5279,8 +5417,8 @@ impl LinkDirectory for InProcess {
             .map(|r| micold_core::coordination::work_order::takes_issue_tracker(&r.capabilities))
     }
 
-    fn github_token_store(&self) -> Option<Arc<crate::trackers::tokens::TokenService>> {
-        self.tokens.clone()
+    fn services(&self) -> Option<Arc<crate::platform::runtime::Services>> {
+        self.services.clone()
     }
 
     fn enrollment_service(&self) -> Option<Arc<micold_core::access::enroll::EnrollmentService>> {
@@ -5291,104 +5429,12 @@ impl LinkDirectory for InProcess {
         self.shared.provisioning().cloned()
     }
 
-    fn coordinator_area<'a>(
-        &'a self,
-        daemon: &'a str,
-        ask: crate::coordination::coordinator_runtime::AreaAsk,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        self.coordinator_area_of(daemon, ask).boxed()
-    }
-
-    fn provision_workspace<'a>(
-        &'a self,
-        daemon: &'a str,
-        ask: super::link_start::WorkspaceAsk,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        self.provision_workspace_of(daemon, ask).boxed()
-    }
-
-    fn hold_worker<'a>(
-        &'a self,
-        daemon: &'a str,
-    ) -> BoxFuture<'a, Result<Option<HoldAnswer>, ApiError>> {
-        async move {
-            let answer = self
-                .of_hold(daemon, ClientMsg::WorkerHold { req: REQ })
-                .await?;
-            Ok(answer.and_then(|answer| match answer {
-                OperationResult::WorkerHold(answer) => Some(answer),
-                _ => None,
-            }))
-        }
-        .boxed()
-    }
-
-    fn resume_worker<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
-        let go = ClientMsg::WorkerResume { req: REQ, go: true };
-        async move { self.of_hold(daemon, go).await.map(|_| ()) }.boxed()
-    }
-
-    fn check_unsaved_work<'a>(
-        &'a self,
-        daemon: &'a str,
-        repositories: Vec<(String, String)>,
-        saved: Vec<String>,
-    ) -> BoxFuture<'a, UnsavedWork> {
-        let asked = self.check_unsaved_work_of(daemon, repositories, saved);
-        async move {
-            let answer = tokio::time::timeout(UNSAVED_DEADLINE, asked).await;
-            answer.unwrap_or_else(|_| UnsavedWork::unknown(Why::TimedOut))
-        }
-        .boxed()
-    }
-
-    fn restore_coordinator_area<'a>(
-        &'a self,
-        daemon: &'a str,
-        restore: crate::coordination::coordinator_hooks::AreaRestore,
-    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
-        self.restore_area_of(daemon, restore).boxed()
-    }
-
     fn enrollment_now(&self) -> u64 {
         self.shared.wall_secs()
     }
 
     fn list_daemon_details(&self) -> BoxFuture<'_, Result<Vec<DaemonDetail>, ApiError>> {
-        async move {
-            // The notices are in the store: read them off the runtime's thread.
-            let shared = Arc::clone(&self.shared);
-            let mut notices = tokio::task::spawn_blocking(move || shared.env_notices())
-                .await
-                .unwrap_or_default();
-            let mut memory = self.shared.memories();
-            let mut claude = self.shared.claude_states();
-            let details: Vec<DaemonDetail> = self
-                .shared
-                .registry()
-                .list()
-                .iter()
-                .map(|record| {
-                    let mut detail = detail_of(record);
-                    detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
-                    detail.memory = memory.remove(&detail.id);
-                    // An older daemon never reports: absent, which a client shows as unknown.
-                    let reports = detail
-                        .capabilities
-                        .iter()
-                        .any(|c| c == micold_core::coordination::work_order::CAP_CLAUDE_STATE);
-                    detail.claude_state = claude.remove(&detail.id).filter(|_| reports);
-                    detail
-                })
-                .collect();
-            crate::access::enroll_api::with_certs(
-                self.enrollment_service(),
-                details,
-                self.enrollment_now(),
-            )
-            .await
-        }
-        .boxed()
+        self.daemon_details().boxed()
     }
 
     fn unplace<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, ()> {
@@ -5453,123 +5499,7 @@ impl LinkDirectory for InProcess {
     }
 
     fn list(&self) -> BoxFuture<'_, Snapshot> {
-        async move {
-            let records = self.shared.registry().list();
-            let merged =
-                list::gather_watched(&self.shared, ListKind::Projects, Some(&self.watches)).await;
-            let answered = match merged.rows {
-                ListRows::Projects(rows) => rows,
-                _ => Vec::new(),
-            };
-            // `None` when the store did not answer: the rows of the last list stay.
-            let provisioned = match self.shared.provisioning() {
-                Some(service) => service.rows().await.ok(),
-                None => Some(Vec::new()),
-            };
-            // #2778 FR-001: the coordinators, read off the runtime's threads; `None` keeps the last.
-            let coordinators = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => {
-                    tokio::task::spawn_blocking(move || tokens.coordinator_views().ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
-                None => Some(Vec::new()),
-            };
-            // #2992 FR-012: the default models of Settings; `None` keeps the last.
-            let default_models = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.default_models().ok())
-                    .await
-                    .ok()
-                    .flatten(),
-                None => None,
-            };
-            // #2778 SC-014: each registry project's repositories; `None` keeps the last.
-            let project_repositories = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => {
-                    tokio::task::spawn_blocking(move || tokens.project_repository_views().ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
-                None => Some(Vec::new()),
-            };
-            // #2778 M3 FR-032: the coordinators' questions; `None` keeps the last.
-            let questions = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => {
-                    tokio::task::spawn_blocking(move || tokens.question_views(None, None).ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
-                None => Some(Vec::new()),
-            };
-            // #2778 M4 FR-020: the coordinators' children; `None` keeps the last.
-            let children = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.child_views(None).ok())
-                    .await
-                    .ok()
-                    .flatten(),
-                None => Some(Vec::new()),
-            };
-            // #2778 M5 FR-064: the coordinators' queues; `None` keeps the last.
-            let tasks = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.task_views(None).ok())
-                    .await
-                    .ok()
-                    .flatten(),
-                None => Some(Vec::new()),
-            };
-            // #2778 M6 FR-071: the coordinators' PR monitors; `None` keeps the last.
-            let prs = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.pr_views(None).ok())
-                    .await
-                    .ok()
-                    .flatten(),
-                None => Some(Vec::new()),
-            };
-            // #2814: the boards of the registry's projects; `None` keeps the last.
-            let boards = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.board_views().ok())
-                    .await
-                    .ok()
-                    .flatten(),
-                None => Some(Vec::new()),
-            };
-            // #2996: the projects whose workers' settings were changed; `None` keeps the last.
-            let settings = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.settings_marks().ok())
-                    .await
-                    .ok()
-                    .flatten(),
-                None => Some(Vec::new()),
-            };
-            let mut last = self
-                .last
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let mut next = snapshot_of(&records, &answered, &last);
-            next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
-            next.coordinators = coordinators.unwrap_or_else(|| last.coordinators.clone());
-            next.default_models = default_models
-                .map(|pair| (&pair).into())
-                .or_else(|| last.default_models.clone());
-            next.project_repositories =
-                project_repositories.unwrap_or_else(|| last.project_repositories.clone());
-            next.questions = questions.unwrap_or_else(|| last.questions.clone());
-            next.children = children.unwrap_or_else(|| last.children.clone());
-            next.tasks = tasks.unwrap_or_else(|| last.tasks.clone());
-            next.prs = prs.unwrap_or_else(|| last.prs.clone());
-            next.project_boards = boards.unwrap_or_else(|| last.project_boards.clone());
-            next.worker_settings = settings.unwrap_or_else(|| last.worker_settings.clone());
-            let prompting = crate::coordination::messages::prompting_sessions(&answered);
-            crate::coordination::messages::mark_prompting(&mut next.children, |s| {
-                prompting.contains(s)
-            });
-            *last = next;
-            last.clone()
-        }
-        .boxed()
+        self.snapshot().boxed()
     }
 
     fn read_session<'a>(
@@ -5594,8 +5524,8 @@ impl LinkDirectory for InProcess {
                     }
                 } => {}
                 () = async {
-                    match LinkDirectory::github_token_store(self) {
-                        Some(tokens) => tokens.coordinator_runtime.changes().notified().await,
+                    match LinkDirectory::services(self) {
+                        Some(services) => services.coordination.coordinator_runtime.changes().notified().await,
                         None => std::future::pending().await,
                     }
                 } => {}
@@ -5636,22 +5566,6 @@ impl LinkDirectory for InProcess {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         crate::sessions::end_session::run(self, daemon, session).boxed()
-    }
-
-    fn start_session<'a>(
-        &'a self,
-        daemon: &'a str,
-        session: &'a str,
-    ) -> BoxFuture<'a, Result<&'static str, ApiError>> {
-        self.start_again(daemon, session).boxed()
-    }
-
-    fn stop_session<'a>(
-        &'a self,
-        daemon: &'a str,
-        session: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.stop(daemon, session).boxed()
     }
 
     fn restart_session<'a>(

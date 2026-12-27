@@ -9,9 +9,9 @@ use micold_core::coordination::child_state::{
 };
 use micold_core::coordination::message::question_status;
 use micold_core::coordination::message::{
-    answer_reader, check_answer, inbox, needs_pointer, pointer_text, validate, AnswerRefusal,
-    AnsweredBy, Inbox, Insert, MessageError, MessageKind, MessageState, MessageStore, NewMessage,
-    Outcome, PrRef, StatePatch, StoredMessage,
+    inbox, needs_pointer, pointer_text, validate, AnswerRefusal, AnsweredBy, Inbox, Insert,
+    MessageError, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef, StatePatch,
+    StoredMessage,
 };
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::WorkerState;
@@ -21,6 +21,13 @@ use micold_core::platform::client_api::messages::{
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
+
+use super::operations::auto_start::start_tick;
+use super::operations::{
+    answer_question, ask_coordinator, close_unit, dismiss_question, escalate_question, read_inbox,
+    record_parent_input, report_done,
+};
+use super::queue::QueueEnv;
 
 /// The tools this service answers (contracts/mcp-tools.md, *Messaging tools*).
 pub const MESSAGE_TOOLS: &[&str] = &[
@@ -51,12 +58,12 @@ pub const USER_ANSWERS_AT: &str =
      not reach the runtime";
 
 /// Whether only the user answers `question`.
-fn user_only(question: &NewMessage) -> bool {
+pub(super) fn user_only(question: &NewMessage) -> bool {
     question.event_type.as_deref() == Some(BOUNCE_QUESTION) || is_proposal(question)
 }
 
 /// Whether `question` is a proposal to change a worker setting.
-fn is_proposal(question: &NewMessage) -> bool {
+pub(super) fn is_proposal(question: &NewMessage) -> bool {
     question.event_type.as_deref() == Some(WORKER_SETTING)
 }
 
@@ -100,11 +107,11 @@ pub struct MessageEnv<'a> {
     pub now: i64,
 }
 
-fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
+pub(super) fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
     CoordinatorCallError::new(code, message)
 }
 
-fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
+pub(super) fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
     tracing::warn!(%error, "coordinator message store failed");
     refusal(
         "internal",
@@ -112,11 +119,11 @@ fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
     )
 }
 
-fn not_found(what: &str) -> CoordinatorCallError {
+pub(super) fn not_found(what: &str) -> CoordinatorCallError {
     refusal("not_found", format!("no such {what}"))
 }
 
-fn message_error(error: MessageError) -> CoordinatorCallError {
+pub(super) fn message_error(error: MessageError) -> CoordinatorCallError {
     match error {
         MessageError::TooLarge => refusal(
             "too_large",
@@ -129,7 +136,7 @@ fn message_error(error: MessageError) -> CoordinatorCallError {
     }
 }
 
-fn answer_refusal(refused: AnswerRefusal, answer: Option<&str>) -> CoordinatorCallError {
+pub(super) fn answer_refusal(refused: AnswerRefusal, answer: Option<&str>) -> CoordinatorCallError {
     match refused {
         AnswerRefusal::AlreadyAnswered(by, _) => refusal(
             "already_answered",
@@ -160,13 +167,13 @@ fn required<'a>(args: &'a Value, name: &str) -> Result<&'a str, CoordinatorCallE
         })
 }
 
-fn new_id() -> String {
+pub(super) fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
 /// Store `message` and, when it is new and its reader has no pointer outstanding, mark it pointed
 /// and return the pointer (FR-034, FR-035).
-fn store(
+pub(super) fn store(
     env: &MessageEnv<'_>,
     message: NewMessage,
 ) -> Result<(StoredMessage, Option<Pointer>), CoordinatorCallError> {
@@ -421,7 +428,11 @@ fn asked_request_id<'a>(
         })
 }
 
-fn inbox_value(all: &[(StoredMessage, MessageState)], listed: &Inbox, coordinator: bool) -> Value {
+pub(super) fn inbox_value(
+    all: &[(StoredMessage, MessageState)],
+    listed: &Inbox,
+    coordinator: bool,
+) -> Value {
     let rows = |list: &[StoredMessage]| list.iter().map(row).collect::<Vec<_>>();
     let answers = |list: &[StoredMessage]| {
         list.iter()
@@ -498,77 +509,6 @@ pub fn answer_text(all: &[(StoredMessage, MessageState)], question: &str) -> Opt
             m.message.kind == MessageKind::Answer && m.message.reply_to.as_deref() == Some(question)
         })
         .map(|(m, _)| m.message.body.clone())
-}
-
-/// Answer question `request_id` of `coordinator` as `by` with `text` (FR-033, FR-037): the first
-/// answer wins by the store's conditional update; an answer after the asker's done goes to the
-/// coordinator as a notice. The pointer for the answer's reader, if one is due.
-pub fn answer(
-    env: &MessageEnv<'_>,
-    coordinator: &str,
-    request_id: &str,
-    by: &AnsweredBy,
-    from_session: &str,
-    text: &str,
-) -> Result<Option<Pointer>, CoordinatorCallError> {
-    if text.trim().is_empty() {
-        return Err(refusal("invalid_argument", "the answer must not be blank"));
-    }
-    let (question, state) = find_question(env, coordinator, request_id)?;
-    let all = env.messages.list(coordinator).map_err(internal)?;
-    if let Err(refused) = check_answer(&state) {
-        return Err(answer_refusal(
-            refused,
-            answer_text(&all, &question.id).as_deref(),
-        ));
-    }
-    let reply_id = format!("reply:{}", question.id);
-    if !env
-        .messages
-        .claim_answer(&question.id, by, &reply_id)
-        .map_err(internal)?
-    {
-        let all = env.messages.list(coordinator).map_err(internal)?;
-        let (_, state) = find_question(env, coordinator, request_id)?;
-        let refused = check_answer(&state).err().unwrap_or(AnswerRefusal::Closed);
-        return Err(answer_refusal(
-            refused,
-            answer_text(&all, &question.id).as_deref(),
-        ));
-    }
-    let latest_done = all
-        .iter()
-        .filter(|(m, _)| {
-            m.message.kind == MessageKind::Done && m.message.unit == question.message.unit
-        })
-        .map(|(m, _)| m.seq)
-        .max();
-    let reader = answer_reader(&question.message.from_session, question.seq, latest_done);
-    let reply = NewMessage {
-        coordinator: coordinator.to_owned(),
-        kind: MessageKind::Answer,
-        from_session: from_session.to_owned(),
-        to_session: reader,
-        unit: question.message.unit.clone(),
-        request_id: reply_id.clone(),
-        reply_to: Some(question.id.clone()),
-        subject: String::new(),
-        body: text.to_owned(),
-        options: vec![],
-        outcome: None,
-        prs: vec![],
-        event_type: None,
-    };
-    match store(env, reply) {
-        Ok((_, pointer)) => Ok(pointer),
-        Err(error) => {
-            // The answer row is not stored: give the question back so it can be answered again.
-            env.messages
-                .release_answer(&question.id, &reply_id)
-                .map_err(internal)?;
-            Err(error)
-        }
-    }
 }
 
 /// Close every open question of `coordinator` `asker gone` and move its running units to `done`
@@ -923,12 +863,12 @@ async fn answers(
 /// What the capacity watch compares between ticks: the running coordinators, each coordinator's
 /// selection, the online daemons and which have room for a worker (`roomy`). **Blocking.**
 fn capacity_fingerprint(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     online: &[String],
     roomy: &[&String],
 ) -> Option<String> {
-    let running = super::queue::running_coordinators(tokens).ok()?;
-    let selections: Vec<(String, Vec<String>)> = tokens
+    let running = super::queue::running_coordinators(coordination).ok()?;
+    let selections: Vec<(String, Vec<String>)> = coordination
         .coordinators
         .list()
         .ok()?
@@ -948,7 +888,7 @@ fn capacity_fingerprint(
 /// it: an orchestrator that stopped must not look again, for a pointer it parks dies with it.
 pub(crate) fn watch_worker_exits(
     shared: std::sync::Weak<crate::platform::runtime::Shared>,
-    tokens: std::sync::Arc<crate::trackers::tokens::TokenService>,
+    coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
     keeping: Option<std::sync::Weak<crate::fleet::provisioning::ProvisioningService>>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
@@ -975,22 +915,24 @@ pub(crate) fn watch_worker_exits(
                 ids.sort();
                 ids
             };
-            let directory: std::sync::Arc<dyn crate::fleet::directory::LinkDirectory> =
-                std::sync::Arc::new(
-                    crate::fleet::directory::InProcess::new(std::sync::Arc::clone(&strong))
-                        .with_tokens(Some(std::sync::Arc::clone(&tokens))),
-                );
+            let services = strong.services().cloned();
+            let directory: std::sync::Arc<dyn super::daemons::Daemons> = std::sync::Arc::new(
+                crate::fleet::directory::InProcess::new(std::sync::Arc::clone(&strong))
+                    .with_services(services),
+            );
+            let typing: std::sync::Arc<dyn super::daemons::SendPrompt> =
+                std::sync::Arc::clone(&directory) as _;
             let handle = tokio::runtime::Handle::current();
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let dir = std::sync::Arc::clone(&directory);
             let gate = std::sync::Arc::clone(&strong);
             // The load of the daemons that exist says nothing about a pod that is not made yet.
-            let own_pods = tokens.worker_service().cloned();
+            let own_pods = coordination.worker_service().cloned();
             let by_daemon = own_pods.is_none();
             let (print, any, free, has_first) = tokio::task::spawn_blocking(move || {
                 // Which daemons have room, not only whether one does: a coordinator hears of room on
                 // the hosts that can take its project (#2937).
-                let room = |d: &&String| super::coordinator_calls::room_on(&gate, &store, Some(d));
+                let room = |d: &&String| super::placing::room_on(&gate, &store, Some(d));
                 let roomy: Vec<&String> = online.iter().filter(|d| by_daemon && room(d)).collect();
                 let free = !roomy.is_empty();
                 let print = by_daemon
@@ -1009,14 +951,14 @@ pub(crate) fn watch_worker_exits(
             if print.is_some() && print != last {
                 // The first look is a boot: a transition too, so a waiting coordinator hears.
                 last = print;
-                let store = std::sync::Arc::clone(&tokens);
+                let store = std::sync::Arc::clone(&coordination);
                 let _ = tokio::task::spawn_blocking(move || {
                     super::queue::capacity_changed(&store, &*dir, &handle, true, free);
                 })
                 .await;
             }
             // The board (#2814): an answer, a changed limit or selection, and what is due by time.
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let (dir, handle) = (
                 std::sync::Arc::clone(&directory),
                 tokio::runtime::Handle::current(),
@@ -1031,8 +973,7 @@ pub(crate) fn watch_worker_exits(
             capacity = tokio::task::spawn_blocking(move || {
                 let look = super::host_room::Look::at(&gate, &store, !by_daemon, cluster);
                 store.queue.saw(look);
-                let room =
-                    |daemon: &str| super::coordinator_calls::room_on(&gate, &store, Some(daemon));
+                let room = |daemon: &str| super::placing::room_on(&gate, &store, Some(daemon));
                 // The restart ladder forgets the failures of the run that ended.
                 let came_up = |unit: &str| gate.unit_supervision.on_stable(unit);
                 super::queue::board_tick(&store, &*dir, &handle, seen, free, &room, &came_up)
@@ -1044,19 +985,21 @@ pub(crate) fn watch_worker_exits(
             // room. Where workers get pods of their own it goes before each look, which tells only
             // of what it leaves.
             if has_first && (free || own_pods.is_some()) {
-                super::coordinator_calls::start_tick(true, &strong, &tokens, &directory).await;
+                start_tick(true, &strong, &coordination, &typing).await;
             }
-            if free || (own_pods.is_some() && announced.due(tokens.now())) {
-                super::coordinator_calls::start_tick(false, &strong, &tokens, &directory).await;
+            if free || (own_pods.is_some() && announced.due(coordination.now())) {
+                start_tick(false, &strong, &coordination, &typing).await;
             }
             if let Some(pods) = own_pods {
-                announced.look(&pods, &tokens, &directory).await;
+                announced
+                    .look(&pods, &coordination, std::sync::Arc::clone(&directory) as _)
+                    .await;
             }
             if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
             }
             let read_pods = || {
-                let store = std::sync::Arc::clone(&tokens);
+                let store = std::sync::Arc::clone(&coordination);
                 let read = tokio::task::spawn_blocking(move || store.worker_pods.list().ok());
                 async move { read.await.ok().flatten() }
             };
@@ -1064,7 +1007,7 @@ pub(crate) fn watch_worker_exits(
             let before = read_pods().await;
             let snapshot = directory.list().await;
             let mut stopped = stopped_sessions(&snapshot);
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let units =
                 tokio::task::spawn_blocking(move || store.units.units().unwrap_or_default())
                     .await
@@ -1085,12 +1028,12 @@ pub(crate) fn watch_worker_exits(
             kept.extend(pods.iter().filter_map(|row| row.instance.clone()));
             watch.keep(kept);
             let away = super::worker_pods::away_sessions(&units, &before, &pods);
-            let mut lost = watch.look(&snapshot, &units, &answered, tokens.now());
+            let mut lost = watch.look(&snapshot, &units, &answered, coordination.now());
             stopped.retain(|session| !away.contains(session.as_str()));
             lost.retain(|session| !away.contains(session.as_str()));
             stopped.extend(lost.iter().cloned());
-            tokens.set_lost(lost);
-            let store = std::sync::Arc::clone(&tokens);
+            coordination.set_lost(lost);
+            let store = std::sync::Arc::clone(&coordination);
             let dir = std::sync::Arc::clone(&directory);
             let handle = tokio::runtime::Handle::current();
             let looked = tokio::task::spawn_blocking(move || {
@@ -1102,7 +1045,7 @@ pub(crate) fn watch_worker_exits(
             if stopped.is_empty() {
                 continue;
             }
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let handle = tokio::runtime::Handle::current();
             let settled = tokio::task::spawn_blocking(move || {
                 let env = MessageEnv {
@@ -1128,8 +1071,8 @@ pub(crate) fn watch_worker_exits(
 
 /// [`tell_away`] over the stores, its pointers typed or parked. **Blocking.**
 fn workers_away(
-    tokens: &crate::trackers::tokens::TokenService,
-    directory: &dyn crate::fleet::directory::LinkDirectory,
+    coordination: &crate::coordination::service::CoordinationService,
+    directory: &dyn super::daemons::SendPrompt,
     handle: &tokio::runtime::Handle,
     watch: &LostWatch,
     snapshot: &micold_core::platform::client_api::messages::Snapshot,
@@ -1137,15 +1080,15 @@ fn workers_away(
     pods: &[micold_core::coordination::worker_pod::WorkerRecord],
 ) {
     let env = MessageEnv {
-        messages: &*tokens.messages,
-        units: &*tokens.units,
-        now: tokens.now(),
+        messages: &*coordination.messages,
+        units: &*coordination.units,
+        now: coordination.now(),
     };
     let own_pod = |u: &StoredUnit| pods.iter().any(|row| row.unit == u.record.id.as_str());
     // Where the coordinator runs is its row's `instance`, not where a state area of it is: a failed first
     // start leaves one elsewhere. A row that is not read tells nothing.
     let with_its_coordinator = |u: &StoredUnit| {
-        let row = tokens
+        let row = coordination
             .coordinator_runtime
             .get(u.record.coordinator.as_str());
         row.map_or(true, |row| {
@@ -1154,11 +1097,11 @@ fn workers_away(
         })
     };
     let elsewhere = |u: &StoredUnit| own_pod(u) || with_its_coordinator(u);
-    let about = |u: &StoredUnit| super::queue::about(tokens, u, None);
+    let about = |u: &StoredUnit| super::queue::about(coordination, u, None);
     let pointers = tell_away(&env, watch, snapshot, units, &elsewhere, &about);
     if !pointers.is_empty() {
-        tokens.messages_changed();
-        super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
+        coordination.messages_changed();
+        super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
     }
 }
 
@@ -1187,6 +1130,23 @@ fn close_questions(
         }
     }
     Ok(())
+}
+
+/// The tool a worker's daemon reports after `send_parent_input` typed `text` into the
+/// coordinator's session (FR-031): recorded, never a pointer (the text is already there).
+pub const PARENT_INPUT: &str = "send_parent_input";
+
+/// The `event` type of a [`PARENT_INPUT`] record.
+pub const PARENT_INPUT_EVENT: &str = "parent_input";
+
+/// `text` cut to at most `max` bytes on a character boundary: the record keeps the start of a
+/// longer input.
+pub(crate) fn clipped(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 fn prs_of(unit: &StoredUnit, args: &Value) -> Result<Vec<PrRef>, CoordinatorCallError> {
@@ -1229,68 +1189,20 @@ fn prs_of(unit: &StoredUnit, args: &Value) -> Result<Vec<PrRef>, CoordinatorCall
         .collect()
 }
 
-/// The tool a worker's daemon reports after `send_parent_input` typed `text` into the
-/// coordinator's session (FR-031): recorded, never a pointer (the text is already there).
-pub const PARENT_INPUT: &str = "send_parent_input";
-
-/// The `event` type of a [`PARENT_INPUT`] record.
-pub const PARENT_INPUT_EVENT: &str = "parent_input";
-
-/// Record a worker's `send_parent_input` of `text` (FR-031): one `event` to its coordinator,
-/// stored already acknowledged, so it is history and never an inbox item or a pointer.
-pub fn record_parent_input(
-    env: &MessageEnv<'_>,
-    unit: &StoredUnit,
-    session: &str,
-    text: &str,
-) -> Result<StoredMessage, CoordinatorCallError> {
-    let event = NewMessage {
-        coordinator: unit.record.coordinator.as_str().to_owned(),
-        kind: MessageKind::Event,
-        from_session: session.to_owned(),
-        to_session: None,
-        unit: Some(unit.record.id.as_str().to_owned()),
-        request_id: new_id(),
-        reply_to: None,
-        subject: PARENT_INPUT_EVENT.to_owned(),
-        body: clipped(text, micold_core::coordination::message::MAX_BODY_BYTES).to_owned(),
-        options: vec![],
-        outcome: None,
-        prs: vec![],
-        event_type: Some(PARENT_INPUT_EVENT.to_owned()),
-    };
-    validate(&event).map_err(message_error)?;
-    let stored = match env.messages.insert(event, env.now).map_err(internal)? {
-        Insert::New(stored) | Insert::Replay(stored) => stored,
-        Insert::Mismatch => return Err(refusal("internal", "a fresh request id clashed")),
-    };
-    let patch = StatePatch {
-        acked_at: Some(env.now),
-        ..Default::default()
-    };
-    env.messages.patch(&stored.id, &patch).map_err(internal)?;
-    Ok(stored)
-}
-
-/// `text` cut to at most `max` bytes on a character boundary: the record keeps the start of a
-/// longer input.
-pub(crate) fn clipped(text: &str, max: usize) -> &str {
-    let mut end = text.len().min(max);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
-}
-
 /// Serve messaging `tool` for `caller` with JSON `args`: the result and the pointers to deliver.
 pub fn serve(
-    env: &MessageEnv<'_>,
+    queue: &QueueEnv<'_>,
     caller: &Caller,
     tool: &str,
     args: &str,
 ) -> Result<(Value, Vec<Pointer>), CoordinatorCallError> {
     let args: Value =
         serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))?;
+    let env = &queue.message_env();
+    let request_id = || {
+        let given = str_arg(&args, "request_id").filter(|v| !v.trim().is_empty());
+        given.map_or_else(new_id, str::to_owned)
+    };
     match (tool, caller) {
         ("ask_coordinator" | "report_done", Caller::Coordinator { .. }) => Err(refusal(
             "coordinator_ask",
@@ -1309,74 +1221,33 @@ pub fn serve(
                     refusal("invalid_argument", "options must be a list of strings")
                 })?,
             };
-            let request_id = str_arg(&args, "request_id")
-                .filter(|v| !v.trim().is_empty())
-                .map_or_else(new_id, str::to_owned);
-            let question = NewMessage {
-                coordinator: unit.record.coordinator.as_str().to_owned(),
-                kind: MessageKind::Question,
-                from_session: session.clone(),
-                to_session: None,
-                unit: Some(unit.record.id.as_str().to_owned()),
-                request_id: request_id.clone(),
-                reply_to: None,
-                subject: required(&args, "subject")?.to_owned(),
-                body: str_arg(&args, "body").unwrap_or_default().to_owned(),
+            let question = ask_coordinator::Question {
+                request_id: request_id(),
+                subject: required(&args, "subject")?,
+                body: str_arg(&args, "body").unwrap_or_default(),
                 options,
-                outcome: None,
-                prs: vec![],
-                event_type: None,
             };
-            // Questions are answered by request id, so it names one asker per coordinator.
-            let taken = env
-                .messages
-                .list(&question.coordinator)
-                .map_err(internal)?
-                .into_iter()
-                .any(|(m, _)| {
-                    m.message.kind == MessageKind::Question
-                        && m.message.request_id == request_id
-                        && m.message.from_session != *session
-                });
-            if taken {
-                return Err(refusal(
-                    "request_mismatch",
-                    "another worker's question uses this request id",
-                ));
-            }
-            let (_, pointer) = store(env, question)?;
-            Ok((
-                json!({ "request_id": request_id }),
-                pointer.into_iter().collect(),
-            ))
+            let request_id = question.request_id.clone();
+            let pointer = ask_coordinator::run(queue, unit, session, question)?;
+            let pointers = pointer.into_iter().collect();
+            Ok((json!({ "request_id": request_id }), pointers))
         }
         ("report_done", Caller::Worker { unit, session }) => {
             let outcome = Outcome::parse(required(&args, "outcome")?).ok_or_else(|| {
                 refusal("invalid_argument", "outcome must be succeeded or failed")
             })?;
-            let request_id = str_arg(&args, "request_id")
-                .filter(|v| !v.trim().is_empty())
-                .map_or_else(new_id, str::to_owned);
-            let done = NewMessage {
-                coordinator: unit.record.coordinator.as_str().to_owned(),
-                kind: MessageKind::Done,
-                from_session: session.clone(),
-                to_session: None,
-                unit: Some(unit.record.id.as_str().to_owned()),
-                request_id,
-                reply_to: None,
-                subject: format!("done: {}", outcome.as_str()),
-                body: str_arg(&args, "body").unwrap_or_default().to_owned(),
-                options: vec![],
-                outcome: Some(outcome),
+            let report = report_done::Report {
+                request_id: request_id(),
+                outcome,
+                body: str_arg(&args, "body").unwrap_or_default(),
                 prs: prs_of(unit, &args)?,
-                event_type: None,
             };
-            let (stored, pointer) = store(env, done)?;
+            let (stored, pointer) = report_done::run(queue, unit, session, report)?;
             Ok((json!({ "id": stored.id }), pointer.into_iter().collect()))
         }
         (PARENT_INPUT, Caller::Worker { unit, session }) => {
-            let stored = record_parent_input(env, unit, session, required(&args, "text")?)?;
+            let text = required(&args, "text")?;
+            let stored = record_parent_input::run(env, unit, session, text)?;
             Ok((json!({ "id": stored.id }), vec![]))
         }
         (PARENT_INPUT, Caller::Coordinator { .. }) => Err(refusal(
@@ -1384,42 +1255,18 @@ pub fn serve(
             "a coordinator has no parent to record input for",
         )),
         ("read_inbox", _) => {
-            let (coordinator, reader) = match caller {
-                Caller::Coordinator { id, .. } => (id.clone(), None),
-                Caller::Worker { unit, session } => (
-                    unit.record.coordinator.as_str().to_owned(),
-                    Some(session.clone()),
-                ),
-            };
             let acks: Vec<String> = match args.get("ack") {
                 None | Some(Value::Null) => vec![],
                 Some(v) => serde_json::from_value(v.clone())
                     .map_err(|_| refusal("invalid_argument", "ack must be a list of ids"))?,
             };
-            let all = env.messages.list(&coordinator).map_err(internal)?;
-            for id in &acks {
-                let Some((m, _)) = all.iter().find(|(m, _)| &m.id == id) else {
-                    continue;
-                };
-                if m.message.to_session != reader {
-                    continue;
-                }
-                let patch = StatePatch {
-                    acked_at: Some(env.now),
-                    pointer_pending: Some(false),
-                    ..Default::default()
-                };
-                env.messages.patch(id, &patch).map_err(internal)?;
-            }
-            let all = env.messages.list(&coordinator).map_err(internal)?;
-            let listed = inbox(&all, reader.as_deref());
-            Ok((inbox_value(&all, &listed, reader.is_none()), vec![]))
+            Ok((read_inbox::run(env, caller, &acks)?, vec![]))
         }
         ("answer_question", Caller::Coordinator { id, session }) => {
             let request_id = required(&args, "request_id")?;
             let text = match (str_arg(&args, "text"), str_arg(&args, "option")) {
-                (Some(text), None) => text.to_owned(),
-                (None, Some(option)) => option.to_owned(),
+                (Some(text), None) => text,
+                (None, Some(option)) => option,
                 _ => {
                     return Err(refusal(
                         "invalid_argument",
@@ -1427,70 +1274,26 @@ pub fn serve(
                     ))
                 }
             };
-            let (question, _) = find_question(env, id, request_id)?;
-            if user_only(&question.message) {
-                let what = if is_proposal(&question.message) {
-                    "whether your proposal is confirmed"
-                } else {
-                    "whether a worker goes on after its checks failed this often"
-                };
-                return Err(refusal(
-                    "user_only",
-                    format!("{what} is the user's question: {USER_ANSWERS_AT}"),
-                ));
+            let (later, pointer) =
+                answer_question::by_coordinator(queue, id, session, request_id, text)?;
+            let mut value = json!({ "answered_by": "coordinator" });
+            if let Some(code) = later {
+                super::holds::read_later(&mut value, code);
             }
-            let pointer = answer(
-                env,
-                id,
-                request_id,
-                &AnsweredBy::Coordinator,
-                session,
-                &text,
-            )?;
-            Ok((
-                json!({ "answered_by": "coordinator" }),
-                pointer.into_iter().collect(),
-            ))
+            Ok((value, pointer.into_iter().collect()))
         }
         ("escalate_question", Caller::Coordinator { id, .. }) => {
-            let (question, state) = find_question(env, id, required(&args, "request_id")?)?;
-            if let Err(refused) = check_answer(&state) {
-                let all = env.messages.list(id).map_err(internal)?;
-                return Err(answer_refusal(
-                    refused,
-                    answer_text(&all, &question.id).as_deref(),
-                ));
-            }
-            let patch = StatePatch {
-                escalated_at: Some(env.now),
-                ..Default::default()
-            };
-            env.messages.patch(&question.id, &patch).map_err(internal)?;
+            let only_user = escalate_question::run(env, id, required(&args, "request_id")?)?;
             let mut value = json!({ "escalated": true });
-            if user_only(&question.message) {
+            if only_user {
                 value["user_only"] = json!(true);
                 value["next"] = json!(USER_ANSWERS_AT);
             }
             Ok((value, vec![]))
         }
         ("close_unit", Caller::Coordinator { id, .. }) => {
-            // The unit's id is all that `list_queue` and `item_blocked` name of a worker that stopped,
-            // and closing it is how its item ends (#2814 FR-036).
             let session = required(&args, "session")?;
-            let unit = env
-                .units
-                .units()
-                .map_err(internal)?
-                .into_iter()
-                .find(|u| {
-                    u.record.coordinator.as_str() == id
-                        && (u.session_id.as_deref() == Some(session)
-                            || u.record.id.as_str() == session)
-                })
-                .ok_or_else(|| not_found("unit of this coordinator"))?;
-            env.units
-                .set_state(&unit.record.id, UnitState::Done)
-                .map_err(internal)?;
+            close_unit::run(env, id, session)?;
             Ok((json!({ "session": session, "state": "done" }), vec![]))
         }
         _ => Err(not_found("tool")),
@@ -1720,83 +1523,7 @@ pub fn child_page(rows: Vec<ChildRow>, cursor: Option<&str>) -> (Vec<ChildRow>, 
     }
 }
 
-/// Which of `coordinators` holds question `request_id`.
-pub fn locate_question(
-    env: &MessageEnv<'_>,
-    coordinators: &[String],
-    request_id: &str,
-) -> Result<String, CoordinatorCallError> {
-    for coordinator in coordinators {
-        if find_question(env, coordinator, request_id).is_ok() {
-            return Ok(coordinator.clone());
-        }
-    }
-    Err(not_found("question"))
-}
-
-/// The user `user` answers question `request_id` (FR-033, contracts/client-api.md): exactly one
-/// of `text` and `option`, refused `invalid_answer` otherwise or when blank. The question as stored
-/// now and the pointer due to its reader.
-pub fn user_answer(
-    env: &MessageEnv<'_>,
-    coordinators: &[String],
-    request_id: &str,
-    user: &str,
-    text: Option<&str>,
-    option: Option<&str>,
-) -> Result<(QuestionRow, Option<Pointer>), CoordinatorCallError> {
-    let invalid = || {
-        refusal(
-            "invalid_answer",
-            "give exactly one non-blank text or option",
-        )
-    };
-    let text = match (text, option) {
-        (Some(t), None) | (None, Some(t)) if !t.trim().is_empty() => t,
-        _ => return Err(invalid()),
-    };
-    let coordinator = locate_question(env, coordinators, request_id)?;
-    if is_proposal(&find_question(env, &coordinator, request_id)?.0.message) {
-        return Err(refusal(
-            "use_the_proposal",
-            "a proposal is confirmed or declined with its own buttons; nothing was answered",
-        ));
-    }
-    let pointer = answer(
-        env,
-        &coordinator,
-        request_id,
-        &AnsweredBy::User(user.to_owned()),
-        &format!("user:{user}"),
-        text,
-    )?;
-    Ok((current_row(env, &coordinator, request_id)?, pointer))
-}
-
-/// Dismiss question `request_id` (FR-036): only an `asker gone` question is dismissed; any other
-/// is refused `question_closed` (an open one is answered, not dismissed).
-pub fn dismiss(
-    env: &MessageEnv<'_>,
-    coordinators: &[String],
-    request_id: &str,
-) -> Result<QuestionRow, CoordinatorCallError> {
-    let coordinator = locate_question(env, coordinators, request_id)?;
-    let (question, state) = find_question(env, &coordinator, request_id)?;
-    if question_status(&state) != QuestionStatus::AskerGone {
-        return Err(refusal(
-            "question_closed",
-            "only a question whose asker is gone is dismissed",
-        ));
-    }
-    let patch = StatePatch {
-        dismissed_at: Some(env.now),
-        ..Default::default()
-    };
-    env.messages.patch(&question.id, &patch).map_err(internal)?;
-    current_row(env, &coordinator, request_id)
-}
-
-fn current_row(
+pub(super) fn current_row(
     env: &MessageEnv<'_>,
     coordinator: &str,
     request_id: &str,
@@ -1806,7 +1533,7 @@ fn current_row(
     Ok(question_row(&all, &question, &state))
 }
 
-impl crate::trackers::tokens::TokenService {
+impl crate::coordination::service::CoordinationService {
     /// Every coordinator's id, `implicit` included, in the store's order.
     pub(crate) fn coordinator_ids(&self) -> Result<Vec<String>, CoordinatorCallError> {
         use micold_core::fleet::store::CoordinatorStore;
@@ -1908,7 +1635,8 @@ impl crate::trackers::tokens::TokenService {
         now: i64,
     ) -> Result<(QuestionRow, Option<Pointer>), CoordinatorCallError> {
         let ids = self.coordinator_ids()?;
-        let done = user_answer(&self.message_env(now), &ids, request_id, user, text, option);
+        let done =
+            answer_question::by_user(&self.message_env(now), &ids, request_id, user, text, option);
         self.messages_changed();
         done
     }
@@ -1921,7 +1649,7 @@ impl crate::trackers::tokens::TokenService {
         now: i64,
     ) -> Result<QuestionRow, CoordinatorCallError> {
         let ids = self.coordinator_ids()?;
-        let done = dismiss(&self.message_env(now), &ids, request_id);
+        let done = dismiss_question::run(&self.message_env(now), &ids, request_id);
         self.messages_changed();
         done
     }

@@ -14,12 +14,12 @@ use serde_json::json;
 
 use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, Projects};
+use super::daemons::SendPrompt;
 use super::messages::{event, Pointer};
 use super::queue::{candidate, internal, loaded, running_coordinators};
 use super::worker_pods::WorkerPods;
 use super::worker_pods_store::Cluster;
-use crate::fleet::directory::LinkDirectory;
-use crate::trackers::tokens::TokenService;
+use crate::coordination::service::CoordinationService;
 
 /// Seconds between two looks.
 const EVERY: i64 = 10;
@@ -41,10 +41,10 @@ impl Looks {
     pub(super) async fn look(
         &mut self,
         pods: &WorkerPods,
-        tokens: &Arc<TokenService>,
-        directory: &Arc<dyn LinkDirectory>,
+        coordination: &Arc<CoordinationService>,
+        directory: Arc<dyn SendPrompt>,
     ) {
-        let now = tokens.now();
+        let now = coordination.now();
         if !self.due(now) {
             return;
         }
@@ -62,7 +62,7 @@ impl Looks {
             TemplateSeen::Keep | TemplateSeen::Missing => None,
         };
         self.last = Some(now);
-        let (store, directory) = (Arc::clone(tokens), Arc::clone(directory));
+        let (store, directory) = (Arc::clone(coordination), directory);
         let handle = tokio::runtime::Handle::current();
         let told = tokio::task::spawn_blocking(move || {
             let room = || -> Result<bool, CoordinatorCallError> {
@@ -93,27 +93,33 @@ impl Looks {
 }
 
 /// Whether a worker gets a place now. **Blocking.**
-fn place_free(tokens: &TokenService, cluster: &Cluster) -> Result<bool, CoordinatorCallError> {
-    let book = tokens.worker_pods.book(cluster).map_err(internal)?;
+fn place_free(
+    coordination: &CoordinationService,
+    cluster: &Cluster,
+) -> Result<bool, CoordinatorCallError> {
+    let book = coordination.worker_pods.book(cluster).map_err(internal)?;
     Ok(book.judge(Asks::Worker).is_ok())
 }
 
 /// Whether nothing is started or announced yet, after a start without room. **Blocking.**
-fn quiet(tokens: &TokenService) -> Result<bool, CoordinatorCallError> {
-    let until = tokens.worker_pods.quiet_until().map_err(internal)?;
-    Ok(until.is_some_and(|until| tokens.now() < until))
+fn quiet(coordination: &CoordinationService) -> Result<bool, CoordinatorCallError> {
+    let until = coordination.worker_pods.quiet_until().map_err(internal)?;
+    Ok(until.is_some_and(|until| coordination.now() < until))
 }
 
 /// Whether auto-start (#2910) may start a worker in a pod of its own now: exactly when a coordinator
 /// would be told of room. What cannot be read is no room.
-pub(super) async fn room_to_start(pods: &WorkerPods, tokens: &Arc<TokenService>) -> bool {
+pub(super) async fn room_to_start(
+    pods: &WorkerPods,
+    coordination: &Arc<CoordinationService>,
+) -> bool {
     if pods.template().await != TemplateSeen::Ready {
         return false;
     }
     let Ok(cluster) = pods.cluster().await else {
         return false;
     };
-    let store = Arc::clone(tokens);
+    let store = Arc::clone(coordination);
     tokio::task::spawn_blocking(move || Ok(!quiet(&store)? && place_free(&store, &cluster)?))
         .await
         .is_ok_and(|room: Result<bool, CoordinatorCallError>| room.unwrap_or(false))
@@ -121,10 +127,13 @@ pub(super) async fn room_to_start(pods: &WorkerPods, tokens: &Arc<TokenService>)
 
 /// Tells each coordinator what it can start and was not told of, each in one transaction with the
 /// memory of it. `room`: a worker gets a place now. The pointers to type. **Blocking.**
-fn announce(tokens: &TokenService, room: bool) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let env = tokens.queue_env();
-    let running = running_coordinators(tokens)?;
-    let quiet = quiet(tokens)?;
+fn announce(
+    coordination: &CoordinationService,
+    room: bool,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let env = coordination.queue_env();
+    let running = running_coordinators(coordination)?;
+    let quiet = quiet(coordination)?;
     let mut unread = BTreeSet::new();
     for coordinator in &running {
         let all = env.messages.list(coordinator).map_err(internal)?;
