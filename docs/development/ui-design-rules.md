@@ -16,7 +16,7 @@ can cite it.
 
 - **R-PRIN-1 Calm.** Few colours, flat surfaces, one accent. Nothing moves or glows without a reason.
 - **R-PRIN-2 Focus on the conversation and the work.** The conversation is centred at a readable
-  width; details (changes, files) open in a drawer on demand; chrome stays slim.
+  width; details (changes, files) open in a drawer on demand; chrome stays slim: one top bar per screen, no header rows under it.
 - **R-PRIN-3 Clear hierarchy.** One title per region, secondary text visibly quieter, one primary
   action per view.
 - **R-PRIN-4 Generous, even spacing.** Gaps come from the scale; equal things have equal gaps.
@@ -185,8 +185,10 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
   an icon, one message line, at most one action. Errors use `role=alert`; others a polite live region.
 
 ### Toolbars
-- **R-TOOL-1** Slim: icon buttons 40 px, `spacing.sm` gaps, a `titleSmall` title. Actions are text or
-  icon buttons, never primary-filled.
+- **R-TOOL-1** Slim: one 48 px top bar holds a screen's title, state, views or filters, details and menu;
+  48 px icon targets, `spacing.sm` gaps, a `titleSmall` title. Actions are text or icon buttons, never
+  primary-filled. It stays one line: what it gives up is decided from measured widths, and the needs-you
+  count and the details control are never given up.
 
 ### Composer
 - **R-COMP-1** One box at the foot of the session's pane and as wide as it, with nothing below: `surfaceContainerLow`, 1 px
@@ -213,9 +215,10 @@ The main screen (#2989) has the one persistent right column of the app. Its widt
 - **The item area** of phone and compact holds the first thing that needs the user. It scrolls inside, takes at most
   35 % of the window's height, and gives height up before the chat does (`DESK_CHAT_HEIGHT`), so that the composer is
   always whole in view. Its position mark is outside the scrolled part.
-- **The status** (connection, daemons, plan usage) is under the coordinator list, not under the page: `caption` lines, the
-  state in words. The plan lines scroll alone beyond `DESK_PLAN_MAX_HEIGHT` or `DESK_PLAN_MAX_SHARE` of the window. The collapsed
-  rail has one icon for it above the expand control, whose tooltip holds the words and stays when pressed.
+- **The status** (connection, daemons, plan usage) is one line under the coordinator list, not under the page:
+  `caption`, the state in words, one plan percentage. A press opens a popover with the connection, the daemons and
+  each plan reading once. The collapsed rail has one icon for it above the expand control, which opens the same
+  popover.
 - **The phone's menu button** has a small mark, without a number, while the menu shows a count on another coordinator's row
   or on "All sessions". The selected coordinator's own count does not set it.
 - **What has no column or tab** in a layout is a view from the overflow menu, named in the address, with a text
@@ -249,6 +252,7 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 | `EmptyState` | what is so, one line on what it means, at most one action | R-STATE-1 |
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
 | `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`, `size` `small`/`large`/`wide` (900 px, for long text); `AppDialogScroll` is its scrolling part; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+| `AppPopover` | free content in a panel beside its anchor, a labelled dialog; Escape or an outside press closes it and returns the keyboard to the anchor | R-MENU-1 |
 | `OverflowMenu`, `SelectField` | the two menus: actions behind a button, and a labelled dropdown field; both draw `AppMenu` | R-MENU-1 |
 
 Usage rules not enforced by code: one `primary` button per view or dialog; `destructive` only in a dialog action

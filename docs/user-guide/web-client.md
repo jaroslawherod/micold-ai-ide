@@ -189,16 +189,17 @@ The real stack is the cluster above; the web client's browser tests also run aga
 Select a session in the list to open it. An agent session started as a **structured transcript**
 (below) shows its transcript; a terminal session opens in its terminal instead (below).
 
-The session's header starts with a back arrow to the Overview, then where the session is: *project ›
-worktree › session*. The project name goes to the Overview and the worktree name opens that worktree's
-changes. The header's other actions are icon buttons; **Rename worktree** and **End session** are in
-its ⋮ menu.
+The [top bar](#the-top-app-bar) shows a back arrow to the Overview, where the session is (*project ›
+worktree › session*) and the session's state. The project name goes to the Overview and the worktree
+name opens that worktree's changes. The **details** control (ⓘ) holds the session's model and effort,
+and for a structured session its tokens, cost, tool calls, subagents and the **Raw events** switch.
+**Rename worktree** and **End session** are in the bar's ⋮ menu.
 
 ### As a viewer
 
 Someone with the **Viewer** role reads a session but does not change it. The transcript shows and
 updates live, as it does for anyone, but there is no composer below it (no prompt field and no model,
-effort or mode chips), the header has no ⋮ menu (no **Rename worktree** or **End session**), and a
+effort or mode chips), the bar's ⋮ menu has no session actions (no **Rename worktree** or **End session**), and a
 permission prompt or a question shows as information with no **Allow** or **Deny**. A terminal
 session shows the notice *You are a viewer: you can read this session, but not use its terminal*
 instead of the terminal; no terminal is opened for a viewer. A viewer sees that a turn has not
@@ -421,9 +422,9 @@ already had keep the kind they were created with.
     `resolved_model` (the full id the session runs, from `system/init` or an accepted change);
     `transcript_models` pushes both again when either changes.
 - Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode, set effort and set the model.
-- **Usage and subagents**: the header above the transcript shows the session's tokens (input and
-  output) and cost so far, and the subagents the agent started, with their state (running or
-  finished). They show as a tree: each subagent with the type and description the agent gave it,
+- **Usage and subagents**: the top bar's **details** control shows the session's tokens (input and
+  output), cost, tool calls and number of subagents so far; above the conversation are the subagents
+  the agent started, with their state (running or finished). They show as a tree: each subagent with the type and description the agent gave it,
   and a subagent's own subagents indented under it. A subagent the agent started in the background
   stays **running** after the turn that started it ends, until the agent's CLI reports it finished;
   so do the subagents it starts. If the agent's
@@ -437,10 +438,10 @@ already had keep the kind they were created with.
   run** line, open or folded, so a question is never hidden. A run shows finished once its result
   arrives or the agent's turn ends (for example when you interrupt it), and while the transcript is
   closed.
-- **Run header**: above the transcript, and in view while it scrolls, the header shows the session's
-  title, a status pill (**Running** while a turn is in progress, **Idle** while none is, **Needs your
-  answer**, **Ended** or **Disconnected**; each has an icon and a word, never colour alone) and the figures so far: tokens, cost, tool calls and subagents.
-- **Raw events**: turn on **Raw events** in the run header to also see the agent's
+- **State and figures**: the top bar shows the session's state (**Running** while a turn is in
+  progress, **Idle** while none is, **Needs your answer**, **Ended** or **Disconnected**; each has an
+  icon and a word, never colour alone) and, where there is room, the cost and tool calls.
+- **Raw events**: turn on **Raw events** in the bar's details to also see the agent's
   thinking and the lines the CLI wrote that the transcript does not otherwise show, such as the
   session start and compaction markers. Each raw line starts collapsed under **Raw event**; **Show
   details** shows it exactly as the CLI wrote it. Turning the switch on or off reads the transcript
@@ -458,12 +459,12 @@ already had keep the kind they were created with.
 ## The Overview
 
 The Overview is the page of **All sessions**, one press from the [coordinator desk](coordinators.md#in-the-web-client) the app opens
-on. It is a triage board: the number of sessions in each group on
-top (**Needs you**, **Errors**, **Working**, **Idle**), then the groups in that order, each with the
-worktree cards whose most urgent session is in it. Stopped sessions count as idle, and a group with
-no card is left out. When a session changes state the card moves to its new group and the counts
-change, without a reload. Sessions on an offline daemon stay on their (dimmed) cards but are not
-counted; a line under the counts says how many.
+on. The top bar has the filters **All**, **Needs you**, **Errors**, **Working** and **Idle**, each with
+its count; where there is too little room they are one control that names the chosen filter. **All**
+lists the groups in that order, each with the worktree cards whose most urgent session is in it; another
+filter lists only its group. Stopped sessions count as idle, and a group with no card is left out. When
+a session changes state the card moves to its new group and the counts change, without a reload.
+Sessions of an offline daemon stay on their (dimmed) cards but are not counted; a line says how many.
 
 - **A session line** on a card opens that session.
 - **The card** itself (anywhere outside its session lines and its count) opens that worktree's changes.
@@ -562,13 +563,13 @@ report their own session.
   only; the browser keeps **10 000 lines** of scrollback. Older output is dropped, and where a part was
   skipped the terminal shows a line saying how many bytes were dropped.
 - **Paste**: paste with the browser's own paste (Ctrl+V, the context menu), Ctrl+Shift+V, or
-  **Paste** in the session's header row, beside its name. The pasted text reaches the session as one write; programs that
+  **Paste** in the top bar's ⋮ menu. The pasted text reaches the session as one write; programs that
   ask for bracketed paste get it bracketed. If the browser refuses clipboard access, the client says so.
 - **Links**: a web address (`http://` or `https://`) in a terminal's output is a link: click it to
   open it in a new browser tab. The page opened gets no access back to the client.
 - **Side by side**: on a terminal session, choose **Side by side** and pick another terminal
   session to show both in two columns. The session you opened is the active pane (outlined, and
-  the one the header's name and actions belong to); click into the other pane, or its **Switch
+  the one the top bar's name and actions belong to); click into the other pane, or its **Switch
   to** button, to make it the active one. **One pane** goes back to one terminal. Opening any other
   session shows it alone; coming back to one of the two shows both again.
 - **Dropping files**: dropping a file onto a terminal does not paste its
@@ -584,7 +585,7 @@ report their own session.
   lost", and opens once the daemon is updated.
 - **Dialogs**: a dialog (such as **End session**) always sits above the terminal, with no terminal
   text drawn over it.
-- **Rename worktree**: choose **Rename worktree** in the session header's ⋮ menu on a session to give it a name; clear the name to go back to its
+- **Rename worktree**: choose **Rename worktree** in the top bar's ⋮ menu on a session to give it a name; clear the name to go back to its
   label, or **Untitled session**. The name belongs to the session's location (its worktree), so
   sessions in the same worktree share it. A session at the project root cannot
   be renamed.
@@ -601,11 +602,9 @@ report their own session.
 - **Busy**: if the daemon stops taking a session's input, the terminal says the daemon is busy and
   takes no more input, so no command arrives with part of it missing. Switch to another session and
   back to reopen it.
-- **End**: choose **End session** in the session header's ⋮ menu (**More session actions**) and confirm. The process stops on the
+- **End**: choose **End session** in the top bar's ⋮ menu (**More session actions**) and confirm. The process stops on the
   daemon and the session leaves the list; **Cancel** keeps it running. An ended session takes no more
-  input and shows its exit status. In a very low window the chat of the
-  [coordinator desk](coordinators.md#in-the-web-client) has no session header: open the session from **All sessions** for
-  **Rename worktree**, **Restart and refresh configuration** and **End session**.
+  input and shows its exit status.
 - **Refusals**: when the daemon refuses a request (for example you may not use that daemon, or the
   session has already ended), the client shows why, in your language.
 - **Daemons that need an update**: a daemon older than the orchestrator is listed as **Needs update**.
@@ -811,8 +810,8 @@ To comment on several lines, press the **+** of the first line, then hold **Shif
 
 ## The top app bar
 
-A slim bar, 48 px tall, runs across the top of every page once you are signed in. From the start
-edge it holds:
+A slim bar, 48 px tall, runs across the top of every page once you are signed in. It is the only header:
+the desk, a session and **All sessions** have none of their own. From the start edge it holds:
 
 - **The navigation icon** (☰). In a window 600 px or wider it collapses the navigation drawer to a
   narrow rail and expands it again; the client remembers your choice in this browser, so the rail
@@ -820,11 +819,20 @@ edge it holds:
   **Show navigation**). Narrower, it opens the drawer over the page (see *On a phone*).
 - **Micold**, the app's mark and name, one link (**Micold home**) that opens the coordinator desk from anywhere:
   the Overview, an open session or a worktree's Changes. On the desk itself it changes nothing.
-- **Go to… Ctrl+K** (**Cmd+K** on a Mac), which opens the quick switcher (see below).
-- **Settings** (the gear icon), which opens the Settings page.
-- **Account** (the person icon), whose menu offers **Sign out**. Signing out ends the session and
-  shows the sign-in page. **Esc**, or a click outside the menu, closes it and returns the keyboard to
-  the icon.
+- **What the screen is**: on the desk the coordinator's name, its state and the views **Chat**, **Board** and
+  **Workers**; on a session the way back, *project › worktree › session* and the state; on **All sessions**
+  the title and the filters.
+- At the end, as far as the screen has them: how many items need you, cost and tool calls, **details** (ⓘ) and
+  the ⋮ menu of actions.
+- **Settings** (the gear icon), which opens the Settings page, and **Account** (the person icon), whose menu
+  offers **Sign out**. Signing out ends the session and shows the sign-in page. **Esc**, or a click outside the
+  menu, closes it and returns the keyboard to the icon.
+
+The bar stays one line. When room runs out it gives up, in this order: the product's name, cost and tool
+calls (still in the details), the Settings and Account buttons (into the ⋮ menu), the path before the
+title; then it cuts the title, drops the words **Needs you** beside the count, and last makes the views or
+filters one control. Below 600 px the views, Settings and Sign out are in the ⋮ menu, and the state is its
+icon.
 
 Every icon button shows its name in a tooltip when you point at it or reach it with Tab, and on a
 long press on a touch screen. When content scrolls under the bar, the bar takes a slightly darker
@@ -905,8 +913,8 @@ the drawer behind the navigation icon, shows one level at a time:
 
 - The **list level** is the Overview. **New session** floats at its bottom end corner; the list
   leaves room for it, so it never covers the last card.
-- Tapping a session or a worktree's changes opens the **detail level** in its place, its header at the
-  top of the screen. The back arrow at the start of the header, or the browser's Back, returns to the
+- Tapping a session or a worktree's changes opens the **detail level** in its place, under the
+  [top bar](#the-top-app-bar). The back arrow in the bar, or the browser's Back, returns to the
   list where you had scrolled to. The detail level has no New session button.
 - **The navigation icon** opens the drawer over a dimmed page: **Coordinators**, **Overview**, the tree and **Add
   project**. The keyboard moves to **Coordinators** and stays in the drawer. Choosing one of them, a
@@ -943,14 +951,6 @@ When the sign-in does not work, the card says why, in your language, with **Try 
 A Micold with no provider set up shows *Sign-in is not set up*; on the owner's own machine, **Sign in with
 Local orchestrator** takes the one-time link the orchestrator prints.
 
-## Going to a session quickly
-
-Press **Ctrl+K** (**Cmd+K** on a Mac), or **Go to…** in the top app bar, to open the quick switcher. It
-lists every session as *project / worktree / session* (with the daemon's name first when more than
-one daemon is connected). Type part of any of those names (several
-words narrow it further, in any order and case), move with the arrow keys, and press **Enter** to
-open the picked session; **Esc** closes it.
-
 ## Keyboard shortcuts
 
 Press **?** anywhere outside a text field to see every shortcut in a sheet; **Esc** closes it.
@@ -958,7 +958,6 @@ Press **?** anywhere outside a text field to see every shortcut in a sheet; **Es
 | Keys | Does |
 |---|---|
 | **?** | Shows the shortcut sheet |
-| **Ctrl+K** (**Cmd+K** on a Mac) | Opens the quick switcher |
 | **Alt+N** (**Option+N** on a Mac) | Opens the New session dialog |
 | **Alt+Down / Alt+Up** (**Option** on a Mac) | Opens the next / previous session |
 | **Enter** | Sends the message in the composer |
@@ -970,7 +969,7 @@ Press **?** anywhere outside a text field to see every shortcut in a sheet; **Es
 menu or the phone's drawer is open, so they never take a character you are typing. **Alt+N** is the
 key marked N whatever your keyboard layout; **AltGr+N**, which types a letter such as *ń* on some
 layouts, does not open New session. Tooltips name the shortcut of the control they describe: **New
-session** shows *(Alt+N)*, and **Go to…** shows Ctrl+K on its face. With no daemon online, **Alt+N**
+session** shows *(Alt+N)*. With no daemon online, **Alt+N**
 opens no dialog and a short message says so. In a terminal that has the keyboard, **?** and **Alt+N**
 go to the terminal, not to the page.
 
@@ -993,12 +992,13 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
   sessions, then those of the worktrees made from it), also from the
   terminal; not while a text field or a dialog has the keyboard. The open session's row is
   highlighted in the sidebar.
-- **Where you are.** Above a session's name, its header shows its project and worktree (and daemon,
-  with more than one).
+- **Where you are.** The top bar shows a session's project and worktree (and daemon, with more than
+  one) before its name.
 - **Status bar.** On the pages of **All sessions**, the line at the foot of the page shows whether the client is connected and, while
   it is, how many daemons are online, how many sessions there are, and how many need you. The coordinator desk has no
-  such line: its [list of coordinators](coordinators.md#connection-and-plan-usage) says it.
-- **Claude plan usage.** After the counts, and on the desk under the list of coordinators, each online daemon shows its Claude plan usage: the
+  such line: its [list of coordinators](coordinators.md#connection-and-plan-usage) has one status line for it.
+- **Claude plan usage.** After the counts on **All sessions**, each online daemon shows its Claude plan usage (on the desk it
+  is in the [status](coordinators.md#connection-and-plan-usage)): the
   fullest limit window (for example the 5-hour or the weekly one), its percentage and when it
   resets, checked again every minute. With several daemons online each is named first. A window at
   or over 80 percent turns the label bold and red and adds "near the limit". The usage is always

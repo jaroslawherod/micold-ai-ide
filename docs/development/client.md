@@ -106,16 +106,16 @@ removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a valu
 
 ### Shell chrome
 
-`features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then
-the actions), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
-`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border; only on `/sessions`) and
-the quick switcher. The desk's status is `features/coordination/desk/DeskStatus.tsx`: under the coordinator list, and as a mark
-in the collapsed rail's `foot`. Both read plan usage through `usePlanUsages`, in `PlanUsageStatus.tsx`.
+`features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon and home link; `ContextBar` fills the rest
+from the slot in `barSlot.tsx`, where screens publish their identity, state, views, details and menu with
+`useBarPart`; `barFit.ts` says what is given up when room runs out), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
+`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border; only on `/sessions`). The desk's status is `features/coordination/desk/DeskStatus.tsx`: one line under the coordinator list, and a mark
+in the collapsed rail's `foot`, both opening one `AppPopover`. Both read plan usage through `usePlanUsages`, in `PlanUsageStatus.tsx`.
 
 ### Transcript and tool cards
 
 `features/sessions/transcript/TranscriptView.tsx` puts the conversation in a centred column of
-`COLUMN_WIDTH` (720 px, R-TCARD-1); the composer spans the pane, as do the header and the `AppBanner` that says why a
+`COLUMN_WIDTH` (720 px, R-TCARD-1); the composer spans the pane, as does the `AppBanner` that says why a
 transcript is disconnected or was refused. The start and the end of a transcript stay in the conversation: opening, empty,
 closed. A `ToolCard` derives its fold from the call's status (a failed one is open) until the reader presses it; from
 then on their choice stands. Markdown text is `AppText`, its emphasis, code and links `AppSpan` inside it.
@@ -133,9 +133,9 @@ the model chip gives way to it (`e2e/desk-bottom.spec.ts`).
 
 The composer is two scroll areas: `composer-notes`, what it has to say, above `composer-scroll` with the box. When height is
 short they give way in this order, so that the whole box stays in view: the conversation (no least height while there are notes,
-or in a view under `TRANSCRIPT_LOW_HEIGHT`, which also has no header), then the notes down to `COMPOSER_NOTES_MIN` or what the box
+or in a view under `TRANSCRIPT_LOW_HEIGHT`), then the notes down to `COMPOSER_NOTES_MIN` or what the box
 leaves, then the box, which scrolls in its own area to its row of controls. One whole notice or command (`COMPOSER_NOTICE_MIN`,
-`COMPOSER_COMMAND_MIN`) stays above even then, and a session on the desk under `SESSION_LOW_HEIGHT` has no header. The constants are in `src/theme/layout.ts`, with what they were
+`COMPOSER_COMMAND_MIN`) stays above even then. The constants are in `src/theme/layout.ts`, with what they were
 measured from; `e2e/desk-bottom.spec.ts` E12 and E14 pin the result.
 
 ### Changes view
