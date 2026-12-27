@@ -109,7 +109,7 @@ decisions:
   - id: D10
     phase: tasks
     question: "May a ready, unreported pull request be attached as a report?"
-    answer: "No: \"attach a ready PR as monitor only. Never move the task or merge without report_pr. Rule 1 for drafts stands as you wrote it. #2900 also allows telling the worker at turn end that its PR is unreported: include that if it fits your plan, so the task does not sit in IMPLEMENT holding a place.\" Replaces D1 and D7; ends the reason of D4, whose rule stays."
+    answer: "No: \"attach a ready PR as monitor only. Never move the task or merge without report_pr. Rule 1 for drafts stands as you wrote it. #2900 also allows telling the worker at turn end that its PR is unreported: include that if it fits your plan, so the task does not sit in IMPLEMENT holding a place.\" Replaces D1 and D7; ends the reason of D4, whose rule stays; in D5 only a reported open pull request stops a lookup; what D6 says of drafts now holds for every one found."
     by: user
     evidence: "relayed verbatim by the coordinator on 2026-12-27"
   - id: D11

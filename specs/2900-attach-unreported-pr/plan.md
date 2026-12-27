@@ -84,13 +84,13 @@ New `crates/micold-orchestrator/src/coordination/operations/monitor_unreported.r
 2. Take `newest_open` of each. None: end.
 3. Check from the stores that the conditions still hold: the unit runs and is not parked, `awaits_report` holds, it asks nothing, and nothing was sent to its session since the lookup began. Then observe `Found`. On a failed check or `Drop`: end, nothing stored.
 4. `monitor_only` for each, wake the poller, announce the change. One of another coordinator (`Elsewhere`) is left out from here on.
-5. For each ready one without a message under `<unit>:unreported:<repository>#<number>`: store the `unreported_pr` event for the worker's session with `store_event_for` and park its pointer in the outbox, which types it and so wakes the worker. A failure is logged; the next unfinished turn end tries again.
+5. For each ready one without a message under `<unit>:unreported:<repository>#<number>`: store the `unreported_pr` event for the worker's session with `store_event_for` and park its pointer in the outbox, which types it and so wakes the worker. For one whose message exists, park what `messages::pointer_again` returns: the pointer it still lacks when making it failed, and nothing once one is outstanding or the message was acknowledged. A failure is logged; the next unfinished turn end tries again.
 
 The use case never calls the report, the board's writes or the merge gate.
 
 **What bounds the wake-ups**: one event per unit and pull request, for good. A worker that ignores it ends its next turn, the lookup finds the same pull request, nothing is sent, and the coordinator gets the idle notice. One that does not even wake up gets the coordinator told 30 s after the event, for the same turn end.
 
-`Shared::observe_unit` (`platform/runtime.rs`) starts the lookup with `spawn_blocking`; its `unit_supervision` becomes an `Arc` so that the job can hold it. A guard observes `Ended` when the job returns, early or not, or panics, so the notice is never lost.
+`Shared::observe_unit` (`platform/runtime.rs`) starts the lookup through a small starter function, which takes the repository source and runner, uses `spawn_blocking` and returns at once; its `unit_supervision` becomes an `Arc` so that the job can hold it. A guard observes `Ended` when the job returns, early or not, or panics, so the notice is never lost.
 
 ### 5. The fake GitHub
 
@@ -113,7 +113,7 @@ The use case never calls the report, the board's writes or the merge gate.
 | FR-009, FR-010 | 3, 4 | core unit tests: `Tell` after `Ended` and after 25 s; supervisor unit tests: the notice after `Ended`, and only 30 s after a message to the worker; service test: no token, failing GitHub |
 | FR-011 | 3, 4 | core unit tests of `Found` (other spell, not fit, too late); service tests with a hold, a report and a question that arrive during the lookup |
 | FR-012 | 2 | store test: `register` clears the mark with a new `linked_seq`; end to end: the report moves the task to CI |
-| FR-013 | 4 | service test: `observe_unit` returns while the scripted runner still blocks |
+| FR-013 | 4 | test of the starter function in `runtime.rs`: it returns while the scripted runner still blocks |
 | FR-014 | 4 | end to end: the fake GitHub saw no write |
 | FR-015 | 6 | docs checks in CI; review |
 
