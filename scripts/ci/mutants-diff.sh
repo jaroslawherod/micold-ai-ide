@@ -16,6 +16,9 @@
 # run is then partial: the summary says how many were tested, a warning is raised, and the exit code
 # speaks for those only. With none tested it stays non-zero.
 #
+# MUTANTS_ADVISORY=true exits 0 for missed or timed-out mutants (2, 3); they are still reported. CI
+# sets it for the nightly, whose survivors go to the tracking issue (#3052).
+#
 # Writes <out-dir>/missed.txt and timeout.txt (mutants the tests did not catch) and a markdown
 # report to <out-dir>/summary.md, which is also appended to $GITHUB_STEP_SUMMARY when that is set.
 # Exit 0 when every mutant was caught or none applies; otherwise cargo-mutants' own code (2 missed,
@@ -74,4 +77,5 @@ fi
   esac
 } | tee "$out/summary.md" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
 rm -rf "$out/raw" "$out/pr.diff"
+if [ "${MUTANTS_ADVISORY:-}" = true ] && { [ "$rc" = 2 ] || [ "$rc" = 3 ]; }; then rc=0; fi
 exit "$rc"
