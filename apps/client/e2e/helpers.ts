@@ -41,6 +41,8 @@ export async function startInLocale(page: Page, locale: string): Promise<void> {
 
 /** Opens Settings › `section` from the top app bar, on any width (2174 FR-013). */
 export async function openSettings(page: Page, section: string): Promise<void> {
+  // A phone's bar holds Settings in its menu (3069 FR-012).
+  if ((page.viewportSize()?.width ?? 1280) < 600) await page.getByTestId("desk-menu").or(page.getByTestId("session-menu")).or(page.getByTestId("bar-menu")).click();
   await page.getByTestId("settings-open").click();
   await expect(page.getByTestId("settings-page")).toBeVisible();
   await page.getByTestId(`settings-section-${section}`).click();
@@ -119,7 +121,7 @@ export async function createCoordinator(page: Page, name: string): Promise<void>
   await dialog.getByTestId("new-coordinator-name").locator("input").or(dialog.getByRole("textbox").first()).first().fill(name);
   await dialog.getByRole("checkbox").first().click();
   await dialog.getByTestId("new-coordinator-submit").click();
-  await expect(page.getByTestId("desk-header")).toContainText(name);
+  await expect(page.getByTestId("coordinator-name")).toContainText(name);
   // The dialog's fade-out over the page would read as low contrast to axe.
   await expect(dialog).toHaveCount(0);
 }
@@ -219,4 +221,20 @@ export async function seedBoard(page: Page): Promise<void> {
   const fill = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replaceAll('"project_board"', '"project-board"').replaceAll('"$coordinator"', '"coord-1"').replaceAll('"$project"', JSON.stringify(BOARD_PROJECT)));
   for (const change of all.steps.flatMap((s) => s.push ?? [])) await pushChange(page, fill(change) as Record<string, unknown>);
   await expect(page.getByTestId("task-t3")).toBeVisible();
+}
+
+/** Runs `check` with the top bar's details panel open (3069 FR-006), and closes it again. */
+export async function withDetails(page: Page, check: () => Promise<void>): Promise<void> {
+  await page.getByTestId("bar-details").click();
+  await expect(page.getByTestId("bar-details-panel")).toBeVisible();
+  await check();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("bar-details-panel")).toHaveCount(0);
+}
+
+/** Opens a session from All sessions: the card of project-11's `worktree`, its line `session` (the first without it). */
+export async function openFromOverview(page: Page, worktree: string, session?: string): Promise<void> {
+  const card = page.getByTestId("overview-card").and(page.locator(`[aria-label^="project-11: ${worktree}"]`));
+  const lines = card.getByTestId("overview-session");
+  await (session ? lines.filter({ hasText: session }) : lines).first().click();
 }

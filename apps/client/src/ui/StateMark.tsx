@@ -54,15 +54,25 @@ export function StateMark({ glyph, label, tone, pulse: asked = false, testID, te
     return () => loop.stop();
   }, [pulse, web, opacity]);
   const color = { muted: theme.colors.onSurfaceVariant, attention: theme.colors.tertiary, success: theme.extraColors.success, error: theme.colors.error }[tone];
+  const mark = (
+    <Glyph testID="state-glyph" importantForAccessibility="no" style={[{ color, width: 16, textAlign: "center" }, web ? pulse && styles.pulse : { opacity }]}>
+      {glyph}
+    </Glyph>
+  );
   return (
-    <View testID={testID ?? (glyphOnly ? textTestID : undefined)} {...(glyphOnly ? { accessible: true, role: "img" as const, accessibilityLabel: label } : {})} style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, flexShrink: 0 }}>
-      <Glyph testID="state-glyph" importantForAccessibility="no" style={[{ color, width: 16, textAlign: "center" }, web ? pulse && styles.pulse : { opacity }]}>
-        {glyph}
-      </Glyph>
-      {glyphOnly ? null : (
-        <Text testID={textTestID} variant="labelMedium" numberOfLines={1} style={{ color }}>
-          {label}
-        </Text>
+    <View testID={testID} style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, flexShrink: 0 }}>
+      {glyphOnly ? (
+        // The word's test id stays, on what is named by the word.
+        <View testID={textTestID} accessible role="img" accessibilityLabel={label}>
+          {mark}
+        </View>
+      ) : (
+        <>
+          {mark}
+          <Text testID={textTestID} variant="labelMedium" numberOfLines={1} style={{ color }}>
+            {label}
+          </Text>
+        </>
       )}
     </View>
   );

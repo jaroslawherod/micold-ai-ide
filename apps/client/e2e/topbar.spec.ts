@@ -1,5 +1,5 @@
 // 2174 T061 (US5, FR-007, FR-008, FR-014, SC-007): the top app bar and the sign-in card in a real
-// browser. Neither shows a language picker; the bar holds its five items and its account menu signs
+// browser. Neither shows a language picker; the bar holds its items and its account menu signs
 // out; the sign-in card is centred and at most 400 px wide; a Polish browser gets a Polish sign-in.
 import { expect, test } from "@playwright/test";
 import { signIn, signInToDesk, startInLocale } from "./helpers";
@@ -13,17 +13,15 @@ test("neither the sign-in page nor the top app bar shows a language picker", asy
   await expect(page.getByRole("radiogroup")).toHaveCount(0);
 });
 
-test("the top app bar holds the navigation icon, the Micold home link, Go to, Settings and the account menu", async ({ page }) => {
+test("the top app bar holds the navigation icon, the Micold home link, Settings and the account menu", async ({ page }) => {
   await signIn(page);
   const bar = page.getByTestId("top-app-bar");
   const ids = await bar.locator("[data-testid]").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
-  const order = ["nav-toggle", "home-link", "quick-switcher-open", "settings-open", "account-menu"].map((id) => ids.indexOf(id));
+  const order = ["nav-toggle", "home-link", "settings-open", "account-menu"].map((id) => ids.indexOf(id));
   expect(order.every((i) => i >= 0)).toBe(true);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
   await expect(bar.getByRole("link", { name: "Micold home" })).toBeVisible();
-  await expect(page.getByTestId("quick-switcher-open")).toHaveText(/Go to… (Ctrl|Cmd)\+K/);
-  await page.getByTestId("quick-switcher-open").click();
-  await expect(page.getByTestId("quick-switcher")).toBeVisible();
+  await expect(bar.getByText("Go to…")).toHaveCount(0);
 });
 
 test("the account menu signs out and lands on sign-in; Escape closes it and returns to its button", async ({ page }) => {

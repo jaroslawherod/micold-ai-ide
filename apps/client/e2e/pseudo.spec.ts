@@ -130,19 +130,6 @@ test("the pseudo-locale transforms the project and worktree dialogs", async ({ p
   }
 });
 
-// #2061 T086: the quick switcher opens with Ctrl+K, shows no untransformed string, and Enter opens a session.
-test("the pseudo-locale transforms the quick switcher", async ({ page }) => {
-  await startInLocale(page, "pseudo");
-  await signIn(page);
-  await page.keyboard.press("Control+k");
-  await expect(page.getByTestId("quick-switcher")).toBeVisible();
-  expect(await plainTextIn(page, "quick-switcher")).toEqual([]);
-  await page.getByTestId("quick-switcher-field").fill("project");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("quick-switcher")).toHaveCount(0);
-  await expect(page.getByTestId("overview-pane").getByRole("button").first()).toBeVisible();
-});
-
 // #2061 T091: the status bar and the session breadcrumb show no untransformed string.
 test("the pseudo-locale transforms the status bar and the session header", async ({ page }) => {
   await startInLocale(page, "pseudo");
@@ -190,7 +177,7 @@ test("the pseudo-locale transforms the top app bar and the sign-in card", async 
 test("the pseudo-locale transforms the triage Overview and the New session search", async ({ page }) => {
   await startInLocale(page, "pseudo");
   await signIn(page);
-  await expect(page.getByTestId("triage-counts")).not.toContainText("Needs you");
+  await expect(page.getByTestId("session-filters")).not.toContainText("Needs you");
   expect(await plainTextIn(page, "overview-pane")).toEqual([]);
   expect(await plainTextIn(page, "status-bar")).toEqual([]);
   const labels = await page.getByTestId("overview-pane").getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
@@ -229,7 +216,9 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
 
   await page.getByTestId("session-row").nth(1).click();
   await expect(page.locator('[data-testid="terminal-placeholder"]:visible')).not.toHaveText("No output yet");
+  await page.getByTestId("session-menu").click();
   await expect(page.getByTestId("terminal-paste")).not.toHaveText("Paste");
+  await page.keyboard.press("Escape");
   expect(await plainTextIn(page, "session-content")).toEqual([]);
 
   // The first project's second worktree, feature-2 (its label is transformed, its name is data).
@@ -239,15 +228,15 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   expect(await plainTextIn(page, "changes-view")).toEqual([]);
 });
 
-// 2174 T095 (SC-009): the navigation drawer, the phone's modal drawer and the session header show no
+// 2174 T095 (SC-009): the navigation drawer, the phone's modal drawer and a session's bar show no
 // untransformed string.
-test("the pseudo-locale transforms the navigation drawer, the modal drawer and the session header", async ({ page }) => {
+test("the pseudo-locale transforms the navigation drawer, the modal drawer and a session's bar", async ({ page }) => {
   await startInLocale(page, "pseudo");
   await signIn(page);
   expect(await plainTextIn(page, "drawer")).toEqual([]);
   await page.getByTestId("session-row").first().click();
-  await expect(page.getByTestId("session-header")).toBeVisible();
-  const labels = await page.getByTestId("session-header").getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+  await expect(page.getByTestId("session-title")).toBeVisible();
+  const labels = await page.getByTestId("top-app-bar").getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
   expect(labels.filter((l) => /^(Back to the Overview|More session actions)$/.test(l))).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId("nav-toggle").click();

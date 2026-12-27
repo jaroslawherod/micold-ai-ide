@@ -5,7 +5,7 @@
 // Kept: sign-in, overview (with and without a daemon), drawer, transcript with tool cards, offline banner,
 // session and composer menus, changes of a worktree, the new-session, add-project and new-worktree
 // dialogs (both steps of new-session), project setup, the forget and end-session confirmations, a select field's
-// menu, Settings account and appearance, the quick switcher; the coordinator desk with its menu, a plan near its
+// menu, Settings account and appearance, the coordinator desk with its menu, a plan near its
 // limit, its rail and its Edit dialog (#3030). M5 adds a screen here when an area adds one.
 import type { Page } from "@playwright/test";
 
@@ -110,7 +110,6 @@ export const screens: Screen[] = [
       await tid(page, `settings-body-${s}`).waitFor();
     },
   })),
-  { name: "quick-switcher", query: "", steps: async (page) => { await page.keyboard.press("Control+k"); await tid(page, "quick-switcher").waitFor(); } },
 ];
 
 export const variants = [

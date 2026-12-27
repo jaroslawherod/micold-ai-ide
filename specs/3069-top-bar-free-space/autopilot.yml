@@ -77,22 +77,24 @@ reviews:
 # reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
 handover: |
-  Done (commits): review round 1 folded in (0c2a619). Phase 1 (T001-T003, T005; T004 lacks only the AppPopover line in tests/ui/kit.test.tsx).
-  Code in place for T011, T012, T013 and much of T014-T016: features/platform/shell/{barSlot,ContextBar,barState,barFit}, AppShell renders ContextBar
-  (Go to button gone from the bar; its dialog, shortcut and strings are not yet removed: T022), SessionContent (inDesk), TranscriptView + RunDetails,
-  desk/DeskHeader.tsx is now useDeskBar, CoordinatorModels is useModelLines, DeskView/WorkerTranscript lost their back rows, Overview publishes title and
-  filters (useSessionFilter, filterTriage), StatusPill and its test deleted (the bar draws the state), heights TRANSCRIPT_LOW_HEIGHT 320 and
-  DESK_CHAT_HEIGHT 256 (to be measured). tsc is clean. Test harness tests/support/bar.tsx (WithBar); sessionHeader, SessionContent, Overview, triage,
-  dialogsEscape tests already moved (not all verified).
+  Done and committed: Phase 1, US1 code and jest moves, US2 (DeskStatus line + AppPopover, planEntries, closedPercent),
+  US3 (Go to deleted), lint/typecheck clean, platform-imports check ok (scripts/checks/check-platform-imports.py), full jest
+  green at 8f42103 plus the later affected suites. tasks.md ticked: T004, T007-T013, T016, T018, T020, T022.
+  Browser specs (last commit) moved for helpers, default-models, desk, drawer, sidebar, shortcuts, topbar, dialogs, pseudo,
+  md3 and StateMark glyphOnly keeps the word's testID; NOT rerun since: re-export (dist-mock is stale) and rerun those
+  (RUNNING regex, openFromOverview helper, withDetails, openSettings on a phone).
   Next:
-  1. pnpm test: move the failing suites to the bar (the removed headers are gone on purpose): coordinatorChoices, coordinatorFlows, coordinatorModels
-     (models are in the details panel: press bar-details), desk/coordinatorList, desk/desk, navigation/home, shell/AppShell (Go to cases go, T021),
-     SessionContent (binding notice etc.), Switching (split/paste are items of session-menu), sessionHeader, transcript/{TranscriptView,attachments,
-     composerLayout,rawEvents,readOnly} (wrap in WithBar; status, usage and raw switch are in the bar). Check for real bugs, not only old selectors.
-     Also the T007-T010 cases still to add (level-down back/title after a child-only re-render; phone filter control; inDesk publishes no path).
-  2. pnpm lint. 3. US2 (T018-T020: DeskStatus one line + AppPopover, remove DESK_PLAN_MAX_*; AppPopover children take plain props).
-  4. US3 (T021-T022). 5. e2e T006, T017, T019; docs T023 (also the ui-design-rules edits, FR-022); screenshots, compare with /tmp/scratch-3069/mock
-     (ContextBar is unseen in a browser: check SegmentedButtons width, heading size, home alignment, popover focus and Escape); ui-review; review prompts,
-     PR title and body; T024.
+  1. Real bug: desk.spec "a long question at 600x844" fails fits() (page wider than 600): the bar overflows at 600.
+  2. First full chromium run (/tmp/scratch-3069/pw.log) timed out at 590s: run the full suite with run_in_background.
+     Not yet seen: specs after coordinator*/default-models/desk (changes, navigation, new-session*, overview, phone, rtl,
+     transcript-state, terminal, worktree-session, session-restart-refresh, screenshots, desk-bottom, issue-confirmation).
+     desk-bottom.spec and visual/screens.ts still expect the old plan lines (T019): rewrite for desk-status-line +
+     desk-status-popover (US2 scenarios 1-7, SC-004, axe open in both themes). Also T017's scripts/e2e/e2e-desk-browser.mjs.
+  3. T006 e2e/contextbar.spec.ts. T014/T015: check in a browser (phone bar, RTL; heights TRANSCRIPT_LOW_HEIGHT 320 and
+     DESK_CHAT_HEIGHT 256 are unmeasured).
+  4. T023 docs (web-client, client.md, coordinators, orchestrator-mode, ui-design-rules FR-022).
+  5. Screenshots (cap.cjs) vs mock, fix (ContextBar unseen in a browser: SegmentedButtons width, heading size, home
+     alignment, popover focus/Escape, status popover inside the phone's modal drawer), ui-review, review prompts, PR
+     title and body; T024.
 escalation: None.
 followups: []

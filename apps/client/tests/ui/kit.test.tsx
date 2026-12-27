@@ -71,7 +71,7 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
 
   it("AppPopover shows its anchor alone until opened", async () => {
     await show(
-      <AppPopover label="Details" testID="pop" anchor={({ open, ref }) => <AppButton ref={ref} testID="anchor" label="Open" onPress={open} />}>
+      <AppPopover label="Details" testID="pop" anchor={({ open }) => <AppButton testID="anchor" label="Open" onPress={open} />}>
         <AppText testID="inside">content</AppText>
       </AppPopover>,
       scheme,

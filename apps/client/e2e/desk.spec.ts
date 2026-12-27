@@ -1,7 +1,10 @@
 // #2989 FR-023: the coordinator desk, wide, on a phone and between, against the mock. `?mock-coordinators=` seeds running coordinators
 // (`coord-1`, ...) that a reload finds again; the mock's sign-in is in memory, so a reload signs in again.
 import { expect, test, type Page } from "@playwright/test";
-import { openAllSessions, openDeskPart, pushChange, signInToDesk } from "./helpers";
+import { openAllSessions, openDeskPart, pushChange, signInToDesk, withDetails } from "./helpers";
+
+/** A started coordinator: its own word, or its conversation's run state (3069 FR-023). */
+const RUNNING = /^(running|Running|Idle)$/;
 
 const github = (page: Page) => page.getByRole("button", { name: /GitHub/ }).click();
 const TWO = "/?mock-coordinators=alpha,beta";
@@ -34,23 +37,23 @@ test.describe("wide", () => {
     await expect(page).toHaveURL(/\/coordinator\?.*id=coord-1/);
     await expect(page.getByLabel("Prompt")).toBeEditable();
     await page.getByTestId("coordinator-row-beta").click();
-    await expect(page.getByTestId("desk-header")).toContainText("beta");
+    await expect(page.getByTestId("coordinator-name")).toContainText("beta");
 
     const other = await context.newPage();
     await signInToDesk(other, TWO);
     await expect(other).toHaveURL(/id=coord-2/);
     await other.getByTestId("coordinator-row-alpha").click();
-    await expect(other.getByTestId("desk-header")).toContainText("alpha");
+    await expect(other.getByTestId("coordinator-name")).toContainText("alpha");
 
     await page.reload();
     await github(page);
-    await expect(page.getByTestId("desk-header")).toContainText("beta");
+    await expect(page.getByTestId("coordinator-name")).toContainText("beta");
   });
 
   test("an unknown id opens the first coordinator", async ({ page }) => {
     await signInToDesk(page, "/coordinator?mock-coordinators=alpha,beta&id=gone");
     await expect(page).toHaveURL(/id=coord-1/);
-    await expect(page.getByTestId("desk-header")).toContainText("alpha");
+    await expect(page.getByTestId("coordinator-name")).toContainText("alpha");
   });
 
   test("a coordinator created here is selected", async ({ page }) => {
@@ -60,7 +63,7 @@ test.describe("wide", () => {
     await dialog.getByRole("textbox").first().fill("gamma");
     await dialog.getByRole("checkbox").first().click();
     await dialog.getByTestId("new-coordinator-submit").click();
-    await expect(page.getByTestId("desk-header")).toContainText("gamma");
+    await expect(page.getByTestId("coordinator-name")).toContainText("gamma");
     await expect(page.getByTestId("coordinator-row-gamma")).toBeVisible();
   });
 
@@ -74,16 +77,11 @@ test.describe("wide", () => {
         });
     });
     await signInToDesk(page, TWO);
-    await expect(page.getByTestId("desk-header")).toContainText("alpha");
+    await expect(page.getByTestId("coordinator-name")).toContainText("alpha");
   });
 
   test("the keyboard shortcuts work on the desk", async ({ page }) => {
     await signInToDesk(page, TWO);
-    await page.getByTestId("coordinator-row-alpha").focus();
-    await page.keyboard.press("ControlOrMeta+KeyK");
-    await expect(page.getByTestId("quick-switcher")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("quick-switcher")).toHaveCount(0);
     await page.getByTestId("coordinator-row-alpha").focus();
     await page.keyboard.press("?");
     await expect(page.getByTestId("shortcut-sheet")).toBeVisible();
@@ -106,7 +104,7 @@ test.describe("wide", () => {
     await expect(page.getByTestId("needs-you-count")).toHaveText("2");
     await expect(page.getByTestId("coordinator-row-badge-beta")).toHaveText("1");
     await expect(page.getByTestId("question-q3")).toHaveCount(0);
-    await expect(page.getByTestId("desk-header")).toContainText("alpha");
+    await expect(page.getByTestId("coordinator-name")).toContainText("alpha");
     await page.getByTestId("question-q1").getByRole("button", { name: "Answer main" }).click();
     await expect(page.getByTestId("question-q1")).toHaveCount(0);
     await expect(page.getByTestId("needs-you-count")).toHaveText("1");
@@ -134,7 +132,8 @@ test.describe("wide", () => {
     await task(page, "t2");
     await expect(page.getByTestId("desk-queue-t2")).toContainText("task t2");
     await page.getByTestId("desk-worker-u1").click();
-    await expect(page.getByTestId("child-transcript")).toContainText("Session header");
+    await expect(page.getByTestId("child-transcript")).toBeVisible();
+    await expect(page.getByTestId("worker-title")).toHaveText("Session header");
     await page.goBack();
     await expect(page.getByTestId("coordinator-chat")).toBeVisible();
     await page.getByTestId("desk-worker-u1").click();
@@ -175,13 +174,13 @@ test.describe("wide", () => {
 
     const home = async () => {
       await page.getByTestId("coordinators-destination").click();
-      await expect(page.getByTestId("desk-header")).toContainText("beta");
+      await expect(page.getByTestId("coordinator-name")).toContainText("beta");
     };
     await openAllSessions(page);
     // The entry's two numbers are the Overview's.
     const [, total, waiting] = /(\d+) sessions? · (\d+) waits? for you/.exec(entry)!.map(Number);
     await expect(page.getByTestId("overview-session")).toHaveCount(total!);
-    await expect(page.getByTestId("triage-counts")).toContainText(`Needs you: ${waiting}`);
+    await expect(page.getByTestId("session-filter-needs-you")).toHaveText(`Needs you ${waiting}`);
     await home();
     await openAllSessions(page);
     await page.getByTestId("session-row").first().click();
@@ -233,7 +232,7 @@ test.describe("wide", () => {
     await page.getByTestId("desk-menu").click();
     await page.getByTestId("coordinator-remove").click();
     await page.getByTestId("coordinator-remove-dialog-confirm").click();
-    await expect(page.getByTestId("desk-header")).toContainText("beta");
+    await expect(page.getByTestId("coordinator-name")).toContainText("beta");
     await expect(page.getByTestId("coordinator-row-alpha")).toHaveCount(0);
     await pushChange(page, { kind: "remove", entity: { type: "coordinator", id: "coord-2" } });
     await expect(page.getByTestId("desk-empty")).toBeVisible();
@@ -249,7 +248,7 @@ test.describe("wide", () => {
     await expect(page.getByTestId("remove-loss-u1")).toContainText("src/a.rs");
     await expect(page.getByTestId("coordinator-row-alpha")).toBeVisible();
     await page.getByTestId("coordinator-remove-dialog-confirm").click();
-    await expect(page.getByTestId("desk-header")).toContainText("beta");
+    await expect(page.getByTestId("coordinator-name")).toContainText("beta");
   });
 
   test("with no coordinators the desk offers to create one, and All sessions", async ({ page }) => {
@@ -261,7 +260,7 @@ test.describe("wide", () => {
     await dialog.getByRole("textbox").first().fill("first");
     await dialog.getByRole("checkbox").first().click();
     await dialog.getByTestId("new-coordinator-submit").click();
-    await expect(page.getByTestId("desk-header")).toContainText("first");
+    await expect(page.getByTestId("coordinator-name")).toContainText("first");
   });
 
   test("a failed coordinator is started again in place, and its chat comes without a reload", async ({ page }) => {
@@ -307,8 +306,8 @@ test.describe("phone", () => {
     await ask(page, "q2", { created_at: 1_700_000_100 });
     await worker(page, "u1");
     await worker(page, "u2", { state: "ready_for_review" });
-    await expect(page.getByTestId("desk-header")).toContainText("alpha");
-    await expect(page.getByTestId("coordinator-state")).toHaveText("running");
+    await expect(page.getByTestId("coordinator-name")).toContainText("alpha");
+    await expect(page.getByTestId("coordinator-state")).toHaveAccessibleName(RUNNING);
     await expect(page.getByTestId("desk-needs-badge")).toHaveText("2");
     await expect(page.getByTestId("desk-workers-summary")).toContainText("2 workers");
     await expect(page.getByTestId("desk-workers-summary")).toContainText("1 ready for review · 1 working");
@@ -316,7 +315,7 @@ test.describe("phone", () => {
     await expect(page.getByTestId("question-q2")).toHaveCount(0);
     await expect(page.getByTestId("needs-you-position")).toContainText("1 of 2");
     const order = [];
-    for (const id of ["desk-header", "needs-you-position", "desk-item-area", "desk-workers-summary", "coordinator-chat"]) order.push(await top(page, id));
+    for (const id of ["coordinator-name", "needs-you-position", "desk-item-area", "desk-workers-summary", "coordinator-chat"]) order.push(await top(page, id));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     await expect(prompt(page)).toBeInViewport({ ratio: 1 });
     await page.getByTestId("question-q1").getByRole("button", { name: "Answer main" }).click();
@@ -369,12 +368,12 @@ test.describe("phone", () => {
     await page.getByTestId("nav-toggle").click();
     await expect(page.getByTestId("new-coordinator-action")).toBeVisible();
     await page.getByTestId("coordinator-row-beta").click();
-    await expect(page.getByTestId("desk-header")).toContainText("beta");
+    await expect(page.getByTestId("coordinator-name")).toContainText("beta");
     await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
     await expect(page).toHaveURL(/id=coord-2/);
     await page.reload();
     await github(page);
-    await expect(page.getByTestId("desk-header")).toContainText("beta");
+    await expect(page.getByTestId("coordinator-name")).toContainText("beta");
     await page.getByTestId("nav-toggle").click();
     await page.getByTestId("all-sessions-entry").click();
     await page.getByTestId("overview-session").first().click();
@@ -383,7 +382,7 @@ test.describe("phone", () => {
     await page.goBack();
     await expect(page.getByTestId("overview-pane")).toBeVisible();
     await page.goBack();
-    await expect(page.getByTestId("desk-header")).toContainText("beta");
+    await expect(page.getByTestId("coordinator-name")).toContainText("beta");
     await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
   });
 });
@@ -412,14 +411,16 @@ for (const [width, height] of [[375, 667], [390, 844], [600, 844]] as const)
 
 // #2811 on the desk: FR-002, FR-005, FR-008. The edit dialog's pickers stay in reach on a phone.
 for (const [width, height] of [[375, 667], [1440, 900]] as const)
-  test(`the header says what the coordinator and new workers run on, and the menu changes it, at ${width}x${height}`, async ({ page }) => {
+  test(`the details panel says what the coordinator and new workers run on, and the menu changes it, at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await signInToDesk(page, TWO);
     const own = page.getByTestId("coordinator-choices");
     const workers = page.getByTestId("coordinator-worker-choices-shown");
-    await expect(own).toBeInViewport({ ratio: 1 });
-    await expect(workers).toHaveText("New workers: model Default, effort Default");
-    await expect(workers).toBeInViewport({ ratio: 1 });
+    await withDetails(page, async () => {
+      await expect(own).toBeInViewport({ ratio: 1 });
+      await expect(workers).toHaveText("New workers: model Default, effort Default");
+      await expect(workers).toBeInViewport({ ratio: 1 });
+    });
     await page.getByTestId("desk-menu").click();
     await page.getByTestId("coordinator-edit").click();
     for (const [picker, value] of [["model", "opus"], ["effort", "high"]] as const) {
@@ -430,7 +431,7 @@ for (const [width, height] of [[375, 667], [1440, 900]] as const)
     expect(await fits(page)).toBe(true);
     await page.getByTestId("new-coordinator-submit").click();
     await expect(page.getByTestId("new-coordinator-dialog")).toHaveCount(0);
-    await expect(workers).toHaveText("New workers: model Opus, effort High");
+    await withDetails(page, () => expect(workers).toHaveText("New workers: model Opus, effort High"));
     expect(await fits(page)).toBe(true);
     await page.screenshot({ path: `e2e/screenshots-out/desk-choices-${width}.png` });
   });
@@ -477,9 +478,9 @@ test.describe("what an opened drawer, view or worker keeps", () => {
     await page.getByTestId("child-back").click();
     await expect(prompt(page)).toHaveValue("a long goal");
     await page.getByTestId("coordinator-row-beta").click();
-    await expect(page.getByTestId("desk-header")).toContainText("beta");
+    await expect(page.getByTestId("coordinator-name")).toContainText("beta");
     await page.getByTestId("coordinator-row-alpha").click();
-    await expect(page.getByTestId("desk-header")).toContainText("alpha");
+    await expect(page.getByTestId("coordinator-name")).toContainText("alpha");
     await expect(prompt(page)).toHaveValue("a long goal");
   });
 
@@ -595,7 +596,7 @@ test("the session header's back arrow leads to the Overview after a visit to the
   await page.getByTestId("session-row").first().click();
   await expect(page).toHaveURL(/\/sessions\?session=/);
   await page.getByTestId("coordinators-destination").click();
-  await expect(page.getByTestId("desk-header")).toBeVisible();
+  await expect(page.getByTestId("coordinator-name")).toBeVisible();
   await page.getByTestId("coordinator-row-alpha").focus();
   await page.keyboard.press("Alt+ArrowDown");
   await expect(page).toHaveURL(/\/sessions\?session=/);
