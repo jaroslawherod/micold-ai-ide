@@ -10,6 +10,7 @@ check also lists the files of M1a (drift-M1a.md).
 | `flow/tests/test_mistakes.py` | T014: the tests that read those projects, and the limits. |
 | `flow/tests/support.py` | T013 to T016: the project that each test file makes. |
 | `flow/tests/test_plugin.py` | T018: the seed layout holds the steps and the preset too. |
+| `scripts/tests/flow-plugin-smoke.test.sh` | A fix for M1a's review (round 2), in one commit with M1b's fixes. |
 
 `MISSING`: `contracts/flow-files.md`, `contracts/commands.md` and `contracts/bundle.md` are this feature's own; the check
 compares no path under `specs/`. They changed with the milestone: texts of mistakes the table had no row for, and the fields of a step (D31).
