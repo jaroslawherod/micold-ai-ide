@@ -1918,7 +1918,7 @@ pub use decision::{
 
 mod trouble;
 use trouble::{cleared, trouble_now, untold_conflicts};
-pub use trouble::{Given, PrTrouble, ToldConflict, Trouble, TroubleRecord};
+pub use trouble::{AutoFix, Given, PrTrouble, ToldConflict, Trouble, TroubleRecord};
 
 #[cfg(test)]
 mod approval;

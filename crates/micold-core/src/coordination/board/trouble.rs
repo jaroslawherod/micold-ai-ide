@@ -3,6 +3,61 @@
 
 use super::*;
 
+/// Whether the worker of an item fixes failed checks and conflicts without being asked: the user's
+/// override of its coordinator's value.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoFix {
+    /// As its coordinator says.
+    #[default]
+    Default,
+    /// The worker fixes them.
+    On,
+    /// The user decides first.
+    Off,
+}
+
+impl AutoFix {
+    /// Its text in the store, on the wire and in the audit log.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+
+    /// The value of `text`; one that is no name reads as the default.
+    pub fn parse(text: Option<&str>) -> Self {
+        match text {
+            Some("on") => Self::On,
+            Some("off") => Self::Off,
+            _ => Self::Default,
+        }
+    }
+
+    /// Whether the worker fixes them, when its coordinator's value is `coordinator`.
+    pub fn in_force(self, coordinator: bool) -> bool {
+        match self {
+            Self::Default => coordinator,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
+}
+
+impl From<bool> for AutoFix {
+    fn from(on: bool) -> Self {
+        if on {
+            Self::On
+        } else {
+            Self::Off
+        }
+    }
+}
+
 /// What is wrong with one pull request at one commit. One without a failed check and without a
 /// conflict does not exist.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +294,22 @@ mod tests {
     }
 
     const RETURNS: Option<(Phase, MoveCause)> = Some((Phase::Implement, MoveCause::Conflict));
+
+    #[test]
+    fn an_override_goes_before_the_value_of_the_coordinator() {
+        for (own, coordinator, in_force) in [
+            (AutoFix::Default, true, true),
+            (AutoFix::Default, false, false),
+            (AutoFix::On, false, true),
+            (AutoFix::Off, true, false),
+        ] {
+            assert_eq!(own.in_force(coordinator), in_force, "{own:?}");
+            let text = serde_json::to_value(own).unwrap();
+            assert_eq!(text, own.as_str());
+            assert_eq!(AutoFix::parse(text.as_str()), own);
+        }
+        assert_eq!(AutoFix::parse(None), AutoFix::Default);
+    }
 
     #[test]
     fn a_conflict_that_cleared_and_comes_back_on_the_same_commit_is_new() {
