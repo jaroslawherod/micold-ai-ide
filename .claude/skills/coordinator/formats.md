@@ -85,6 +85,9 @@ resets: []
 ```
 <!-- schema:end bot-row -->
 
+A proposal of a worker setting (#2996) is no question of a unit: its row stays `running`, and `news` says
+`proposal <setting> <value> open` until the event `worker_proposal_answered`.
+
 <!-- schema:begin queue -->
 **queue** (`schema:queue`): The bot's queue as the status shows it: waiting units in start order and what blocks each start.
 

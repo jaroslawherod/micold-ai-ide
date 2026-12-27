@@ -383,3 +383,32 @@ within the revert reaches it.
   held when it ran, and the worker of a pod larger by the template was not `unreachable`. Green with `worker_pods::{resize,hold,away}` and `worker_tuning_resume`: 35
 - tests only, green at once (B1, B2): a restart of the orchestrator while a row is `Holding`, and the discard of a worker that waits for room
 - a unit that is closed while `Holding` is covered in the core only
+
+## M9
+
+### Cycle 38: the client's requests and the mock (tests before the code)
+
+- red: `@micold/protocol` `workerTuning` and `real/workerTuning`: `8 failed; 489 passed`: `answerWorkerProposal is not a function`. Green: 497
+
+### Cycle 39: `ProposalBody` (T066, T068)
+
+- red: `proposalBody.test`: `22 failed`: the card showed the server's subject and its two options. Green: 22
+- red on the way: `catalog.test`: a Polish plural with `=0`, and keys with an underscore; both keys changed. `refusal-reasons.test`: `use_the_proposal` had no words listed
+- a proposal that left the feed while its answer was under way was lost from the page (`keeps a closed proposal that has left the feed`): held on the page now
+- `questionNotifier.test` (a notification has the user's words) was written after its code, which `proposalBody` drove; the title was broken on purpose with `q.subject`: it failed; restored
+
+### Cycle 40: `WorkerSettingsGroup` (T067, T068)
+
+- red: `workerSettings.test`: `12 failed`: no such group. Green: 12
+
+### Cycle 41: Playwright (T069) and `ui-review` (T070)
+
+- red: `worker-tuning.spec.ts`: `6 passed; 3 failed`: `FoldToggle` had no `aria-expanded` on the web (older than #2996, fixed in the kit); the crossing of an answer and a
+  newer proposal could not be played, so the mock got `crossNextAnswer`. Green in Chromium: 9. Firefox and WebKit are not installed here: CI runs them
+- `ui-review`: clean, five MINOR. Fixed: a card in a card in the viewer's page. Not changed: `FoldToggle` is 30 px as everywhere, four type roles with the card's title as in the other groups,
+  the failure line of a request as in `QuestionCard`, one line for an empty list as the plan has it
+
+### Cycle 42: end to end in the browser (T073; written after the code)
+
+- `a_user_confirms_and_reverts_in_the_browser`: a real orchestrator and daemon, the real export, Chromium: 1 passed. Without the answer of the user (the case not confirming) it cannot pass:
+  the test reads the two changes and the values from the orchestrator afterwards

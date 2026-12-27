@@ -260,7 +260,14 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   `evidence` ids from `list_worker_settings` of a worker that had the value in force (`needs_evidence`) and is at most double that
   value (`out_of_range`); after a decline it has to be newer (`declined_before`). `user_asked` stands for it only when the user
   asked you for this change since. A newer proposal for the setting replaces the open one. Do not wait: `worker_proposal_answered`
-  tells you `declined` with a `note`, or `replaced`. `withdraw_worker_proposal {proposal}` takes back your own.
+  tells you `confirmed` (the next pod has it; do nothing), `declined` with a `note` (follow it, do not propose it again), `outdated`
+  with why (read `list_worker_settings` before you propose another), or `replaced`. `withdraw_worker_proposal {proposal}` takes back your own.
+  Give the numbers in `reason`: what failed, the peak and the limit. A value above the administrator's largest is allowed and marked;
+  below the smallest it is `out_of_range`. Tell the user in one line that a proposal waits under **Needs you**; never ask it with
+  `AskUserQuestion`. A user can take a change back in the project's settings, and you get no event: the list has it.
+- **`project_value` at a start (#2996).** The project has a confirmed model or effort and your `create_worktree` or `create_session` names
+  another. Start again without `model` and `effort`, so that the worker gets the project's; the labels of the issue give way to it.
+  When the work needs another one, propose the change and start once it is confirmed.
 - **Phases (#2814).** A started task goes PLAN, IMPLEMENT, CI, REVIEW/SHIP by what its worker and
   GitHub report; you move none, and no tool changes a limit (the user does, in Settings). In PLAN the
   worker calls `record_plan`; before that `report_pr` is refused `wrong_phase`. A task without a free

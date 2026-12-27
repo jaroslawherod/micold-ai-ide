@@ -133,3 +133,39 @@ test("an answer and a revert made in another window show without a reload", asyn
   await set([{ ...change, id: "c2", old_value: "8Gi", new_value: null, coordinator: null, reverts: "c1", by: "Ola" }, { ...change, in_force: false }]);
   await expect(group(page)).toContainText("Reverted by Ola");
 });
+
+// T073: the same over the real protocol. `crates/micold-orchestrator/tests/orchestrator/worker_tuning_e2e.rs` plays
+// the installation, runs this with `playwright.real.config.ts` and then looks at the cluster and the store.
+const REAL = process.env.MICOLD_REAL_ORCHESTRATOR;
+test("against a real orchestrator and daemon: confirm, then revert", async ({ page }) => {
+  test.skip(!REAL, "worker_tuning_e2e.rs runs this one");
+  // The harness has no sign-in page: the page's refresh gets the token that the harness takes.
+  await page.route("http://127.0.0.1:8730/auth/refresh", (route) =>
+    route.fulfill({ json: { access_token: process.env.MICOLD_REAL_TOKEN, expires_in: 3600 }, headers: { "access-control-allow-origin": "http://127.0.0.1:8731", "access-control-allow-credentials": "true" } }),
+  );
+  // The export dials the local stack's port: take the socket to the harness's, from the origin it allows.
+  await page.routeWebSocket("ws://127.0.0.1:8730/api/ws", (client) => {
+    const server = new WebSocket(`ws://${REAL}/api/ws`, { headers: { origin: "http://127.0.0.1:8731" } } as unknown as string[]);
+    const early: (string | Buffer)[] = [];
+    client.onMessage((m) => (server.readyState === WebSocket.OPEN ? server.send(m as string) : void early.push(m)));
+    server.onopen = () => early.splice(0).forEach((m) => server.send(m as string));
+    server.onmessage = (e) => client.send(e.data as string);
+    server.onclose = () => void client.close();
+    client.onClose(() => server.close());
+  });
+  await page.setViewportSize(WIDE);
+  await page.goto("/");
+  const shown = page.locator('[data-testid^="question-"][role="group"]');
+  await expect(shown).toContainText("4 GiB");
+  await expect(shown).toContainText("8 GiB");
+  await expect(shown).toContainText("Out of memory · once");
+  await shown.getByRole("button", { name: "Confirm: Memory: 8 GiB" }).click();
+  await expect(shown).toHaveCount(0);
+  await page.getByTestId("settings-open").click();
+  await page.getByTestId("settings-section-projects").click();
+  const settings = page.locator('[data-testid^="project-group-workers-"]').filter({ hasText: "confirmed by" });
+  await expect(settings.getByTestId("worker-setting-memory")).toContainText("8 GiB");
+  await settings.getByRole("button", { name: /^Revert Memory: / }).click();
+  await expect(settings.getByTestId("worker-revert-outcome")).toContainText("Reverted.");
+  await expect(settings.getByTestId("worker-setting-memory")).toContainText("4 GiB");
+});

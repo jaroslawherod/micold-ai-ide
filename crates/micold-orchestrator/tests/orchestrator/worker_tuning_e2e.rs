@@ -1,4 +1,4 @@
-//! #2996 end to end (T028, T034, T043, T048, T057, T064): a real orchestrator, and the worker's real daemon whose
+//! #2996 end to end (T028, T034, T043, T048, T057, T064, T073): a real orchestrator, and the worker's real daemon whose
 //! sampler reads a cgroup, over their real link.
 
 use micold_core::coordination::worker_tuning::EvidenceKind;
@@ -446,4 +446,35 @@ async fn a_daemon_that_starts_a_second_time_in_its_pod_waits_for_the_orchestrato
     })
     .await;
     assert!(!stand.is_suspended(&row));
+}
+
+/// T073, SC-004: the user confirms and reverts in the web client, in a browser. Needs Node, Chromium and the export
+/// `apps/client/dist-e2e`, so `mise run client-e2e-real` runs it and not the gate.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a browser and the web export: mise run client-e2e-real"]
+async fn a_user_confirms_and_reverts_in_the_browser() {
+    let (stand, office, _cgroup) = Stand::with_a_kill().await;
+    let before = stand.project_settings(&office).await["settings"].clone();
+    stand.more_is_proposed(&office).await;
+    let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
+    let mut browser = tokio::process::Command::new("npx");
+    browser
+        .args(["playwright", "test", "-c", "playwright.real.config.ts"])
+        .current_dir(client)
+        .env("MICOLD_REAL_ORCHESTRATOR", stand.api.addr.to_string())
+        .env(
+            "MICOLD_REAL_TOKEN",
+            micold_orchestrator::access::authn::STATIC_TOKEN,
+        );
+    let ran = browser.status().await.expect("npx runs");
+    assert!(ran.success(), "the browser's part failed: {ran}");
+
+    let mut ws = stand.api.client().await;
+    let ask = json!({"id": 1, "type": "worker_settings", "project": A});
+    let shown = ws.ask(ask).await;
+    let changes = shown["settings"]["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 2, "{shown}");
+    assert_eq!(changes[1]["new_value"], "8Gi", "{shown}");
+    assert_eq!(changes[0]["reverts"], changes[1]["id"], "{shown}");
+    assert_eq!(stand.project_settings(&office).await["settings"], before);
 }

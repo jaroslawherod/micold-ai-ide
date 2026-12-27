@@ -11,18 +11,19 @@ labels:
 effort: default
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-dq1rxk
+worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "Merge #3009 with M1-M8 (jaro 2026-12-26: start to merge), then M9 and M10 in a follow-up PR."
+next_step: "M9 is implemented and pushed on claude/project-thread-sqp5dy; its reviews A and B are due (the orchestrator dispatches them), then M10 on the same branch, then the follow-up PR."
 prs:
   - pr: 2997
     purpose: Design
     state: merged
     sha: f84caf0d4c307b53fbaecfe89a8f09a2296be30c
   - pr: 3009
-    purpose: "Delivery 1 (M1 to M10)"
-    state: open
+    purpose: "Delivery 1, M1 to M8"
+    state: merged
+    sha: eff49de3
 milestones:
   - id: M1
     tasks: T001-T011
@@ -68,7 +69,7 @@ milestones:
     tasks: T065-T073
     tier: full
     deliverable: "a user confirms, declines and reverts in the web client, and the guide describes it."
-    state: queued
+    state: done
   - id: M10
     tasks: T074-T079
     tier: full
@@ -342,6 +343,34 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "no kind here; T064 is a real orchestrator and the process of a real daemon over sockets, with a fake cluster"
+  - id: M9
+    unit: Milestone M9 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "green: typecheck of both packages, eslint, the whole jest run (3099)"
+      - gate: client-e2e
+        status: run
+        result: "green in Chromium: worker-tuning, desk, settings-project-card, settings-layout, geometry (94). Firefox and WebKit are not installed here: left to CI, which runs them with the label run-e2e"
+      - gate: browser-against-real
+        status: run
+        result: "green: a_user_confirms_and_reverts_in_the_browser (T073), a real orchestrator and daemon with a fake cluster, Chromium"
+      - gate: ui-review
+        status: run
+        result: "clean: no BLOCKER or MAJOR, 5 MINOR, 1 fixed; at wide and phone, light and dark"
+      - gate: rust
+        status: run
+        result: "green: fmt, clippy -D warnings of the test target orchestrator, the only Rust that changed"
+      - gate: script-tests
+        status: run
+        result: "green: autopilot-schema-drift, agent-tools-parent-docs, autopilot-coordinator-resume-doc, documentation-set, mise-task-tools, mise-toolchain, ui-rules-doc, check-doc-set-complete"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here, and M9 changes no server code; M10 has the proof on kind"
 decisions:
   - id: D1
     phase: spec
@@ -793,6 +822,36 @@ decisions:
     answer: "Its instance is taken out of the suspension first, since what is unsaved in it is still to be read."
     by: agent-resolved
     evidence: "#2915 FR-018"
+  - id: D76
+    phase: milestones
+    question: "Where does a proposal show, now that ChatQuestions and InboxPane are gone (#2989)?"
+    answer: "In desk/NeedsYou.tsx and desk/ItemArea.tsx, through QuestionCard, as every question."
+    by: agent-resolved
+    evidence: "FR-010; #2989 FR-009, FR-018"
+  - id: D77
+    phase: milestones
+    question: "What of a note that is typed when the user wants to confirm?"
+    answer: "Confirm is disabled while the note has text, and the line under the field says why, so no note is dropped in silence. Confirming stays one press without a note."
+    by: agent-resolved
+    evidence: "D60; client-api.md: a note beside confirm is refused"
+  - id: D78
+    phase: milestones
+    question: "What of a proposal that ends while its answer is under way?"
+    answer: "The page keeps the card, also when its question has left the feed, says what became of it and that nothing changed, and drops it on Hide proposal."
+    by: agent-resolved
+    evidence: "US3 scenario 9; FR-016"
+  - id: D79
+    phase: milestones
+    question: "How does T073 run, with no job left that has a browser and a real orchestrator?"
+    answer: "An ignored Rust test plays the installation and starts Playwright on the real export: mise run client-e2e-real, on demand. The sign-in is the harness's token. CI has M7's test of the same calls over sockets and the Playwright cases on the mock."
+    by: agent-resolved
+    evidence: "docs/development/client.md; client-e2e-stack was removed from ci.yml"
+  - id: D80
+    phase: milestones
+    question: "Are the server's English words (why, because) shown?"
+    answer: "Only as the detail in a translated sentence, as cause_detail of a worker's pod is. The subject, the options and the reason of a revert are not shown."
+    by: agent-resolved
+    evidence: "FR-034; WorkerPod.tsx"
 reviews:
   - review: Spec review
     round: 1
@@ -1504,7 +1563,7 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: "Orchestrator handover (fresh thread, no other context). Branch claude/project-thread-dq1rxk, PR #3009, this ledger. Done: M1-M7 with their reviews; M8 implemented and pushed, its reviews A and B done once and their findings fixed in 630d9df6; round 2 of A is due. Next: M9 and M10, one unit per milestone, via the autopilot-unit agent with model opus; units have no Agent tool, so the orchestrator dispatches the reviewers (A on opus, B on sonnet, re-rounds on sonnet). Delivery 1 = M1-M10 in PR #3009: do not merge before M10. The PR has the label run-e2e and is marked ready; kind tests are never run locally (no kind here). No gh GraphQL (use REST via gh api), no branch-start.sh, no rebase and no force push; merge origin/main when the PR is dirty (our migration is 0040). User decisions D12, D13, D41 bind. The followups below stay."
+handover: None.
 escalation: None.
 followups:
   - "M8 (review A round 2): a terminal session's first prompt can be refused by a hold taken while its CLI gets ready, and is not typed again (workspaces/ops.rs type_first_prompt)."
@@ -1513,6 +1572,8 @@ followups:
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
   - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42); M10 (D21) connects the notices; until then worker_failed and the notices of #2995 are not matched with each other."
-  - "M9: the user guide's agent-tools.md has worker_waiting_for_room and the state waiting_for_room since M8; it still needs the two tools, `worker_failed` and, in its table of refusals, that `worker_queue` is also the refusal of a worker that calls them."
   - "Delivery 1: a daemon without worker-hold/1 (D74) has no test."
-  - "M9: until ProposalBody is there, the client shows a proposal as a question whose two options are refused use_the_proposal. A replaced or withdrawn one has the status dismissed and proposal.state says which."
+  - "M9: on a phone the buttons of a proposal are below the fold of the item area (35% of the height), which scrolls. Raising that cap is a question to the user (plan, 7. Client)."
+  - "M9: FoldToggle is 30 px high on a phone too, below the 40 px of R-DENS-1, everywhere it is used. Older than #2996."
+  - "M9: WorkerProposal has no diff before delivery 2, so DiffView is not used yet (T094)."
+  - "M9: the follow-up PR needs the label run-e2e, so that Firefox and WebKit run worker-tuning.spec.ts."
