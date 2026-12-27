@@ -92,8 +92,10 @@ fn a_known_secret_across_a_cut_leaves_no_part() {
             format!("echo '{fill} {secret} b'\n"),
             format!("echo '{fill}{secret}'\n"),
         ] {
-            let mut told = WorkerReport::default();
-            told.script = Some(ran(home.path(), &script, &[]));
+            let told = WorkerReport {
+                script: Some(ran(home.path(), &script, &[])),
+                ..WorkerReport::default()
+            };
             let tail = told.masked(&mask).script.unwrap().tail;
             assert!(!tail.contains("known") && !tail.contains("value"), "{tail}");
             assert!(!tail.contains("plain"), "{tail}");
