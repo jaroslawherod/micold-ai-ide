@@ -28,7 +28,10 @@ tasks:
     effort: medium
     executes: unit
     state: running
-    gates: []
+    gates:
+      - gate: scoped-gate
+        status: skipped
+        result: spec files only
 decisions:
   - id: D1
     phase: bugfix
