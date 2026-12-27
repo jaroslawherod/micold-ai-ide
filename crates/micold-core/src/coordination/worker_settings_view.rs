@@ -10,6 +10,7 @@ use super::worker_tuning::{cpu_of, cpu_value, memory_of, memory_value};
 use crate::access::credential_shape::{holds_credential, of_variable, Shape};
 use crate::fleet::daemon_instance::worker_settings::{EffectiveSize, LimitMark};
 use crate::fleet::daemon_instance::{SizeRange, WorkerSettingsSpec};
+use crate::fleet::worker_report::NotInEffectCause;
 use crate::sessions::session_env::is_valid_name;
 use crate::sessions::structured::effort::EffortLevel;
 use crate::sessions::structured::model::ModelName;
@@ -243,6 +244,14 @@ pub struct Project<'a> {
     pub last: Option<&'a LastChange>,
 }
 
+impl SettingView {
+    /// The sessions of `project` do not have it, and why.
+    pub fn is_out(&mut self, because: NotInEffectCause, project: &str) {
+        self.mark = Some(Mark::NotInEffect);
+        self.because = Some(because.words(project));
+    }
+}
+
 impl Project<'_> {
     fn written(&self, setting: &Setting) -> Option<(&str, Option<&str>)> {
         self.spec.and_then(|spec| setting.written(spec))
@@ -337,6 +346,7 @@ pub fn size(
         }),
         because: now.ignored.map(str::to_owned),
         allowed: Some(allowed),
+        script: None,
     };
     if now.ignored.is_some() {
         view.mark = Some(Mark::NotInEffect);
@@ -429,6 +439,7 @@ pub fn untold(setting: &Setting, value: &str) -> SettingView {
         mark: None,
         because: None,
         allowed: None,
+        script: None,
     }
 }
 

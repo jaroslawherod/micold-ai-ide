@@ -1,17 +1,23 @@
 //! What a worker's daemon tells of the settings of its project (#2996, FR-021, FR-022): how the
 //! start-up script went, and which confirmed value its session does not have. Pure.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::sessions::secret_mask::SecretMask;
 
 /// The most bytes of a script's output that are kept: its end.
 pub const TAIL_BYTES: usize = 4096;
 
 /// How a start-up script ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ScriptResult {
+    /// It ended well.
     Ok,
+    /// It ended with an error, or did not run.
     Failed,
+    /// It did not end in its time.
     TimedOut,
 }
 
@@ -28,6 +34,19 @@ pub struct ScriptReport {
     /// The end of its output, masked, at most [`TAIL_BYTES`].
     #[serde(default)]
     pub tail: String,
+}
+
+impl ScriptReport {
+    /// How it ended, after "it" or "the script".
+    #[must_use]
+    pub fn words(&self) -> String {
+        match (self.result, self.exit_code) {
+            (ScriptResult::Ok, _) => "ended well".to_owned(),
+            (ScriptResult::TimedOut, _) => "did not end in its time".to_owned(),
+            (ScriptResult::Failed, Some(code)) => format!("failed (exit code {code})"),
+            (ScriptResult::Failed, None) => "failed".to_owned(),
+        }
+    }
 }
 
 /// A confirmed setting that the session does not have.
@@ -61,6 +80,33 @@ pub struct WorkerReport {
     /// Absent before a session started: nobody has looked yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_in_effect: Option<Vec<NotInEffect>>,
+}
+
+impl NotInEffectCause {
+    /// It in plain words, for the `project` with this identity.
+    #[must_use]
+    pub fn words(self, project: &str) -> String {
+        match self {
+            Self::Repository => {
+                let repository = project.strip_prefix("remote:").unwrap_or(project);
+                format!("set by the repository {repository}")
+            }
+            Self::Unknown => "the worker does not use it".to_owned(),
+        }
+    }
+}
+
+impl WorkerReport {
+    /// It with the secrets of `mask` gone: the daemon knows only what a credential looks like
+    /// (SC-007).
+    #[must_use]
+    pub fn masked(&self, mask: &SecretMask) -> Self {
+        let mut masked = mask.apply_to(self.clone());
+        if let Some(script) = &mut masked.script {
+            script.tail = tail_of(&script.tail).to_owned();
+        }
+        masked
+    }
 }
 
 /// The last [`TAIL_BYTES`] of `text`, from the begin of a character on.

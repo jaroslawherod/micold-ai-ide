@@ -2333,6 +2333,7 @@ fn facts(workers: u64, live: u64) -> DaemonFacts {
         cores: 1,
         git_author: false,
         measured: Default::default(),
+        worker: Default::default(),
     }
 }
 

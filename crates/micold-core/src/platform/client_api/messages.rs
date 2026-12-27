@@ -5,7 +5,7 @@
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
 use crate::platform::client_api::worker_tuning::{
-    Cited, Mark, ProposalState, SettingView, SizeRange, Source,
+    Cited, Mark, ProposalState, ScriptRun, SettingView, SizeRange, Source,
 };
 use crate::platform::mcp::binding::BindingNotice;
 use crate::workspaces::unsaved::UnsavedWork;
@@ -3361,6 +3361,9 @@ pub struct WorkerSettingRow {
     /// The administrator's limits, of a size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed: Option<SizeRange>,
+    /// How the script that is the value ran last, of the newest worker that has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptRun>,
 }
 
 impl From<SettingView> for WorkerSettingRow {
@@ -3372,6 +3375,7 @@ impl From<SettingView> for WorkerSettingRow {
             mark: view.mark,
             because: view.because,
             allowed: view.allowed,
+            script: view.script,
         }
     }
 }

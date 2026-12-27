@@ -3649,6 +3649,10 @@ export type ProposalOutcome =
  */
 export type Mark = "cut_to_limit" | "above_limit" | "not_in_effect";
 /**
+ * How a start-up script ended.
+ */
+export type ScriptResult = "ok" | "failed" | "timed_out";
+/**
  * Where the value in force comes from.
  */
 export type Source = "template" | "default" | "chosen_at_start" | "project" | "cluster";
@@ -6784,6 +6788,10 @@ export interface WorkerSettingRow {
    */
   mark?: Mark | null;
   /**
+   * How the script that is the value ran last, of the newest worker that has it.
+   */
+  script?: ScriptRun | null;
+  /**
    * `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
    */
   setting: string;
@@ -6810,6 +6818,27 @@ export interface SizeRange {
    * The smallest, a Kubernetes quantity.
    */
   min: string;
+}
+/**
+ * How the start-up script of a project's workers ran last.
+ */
+export interface ScriptRun {
+  /**
+   * How long it ran.
+   */
+  duration_ms: number;
+  /**
+   * Its exit code, when it had one.
+   */
+  exit_code?: number | null;
+  /**
+   * How it ended.
+   */
+  result: ScriptResult;
+  /**
+   * The end of its output, without secrets.
+   */
+  tail: string;
 }
 /**
  * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon

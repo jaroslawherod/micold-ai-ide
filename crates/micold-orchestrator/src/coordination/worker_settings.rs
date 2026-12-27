@@ -20,6 +20,7 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use super::coordinator_calls::{deliver_or_park, internal};
 use super::worker_diagnostics::{blocking, project_settings, Cluster};
+use super::worker_evidence::value_hash;
 use super::worker_pods::WorkerPods;
 use super::worker_proposals::{CONFIRM_TRIES, KEEPS_CHANGING, OF_REMOVED, UNREADABLE};
 use super::worker_proposals_store::With;
@@ -70,6 +71,14 @@ impl SeenSettings {
     }
 }
 
+impl SeenSettings {
+    /// A worker of `project` said something of its settings: a window asks for them again.
+    pub(super) fn reported(&self, project: &str) {
+        let word = uuid::Uuid::new_v4().simple().to_string();
+        self.all().insert(project.to_owned(), word);
+    }
+}
+
 impl WorkerPods {
     /// End the open proposals for `project` that no longer hold by what the cluster has now
     /// (FR-016), and tell their coordinators; whether the cluster could be read. A store that fails
@@ -98,7 +107,12 @@ impl WorkerPods {
             let (Some(template), Some(seen)) = (cluster.template, cluster.values) else {
                 return Ok(false);
             };
+            let of = project.to_owned();
             let pointers = self.db(move |tokens| {
+                let script = seen.as_ref().map(|seen| &seen.spec);
+                let script = value_hash(&Setting::StartupScript, script);
+                let known = tokens.worker_evidence.script_is(&of, script.as_deref());
+                known.map_err(|error| error.to_string())?;
                 let mut told = Vec::new();
                 for proposal in &open {
                     let spec = seen.as_ref().map(|seen| &seen.spec);
@@ -370,17 +384,18 @@ pub(crate) async fn view(
     before: Option<String>,
 ) -> Result<WorkerSettingsView, CoordinatorCallError> {
     let of = project.clone();
-    let (last, (changes, more_changes), proposals) = blocking(tokens, move |tokens| {
+    let ((last, reports), (changes, more_changes), proposals) = blocking(tokens, move |tokens| {
         let rows = tokens.projects.list().map_err(internal)?;
         if rows.iter().all(|row| row.identity != of) {
             return Err(no_such("project"));
         }
         let last = tokens.worker_evidence.last_changes(&of).map_err(internal)?;
         let page = page(tokens, &of, before.as_deref())?;
-        Ok((last, page, tokens.open_proposals(&of)?))
+        let reports = tokens.worker_evidence.reports(&of).map_err(internal)?;
+        Ok(((last, reports), page, tokens.open_proposals(&of)?))
     })
     .await?;
-    let (cluster, settings) = project_settings(tokens, &project, &last).await;
+    let (cluster, settings) = project_settings(tokens, &project, &last, &reports).await;
     Ok(WorkerSettingsView {
         project,
         settings: settings.into_iter().map(Into::into).collect(),

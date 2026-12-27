@@ -17,11 +17,15 @@ use micold_core::coordination::worker_tuning::{
     cpu_of, cpu_value, memory_of, memory_value, EvidenceKind, EvidenceRecord, Health, WorkerFailure,
 };
 use micold_core::fleet::daemon_instance::names::instance_name;
-use micold_core::fleet::daemon_instance::worker_settings::{effective_cpu, effective_memory};
+use micold_core::fleet::daemon_instance::worker_settings::{
+    effective_cpu, effective_memory, source_hash,
+};
 use micold_core::fleet::daemon_instance::{
     DaemonInstanceStatus, DaemonTemplateSpec, WorkerSettingsSpec,
 };
 use micold_core::fleet::store::UnitStore;
+use micold_core::fleet::worker_report::WorkerReport;
+use micold_core::platform::client_api::worker_tuning::ScriptRun;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
@@ -29,8 +33,8 @@ use super::coordinator_calls::{
     args_of, authorize, display_name, internal, row_of, text_arg, CallRefusal, CallerRole,
     ProjectKey,
 };
-use super::worker_evidence::absence_from;
-use super::worker_evidence_store::LastChanges;
+use super::worker_evidence::{absence_from, value_hash};
+use super::worker_evidence_store::{LastChanges, SettingReport, SettingReports};
 use super::worker_pods::{cause_text, WorkerPods};
 use crate::fleet::directory::LinkDirectory;
 use crate::fleet::provisioning::worker_settings::SettingsView;
@@ -158,6 +162,43 @@ impl Cluster {
         };
         let project = self.project(changes, which);
         size(which, running, &now, of_template, project, allowed)
+    }
+
+    /// The script and the variables that the worker of `row` was made with, as far as its `report`
+    /// tells that; what the project has now waits for its next pod else.
+    fn texts_of(
+        &self,
+        row: Option<&WorkerRecord>,
+        report: &WorkerReport,
+        changes: &LastChanges,
+    ) -> Vec<SettingView> {
+        let Some(row) = row else { return Vec::new() };
+        if self.values.is_none() {
+            return vec![untold(&Setting::StartupScript, UNKNOWN)];
+        }
+        let next = row.state == WorkerState::Starting && report.settings_source.is_none();
+        let has_all = next || report.settings_source == Some(source_hash(self.spec()));
+        let script = report.script.as_ref().map(|script| &script.hash);
+        let mut all = texts(self.spec(), changes);
+        for view in &mut all {
+            let Some(setting) = Setting::parse(&view.setting) else {
+                continue;
+            };
+            let is_script = setting == Setting::StartupScript;
+            let ran = is_script
+                && script.is_some()
+                && script == value_hash(&setting, self.spec()).as_ref();
+            if !has_all && !ran {
+                let waits = std::mem::replace(view, untold(&setting, UNKNOWN));
+                view.waiting_value = Some(waits.value);
+                continue;
+            }
+            let mut out = report.not_in_effect.iter().flatten();
+            if let Some(out) = out.find(|out| out.setting == view.setting) {
+                view.is_out(out.because, &row.project);
+            }
+        }
+        all
     }
 
     fn project<'a>(&'a self, changes: &'a LastChanges, which: &Setting) -> Project<'a> {
@@ -303,6 +344,8 @@ async fn diagnostics(
             in_session(&Setting::Model, &model, of_project.0),
             in_session(&Setting::Effort, &effort, of_project.1),
         ];
+        let texts = cluster.texts_of(row, &health.report, &known.changes);
+        let settings: Vec<_> = settings.into_iter().chain(texts).collect();
         let (last, m) = (&health.measurements, &health.measurements.measured);
         let mib = |mib: Option<u64>| or(mib.map(memory_value), word);
         let milli = |milli: Option<u64>| or(milli.map(cpu_value), word);
@@ -327,6 +370,9 @@ async fn diagnostics(
             "disk_free": mib(m.disk_free_mib),
             "settings": settings,
         });
+        if let Some(script) = &health.report.script {
+            answer["startup_script"] = json!(ScriptRun::from(script));
+        }
         if let Some(over) = row.and_then(|row| row.over) {
             answer["over"] = over.as_str().into();
         }
@@ -463,12 +509,13 @@ fn no_word(tokens: &TokenService) -> &'static str {
     }
 }
 
-/// What the next workers of `project` get, whose newest changes are `last`, and what the cluster says
-/// of it.
+/// What the next workers of `project` get, whose newest changes are `last` and whose workers told
+/// `reports`, and what the cluster says of it.
 pub(super) async fn project_settings(
     tokens: &TokenService,
     project: &str,
     last: &LastChanges,
+    reports: &SettingReports,
 ) -> (Cluster, Vec<SettingView>) {
     let word = no_word(tokens);
     let cluster = match tokens.worker_service() {
@@ -489,6 +536,23 @@ pub(super) async fn project_settings(
         (Some(_), _) => settings.extend(texts(cluster.spec(), last)),
         (None, word) => settings.push(untold(&Setting::StartupScript, word)),
     }
+    for view in &mut settings {
+        let of = Setting::parse(&view.setting);
+        // One about a value of before is over, whoever changed it.
+        let is_its = |report: &&SettingReport| {
+            of.as_ref()
+                .and_then(|of| value_hash(of, cluster.spec()))
+                .as_ref()
+                == Some(&report.value_hash)
+        };
+        let Some(report) = reports.get(&view.setting).filter(is_its) else {
+            continue;
+        };
+        view.script = report.script.as_ref().map(Into::into);
+        if let Some(because) = report.because {
+            view.is_out(because, project);
+        }
+    }
     (cluster, settings)
 }
 
@@ -499,32 +563,34 @@ async fn settings(
     named: String,
     before: Option<String>,
 ) -> Result<Value, CoordinatorCallError> {
-    let (project, open, coordinator, last, evidence, page) = blocking(tokens, move |tokens| {
-        let row = row_of(&rows, &named);
-        let key = row.map_or_else(
-            || ProjectKey {
-                identity: named.clone(),
-                name: named.clone(),
-            },
-            |row| ProjectKey {
-                identity: row.identity.clone(),
-                name: display_name(&row.identity, &row.name),
-            },
-        );
-        let stores = &*tokens.coordinators;
-        let record = authorize(stores, &caller, "list_worker_settings", &key)?;
-        let store = &tokens.worker_evidence;
-        let last = store.last_changes(&key.identity).map_err(internal)?;
-        let evidence = store.of_project(&key.identity, tokens.now());
-        let evidence = evidence.map_err(internal)?;
-        let id = record.id.as_str().to_owned();
-        let proposals = tokens.worker_proposals.of_project(&key.identity);
-        let open = super::worker_proposals::listed(&proposals.map_err(internal)?, &id);
-        let page = super::worker_settings::page(tokens, &key.identity, before.as_deref())?;
-        Ok((key, open, id, last, evidence, page))
-    })
-    .await?;
-    let (cluster, settings) = project_settings(tokens, &project.identity, &last).await;
+    let (project, open, coordinator, (last, reports), evidence, page) =
+        blocking(tokens, move |tokens| {
+            let row = row_of(&rows, &named);
+            let key = row.map_or_else(
+                || ProjectKey {
+                    identity: named.clone(),
+                    name: named.clone(),
+                },
+                |row| ProjectKey {
+                    identity: row.identity.clone(),
+                    name: display_name(&row.identity, &row.name),
+                },
+            );
+            let stores = &*tokens.coordinators;
+            let record = authorize(stores, &caller, "list_worker_settings", &key)?;
+            let store = &tokens.worker_evidence;
+            let last = store.last_changes(&key.identity).map_err(internal)?;
+            let reports = store.reports(&key.identity).map_err(internal)?;
+            let evidence = store.of_project(&key.identity, tokens.now());
+            let evidence = evidence.map_err(internal)?;
+            let id = record.id.as_str().to_owned();
+            let proposals = tokens.worker_proposals.of_project(&key.identity);
+            let open = super::worker_proposals::listed(&proposals.map_err(internal)?, &id);
+            let page = super::worker_settings::page(tokens, &key.identity, before.as_deref())?;
+            Ok((key, open, id, (last, reports), evidence, page))
+        })
+        .await?;
+    let (cluster, settings) = project_settings(tokens, &project.identity, &last, &reports).await;
     let word = no_word(tokens);
     let limits = cluster.template.as_ref().map(|template| {
         let limits = template.limits();

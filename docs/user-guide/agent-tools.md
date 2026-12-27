@@ -677,14 +677,15 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 
 | Tool | Does |
 |---|---|
-| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, and each setting with its source. `unknown` was never measured, `unavailable` cannot be told here |
-| `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
+| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, how the start-up script ended with the last 4 KiB of its output, and each setting with its source. A variable that the project's repository sets in `.claude/settings.json` is marked `not_in_effect`. `unknown` was never measured, `unavailable` cannot be told here |
+| `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, how the start-up script ran last (`script`), which variables the project's repository sets itself (`not_in_effect`), the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
 | `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>` before the user and returns at once. A script or a variable that holds a credential, and a variable that the product sets, are refused. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
 | `withdraw_worker_proposal {proposal}` | takes back its own open proposal |
 
 | Event | Means |
 |---|---|
 | `worker_failed` | a worker's pod failed; `reason` is `out_of_memory`, `error`, `evicted` or `could_not_start`. The worker comes back by itself. When the failure cut off a turn and the worker is back within 50 seconds, `worker_interrupted` tells it instead. It is not the `worker_failed` that `item_blocked` names as a cause |
+| `worker_script_failed` | the project's start-up script failed or ran out of time in a worker's pod; `result` and `exit_code` say how. The worker's session starts all the same. Told once until the script changes, whichever worker it was |
 | `worker_proposal_answered` | what became of a proposal: `confirmed`, `declined` with the user's `note`, `outdated` with why, or `replaced` by another coordinator's |
 
 No tool confirms, declines or reverts. When a project has a confirmed model or effort, `create_worktree` and

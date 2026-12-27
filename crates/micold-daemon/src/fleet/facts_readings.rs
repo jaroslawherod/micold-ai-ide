@@ -71,6 +71,7 @@ pub fn facts(state: &DaemonState) -> DaemonFacts {
     DaemonFacts {
         git_author: state.has_own_author(),
         measured: state.memory().measured(),
+        worker: state.worker_start().report(),
         ..DaemonFacts::from_readings(&readings(state), &gate(state))
     }
 }

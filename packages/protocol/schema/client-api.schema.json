@@ -10665,6 +10665,63 @@
         }
       ]
     },
+    "ScriptResult": {
+      "description": "How a start-up script ended.",
+      "oneOf": [
+        {
+          "const": "ok",
+          "description": "It ended well.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It ended with an error, or did not run.",
+          "type": "string"
+        },
+        {
+          "const": "timed_out",
+          "description": "It did not end in its time.",
+          "type": "string"
+        }
+      ]
+    },
+    "ScriptRun": {
+      "description": "How the start-up script of a project's workers ran last.",
+      "properties": {
+        "duration_ms": {
+          "description": "How long it ran.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exit_code": {
+          "description": "Its exit code, when it had one.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "result": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ScriptResult"
+            }
+          ],
+          "description": "How it ended."
+        },
+        "tail": {
+          "description": "The end of its output, without secrets.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result",
+        "duration_ms",
+        "tail"
+      ],
+      "type": "object"
+    },
     "SecretText": {
       "description": "A secret a client hands the daemon to store (a Jira API token, #2061 M5c2), in a wrapper whose\n`Debug` does not print it, for the reason [`PresentedToken`] gives. `#[serde(transparent)]`:\nencoded as the `String` it holds.",
       "type": "string"
@@ -15751,6 +15808,17 @@
             }
           ],
           "description": "How the project's value stands to the administrator's limits."
+        },
+        "script": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ScriptRun"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the script that is the value ran last, of the newest worker that has it."
         },
         "setting": {
           "description": "`memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.",

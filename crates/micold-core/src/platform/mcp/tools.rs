@@ -1291,7 +1291,9 @@ const TOOLS: &[Tool] = &[
             pod of another size: that size, whether that pod waits for room, and why its session \
             does not resume yet. unit is the unit or \
             project / worktree. unknown means never measured, unavailable that this installation \
-            cannot tell. Call it after a worker_failed event.",
+            cannot tell. It also has how the project's \
+            start-up script ended there, with the end of its output. Call it after a worker_failed or \
+            worker_script_failed event.",
         properties: || json!({"unit": {"type": "string", "minLength": 1}}),
         required: &["unit"],
         read_only: true,

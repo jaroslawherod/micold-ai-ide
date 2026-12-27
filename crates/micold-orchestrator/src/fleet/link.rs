@@ -1197,6 +1197,7 @@ mod tests {
             cores: 4,
             git_author: false,
             measured: Default::default(),
+            worker: Default::default(),
         }
     }
 

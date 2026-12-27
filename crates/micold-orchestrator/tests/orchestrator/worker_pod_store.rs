@@ -600,7 +600,9 @@ mod evidence {
     use micold_core::coordination::worker_tuning::{
         EvidenceKind, Found, Health, Measurements, Sighting, WorkerFailure, KEPT_SECS,
     };
-    use micold_orchestrator::coordination::worker_evidence_store::{SqlWorkerEvidenceStore, Tell};
+    use micold_orchestrator::coordination::worker_evidence_store::{
+        SqlWorkerEvidenceStore, Tell, Unless,
+    };
 
     use super::*;
 
@@ -650,7 +652,7 @@ mod evidence {
                     prs: vec![],
                     event_type: Some("worker_failed".into()),
                 },
-                same: format!("worker_failed:{}:", row.unit),
+                unless: Unless::Unread(format!("worker_failed:{}:", row.unit)),
             }
         }
     }
@@ -688,6 +690,7 @@ mod evidence {
                     memory_mib: Some(3000),
                     ..Measurements::default()
                 },
+                report: Default::default(),
             },
             sightings,
             tell: vec![],
@@ -700,7 +703,9 @@ mod evidence {
             let (one, two) = (rig.worker("u1"), rig.worker("u2"));
             let store = rig.evidence();
             let see = |row: &WorkerRecord, sighting: Sighting| {
-                let stored = store.record(row, &found(vec![sighting]), &[], 200).unwrap();
+                let stored = store
+                    .record(row, &found(vec![sighting]), &[], None, 200)
+                    .unwrap();
                 assert_eq!(stored, Some(vec![]));
             };
             see(&one, killed("4Gi", 100, "a"));
@@ -752,7 +757,7 @@ mod evidence {
             assert_eq!(store.health("u1").unwrap(), Some(Health::default()));
             assert_eq!(store.health("u9").unwrap(), None);
             let found = found(vec![killed("4Gi", 100, "a")]);
-            store.record(&row, &found, &[], 200).unwrap();
+            store.record(&row, &found, &[], None, 200).unwrap();
             assert_eq!(store.health("u1").unwrap(), Some(found.health.clone()));
             // The driver's own write of the row leaves them.
             let mut next = row.clone();
@@ -769,13 +774,13 @@ mod evidence {
             let row = rig.worker("u1");
             let store = rig.evidence();
             store
-                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], 200)
+                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], None, 200)
                 .unwrap();
             rig.release(&row);
             assert_eq!(rig.pods.get("u1").unwrap(), None);
             let late = found(vec![killed("4Gi", 190, "b")]);
             assert_eq!(
-                store.record(&row, &late, &[], 200).unwrap(),
+                store.record(&row, &late, &[], None, 200).unwrap(),
                 None,
                 "no row, no write"
             );
@@ -791,7 +796,7 @@ mod evidence {
 
             let row = rig.worker("u2");
             store
-                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], 200)
+                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], None, 200)
                 .unwrap();
             assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
             rig.release(&row);
@@ -802,7 +807,7 @@ mod evidence {
             rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
             let row = rig.worker("u3");
             store
-                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], 200)
+                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], None, 200)
                 .unwrap();
             rig.release(&row);
             assert!(rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
@@ -822,6 +827,7 @@ mod evidence {
                     &row,
                     &found(vec![killed("4Gi", at, source)]),
                     &[rig.failed(&row, source)],
+                    None,
                     at,
                 );
                 told.unwrap().unwrap()
@@ -1512,8 +1518,15 @@ mod changes {
             assert_eq!(rig.begin(&write("w2", Setting::Cpu, "p2")), Begun::Yes);
             rig.selects(&[]);
 
+            rig.run(&format!(
+                "INSERT INTO worker_script_told VALUES ('default','{PROJECT}','c','h',1); \
+                 INSERT INTO worker_setting_reports (tenant_id, project, setting, unit, value_hash, \
+                 reported_at) VALUES ('default','{PROJECT}','env:A','u','v',1)"
+            ));
             assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
             for table in [
+                "worker_script_told",
+                "worker_setting_reports",
                 "worker_changes",
                 "worker_settings_writes",
                 "worker_proposals",

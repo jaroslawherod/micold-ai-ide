@@ -1,18 +1,20 @@
 //! The evidence of the workers and what a worker's row keeps of its size and failures (#2996,
 //! migration 0040), over the SQL store. One transaction stores what one look at a worker found:
-//! the records, the row's columns and the message to its coordinator.
+//! the records, the row's columns, the messages to its coordinator and what the worker reported of
+//! the project's settings (migration 0041).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use micold_core::coordination::message::{NewMessage, StoredMessage};
 use micold_core::coordination::worker_pod::WorkerRecord;
-use micold_core::coordination::worker_settings_view::LastChange;
+use micold_core::coordination::worker_settings_view::{LastChange, Setting};
 use micold_core::coordination::worker_tuning::{
     EvidenceKind, EvidenceRecord, Found, Health, Sighting, KEPT_SECS,
 };
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
+use micold_core::fleet::worker_report::{NotInEffectCause, ScriptReport, WorkerReport};
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row as _};
 
@@ -26,9 +28,34 @@ const COLUMNS: &str = "id, project, coordinator, unit, task, kind, measured, val
 pub struct Tell {
     /// The message.
     pub message: NewMessage,
-    /// What the `request_id` of every message begins with that says the same of this worker.
-    pub same: String,
+    /// When it is not to be told again.
+    pub unless: Unless,
 }
+
+/// What keeps a message from being stored.
+#[derive(Debug, Clone)]
+pub enum Unless {
+    /// One of this worker is unread that says the same: its `request_id` begins with this.
+    Unread(String),
+    /// The coordinator was told of the project's script with this hash (FR-021).
+    ScriptTold(String),
+}
+
+/// What a worker with the values in force says of one of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingReport {
+    /// The setting's name.
+    pub setting: String,
+    /// The hash of its value.
+    pub value_hash: String,
+    /// The run of the script.
+    pub script: Option<ScriptReport>,
+    /// Why the sessions do not have the value.
+    pub because: Option<NotInEffectCause>,
+}
+
+/// The newest reports of the workers of a project, by the setting.
+pub type SettingReports = BTreeMap<String, SettingReport>;
 
 /// The newest confirmed change of each setting of a project that ever had one, by the setting.
 pub type LastChanges = BTreeMap<String, LastChange>;
@@ -107,7 +134,8 @@ impl SqlWorkerEvidenceStore {
     pub fn health(&self, unit: &str) -> Result<Option<Health>, StoreError> {
         self.db.run(async {
             sqlx::query(
-                "SELECT failure, memory_peak, memory_peak_at, measurements FROM worker_pods \
+                "SELECT failure, memory_peak, memory_peak_at, measurements, script_result, \
+                 not_in_effect FROM worker_pods \
                  WHERE tenant_id = $1 AND unit_id = $2",
             )
             .bind(self.tenant())
@@ -120,13 +148,60 @@ impl SqlWorkerEvidenceStore {
         })
     }
 
+    /// What the workers of `project` reported last of its settings.
+    pub fn reports(&self, project: &str) -> Result<SettingReports, StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "SELECT setting, value_hash, script_result, because FROM worker_setting_reports \
+                 WHERE tenant_id = $1 AND project = $2",
+            )
+            .bind(self.tenant())
+            .bind(project.to_owned())
+            .fetch_all(self.db.pool())
+            .await?
+            .iter()
+            .map(|row| {
+                let because: Option<String> = row.try_get("because")?;
+                let report = SettingReport {
+                    setting: row.try_get("setting")?,
+                    value_hash: row.try_get("value_hash")?,
+                    script: read_json(row, "script_result")?,
+                    because: because.map(|word| {
+                        serde_json::from_value(word.into()).unwrap_or(NotInEffectCause::Unknown)
+                    }),
+                };
+                Ok((report.setting.clone(), report))
+            })
+            .collect()
+        })
+    }
+
+    /// The script of `project` in the cluster is the one with the hash `script`: a failure of any
+    /// other one is told again when that is in force once more.
+    pub fn script_is(&self, project: &str, script: Option<&str>) -> Result<(), StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "DELETE FROM worker_script_told \
+                 WHERE tenant_id = $1 AND project = $2 AND script_hash <> $3",
+            )
+            .bind(self.tenant())
+            .bind(project.to_owned())
+            .bind(script.unwrap_or_default().to_owned())
+            .execute(self.db.pool())
+            .await
+            .map(|_| ())
+        })
+    }
+
     /// Store what a look at `row`'s worker `found`, with what is to `tell`, at `now`: the messages
-    /// that were stored, or `None`, and nothing stored, when the row is gone.
+    /// that were stored, or `None`, and nothing stored, when the row is gone. `reports` is what the
+    /// worker says of the project's settings, when it has the values in force.
     pub fn record(
         &self,
         row: &WorkerRecord,
         found: &Found,
         tell: &[Tell],
+        reports: Option<&[SettingReport]>,
         now: i64,
     ) -> Result<Option<Vec<StoredMessage>>, StoreError> {
         self.db.run(async {
@@ -138,9 +213,16 @@ impl SqlWorkerEvidenceStore {
             for sighting in &found.sightings {
                 see_in(&mut tx, &tenant, row, sighting).await?;
             }
+            report_in(&mut tx, &tenant, row, &found.health.report, reports, now).await?;
             let mut told = Vec::new();
             for tell in tell {
-                if !unread_in(&mut tx, &tenant, tell).await? {
+                let known = match &tell.unless {
+                    Unless::Unread(same) => unread_in(&mut tx, &tenant, tell, same).await?,
+                    Unless::ScriptTold(hash) => {
+                        !script_told_in(&mut tx, &tenant, row, hash, now).await?
+                    }
+                };
+                if !known {
                     let message = &tell.message;
                     told.extend(
                         super::messages_store::tell_in(&mut tx, &tenant, message, now).await?,
@@ -166,7 +248,7 @@ async fn keep_in(
 ) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
         "UPDATE worker_pods SET failure = $3, memory_peak = $4, memory_peak_at = $5, \
-         measurements = $6 WHERE tenant_id = $1 AND unit_id = $2",
+         measurements = $6, script_result = $7, not_in_effect = $8 WHERE tenant_id = $1 AND unit_id = $2",
     )
     .bind(tenant.to_owned())
     .bind(unit.to_owned())
@@ -178,6 +260,20 @@ async fn keep_in(
     )
     .bind(health.memory_peak_at)
     .bind(json(&health.measurements)?)
+    .bind(health.report.script.as_ref().map(json).transpose()?)
+    .bind(
+        health
+            .report
+            .settings_source
+            .as_ref()
+            .map(|_| {
+                json(&WorkerReport {
+                    script: None,
+                    ..health.report.clone()
+                })
+            })
+            .transpose()?,
+    )
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)
@@ -241,11 +337,121 @@ async fn see_in(
     .map(|_| ())
 }
 
-/// Whether the reader has not acknowledged a message that says the same as `tell`.
+/// Remember that `row`'s coordinator is told of the script `hash`: whether that is news.
+async fn script_told_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    row: &WorkerRecord,
+    hash: &str,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO worker_script_told (tenant_id, project, coordinator, script_hash, told_at) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+    )
+    .bind(tenant.to_owned())
+    .bind(row.project.clone())
+    .bind(row.coordinator.clone())
+    .bind(hash.to_owned())
+    .bind(now)
+    .execute(conn)
+    .await
+    .map(|done| done.rows_affected() == 1)
+}
+
+/// Keep `reports`, those of `row`'s worker in its report `whole`, in the place of what an earlier
+/// worker said; `None` for a worker without the values in force. Before a session started there
+/// nothing is known of the other settings.
+async fn report_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    row: &WorkerRecord,
+    whole: &WorkerReport,
+    reports: Option<&[SettingReport]>,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let Some(reports) = reports else {
+        return Ok(());
+    };
+    // The other settings than the script are listed only when they are not in effect.
+    if whole.not_in_effect.is_some() {
+        sqlx::query(
+            "DELETE FROM worker_setting_reports \
+             WHERE tenant_id = $1 AND project = $2 AND setting <> $3",
+        )
+        .bind(tenant.to_owned())
+        .bind(row.project.clone())
+        .bind(Setting::StartupScript.as_str())
+        .execute(&mut *conn)
+        .await?;
+    }
+    for report in reports {
+        forget_report_in(conn, tenant, &row.project, &report.setting).await?;
+        let because = report.because.map(serde_json::to_value).transpose();
+        let because = because.map_err(|e| sqlx::Error::Encode(e.into()))?;
+        sqlx::query(
+            "INSERT INTO worker_setting_reports (tenant_id, project, setting, unit, value_hash, \
+             reported_at, script_result, because) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(tenant.to_owned())
+        .bind(row.project.clone())
+        .bind(report.setting.clone())
+        .bind(row.unit.clone())
+        .bind(report.value_hash.clone())
+        .bind(now)
+        .bind(report.script.as_ref().map(json).transpose()?)
+        .bind(
+            because
+                .as_ref()
+                .and_then(|word| word.as_str())
+                .map(str::to_owned),
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Forget what was said of `setting` of `project`, which changes.
+pub(super) async fn forget_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    project: &str,
+    setting: &Setting,
+) -> Result<(), sqlx::Error> {
+    if *setting == Setting::StartupScript {
+        sqlx::query("DELETE FROM worker_script_told WHERE tenant_id = $1 AND project = $2")
+            .bind(tenant.to_owned())
+            .bind(project.to_owned())
+            .execute(&mut *conn)
+            .await?;
+    }
+    forget_report_in(conn, tenant, project, setting.as_str()).await
+}
+
+async fn forget_report_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    project: &str,
+    setting: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM worker_setting_reports WHERE tenant_id = $1 AND project = $2 AND setting = $3",
+    )
+    .bind(tenant.to_owned())
+    .bind(project.to_owned())
+    .bind(setting.to_owned())
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// Whether the reader has not acknowledged a message that says the `same` as `tell`.
 async fn unread_in(
     conn: &mut AnyConnection,
     tenant: &str,
     tell: &Tell,
+    same: &str,
 ) -> Result<bool, sqlx::Error> {
     let unread: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM messages m JOIN message_state s \
@@ -255,24 +461,33 @@ async fn unread_in(
     )
     .bind(tenant.to_owned())
     .bind(tell.message.coordinator.clone())
-    .bind(i64::try_from(tell.same.chars().count()).unwrap_or(i64::MAX))
-    .bind(tell.same.clone())
+    .bind(i64::try_from(same.chars().count()).unwrap_or(i64::MAX))
+    .bind(same.to_owned())
     .fetch_one(conn)
     .await?;
     Ok(unread > 0)
 }
 
 /// A column that a later release wrote in another form reads as nothing.
+fn read_json<T: serde::de::DeserializeOwned>(
+    row: &AnyRow,
+    column: &str,
+) -> Result<Option<T>, sqlx::Error> {
+    let text: Option<String> = row.try_get(column)?;
+    Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
+}
+
 fn health_of(row: &AnyRow) -> Result<Health, sqlx::Error> {
-    let text = |column: &str| row.try_get::<Option<String>, _>(column);
     let peak: Option<i64> = row.try_get("memory_peak")?;
     Ok(Health {
-        failure: text("failure")?.and_then(|t| serde_json::from_str(&t).ok()),
+        failure: read_json(row, "failure")?,
         memory_peak_mib: peak.and_then(|n| u64::try_from(n).ok()),
         memory_peak_at: row.try_get("memory_peak_at")?,
-        measurements: text("measurements")?
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default(),
+        measurements: read_json(row, "measurements")?.unwrap_or_default(),
+        report: WorkerReport {
+            script: read_json(row, "script_result")?,
+            ..read_json(row, "not_in_effect")?.unwrap_or_default()
+        },
     })
 }
 

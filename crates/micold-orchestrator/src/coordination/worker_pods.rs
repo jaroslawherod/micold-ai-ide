@@ -74,6 +74,8 @@ pub const WAITING_EVENT: &str = "worker_waiting_for_room";
 pub const BACK_EVENT: &str = "worker_back";
 /// The event of a worker that ran and failed (#2996 FR-005).
 pub const FAILED_EVENT: &str = "worker_failed";
+/// The start-up script of the worker's project failed (#2996, FR-021).
+pub const SCRIPT_FAILED_EVENT: &str = "worker_script_failed";
 /// The event of a worker whose work is gone.
 pub const LOST_EVENT: &str = "worker_lost";
 
@@ -134,12 +136,14 @@ enum Looked {
 
 /// What a look carries to the next one.
 #[derive(Default)]
-struct Memory {
+pub(super) struct Memory {
     in_turn: bool,
     /// Whether an earlier look could tell if its daemon is linked.
     looked: bool,
     /// How many looks ago the instance's status was read (#2996).
-    status_age: u32,
+    pub(super) status_age: u32,
+    /// The report on the project's settings that was looked at (#2996).
+    pub(super) reported: super::worker_evidence::Reported,
 }
 
 impl WorkerPods {
@@ -494,8 +498,7 @@ impl WorkerPods {
         let mut started = None;
         let mut seen = self.observe(&row, memory, &mut started).await;
         let status = self.size_up(&row, &mut seen, memory.status_age).await;
-        self.measure(&row, &seen, status, &mut memory.status_age)
-            .await;
+        self.measure(&row, &seen, status, memory).await;
         for _ in 0..STEPS {
             let stepped = step(&row, &seen, &self.bounds);
             if stepped.record != row || stepped.change.is_some() {

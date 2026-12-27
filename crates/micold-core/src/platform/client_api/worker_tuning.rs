@@ -4,6 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::fleet::worker_report::{ScriptReport, ScriptResult};
 use crate::platform::text_enum::text_enum;
 
 /// The smallest and the largest size a project may give its workers.
@@ -176,6 +177,31 @@ pub enum Mark {
     NotInEffect,
 }
 
+/// How the start-up script of a project's workers ran last.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ScriptRun {
+    /// How it ended.
+    pub result: ScriptResult,
+    /// Its exit code, when it had one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// How long it ran.
+    pub duration_ms: u64,
+    /// The end of its output, without secrets.
+    pub tail: String,
+}
+
+impl From<&ScriptReport> for ScriptRun {
+    fn from(report: &ScriptReport) -> Self {
+        Self {
+            result: report.result,
+            exit_code: report.exit_code,
+            duration_ms: report.duration_ms,
+            tail: report.tail.clone(),
+        }
+    }
+}
+
 /// One setting as a coordinator reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SettingView {
@@ -198,4 +224,7 @@ pub struct SettingView {
     /// The range the administrator allows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed: Option<SizeRange>,
+    /// How the script that is the value ran last, of the newest worker that has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptRun>,
 }
