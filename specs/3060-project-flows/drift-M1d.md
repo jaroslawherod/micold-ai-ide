@@ -8,5 +8,5 @@
 | `.gitattributes` | `scripts/flow/**` makes a file that is released, so it belongs to the packaging set, as `packaging/**` does. |
 | `flow/seed.sh`, `flow/tests/test_plugin.py` | The action's file is for other projects; the images leave it out, as they do the tests. |
 
-`MISSING`: the check compares no path under `specs/` (`contracts/commands.md` needed no change). `flow/.claude-plugin/plugin.json` is named
+`MISSING`: the check compares no path under `specs/`: `research.md` changed, `contracts/commands.md` needed no change. `flow/.claude-plugin/plugin.json` is named
 by T031 as what release-please writes, and `pack.sh`, `micold-flow.py` are the short names of files that the tasks name in full.

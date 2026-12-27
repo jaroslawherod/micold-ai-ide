@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
 phase: milestones
-next_step: "Round 3 of review A of M1b (fix diff), reviews A and B of M1c, round 1; then M1d"
+next_step: "Review A of M1c round 2 (fix diff), reviews A and B of M1d round 1; when they are clean, mark PR 3077 ready"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -41,7 +41,8 @@ milestones:
     tasks: T030-T035
     tier: full
     deliverable: "the packed file and the action check a foreign checkout"
-    state: queued
+    state: in-review
+    pr: 3077
   - id: M2a
     tasks: "T036-T045, T039a"
     tier: full
@@ -78,6 +79,31 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: T030-T035
+    unit: M1d
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: flow.test.sh
+        status: run
+        result: "181 tests on Python 3.11, 3.12, 3.13, also as a user who is not root, and 16 cases of the file and the action"
+      - gate: release_publishes_complete_sets, release_chart_images
+        status: run
+        result: "12 tests green, cargo fmt --check clean"
+      - gate: job flow-file
+        status: run
+        result: "its script by hand: 0 with the tag of the packed version, 1 with another; the upload runs at the first release"
+      - gate: suites of the changed declarations
+        status: run
+        result: "ci-plan, ci-plan-select, classify-change, documentation-set, check-ci-paths, flow-plugin-smoke, check-doc-set-complete green"
+      - gate: scoped-gate
+        status: excluded
+        reason: "only one Rust test file changed; its tests ran, clippy is left to CI"
+      - gate: client-e2e
+        status: excluded
+        reason: "nothing visible changes"
   - id: T022-T029
     unit: M1c
     model: opus
@@ -87,7 +113,7 @@ tasks:
     gates:
       - gate: flow.test.sh
         status: run
-        result: "171 tests green on Python 3.11, 3.12, 3.13, also as a user who is not root"
+        result: "181 tests green on Python 3.11, 3.12, 3.13, also as a user who is not root"
       - gate: flow-plugin-smoke.test.sh
         status: run
         result: "all 29 cases passed"
@@ -391,6 +417,30 @@ decisions:
     answer: "No: the answer is wait: report that the task is not ready"
     by: agent-resolved
     evidence: "FR-013; tasks.md T060"
+  - id: D39
+    phase: milestones
+    question: "Whose merge base and head do paths and variables use around hand-off, when the default branch holds the branch?"
+    answer: "Those from before the merge: the journal keeps them for each worktree while the task is in Implement (key branches, format 1, absent in an older journal)"
+    by: agent-resolved
+    evidence: "review A of M1c, F5; FR-004"
+  - id: D40
+    phase: milestones
+    question: "May the flow be chosen outside choose-flow?"
+    answer: "Only when the journal knows of no choice, which after choose-flow means that it was lost"
+    by: agent-resolved
+    evidence: "review A of M1c, F6; contracts/runner.md"
+  - id: D41
+    phase: milestones
+    question: "A review in ready whose commit or files changed: is the task not ready?"
+    answer: "No, that verdict does not count (FR-006), so it is a failed attempt. A verdict changes, exit 1 and failed all say not ready"
+    by: agent-resolved
+    evidence: "FR-006, FR-013"
+  - id: D42
+    phase: milestones
+    question: "Does the guide show the action or only the file?"
+    answer: "Both: GitHub's archive of the branch is 23 MB, 204 MB before"
+    by: agent-resolved
+    evidence: "measured with the API's tarball and zipball; research.md R3"
 reviews:
   - review: Spec 3060
     round: 1
@@ -524,7 +574,49 @@ reviews:
     snapshot: "42c3a8759849ba4ec5b7b30d7461c650f8d530d8:ac25c01e1f6cc24abee4a48aefbf0da14005f415"
     head: ac25c01e1f6cc24abee4a48aefbf0da14005f415
     verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M1a
+    round: 3
+    scope: M1a
+    snapshot: "ae836d7ff78d2d8d48af8caef1bef1b46cb17f12:92d11c8dd4105d2a9384018f44cb394b017987b7"
+    head: 92d11c8dd4105d2a9384018f44cb394b017987b7
+    verdict: "CLEAN: the open BLOCKER is closed by evidence, no code change: the step of the framework in the images succeeded in CI run 52163371354"
+  - review: Review A M1b
+    round: 3
+    scope: M1b
+    snapshot: "42c3a8759849ba4ec5b7b30d7461c650f8d530d8:ac25c01e1f6cc24abee4a48aefbf0da14005f415"
+    head: ac25c01e1f6cc24abee4a48aefbf0da14005f415
+    verdict: CLEAN
+  - review: Review B M1c
+    round: 1
+    scope: M1c
+    snapshot: "42c3a8759849ba4ec5b7b30d7461c650f8d530d8:ac25c01e1f6cc24abee4a48aefbf0da14005f415"
+    head: ece7acd2424e8b03d807fa765d3d145d219e23a5
+    verdict: "CLEAN: 3 MINOR (guide on corrections, T061 names D35 and the program's path, test_formats counts both formats), all fixed"
+  - review: Review A M1c
+    round: 1
+    scope: M1c
+    snapshot: "42c3a8759849ba4ec5b7b30d7461c650f8d530d8:ac25c01e1f6cc24abee4a48aefbf0da14005f415"
+    head: 7d1dc8ec95287477403b1b2358a263076b850e13
+    verdict: "CHANGES: 6 MAJOR, 2 MINOR (F1 to F8), all fixed"
+  - review: Review A M1c
+    round: 2
+    scope: M1c
+    snapshot: "f946d690f5d938836c6990c75f5bd16af78994bf:ece7acd2424e8b03d807fa765d3d145d219e23a5"
+    head: ece7acd2424e8b03d807fa765d3d145d219e23a5
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M1d
+    round: 1
+    scope: M1d
+    snapshot: "f946d690f5d938836c6990c75f5bd16af78994bf:ece7acd2424e8b03d807fa765d3d145d219e23a5"
+    head: ece7acd2424e8b03d807fa765d3d145d219e23a5
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M1d
+    round: 1
+    scope: M1d
+    snapshot: "f946d690f5d938836c6990c75f5bd16af78994bf:ece7acd2424e8b03d807fa765d3d145d219e23a5"
+    head: ece7acd2424e8b03d807fa765d3d145d219e23a5
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
-handover: "M1c (T022 to T029) is done and not reviewed. Due: review A of M1b round 3 on the fix commit 76b1773eb (combine.py, lines.py, test_mistakes.py), and reviews A (code-review, high) and B (conformance) of M1c, round 1, on 76b1773eb..HEAD; the unit had no Agent tool. Then M1d (T030 to T035): flow/bin/micold-flow is only for a worker, micold-flow.pyz needs a __main__ of its own at the top of the archive, and cli._program already names a .pyz. Still open from M1a: the CI step The flow framework in the orchestrator's and both daemon images (job e2e images) has not been seen green (B of M1a, BLOCKER, watched by the orchestrator). If it shows that claude does not load the framework, stop and return to the plan; when green, replace the paragraph Not proven here in research.md R2 by the result. For M3a and M3b: the instructions name the full path of bin/micold-flow; worker.md must say that the plan is handed in when next says so (D35). The PR stays a draft until M1d."
+handover: "M1a to M1d (T001 to T035) are done. Due, since the unit had no Agent tool: review A of M1c round 2 on the fix commit 7d1dc8ec9 (sonnet), review A (code-review, high, opus) and review B (conformance, sonnet) of M1d round 1 on 7d1dc8ec9..ece7acd24; prompts in /tmp/3060-reviews. When they are clean, mark PR 3077 ready and wait for ci complete. PR 2 then starts with M2a (T036). For M3a and M3b: T061 names the full path of bin/micold-flow and D35."
 escalation: None.
 followups: []
