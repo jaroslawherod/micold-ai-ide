@@ -185,7 +185,9 @@ unit that continues from the ledger's `handover`, and each has its commits, its 
 before the next begins. In the ledger they name the same `pr`. The last unit of a pull request marks it ready, and its
 verdicts must cover the head that is merged.
 
-- Until M4 the *Handoff* section stays where it is, as today.
+- Until M4 the *Handoff* section stays where it is, as today. So that PR 2 neither describes finishing twice nor
+  accepts steps it does not run, `combine` leaves `hand-off` out of the index until M4a and refuses an entry on it
+  (`hand-off cannot be changed yet`).
 - What waits for the owner: nothing. The released file and the action's tag exist from the first release of the
   application after PR 1 is merged; the guide names that release as the first with them.
 - A cloud thread has no cluster. The kind suite and the image check run in CI.

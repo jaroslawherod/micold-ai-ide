@@ -394,7 +394,7 @@ read and write. Their form is therefore part of this specification.
 
   | Action | Default |
   |---|---|
-  | `ready` | the issue has a goal, scope and acceptance lines |
+  | `ready` | the issue has a goal, scope and acceptance lines; without an issue, the brief says what is to be done |
   | `choose-flow` | there is one flow |
   | `prepare` | nothing |
   | `write-plan` | a short plan in Markdown |

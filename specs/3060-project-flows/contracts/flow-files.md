@@ -57,7 +57,8 @@ minutes = 20
 | `skill` | `skill`, a name | all | as `prompt` |
 | `review` | `rubric`, a file of the folder | all; no editing tool | a fresh agent |
 
-`minutes` is a whole number from 1 to 120, for every kind.
+`minutes` is a whole number from 1 to 120, for every kind; on a step of `hand-off` from 1 to 30, because a try of the
+hand-off ends after 30 minutes (the same mistake, with 30).
 
 Documented defaults of a fresh agent: model and effort of the worker; tools `Read`, `Grep`, `Glob`, `Bash`, and
 for `prompt` and `skill` also `Edit` and `Write`; no skill; no MCP server; 30 minutes. A command: 20 minutes.
@@ -82,7 +83,7 @@ run.
 
 ## Limits (a file above one is a mistake)
 
-256 KiB for a file, 200 files and 1 MiB for one flow. Two more follow from the start of the worker, where Linux
+256 KiB for a file, 200 files and 1 MiB for one flow, measured as the bundle `combine` writes (bundle.md). Two more follow from the start of the worker, where Linux
 takes at most 131,071 bytes in one argument (tried: one byte more is refused):
 
 - **System prompt**: the project's text of `worker.md` and the index together at most 96 KiB. 16 KiB are kept for

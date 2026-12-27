@@ -28,7 +28,8 @@ come before a worker starts (FR-020).
 
 **Consequences.**
 - The orchestrator image needs Python. Its last stage moves from `gcr.io/distroless/cc-debian12:nonroot` to
-  `gcr.io/distroless/python3-debian12:nonroot` (exists; built on the cc image; Python 3.11), pinned by digest.
+  `gcr.io/distroless/python3-debian12:nonroot` (exists; built on the cc image; Python 3.11), pinned by digest. Debian 12 and not a newer one, to match the other
+  stages and the builder.
 - `tomllib` gives a line for a syntax error but none for a value. The program has a small index from table
   and key to line, made by a scan that knows strings and comments. A key written inline gets the line of the
   statement that holds it.
@@ -235,7 +236,7 @@ runtime resumes a worker.
 ## R11. What the worker is told (FR-017 to FR-019)
 
 **Decision.** `prompts/worker.md` keeps what the runtime needs (tools, phases and their reports, questions,
-approval, credentials, holds, full context) and loses the text that actions now carry: its *Handoff* section and
+approval, credentials, holds, full context) and loses the text that actions now carry: in M4 its *Handoff* section, now
 how to plan and build. The combined flow's table and the project's addition follow it. For a task with a stored
 flow the daemon reads no file of the worktree, and `first_prompt` leaves out its PLAN paragraph. The text of
 today stays as `prompts/worker_before_flows.md`, used only for a worker task without a stored flow, and is

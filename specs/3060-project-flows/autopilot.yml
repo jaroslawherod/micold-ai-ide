@@ -12,17 +12,72 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
-phase: plan
-next_step: "Round 2 of the plan review (model sonnet, scoped to the diff since round 1: its fixes and the move into this repository; prompt in the unit's return), apply its findings and record the verdict; then the tasks unit"
+phase: tasks
+next_step: "Tasks unit: tasks.md, milestones, speckit-analyze, tasks review; then M1a on this branch (PR 1 holds the design and M1a to M1d)"
 prs: []
-milestones: []
+milestones:
+  - id: M1a
+    tasks: T001-T012
+    tier: full
+    deliverable: "images hold the plugin and CI proves the real claude loads it"
+    state: queued
+  - id: M1b
+    tasks: T013-T021
+    tier: full
+    deliverable: "check, show and copy a project's flow in a plain checkout"
+    state: queued
+  - id: M1c
+    tasks: T022-T029
+    tier: full
+    deliverable: "a script drives a flow to its end in a git repository"
+    state: queued
+  - id: M1d
+    tasks: T030-T035
+    tier: full
+    deliverable: "the packed file and the action check a foreign checkout"
+    state: queued
+  - id: M2a
+    tasks: T036-T045
+    tier: full
+    deliverable: "a start with a mistake is refused with file and line"
+    state: queued
+  - id: M2b
+    tasks: T046-T051
+    tier: full
+    deliverable: "the card shows every mistake in three browsers"
+    state: queued
+  - id: M3a
+    tasks: T052-T058
+    tier: full
+    deliverable: "an edit on the worker's branch changes nothing in its run"
+    state: queued
+  - id: M3b
+    tasks: T059-T065
+    tier: full
+    deliverable: "an issue that is not ready is back in To do"
+    state: queued
+  - id: M3c
+    tasks: T066-T069
+    tier: full
+    deliverable: "the three end-to-end cases pass over real sockets and on kind"
+    state: queued
+  - id: M4a
+    tasks: T070-T077
+    tier: full
+    deliverable: "after the merge the worker checks the lines and closes the issue"
+    state: queued
+  - id: M4b
+    tasks: T078-T082
+    tier: full
+    deliverable: "a late message is refused and a hand-started session keeps running"
+    state: queued
 tasks:
   - id: PLAN
     unit: Plan 3060
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -170,6 +225,30 @@ decisions:
     answer: "Three, all here: M1a to M1d; M2a to M3c; M4a and M4b. Eleven milestones. Replaces the counts in D14 and D17"
     by: agent-resolved
     evidence: "plan.md, Milestones and pull requests"
+  - id: D23
+    phase: plan
+    question: "Which amendment level for adding flow/ to Principle IX's list? Does the owner approve the folder?"
+    answer: "MINOR, 4.5.0 (replaces PATCH in D21). The owner's approval is open on a decision card, recommended yes; planned on yes"
+    by: agent-resolved
+    evidence: "review Plan 3060 round 2, F2; constitution-history.md, reports 1.5.0, 1.7.0, 4.3.0; coordinator's brief"
+  - id: D24
+    phase: tasks
+    question: "What does hand-off do between PR 2 and PR 3?"
+    answer: "combine leaves it out of the index and refuses an entry on it until M4a"
+    by: agent-resolved
+    evidence: "speckit-analyze F1; FR-018"
+  - id: D25
+    phase: tasks
+    question: "What does ready ask of a task without an issue?"
+    answer: "That the brief says what is to be done"
+    by: agent-resolved
+    evidence: "speckit-analyze U1; spec.md, hand-off without an issue"
+  - id: D26
+    phase: tasks
+    question: "May a step of hand-off state more minutes than a try lasts?"
+    answer: "No, 1 to 30"
+    by: agent-resolved
+    evidence: "speckit-analyze I1; research.md R8"
 reviews:
   - review: Spec 3060
     round: 1
@@ -201,6 +280,12 @@ reviews:
     snapshot: "bef9ddb72841ec96331dcbbf441e7e3a95b796b6:108fd103b99013e6d38a10245acc23d053338b74"
     head: 108fd103b99013e6d38a10245acc23d053338b74
     verdict: "pending: reviewer not dispatched yet"
+  - review: Plan 3060
+    round: 2
+    scope: design
+    snapshot: "bef9ddb72841ec96331dcbbf441e7e3a95b796b6:108fd103b99013e6d38a10245acc23d053338b74"
+    head: 0fd7f51f180a297324077864dfdbca742a375b50
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR, all applied (F1 to F4); no third round needed"
 declined: []
 handover: None.
 escalation: None.
