@@ -499,7 +499,7 @@ def scanned():
                 files.append(os.path.join(base, n))
     sd = os.path.join(ROOT, "scripts", "autopilot")
     scripts = [os.path.join(sd, n) for n in sorted(os.listdir(sd)) if n.endswith((".sh", ".py")) and n != "schema.py"]
-    return sorted(f for f in files if os.sep + "speckit-autopilot" + os.sep in f or os.sep + "coordinator" + os.sep in f), scripts
+    return sorted(f for f in files if os.sep + "speckit-autopilot" + os.sep in f), scripts
 
 
 def all_field_names(fields, acc):
@@ -798,7 +798,7 @@ def main(argv):
                 d = parse(raw)
                 unit = d.get("unit", "unknown") if isinstance(d, dict) else unit
                 kind = {"Q": "q", "A": "a", "DONE": done_kind(d), "CLEAR": "clear", "ORCHESTRATOR": "orchestrator",
-                        "ASK_DONE": "ask-done", "STATUS": "status", "BLOCKED": "blocked", "ESC": "esc", "RESET_RESUME": "reset-resume"}.get(d.get("msg") if isinstance(d, dict) else None)
+                        "STATUS": "status", "BLOCKED": "blocked"}.get(d.get("msg") if isinstance(d, dict) else None)
                 errs = ["invalid msg: not a known message kind"] if kind is None else validate(kind, d)
             except YamlError as e:
                 errs = ["invalid document: %s" % e]

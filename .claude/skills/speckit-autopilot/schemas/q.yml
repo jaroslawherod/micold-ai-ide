@@ -1,5 +1,5 @@
 kind: q
-about: A question a unit sends up through its parent. Only the bot answers it or escalates it to the user.
+about: A question a unit sends up through its parent. Only the parent answers it or escalates it to the user.
 fields:
   msg: {type: "const:Q", example: Q}
   unit: {type: string, example: u2484, about: "the unit id, u<issue>"}
