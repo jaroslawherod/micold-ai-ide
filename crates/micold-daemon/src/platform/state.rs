@@ -52,6 +52,7 @@ use crate::platform::idle::Presence;
 use crate::sessions::attention::Views;
 use crate::sessions::framer::Framer;
 use crate::sessions::history::{self, Seed};
+use crate::sessions::permission::{self, Prompts};
 use crate::sessions::structured::StructuredSession;
 use crate::sessions::supervision::{ExitOutcome, SupervisionAction};
 use crate::sessions::supervisor::{PtySession, TEARDOWN_WAIT};
@@ -124,6 +125,8 @@ pub struct DaemonState {
     inner: Mutex<Inner>,
     /// The discovered worktrees and their gates (#3006); `Inner` holds it too.
     worktrees: Arc<Worktrees>,
+    /// Pending permission requests (#3006); `Inner` holds it too.
+    prompts: Prompts,
     next_id: AtomicU64,
     /// Respawns that wait out the unit ladder's backoff (#2286 M9): the crash was counted when it
     /// was seen, so the dead process is left alone until its turn instead of counted again.
@@ -429,9 +432,10 @@ struct Inner {
     /// under one lock, so opening a prompt and broadcasting it, and a window's registration with
     /// its replay of the pending prompts, are each atomic (see [`crate::platform::mcp::confirm`]).
     confirmations: crate::platform::mcp::confirm::Registry,
-    /// Structured sessions' pending permission requests and always-allow rules (#942, R4). Beside
-    /// `clients` under one lock for the same reason as `confirmations` (FR-005).
-    prompts: crate::sessions::permission::PromptRegistry,
+    /// Structured sessions' pending permission requests and always-allow rules (#942, R4), with
+    /// their own lock (#3006). Opening a prompt with its broadcast, and a window's registration
+    /// with its replay, hold the core lock around it, so each is atomic (FR-005).
+    prompts: Prompts,
     /// Each structured session's model picks while this daemon runs (#943 FR-015, FR-016).
     model_picks: HashMap<SessionId, ModelPicks>,
     /// Each Claude Code session's effort picks while this daemon runs (#1554 R5, Edge Cases).
@@ -1352,6 +1356,7 @@ impl DaemonState {
             store.load(catalog.workspace().projects.iter().map(|p| p.path.clone()))
         });
         let worktrees = Arc::new(Worktrees::default());
+        let prompts = permission::prompts();
         Self {
             inner: Mutex::new(Inner {
                 catalog,
@@ -1384,7 +1389,7 @@ impl DaemonState {
                 sizes: HashMap::new(),
                 carried: HashMap::new(),
                 confirmations: crate::platform::mcp::confirm::Registry::default(),
-                prompts: crate::sessions::permission::PromptRegistry::default(),
+                prompts: Arc::clone(&prompts),
                 model_picks: HashMap::new(),
                 effort_picks: HashMap::new(),
                 turns_held: false,
@@ -1406,6 +1411,7 @@ impl DaemonState {
             area_watches: Mutex::new(BTreeMap::new()),
             dirty_areas: Arc::default(),
             worktrees: Arc::clone(&worktrees),
+            prompts: Arc::clone(&prompts),
             credentials: TaskCredentials::new(crate::access::task_tokens::TaskTokens::in_base(
                 &crate::access::task_tokens::TaskTokens::base_dir(),
             )),
@@ -4442,7 +4448,7 @@ impl DaemonState {
                 let _ = tx.send(Frame::Control(prompt));
             }
             // And each pending permission request, by the same rule (#942 FR-005).
-            for request in inner.prompts.replay() {
+            for request in inner.prompts.lock().replay() {
                 let _ = tx.send(Frame::Control(request));
             }
             // And each structured session's input, by the same rule (#941 FR-009, FR-021).
@@ -5982,8 +5988,8 @@ impl DaemonState {
         call: micold_core::sessions::structured::permission::PromptCall,
         kind: micold_core::sessions::structured::permission::RequestKind,
     ) -> crate::sessions::permission::Opened {
-        let mut inner = self.lock();
-        let opened = inner.prompts.open(session, call, kind);
+        let inner = self.lock();
+        let opened = inner.prompts.lock().open(session, call, kind);
         let mut begins_waiting = false;
         if let crate::sessions::permission::Opened::Pending {
             broadcast,
@@ -6017,8 +6023,8 @@ impl DaemonState {
         session: SessionId,
         reason: micold_core::platform::protocol::messages::WithdrawReason,
     ) {
-        let mut inner = self.lock();
-        let withdrawn = inner.prompts.withdraw_session(session, reason);
+        let inner = self.lock();
+        let withdrawn = inner.prompts.lock().withdraw_session(session, reason);
         Self::broadcast_locked(&inner, withdrawn);
     }
 
@@ -6036,8 +6042,9 @@ impl DaemonState {
         id: micold_core::platform::protocol::messages::PromptId,
         reason: micold_core::platform::protocol::messages::WithdrawReason,
     ) {
-        let mut inner = self.lock();
-        if let Some(resolved) = inner.prompts.withdraw(id, reason) {
+        let inner = self.lock();
+        let resolved = inner.prompts.lock().withdraw(id, reason);
+        if let Some(resolved) = resolved {
             Self::broadcast_locked(&inner, vec![resolved]);
         }
     }
@@ -6055,11 +6062,11 @@ impl DaemonState {
         micold_core::sessions::structured::permission::DecisionRefusal,
     > {
         use micold_core::sessions::structured::permission::DecisionRefusal;
-        let mut inner = self.lock();
+        let inner = self.lock();
         if Self::kind_of(&inner, session) != Some(SessionKind::Structured) {
             return Err(DecisionRefusal::NotStructured);
         }
-        let decided = inner.prompts.decide(session, id, choice)?;
+        let decided = inner.prompts.lock().decide(session, id, choice)?;
         // An approved plan is announced by [`Self::finish_plan_approval`], with the mode it set,
         // once the CLI answered the mode change (up to 10 s): meanwhile another client still shows
         // it, and its decision is refused as no longer pending, as for any request decided first.
@@ -6805,7 +6812,7 @@ impl DaemonState {
         session: SessionId,
         id: micold_core::platform::protocol::messages::PromptId,
     ) -> Result<String, micold_core::sessions::structured::permission::DecisionRefusal> {
-        self.lock().prompts.input_text(session, id)
+        self.prompts.lock().input_text(session, id)
     }
 
     /// A window's answer to prompt `id` (`ClientMsg::ConfirmationAnswer`). The first answer
@@ -8655,7 +8662,7 @@ impl DaemonState {
         let feed = self.plan_usage_feed.sender();
         let rejections = self.plan_usage_rejections.clone();
         // A new process has none of the always-allow rules given to the one before (#942 R9).
-        self.lock().prompts.forget_rules(id);
+        self.prompts.lock().forget_rules(id);
         // A `result`, or the note of a turn the output's end cut off, ends the turn its pending
         // permission requests belong to; the output's end, the process (#942 FR-011).
         let (turn_ends, process_ends) = (
@@ -9126,7 +9133,7 @@ impl DaemonState {
             // The CLI can call the prompt tool before its process is registered here: that
             // request's waiting mark (FR-009, R8) found no live entry and was lost, so it is made
             // on the fresh one (#1930).
-            if inner.prompts.has_pending(id) {
+            if inner.prompts.lock().has_pending(id) {
                 Self::apply_activity(&mut inner, id, ActivityEvent::Hook(HookKind::Notification));
             }
         }
