@@ -344,6 +344,9 @@ pub enum Effect {
         /// Refuse a missing area instead of creating it (milestone 3).
         require_existing_area: bool,
     },
+    /// Say that this instance is kept past the relink bound although its daemon does not link: its
+    /// certificate expired and it has not come back (#3064).
+    WarnExpired(String),
     /// The coordinator gave up for this cause.
     Fail(PodCause),
 }
@@ -513,13 +516,24 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
         return (record.clone(), Vec::new());
     };
     if !linked {
-        // Its volume is not given up for the expiry: the bound runs from when it could link again.
+        // Its volume is not given up for the expiry: the bound runs from when it could link again. The
+        // record is not changed otherwise while it is away, so `updated_at` says since when: told
+        // once, as that passes the bound.
         if seen.expired && !bounds.keep_unlinked {
+            let since = record.unlinked_since.map_or(now, |_| record.updated_at);
+            let over = |at| bounds.relink_over(Some(since), at);
+            let told = record.unlinked_since.is_some_and(over);
             let expired = PodRecord {
                 unlinked_since: Some(now),
+                updated_at: since,
                 ..record.clone()
             };
-            return (expired, Vec::new());
+            let effects = if over(now) && !told {
+                vec![Effect::WarnExpired(instance)]
+            } else {
+                Vec::new()
+            };
+            return (expired, effects);
         }
         return match record.unlinked_since {
             None => {
@@ -1121,13 +1135,22 @@ mod tests {
     fn an_expired_daemon_is_not_lost_until_it_could_link_again() {
         let bounds = Bounds::default();
         let mut record = running(0);
-        for now in [NOW + 100, NOW + 1_000, NOW + 100_000] {
+        for (now, told) in [
+            (NOW + 100, false),
+            (NOW + 100 + bounds.relink, false),
+            (NOW + 101 + bounds.relink, true),
+            (NOW + 1_000, false),
+            (NOW + 100_000, false),
+        ] {
             let expired = Observation {
                 expired: true,
                 ..down(now)
             };
             let (next, effects) = step(&record, &expired, &bounds);
-            assert_eq!((next.state, effects), (PodState::Running, vec![]));
+            let instance = record.instance.clone().unwrap();
+            let warned = effects == [Effect::WarnExpired(instance)];
+            assert_eq!((next.state, warned), (PodState::Running, told), "{now}");
+            assert_eq!(effects.len(), usize::from(told));
             record = next;
         }
         let (waits, effects) = step(&record, &down(NOW + 100_000 + bounds.relink), &bounds);

@@ -4,8 +4,8 @@
 //! connection, `Connection: close`, a 16 KiB body cap.
 //!
 //! `POST /v1/re-enroll` (#3064) is the way back in of a provisioned daemon whose certificate expired
-//! while it was off: the expired certificate, a CSR for a fresh key and a signature of that CSR by the
-//! expired one's key; `EnrollmentService::readmit` decides. The same reply, caps and failure limit.
+//! while it was off: the expired certificate, a CSR for a fresh key, the time, and a signature of both by
+//! the expired one's key; `EnrollmentService::readmit` decides. The same reply, caps and failure limit.
 //!
 //! A reply never echoes the token: an error carries one refusal name, a success the certificate
 //! and the CA's public certificate. 10 failed requests from one address in a minute are answered
@@ -64,6 +64,8 @@ struct EnrollRequest {
 struct ReenrollRequest {
     certificate_pem: String,
     csr_pem: String,
+    /// Unix seconds.
+    signed_at: u64,
     /// Base64.
     signature: String,
 }
@@ -306,6 +308,7 @@ where
             let request = Readmission {
                 certificate_pem: &request.certificate_pem,
                 csr_pem: &request.csr_pem,
+                signed_at: request.signed_at,
                 signature: &signature,
             };
             let returning = |id: &WireDaemonId| returning.is_some_and(|may| may(id.as_str()));
@@ -376,6 +379,8 @@ fn status_of(refusal: EnrollRefusal) -> u16 {
         | EnrollRefusal::UnknownDaemon
         | EnrollRefusal::NotDue
         | EnrollRefusal::NotExpired
+        | EnrollRefusal::Superseded
+        | EnrollRefusal::Stale
         | EnrollRefusal::NotProvisioned => 403,
     }
 }

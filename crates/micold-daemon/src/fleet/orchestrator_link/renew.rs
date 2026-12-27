@@ -165,10 +165,11 @@ impl LinkCert {
     }
 
     /// The proof, base64, that this daemon holds the key of its expired certificate, for a return
-    /// with `csr_pem` (#3064).
-    pub fn sign_return(&self, csr_pem: &str) -> io::Result<String> {
-        let signature = sign_readmission(&self.material().key_pem, csr_pem, &self.ca_sha256)
-            .map_err(invalid)?;
+    /// with `csr_pem` at `signed_at` (#3064).
+    pub fn sign_return(&self, csr_pem: &str, signed_at: u64) -> io::Result<String> {
+        let key = &self.material().key_pem;
+        let signature =
+            sign_readmission(key, csr_pem, &self.ca_sha256, signed_at).map_err(invalid)?;
         Ok(STANDARD.encode(signature))
     }
 

@@ -145,6 +145,7 @@ async fn a_return_without_a_valid_proof_is_refused() {
         serde_json::json!({
             "certificate_pem": enrolled["certificate_pem"],
             "csr_pem": csr(None),
+            "signed_at": 0,
             "signature": signature,
         })
         .to_string()

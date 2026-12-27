@@ -400,10 +400,12 @@ pub async fn re_enroll(
     let failed = |e: io::Error| EnrollFailure(e.to_string());
     let (host, port, _) = split_url(enroll_url)?;
     let (key, csr) = LinkCert::new_request().map_err(failed)?;
+    let signed_at = crate::fleet::orchestrator_link::unix_now();
     let body = serde_json::json!({
         "certificate_pem": cert.certificate_pem(),
         "csr_pem": csr,
-        "signature": cert.sign_return(&csr).map_err(failed)?,
+        "signed_at": signed_at,
+        "signature": cert.sign_return(&csr, signed_at).map_err(failed)?,
     });
     let to = (host, port, REENROLL_PATH.to_owned());
     let reply = exchange(connector(Some(ca_file), None)?, to, &body.to_string()).await?;

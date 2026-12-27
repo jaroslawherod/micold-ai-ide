@@ -272,6 +272,14 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> T
                     }
                 }
             }
+            Effect::WarnExpired(id) => {
+                tracing::warn!(
+                    coordinator,
+                    instance = %id,
+                    "coordinator pod: the daemon's certificate expired and it does not come back; \
+                     its pod and volume are kept. See the daemon's log, or remove the coordinator"
+                );
+            }
             Effect::Fail(cause) => {
                 tracing::warn!(coordinator, cause = cause.key(), "coordinator pod: failed");
             }

@@ -67,7 +67,8 @@ The orchestrator watches a running coordinator's daemon. Its pod counts as lost 
 - its `DaemonInstance` is gone or failed (the pod and its claim were deleted, the node went away);
 - its daemon stays unlinked longer than the relink bound, `provisioner.crd.relinkSeconds` (180 s),
   unless `provisioner.crd.onUnlinked` is `keep`. While the daemon's certificate is expired the bound does not run:
-  the cluster was off, and the daemon [gets a new certificate](enrolling-daemons.md) once it runs again;
+  the cluster was off, and the daemon [gets a new certificate](enrolling-daemons.md) once it runs again. If it
+  does not come back within the bound, its pod and volume stay and the orchestrator logs a warning;
 - its daemon comes back without the state area: its volume is new.
 
 With `provisioner.crd.onUnlinked: keep`, which the [local stack](web-client.md) sets, a pod that is only

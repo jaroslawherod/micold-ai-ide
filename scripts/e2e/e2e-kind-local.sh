@@ -567,7 +567,7 @@ c_node() {
   up_c && grep -q "is stopped; starting it" "$LOG" && state_kept node && [ "$(co_claim_uid)" = "$uid" ]
 }
 # L28 (#3064): the stack off for longer than the daemon's certificate lasts, then `up`. A day cannot be waited for, so the certificate
-# is exchanged for one of the same key and names that the stack's CA signed for the day before yesterday, and the orchestrator's row
+# is exchanged for one of the same key, names and serial that the stack's CA signed for the day before yesterday, and the orchestrator's row
 # says so too. The daemon must come back by itself on the same volume, and the audit trail must say how.
 CO_ENROLLMENT=/var/lib/micold-daemon/enrollment
 co_expire() {
@@ -575,10 +575,12 @@ co_expire() {
   dir="$(mktemp -d)"
   if co_exec "cat $CO_ENROLLMENT/daemon.crt" >"$dir/old.crt" && (umask 077 && co_exec "cat $CO_ENROLLMENT/daemon.key" >"$dir/daemon.key") \
     && names="$(openssl x509 -in "$dir/old.crt" -noout -ext subjectAltName | tail -n +2 | tr -d ' ')" && [ -n "$names" ]; then
-    printf '%s\n' '[ca]' 'default_ca = d' '[d]' "database = $dir/index" "new_certs_dir = $dir" 'rand_serial = yes' 'default_md = sha256' 'policy = p' \
+    printf '%s\n' '[ca]' 'default_ca = d' '[d]' "database = $dir/index" "new_certs_dir = $dir" "serial = $dir/serial" 'default_md = sha256' 'policy = p' \
       'x509_extensions = x' '[p]' 'commonName = supplied' '[x]' 'basicConstraints = critical,CA:FALSE' 'keyUsage = critical,digitalSignature' \
       'extendedKeyUsage = clientAuth' 'authorityKeyIdentifier = keyid' "subjectAltName = $names" >"$dir/ca.cnf"
     : >"$dir/index"
+    # Its own serial: another would be one the orchestrator never gave this daemon.
+    openssl x509 -in "$dir/old.crt" -noout -serial | cut -d= -f2 >"$dir/serial"
     openssl req -new -key "$dir/daemon.key" -subj "/CN=$co_daemon" -out "$dir/daemon.csr" \
       && openssl ca -batch -notext -config "$dir/ca.cnf" -cert "$DATA/secrets/ca.crt" -keyfile "$DATA/secrets/ca.key" -in "$dir/daemon.csr" \
         -startdate "$(date -u -d '-3 days' +%Y%m%d%H%M%SZ)" -enddate "$(date -u -d '-2 days' +%Y%m%d%H%M%SZ)" -out "$dir/daemon.crt" 2>"$dir/log" \

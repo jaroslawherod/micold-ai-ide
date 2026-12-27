@@ -226,10 +226,10 @@ impl PodHands {
         let Some(service) = self.enrollment.as_ref().and_then(Weak::upgrade) else {
             return false;
         };
-        let (Ok(daemon), Ok(tokens)) = (id.parse(), self.tokens()) else {
+        let (Ok(daemon), Ok(coordination)) = (id.parse(), self.coordination()) else {
             return false;
         };
-        let now = tokens.now().max(0).unsigned_abs();
+        let now = coordination.now().max(0).unsigned_abs();
         let expired = tokio::task::spawn_blocking(move || service.is_expired(&daemon, now)).await;
         matches!(expired, Ok(Ok(true)))
     }
