@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-cngpjj
 started: 2026-12-27
 phase: tasks
-next_step: "Review of plan round 3 and tasks round 1 (prompt /tmp/scratch-2968/tasks-review-prompt.txt); then open the design PR (/tmp/scratch-2968/design-pr-title.txt, design-pr-body.md)"
+next_step: "Conformance check of the review fixes (prompt /tmp/scratch-2968/tasks-review2-prompt.txt); then open the design PR (/tmp/scratch-2968/design-pr-title.txt, design-pr-body.md)"
 prs: []
 milestones:
   - id: M1
@@ -122,6 +122,18 @@ reviews:
     snapshot: "6481905f0488bdcca1fb2e813f6784d20b3f1b5e:9614d1f7f52dd9e240faecd5969e9dbe13fa51c0"
     head: 7fa99c96f8a8ec86ea94b2b7d0477cbadb7d104b
     verdict: "CHANGES: F1-F2 blocker, F3-F5 major; all fixed"
+  - review: plan
+    round: 3
+    scope: design
+    snapshot: "01f0e5530b0576455149ad33855dd887b6049924:3d31a24c75ee59500f5aa9833c1d6a81f081e79f"
+    head: 207fc18435504012b3e62d5882933b96c8b29b40
+    verdict: "CHANGES: F1 blocker, F2-F4 major; all fixed"
+  - review: tasks
+    round: 1
+    scope: design
+    snapshot: "01f0e5530b0576455149ad33855dd887b6049924:3d31a24c75ee59500f5aa9833c1d6a81f081e79f"
+    head: 207fc18435504012b3e62d5882933b96c8b29b40
+    verdict: "CHANGES: F1 blocker, F2-F4 major, F5-F7 minor; all fixed"
 declined: []
 handover: None.
 escalation: None.
