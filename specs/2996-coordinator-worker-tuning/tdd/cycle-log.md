@@ -606,3 +606,9 @@ These tests were written with or after their code, so what follows proves that e
 - written after the code of T094, whose red is cycle 74. On the export of the release before, none of the six new cases can pass: it names a script `startup_script`
 - green: Chromium 15 of 15, the case against a real orchestrator is skipped here. Playwright on main asks for a newer Chromium than the installed one, so a config outside the repository names the installed one. Firefox and WebKit run in CI with `run-e2e`
 - `ui-review` by its steps (no fork here): lint clean; the proposal and the settings looked at wide and on a phone, light and dark; no finding. The difference wraps in the 340 px column and does not widen the page
+
+### Cycle 76: what a coordinator is told, and the guide (T096)
+
+- `.claude/skills/coordinator/` is not on main any more (#3086): FR-036's skill is the role prompt `crates/micold-core/prompts/coordinator.md`
+- red: `the_coordinator_prompt_names_every_setting_it_can_propose`, with the prompt of before: `the prompt does not name `memory``. Green: 6
+- documents: `documentation-set`, `agent-tools-parent-docs` and `check-doc-set-complete` pass

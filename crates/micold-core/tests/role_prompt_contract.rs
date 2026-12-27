@@ -163,6 +163,28 @@ fn the_coordinator_prompt_says_where_the_user_answers_a_user_only_question() {
     }
 }
 
+/// #2996 FR-036: what a coordinator can propose, and what tells it that a script failed.
+#[test]
+fn the_coordinator_prompt_names_every_setting_it_can_propose() {
+    let text = include_str!("../prompts/coordinator.md");
+    for named in [
+        "`memory`",
+        "`cpu`",
+        "`model`",
+        "`effort`",
+        "`startup_script`",
+        "`env:<name>`",
+        "`instructions`",
+        "`skill:<name>`",
+        "`hook:<name>`",
+        "`mcp_server:<name>`",
+        "`worker_script_failed`",
+        "`not_in_effect`",
+    ] {
+        assert!(text.contains(named), "the prompt does not name {named}");
+    }
+}
+
 #[test]
 fn a_tool_written_without_arguments_is_still_a_catalogued_tool() {
     let listing = catalog();
