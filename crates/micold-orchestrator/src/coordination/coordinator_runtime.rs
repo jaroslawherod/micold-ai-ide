@@ -723,12 +723,12 @@ fn offline_refused(error: ApiError) -> ApiError {
     }
 }
 
-pub(super) fn internal(error: micold_core::fleet::store::StoreError) -> ApiError {
+pub(crate) fn internal(error: micold_core::fleet::store::StoreError) -> ApiError {
     ApiError::new(ErrorCode::Internal, error.to_string())
 }
 
 /// `work` on a blocking thread: the store blocks.
-pub(super) async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(work)

@@ -62,6 +62,7 @@ use micold_core::access::scoped_credential::SecretToken;
 use super::link_start::{root_name, unit_key};
 use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
 use crate::access::project_access::{foreign_repositories, project_of_location};
+use crate::coordination::coordinator_runtime::{blocking, internal};
 use crate::review::review_relay;
 use crate::trackers::github_api::Issues;
 /// How often the daemons of live units are checked for a running watch (#2286 M9).
@@ -387,8 +388,8 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session, turn);
         async { Err(unsupported()) }.boxed()
     }
-    /// [`Self::stop_session`] for a structured session only: a terminal one is `not_structured`
-    /// (#3001).
+    /// [`Self::stop_session`] for a structured session only: a terminal one is `not_structured`,
+    /// and a coordinator's is `coordinator_session` (#3001).
     fn halt_session<'a>(
         &'a self,
         daemon: &'a str,
@@ -1155,18 +1156,11 @@ impl StopHost for InProcess {
             return Ok(false);
         };
         let session = session.to_owned();
-        let found = tokio::task::spawn_blocking(move || {
-            tokens
-                .coordinator_runtime
-                .live()
-                .map(|live| live.iter().any(|r| r.session.as_ref() == Some(&session)))
-                .map_err(|e| e.to_string())
+        blocking(move || {
+            let live = tokens.coordinator_runtime.live().map_err(internal)?;
+            Ok(live.iter().any(|r| r.session.as_ref() == Some(&session)))
         })
         .await
-        .map_err(|e| e.to_string());
-        found
-            .and_then(|found| found)
-            .map_err(|e| ApiError::new(ErrorCode::Internal, e))
     }
 
     async fn stop(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
