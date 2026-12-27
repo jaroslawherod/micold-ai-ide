@@ -27,7 +27,16 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, loc
 page.setDefaultTimeout(30_000);
 const id = (testID) => page.getByTestId(testID);
 const see = (locator, ms = 30_000) => expect(locator).toBeVisible({ timeout: ms });
-const selected = (name) => expect(id("desk-header")).toContainText(name, { timeout: 30_000 });
+// The top bar names the selected coordinator (3069).
+const selected = (name) => expect(id("coordinator-name")).toHaveText(name, { timeout: 30_000 });
+/** Runs `check` with the bar's details panel open, and closes it. */
+async function details(check) {
+  await id("bar-details").click();
+  await see(id("bar-details-panel"));
+  await check();
+  await page.keyboard.press("Escape");
+  await expect(id("bar-details-panel")).toHaveCount(0);
+}
 
 async function create(name) {
   await id("new-coordinator-action").click();
@@ -53,7 +62,8 @@ async function pickDefaults(models) {
 }
 
 async function runs(name) {
-  await expect(id("coordinator-state")).toHaveText("running", { timeout });
+  // The list says the coordinator's own state; the bar says its run's (FR-023).
+  await expect(id(`coordinator-row-${name}`)).toContainText("running", { timeout });
   const field = id("composer-box").getByLabel("Prompt", { exact: true });
   await expect(field).toBeEditable({ timeout: 60_000 });
   await expect(field).toHaveAttribute("placeholder", `Tell ${name} what to do next…`);
@@ -62,10 +72,14 @@ async function runs(name) {
   await field.fill("");
 }
 
-/** The status under the list (#3030): connected, with the running coordinator's daemon online; no strip. */
+/** The one status line under the list (3069), and the panel it opens: connected, a daemon online; no strip. */
 async function status() {
   await expect(id("desk-status-connection")).toHaveText("Connected");
-  await expect(id("desk-status-daemons")).toHaveText(/^[1-9]\d* of \d+ daemons?$/, { timeout: 60_000 });
+  await expect(id("desk-status-daemons")).toHaveText(/^[1-9]\d* of \d+$/, { timeout: 60_000 });
+  await id("desk-status-line").click();
+  await expect(id("desk-status-panel-daemons")).toHaveText(/^[1-9]\d* of \d+ daemons? online$/);
+  await page.keyboard.press("Escape");
+  await expect(id("desk-status-panel")).toHaveCount(0);
   await expect(id("status-bar")).toHaveCount(0);
 }
 
@@ -87,11 +101,11 @@ try {
   await pickDefaults({ coordinator: "Opus", worker: "Haiku" });
   say("the default models are stored in Settings");
   await create(NAMES[0]);
-  await expect(id("coordinator-worker-choices-shown")).toContainText("model Default (Haiku)");
+  await details(() => expect(id("coordinator-worker-choices-shown")).toContainText("model Default (Haiku)"));
   await runs(NAMES[0]);
   await status();
   // A running session names its model alone, "Opus" or the version its CLI reported, never "Default (Opus)".
-  await expect(id("coordinator-choices")).toContainText("model Opus", { timeout: 30_000 });
+  await details(() => expect(id("coordinator-choices")).toContainText("model Opus", { timeout: 30_000 }));
   say("the first coordinator runs on its default model and takes a goal, and the list says the status");
   await create(NAMES[1]);
   await page.reload();
