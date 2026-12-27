@@ -33,6 +33,9 @@ pub const PROVIDER_DIRS: &[&str] = &[
     "PI_CODING_AGENT_DIR",
 ];
 
+/// Where the image keeps the plugins it brings (#3060): a person's own session enables one from there.
+pub const PLUGIN_SEED_DIR: &str = "CLAUDE_CODE_PLUGIN_SEED_DIR";
+
 /// What a Windows process cannot start without.
 pub const WINDOWS_BASICS: &[&str] = &[
     "SystemRoot",
@@ -141,10 +144,11 @@ pub fn normalize_allowlist<S: AsRef<str>>(names: &[S]) -> Result<Vec<String>, Na
     Ok(out)
 }
 
-/// Whether the platform's basics include `name` (`LC_*` and the [`PROVIDER_DIRS`] always do).
+/// Whether the platform's basics include `name` (`LC_*`, the [`PROVIDER_DIRS`] and
+/// [`PLUGIN_SEED_DIR`] always do).
 #[must_use]
 pub fn is_basic(name: &str) -> bool {
-    if name.starts_with("LC_") || PROVIDER_DIRS.contains(&name) {
+    if name.starts_with("LC_") || PROVIDER_DIRS.contains(&name) || name == PLUGIN_SEED_DIR {
         return true;
     }
     if cfg!(windows) {
