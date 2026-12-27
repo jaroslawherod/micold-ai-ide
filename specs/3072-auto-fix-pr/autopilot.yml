@@ -65,13 +65,13 @@ decisions:
     phase: clarify
     question: Do the defaults the spec unit chose hold?
     answer: "All six confirmed; added: earlier approval kept while held, audit entries (FR-032), held time not counted by the review reminder, a held task keeps its place"
-    by: agent
+    by: agent-resolved
     evidence: "spec.md Clarifications, Session 2026-12-27"
   - id: D4
     phase: plan
     question: How does the user reach the task override in three presses on a phone (SC-004)?
     answer: "Inline three-choice control on the board card instead of a dropdown; switch row in the header"
-    by: agent
+    by: agent-resolved
     evidence: "research.md R11; ui-design result"
 reviews:
   - review: Spec
