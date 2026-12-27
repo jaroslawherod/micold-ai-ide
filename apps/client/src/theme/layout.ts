@@ -24,6 +24,9 @@ export const MAX_COLUMNS = 5;
 export const POPOVER_WIDTH = 320;
 /** The smallest width a board column is read at, in px: below the sum of them the board scrolls sideways (3069 FR-204). */
 export const BOARD_COLUMN_MIN_WIDTH = 200;
+/** The least widths of the Workers table's columns whose words must not be cut: a time, and a pull request's chip. */
+export const TIME_COLUMN_MIN_WIDTH = 75;
+export const PR_COLUMN_MIN_WIDTH = 180;
 /** The sidebar's width in the wide arrangement. */
 export const SIDEBAR_WIDTH = 300;
 

@@ -6,7 +6,8 @@ import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import type { ChildRow } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
-import { AppButton, AppPill, AppTable, AppText, type AppTableColumn, type AppTableRow } from "../../ui";
+import { AppButton, AppTable, AppText, type AppTableColumn, type AppTableRow } from "../../ui";
+import { PR_COLUMN_MIN_WIDTH, TIME_COLUMN_MIN_WIDTH } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { childStateKey, isFinished, shownChoice, sortChildren } from "./child";
@@ -34,8 +35,8 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
     { id: "state", label: t("child.table.state"), flex: 2 },
     { id: "project", label: t("child.table.project"), flex: 2 },
     { id: "choices", label: t("child.table.choices"), flex: 2 },
-    { id: "activity", label: t("child.table.activity"), flex: 1, named: true },
-    { id: "prs", label: t("child.table.prs"), flex: 2 },
+    { id: "activity", label: t("child.table.activity"), flex: 1, min: TIME_COLUMN_MIN_WIDTH, named: true },
+    { id: "prs", label: t("child.table.prs"), flex: 2, min: PR_COLUMN_MIN_WIDTH },
   ];
   const row = (c: ChildRow): AppTableRow => {
     const project = projectLabel(c.project, snapshot?.projects);
@@ -62,7 +63,12 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
           <AppText role="label" testID={`child-state-${c.unit}`}>
             {state}
           </AppText>
-          {c.ready_to_close ? <AppPill testID={`child-ready-${c.unit}`} label={t("child.readyToClose")} /> : null}
+          {c.ready_to_close ? (
+            // Words, not a pill: they wrap in a narrow column.
+            <AppText role="caption" tone="accent" testID={`child-ready-${c.unit}`}>
+              {t("child.readyToClose")}
+            </AppText>
+          ) : null}
           {c.state === "waiting_on_user" && c.question ? <AppButton compact testID={`child-question-${c.unit}`} label={t("child.toQuestion")} onPress={() => onOpenQuestion(c.question!)} /> : null}
         </View>,
         <AppText key="project" role="caption" testID={`child-project-${c.unit}`}>
@@ -74,7 +80,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
           </AppText>
         ) : null,
         <AppText key="activity" role="caption">
-          {c.last_activity > 0 ? new Date(c.last_activity * 1000).toLocaleTimeString() : t("child.noActivity")}
+          {c.last_activity > 0 ? new Date(c.last_activity * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : t("child.noActivity")}
         </AppText>,
         <View key="prs" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
           {c.prs.map((pr) => (

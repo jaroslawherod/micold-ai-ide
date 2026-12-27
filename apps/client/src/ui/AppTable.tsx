@@ -15,6 +15,8 @@ export interface AppTableColumn {
   label: string;
   /** The column's share of the width. */
   flex: number;
+  /** The least width it is read at, in px, taken from the shares of the others. */
+  min?: number;
   /** Stacked, its value follows its name: it would not say what it is without it. */
   named?: boolean;
 }
@@ -47,9 +49,9 @@ export function AppTable({ label, columns, rows, testID }: AppTableProps) {
   return (
     <View testID={testID} role={stacked ? "list" : "table"} accessibilityLabel={label} onLayout={(e: LayoutChangeEvent) => setMeasured(e.nativeEvent.layout.width)}>
       {stacked ? null : (
-        <View role="row" style={[{ flexDirection: "row", gap: spacing.md, paddingVertical: spacing.xs }, line]}>
+        <View role="row" style={[{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }, line]}>
           {columns.map((c) => (
-            <View key={c.id} testID={testID && `${testID}-head-${c.id}`} role="columnheader" style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: 0 }}>
+            <View key={c.id} testID={testID && `${testID}-head-${c.id}`} role="columnheader" style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: c.min ?? 0 }}>
               <AppText role="caption" tone="muted">
                 {c.label}
               </AppText>
@@ -62,7 +64,7 @@ export function AppTable({ label, columns, rows, testID }: AppTableProps) {
           key={row.key}
           testID={row.testID}
           role={stacked ? "listitem" : "row"}
-          style={[stacked ? { gap: spacing.xs } : { flexDirection: "row", alignItems: "flex-start", gap: spacing.md }, { paddingVertical: spacing.sm, opacity: row.dimmed ? DIMMED : 1 }, line]}
+          style={[stacked ? { gap: spacing.xs } : { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm }, { paddingVertical: spacing.sm, opacity: row.dimmed ? DIMMED : 1 }, line]}
         >
           {row.cells.map((cell, at) => {
             const c = columns[at]!;
@@ -76,7 +78,7 @@ export function AppTable({ label, columns, rows, testID }: AppTableProps) {
                 {cell}
               </View>
             ) : (
-              <View key={c.id} testID={testID && `${testID}-cell-${row.key}-${c.id}`} role="cell" style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: 0, gap: spacing.xs }}>
+              <View key={c.id} testID={testID && `${testID}-cell-${row.key}-${c.id}`} role="cell" style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: c.min ?? 0, gap: spacing.xs }}>
                 {cell}
               </View>
             );

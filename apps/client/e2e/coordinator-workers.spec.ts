@@ -204,6 +204,12 @@ test("the workers are a table across the pane, each named by its task; a phone s
   const side = await page.getByTestId("desk-side").boundingBox();
   expect(column.width - (side?.width ?? 0) - box.width).toBeLessThanOrEqual(40);
   expect(await violations(page, "coordinator-children")).toEqual([]);
+  // At 1280 beside the right column a pull request's chip still says all of it (CI's fonts are wider).
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const chip = page.getByTestId("child-pr-u1");
+  await expect(chip).toContainText("#7");
+  expect(await chip.evaluate((el) => [el, ...Array.from(el.querySelectorAll("*"))].every((n) => n.scrollWidth <= n.clientWidth + 1))).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   await openDeskPart(page, "children");
   await expect(page.getByTestId("child-name-u1")).toHaveText("Fix the parser");
