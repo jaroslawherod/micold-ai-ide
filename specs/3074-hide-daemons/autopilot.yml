@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: milestones
-next_step: "Dispatch the tasks review (opus, fresh context) with /tmp/scratch-daemons/tasks-review-r1.md; act on it, then open the design PR from /tmp/scratch-daemons/pr-title and pr-body; M1 after its merge"
+next_step: "Dispatch tasks review round 2 (sonnet, fresh context) with /tmp/scratch-daemons/tasks-review-r2.md; act on it, then open the design PR from /tmp/scratch-daemons/pr-title and pr-body; M1 after its merge"
 prs: []
 milestones:
   - id: M1
@@ -60,7 +60,7 @@ tasks:
         result: complete
       - gate: tasks-review
         status: run
-        result: pending dispatch
+        result: "round 1 CHANGES, all 5 fixed; round 2 due"
       - gate: scoped-gate
         status: excluded
         reason: "specs only, no Rust, script or client code"
@@ -238,8 +238,8 @@ reviews:
     round: 1
     scope: design
     snapshot: "756522f23d535f9b79f2c78c830c780e655f01ee:e644a368e044ddea93b5e008e262d5bdd1f4e710"
-    head: e644a368e044ddea93b5e008e262d5bdd1f4e710
-    verdict: "pending: speckit-analyze findings fixed; reviewer prompt at /tmp/scratch-daemons/tasks-review-r1.md, to dispatch"
+    head: 990f5cb49efb4aad21522e06f267fb8499eabe18
+    verdict: "CHANGES: 2 MAJOR (F1, F2), 3 MINOR (F3 to F5); all fixed in this head, round 2 due"
 declined: []
 handover: None.
 escalation: None.
