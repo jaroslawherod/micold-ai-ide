@@ -1,6 +1,11 @@
 //! Failed checks and merge conflicts that reach the worker by themselves (#3072), on both dialects.
 
+use std::time::Duration;
+
+use micold_core::access::auth::Role;
 use micold_core::coordination::pr_monitor::{CheckLink, Ci, Mergeable, PrDetails};
+use micold_core::coordination::queue::Enqueue;
+use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
 use micold_orchestrator::coordination::board::{reported, wall_ms};
 use micold_orchestrator::coordination::board_store::Reads;
@@ -8,9 +13,16 @@ use micold_orchestrator::coordination::messages::MessageEnv;
 use micold_orchestrator::coordination::operations::answer_question;
 use micold_orchestrator::coordination::pr_monitors_store::Registered;
 use micold_orchestrator::coordination::queue::boot;
+use micold_orchestrator::coordination::queue_store::SqlQueueStore;
+use micold_orchestrator::platform::store::StoreHandle;
+use micold_orchestrator::platform::ws::ApiOptions;
 use serde_json::{json, Value};
 
 use super::board::{each, World};
+use super::ws_coordinators::{audited, register};
+use super::ws_support::{authed, Api, Ws};
+
+const PROJECT: &str = "remote:github.com/acme/a";
 
 const METHOD: &str = "merge origin/release/2 into your branch (no rebase, no force push), resolve \
                       the conflict, push, then call report_pr again";
@@ -303,5 +315,199 @@ fn the_answer_about_failed_checks_names_the_conflict_that_came_meanwhile() {
             (&json!("build"), &json!(true))
         );
         assert!(next(&told[before]).contains(METHOD), "{told:?}");
+    });
+}
+
+/// A socket's request about either value.
+fn set_all(coordinator: &str, on: bool) -> Value {
+    json!({"id": 10, "type": "set_coordinator_auto_fix", "coordinator": coordinator, "on": on})
+}
+
+/// See [`set_all`].
+fn set_one(task: &str, value: &str) -> Value {
+    json!({"id": 11, "type": "set_task_auto_fix", "task": task, "value": value})
+}
+
+/// An orchestrator with the coordinator `api` and its tasks `one` and `two` in TODO.
+async fn office() -> (Api, String, [String; 2]) {
+    let api = Api::start_with_tokens(ws_options(Role::Owner), |_, _| {}).await;
+    let mut ws = api.client().await;
+    register(&mut ws, &[PROJECT]).await;
+    let made = json!({"id": 1, "type": "create_coordinator", "name": "api", "projects": [PROJECT]});
+    let made = ws.ask(made).await;
+    let coordinator = made["coordinator"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(made["coordinator"]["auto_fix"], true, "{made}");
+    let (dir, queue) = (api.orchestrator.dir.path().to_owned(), coordinator.clone());
+    let add = move || {
+        let db = StoreHandle::open_sqlite(&dir).unwrap();
+        let store = SqlQueueStore::new(db, TenantId::default());
+        ["one", "two"].map(|title| {
+            let new = Enqueue {
+                project: PROJECT,
+                title,
+                brief: "go",
+                after: None,
+            };
+            let made = store.enqueue(&queue, new, &[PROJECT.to_owned()], 5);
+            made.unwrap().unwrap().task.id
+        })
+    };
+    let tasks = tokio::task::spawn_blocking(add).await.unwrap();
+    (api, coordinator, tasks)
+}
+
+fn ws_options(role: Role) -> ApiOptions {
+    ApiOptions {
+        poll: Duration::from_millis(50),
+        ..authed(role)
+    }
+}
+
+/// What the clients see: the value of the only coordinator, and of its tasks in queue order.
+async fn shown(ws: &mut Ws) -> (Value, Vec<Value>) {
+    let snapshot = ws.ask(json!({"id": 12, "type": "subscribe"})).await["snapshot"].clone();
+    let tasks = snapshot["tasks"].as_array().unwrap().iter();
+    let tasks = tasks.map(|t| t["auto_fix"].clone()).collect();
+    (snapshot["coordinators"][0]["auto_fix"].clone(), tasks)
+}
+
+fn row(value: &str, in_force: bool) -> Value {
+    json!({"value": value, "in_force": in_force})
+}
+
+async fn audit(api: &Api) -> Vec<(String, String, String, String)> {
+    audited(api.orchestrator.dir.path(), |a| a.ends_with("auto_fix_set")).await
+}
+
+/// US3.1, US3.3, US3.4, FR-001 to FR-003, FR-005, FR-032.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_user_sets_both_values_and_a_restart_keeps_them() {
+    let (api, coordinator, [one, two]) = office().await;
+    let mut ws = api.client().await;
+    let (all, tasks) = shown(&mut ws).await;
+    assert_eq!(all, true, "nobody set it");
+    assert_eq!(tasks, [row("default", true), row("default", true)]);
+
+    let set = ws.ask(set_one(&one, "on")).await;
+    assert_eq!(set["task"]["auto_fix"], row("on", true), "{set}");
+    let set = ws.ask(set_all(&coordinator, false)).await;
+    assert_eq!(set["coordinator"]["auto_fix"], false, "{set}");
+    let kept = (json!(false), vec![row("on", true), row("default", false)]);
+    assert_eq!(shown(&mut ws).await, kept, "default follows");
+    // The same values again.
+    assert_eq!(ws.ask(set_one(&one, "on")).await["type"], "task");
+    assert_eq!(
+        ws.ask(set_all(&coordinator, false)).await["type"],
+        "coordinator"
+    );
+
+    let dir = api.stop().await;
+    let api = Api::start_tokens_in(dir, ws_options(Role::Operator), |_, _| {}).await;
+    let mut ws = api.client().await;
+    assert_eq!(shown(&mut ws).await, kept);
+    let set = ws.ask(set_one(&two, "off")).await;
+    assert_eq!(set["task"]["auto_fix"], row("off", false), "{set}");
+    ws.ask(set_one(&one, "default")).await;
+    let set = ws.ask(set_all(&coordinator, true)).await;
+    assert_eq!(set["coordinator"]["auto_fix"], true, "{set}");
+    assert_eq!(
+        shown(&mut ws).await,
+        (json!(true), vec![row("default", true), row("off", false)])
+    );
+
+    let entry = |actor: &str, action: &str, target: &str, detail: &str| {
+        let text = [actor, action, target, detail].map(str::to_owned);
+        <(String, String, String, String)>::from(text)
+    };
+    let (owner, operator) = ("client:owner", "client:operator");
+    let (of_all, of_one) = ("coordinator.auto_fix_set", "task.auto_fix_set");
+    assert_eq!(
+        audit(&api).await,
+        [
+            entry(owner, of_one, &one, "before=default after=on"),
+            entry(owner, of_all, &coordinator, "before=on after=off"),
+            entry(operator, of_one, &two, "before=default after=off"),
+            entry(operator, of_one, &one, "before=on after=default"),
+            entry(operator, of_all, &coordinator, "before=off after=on"),
+        ]
+    );
+}
+
+/// A change of a coordinator's value reaches the other clients with the tasks that follow it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_other_clients_hear_of_a_change() {
+    let (api, coordinator, [one, _]) = office().await;
+    let mut other = api.client().await;
+    other.ask(json!({"id": 1, "type": "subscribe"})).await;
+    api.client().await.ask(set_all(&coordinator, false)).await;
+    let mut heard = Vec::new();
+    let want = [(coordinator, json!(false)), (one, row("default", false))];
+    let all = async {
+        while !want.iter().all(|w| heard.contains(w)) {
+            for change in other.changes().await {
+                let value = &change["entity"]["value"];
+                let id = value["id"].as_str().unwrap_or_default().to_owned();
+                heard.push((id, value["auto_fix"].clone()));
+            }
+        }
+    };
+    let in_time = tokio::time::timeout(Duration::from_secs(10), all).await;
+    assert!(in_time.is_ok(), "{heard:?}");
+}
+
+/// US3.6, FR-003, FR-032.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_change_stores_and_audits_nothing() {
+    let (api, coordinator, [one, two]) = office().await;
+    let mut ws = api.client().await;
+    let ended = json!({"id": 2, "type": "cancel_queue_task", "task": two});
+    assert_eq!(ws.ask(ended).await["task"]["phase"], "cancelled");
+    for (request, code, reason) in [
+        (set_all("ghost", false), "not_found", None),
+        (set_all("implicit", false), "refused", Some("reserved_name")),
+        (set_one("ghost", "off"), "refused", Some("not_found")),
+        (set_one(&two, "off"), "refused", Some("task_finished")),
+    ] {
+        let refused = ws.ask(request).await;
+        let got = (refused["code"].as_str(), refused["reason"].as_str());
+        assert_eq!(got, (Some(code), reason), "{refused}");
+    }
+    let dir = api.stop().await;
+    let api = Api::start_tokens_in(dir, ws_options(Role::Viewer), |_, _| {}).await;
+    let mut ws = api.client().await;
+    for request in [set_all(&coordinator, false), set_one(&one, "off")] {
+        let refused = ws.ask(request).await;
+        assert_eq!(refused["code"], "forbidden", "{refused}");
+    }
+    let (all, tasks) = shown(&mut ws).await;
+    assert_eq!((all, &tasks[0]), (json!(true), &row("default", true)));
+    assert_eq!(audit(&api).await, []);
+}
+
+/// US3.5, FR-004, FR-007, SC-006: a coordinator reads the value wherever it reads a task, and no tool
+/// of it or of a worker takes one.
+#[test]
+fn agents_read_the_value_and_no_tool_takes_one() {
+    let catalog = micold_core::platform::mcp::tools::catalog();
+    let tools = catalog["tools"].as_array().unwrap();
+    assert!(tools.len() > 20, "{}", tools.len());
+    for tool in tools {
+        let takes = tool["inputSchema"].to_string();
+        assert!(!takes.contains("auto_fix"), "{tool}");
+    }
+    each(|w| {
+        let default = json!({"in_force": "on", "override": "default"});
+        let args = json!({"project": "a", "title": "one", "brief": "go", "auto_fix": "off"});
+        let made = w.call("c1", "enqueue_task", args.clone());
+        let made = made.unwrap_or_else(|_| {
+            let mut args = args;
+            args.as_object_mut().unwrap().remove("auto_fix");
+            w.call("c1", "enqueue_task", args).unwrap()
+        });
+        assert_eq!(made["auto_fix"], default, "{made}");
+        let held = w.call("c1", "hold_task", json!({"task": made["id"]}));
+        assert_eq!(held.unwrap()["auto_fix"], default);
+        let queue = w.call("c1", "list_queue", json!({})).unwrap();
+        assert_eq!(queue["tasks"][0]["auto_fix"], default, "{queue}");
     });
 }

@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
 phase: milestones
-next_step: "implement M2 (T010-T016). Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
+next_step: "continue M2 (T010-T016) from the handover: tests written, not run; then the code. Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
 prs: []
 milestones:
   - id: M1
@@ -173,10 +173,18 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M1 verified, next M2 (T010-T016).
-  Green (after the last commit, a rename of one e2e helper, only clippy, fmt, the catalog and the auto_fix e2e ran again): core `--lib coordination` (352) and `--test main mcp_tools_catalog` (74); orchestrator `--test orchestrator` with auto_fix and pr_monitors (19) and with board (128), `--test hold_and_first` (10, the T004 e2e among them); `cargo fmt --check`; clippy `--all-targets -D warnings` for micold-core, micold-orchestrator, micold-e2e.
-  Not done for M1: review A (code-review high) and review B (conformance), as the unit ran without subagents and its scope was the checks; the PostgreSQL half of the store tests, as MICOLD_TEST_POSTGRES_URL is not set here; the merge of origin/main (1 commit behind).
-  Running cargo: CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, one target at a time, `timeout 235` in a call of 245 s. A core change rebuilds the orchestrator tests in about 7 minutes (one timeout, then run it again); a change of the tests alone is quick. The e2e rig for T010 is `Rig` in tests/hold_and_first.rs.
+  M2 (T010-T016) is under way: only its tests are written. No task is ticked, no source file is changed, and NOTHING of M2 was compiled or run yet, so the tests were not seen red.
+  origin/main is merged (branch-start.sh ran, 73667152a); the first cargo call rebuilds much.
+  Written: T010 `both_values_are_set_in_the_app_read_by_the_coordinator_and_kept` with `restart_both` in tests/hold_and_first/auto_fix_e2e.rs; T011 and T012 at the end of tests/orchestrator/auto_fix.rs (5 tests, over the socket, so they compile without the new types); `audited` in tests/orchestrator/ws_coordinators.rs, taken out of `trail`; packages/protocol/tests/vectors/board-scenarios.json: every task row has `auto_fix`, and a last scenario for `set_task_auto_fix` that also covers the rejection to TODO.
+  Next: (1) run `--test orchestrator auto_fix`, `ws_board_contract` and `--test hold_and_first auto_fix`, see them red, commit. (2) T013 in core board/trouble.rs, test first. (3) T014, T015 (core), T016, then mise run api-types, then the TypeScript half of T015. (4) tasks/verify.md with the Verify commands of M2 in tasks.md, fmt and clippy; tick T010-T016, M2 done.
+  Design chosen, not built:
+  - Core: `TaskRow.auto_fix {value, in_force}`, always sent, serde default = default and true, so it stays optional in TypeScript and the client's fixtures compile; `CoordinatorRow` and `CoordinatorView` `auto_fix: bool`, absent = true; `CoordinatorRecord.auto_fix` feeds both (coordinator.rs `From`, coordinators.rs `coordinator_views`). The requests also go into classify.rs (kinds, `classify`, `daemon`, samples, two test lists), the no-daemon list in messages.rs (about line 2110) and `wakes` in orchestrator holds.rs.
+  - Store: `auto_fix` in COLUMNS and `decode` of queue_store.rs and in `store_task` of board_store.rs; in `StoredTask::shown`, so that a change raises the version. `Loaded` gets a map coordinator id to value, read in `load`; `change_beside` compares it with a copy from before, writes the difference and must not take its early return ("nothing changed") when only this map changed, or value and audit entry are lost. M3 fills `Facts.auto_fix` from the map in `step`.
+  - Setters in orch/coordination/auto_fix.rs: an edit in `holds::stored(env, edit)`, which runs the board; the audit entry goes to `loaded.audited`; the actor is the id of `decider()` in ws.rs. Task: `Asker::User.open` gives `not_found` and `task_finished`, then `changed_by_user`. Coordinator: `implicit` is `reserved_name`, unknown is `not_found` as an error CODE (not a reason) as `set_coordinator_choices` answers; then `messages_changed` and `coordinator_runtime.changes().notify_waiters()`.
+  - Reads: `task_value` in queue.rs serves `list_queue` and every answer with a task; `task_row` there serves the client.
+  - TypeScript: copy setCoordinatorChoices and holdTask in api.ts, real, mock/index.ts, tests/api.test.ts (stubs), real/coordinators.test.ts; a `set_task_auto_fix` case in `call` of mockBoardContract.test.ts; the mock recomputes `in_force` of the tasks that follow when the coordinator changes, and its new tasks need the field.
+  Not done for M1: review A (code-review high) and review B (conformance), as the unit ran without subagents; the PostgreSQL half of the store tests, as MICOLD_TEST_POSTGRES_URL is not set here.
+  Running cargo: CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, one target at a time, `timeout 235` in a call of 245 s. A core change rebuilds the orchestrator tests in about 7 minutes (one timeout, then run it again); a change of the tests alone is quick.
 escalation: None.
 followups: []
 tokens:
