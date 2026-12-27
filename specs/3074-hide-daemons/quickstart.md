@@ -11,7 +11,7 @@ scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test crd_provision
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator user_daemon   # fresh install, end to end
 pnpm --filter @micold/client test && pnpm --filter @micold/client exec eslint .
 pnpm --filter @micold/client exec playwright test settings.spec.ts no-daemon.spec.ts
-! git grep -nE 'Settings (>|→) \*{0,2}Daemons' -- docs deploy README.md   # SC-002, docs
+! rg -nU 'Settings\s*(>|→|›)\s*\**Daemons' docs deploy README.md   # SC-002, docs
 ```
 
 Expected: all pass; the last command prints nothing.

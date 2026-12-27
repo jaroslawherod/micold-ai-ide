@@ -261,8 +261,9 @@ look at the list, then let the first dial in again.
   counts, and the orchestrator does not try to start it. Daemons made for coordinators and workers do not count.
   In the first hour after the orchestrator starts, FR-007 treats no listed daemon as stale (FR-018).
 - **FR-009**: A user's daemon that a person stopped, whose start a person stopped (also when
-  the stop itself failed), or that a person added and did not start, MUST NOT be started by the orchestrator; one
-  that links by itself counts as running. It counts as existing (FR-008).
+  stopping it failed), or that a person added and did not start, MUST NOT be started by the orchestrator. It counts
+  as existing (FR-008). One whose start a person stopped stays stopped until someone starts it, also when it links by
+  itself. One whose stop failed while it ran, or one added and not started, counts as running when it links by itself.
 - **FR-010**: At most one daemon MUST result from FR-007 at any time, also with several orchestrator replicas,
   restarts and concurrent requests.
 - **FR-011**: The daemon MUST be made with the settings the install configures for daemons; nobody is asked for
@@ -277,7 +278,7 @@ look at the list, then let the first dial in again.
   fails, a restart cuts it off, or a person stops it while it is under way. Of the ways such a start can end, none
   deletes it; what a person's removal, start or Replace deletes does not change.
 - **FR-013**: A user's daemon that the orchestrator made and that links, also after its last start failed, for
-  whatever cause, MUST count as running from then on. So a daemon whose image the listener rolled out after a refused
+  whatever cause, MUST count as running from then on, except after a start that a person stopped (FR-009). So a daemon whose image the listener rolled out after a refused
   version is online with nobody pressing anything. The orchestrator itself replaces no daemon for its version.
 - **FR-014**: What the orchestrator does by itself under FR-007 and FR-012 MUST be in the audit trail, told apart from
   a person's action. Repeated tries of the same failure need not each be recorded.
