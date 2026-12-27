@@ -142,7 +142,8 @@ fn scrub_words(text: &str) -> String {
     out
 }
 
-fn is_token(word: &str) -> bool {
+/// Whether `word` begins as a well-known token does.
+pub(super) fn is_token(word: &str) -> bool {
     TOKEN_PREFIXES
         .iter()
         .any(|p| word.starts_with(p) && word.len() > p.len() + 6)

@@ -454,3 +454,8 @@ within the revert reaches it.
 - the first was green once the message waits for that end; the second was then red for its own reason: `worker_failed` came beside the read message. Green once the message has the failure's time and that is compared
 - the unit test of the wait (`a_cut_off_turn_waits_for_the_end_of_its_container_to_be_read`) was written with the code
 - green: `worker_` and `cut_off` of the suite 254, `--lib coordination::` 133, clippy of orchestrator and e2e. A2 is a bound of `tuning::t6` and was not run
+
+### Cycle 49: M11, the proof of the CLI and what a credential looks like (T080, T081)
+
+- T080 is an experiment, not a test: its results are in research.md R12
+- T081: `access/credential_shape.rs` and its five tests were written together, so there is no red run; the first run that compiled was green (5 passed). Each list has names and values that must pass beside those that must be refused

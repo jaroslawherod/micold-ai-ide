@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "Follow-up PR of M9 and M10 (label run-e2e): CI green, merge, then M11-M13."
+next_step: "M11 from T082 (T080 and T081 are done), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
 prs:
   - pr: 2997
     purpose: Design
@@ -24,6 +24,10 @@ prs:
     purpose: "Delivery 1, M1 to M8"
     state: merged
     sha: eff49de3
+  - pr: 3058
+    purpose: "Delivery 1, M9 and M10"
+    state: merged
+    sha: fbb75eeaf
 milestones:
   - id: M1
     tasks: T001-T011
@@ -79,7 +83,7 @@ milestones:
     tasks: T080-T088
     tier: full
     deliverable: "a confirmed script runs before each worker session and a confirmed variable reaches it."
-    state: queued
+    state: running
   - id: M12
     tasks: T089-T093
     tier: full
@@ -399,6 +403,31 @@ tasks:
       - gate: client
         status: excluded
         reason: no client file and nothing visible changed
+  - id: M11
+    unit: Milestone M11 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "pending; so far (T081): fmt green"
+      - gate: core-tests
+        status: run
+        result: "pending; so far (T081): --lib credential_shape (5)"
+      - gate: daemon-tests
+        status: run
+        result: "pending (T083 to T085)"
+      - gate: orchestrator-tests
+        status: run
+        result: "pending (T083, T086 to T088)"
+      - gate: client
+        status: run
+        result: "pending: generated types of T082 and T087"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here; T088 is a real orchestrator and a real daemon over sockets, and the proof on kind is M13"
 decisions:
   - id: D1
     phase: spec
@@ -934,6 +963,18 @@ decisions:
     answer: "It waits, up to 50 s after the session is back, while the container of the same pod started again and no end of it was read; the status is read at every look meanwhile. The listener does not watch pods: each event would be a pass over all instances. One cut-off without a container's end, in a pod that started again before, is told up to 20 s later than before."
     by: agent-resolved
     evidence: "unit_supervision.rs About::awaits_reason; worker_evidence.rs measure; listener/mod.rs"
+  - id: D90
+    phase: milestones
+    question: "Do the additions go into a plugin directory or into the managed files (R12, T080)?"
+    answer: "Into a plugin directory given with --plugin-dir. The CLI loads all three kinds from it beside --settings; it puts the plugin's name before each, so the daemon leaves out a name that the repository has."
+    by: agent-resolved
+    evidence: "research.md R12, Proved"
+  - id: D91
+    phase: milestones
+    question: "Which variables are refused as set by the product or as a change of sign-in, permissions or targets (FR-022)?"
+    answer: "Whole families (ANTHROPIC_, CLAUDE_, OPENAI_, AWS_, GIT_, GH_, LD_ and so on), proxies, trust stores, and every name that a session gets from the daemon anyway. A family is safer than a list: a new release of a CLI adds names. A harmless one of a family (CLAUDE_CODE_MAX_OUTPUT_TOKENS) is refused with them."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/access/credential_shape.rs"
 reviews:
   - review: Spec review
     round: 1
@@ -1738,7 +1779,21 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: None.
+handover: |
+  Milestone M11, unit part 1. Done: T080 (proof, research.md R12), T081 (core/access/credential_shape.rs), #3058 recorded, drift-M11.md.
+  Next: T082 to T088, then verify.md (scoped gate, review A high, review B). No review of M11 has run. No PR: delivery 2 is one PR after M13.
+  Read for the code, so that the next unit need not look for it again:
+  - T082: `Setting` (core/coordination/worker_settings_view.rs) is a Copy enum with static names. It needs StartupScript and Env(name), so it is Clone and SettingView.setting is a String; list(), written(), applied(), read(), old_value(), change_of() and speaks() in worker_tuning/proposal.rs
+    match on it, and `LATER` there holds what stays not_supported_yet. credential_shape::{of_variable, holds_credential} give the refusal secret_refused; is_valid_name of sessions/session_env.rs the form of a name. The reason of a proposal is text too, and must not be stored when it holds a credential.
+    Orchestrator users: worker_proposals.rs, worker_proposals_store.rs, worker_settings_store.rs, worker_settings.rs, worker_diagnostics.rs. FileDiff is the protocol's.
+  - T083: config_files() in core/fleet/provisioning/pod.rs writes worker.toml (now only hold_resume) when PodInputs.worker; called by orch/fleet/listener/executor.rs with made.values (PodValues), which has no script or variables yet. The seed container copies and removes only *.toml by name:
+    a file with another ending does not reach the daemon unless seed_container is changed. source_hash covers script and variables already; put it in worker.toml too, so that the daemon's report says which values it is about (T087).
+    A value written in the cluster by an administrator has passed no check: a reserved variable has to be left out by the reader and reported as not in effect.
+  - T084: server.rs counts the start (count_start), then hold_resume_on_another_start, then runtime::resume_after_restart (awaited). The script has to run before that and before a session is accepted, without holding up the link (10 minutes): a hold of its own beside the one of resume_hold.rs, since the orchestrator's
+    WorkerResume must not end it. run_and_diff (core/workspaces/env_include.rs) runs a script with a timeout and is what platform/startup_script.rs uses.
+  - T085: supervisor.rs apply_session_base and session_env::build make a session's environment; the repository's settings.json env wins in the CLI by itself (R12), so only the report is needed.
+  - T086: DaemonFacts and Measured are Copy; script and not_in_effect are not. StructuralKey decides what is sent at once.
+  - The local CLI is /opt/node22/bin/claude, the pinned 2.1.358.
 escalation: None.
 followups:
   - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."

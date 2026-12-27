@@ -149,8 +149,15 @@ The Secret of a worker is written only when its pod is made or replaced, so a co
 - *Instructions*: added to the text for `--append-system-prompt` that `micold-core/src/sessions/provider.rs` builds.
 - *Skills, hooks, MCP servers*: a plugin directory owned by the runtime, outside every worktree, given to the CLI with `--plugin-dir`. A name that the harness repository has is left out.
 - *Hooks* run through a guard command of the daemon binary, which passes on a block or a request to ask and drops an allow or a changed input.
-**To prove first** (first task of delivery 2, against the pinned CLI): that `--plugin-dir` loads all three kinds beside `--settings`, and the order of
-their decisions. If it does not, the additions go into the generated managed files, with the same names left out.
+**Proved** (T080, 2026-12-27, the pinned Claude Code 2.1.358, with a local stand-in for the model's API; the script is not kept): `--plugin-dir` does what is needed, so the managed files are not used.
+- *Loads*: a directory with `.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`, `hooks/hooks.json` and `.mcp.json` gives its skill, hooks and MCP server beside `--settings`, `--mcp-config` and the repository's own `.claude/`.
+- *Names*: the CLI puts the plugin's name before each: skill `<plugin>:<name>`, server `plugin:<plugin>:<name>`, tool `mcp__plugin_<plugin>_<server>__<tool>`. An added name so never hides the repository's and is not hidden by it: the daemon has to leave a name out itself (FR-024).
+  An added server that starts the same command as one of `--mcp-config` is dropped by the CLI, which only its debug log says.
+- *Hooks*: those of `--settings`, the repository and the plugin all run for one event. A refusal (`deny`, or exit code 2) of any one wins over every `allow`, and `ask` wins over `allow`. A `deny` rule of the settings wins over a hook's `allow`.
+  When two hooks change the input, the order is not fixed: the plugin's won in one run and the repository's in another. An `allow` of an added hook does skip the question to the user, so the guard has to drop it, and a changed input too.
+- *Variables*: a name in `env` of the repository's `.claude/settings.json` wins over the environment that the CLI was started with, for its tools and its hooks. This is FR-022, without anything done by the daemon but the report.
+- *Without a model turn* (T093): the `system`/`init` message of `--output-format stream-json` comes before the first request, also when the API cannot be reached. It names `skills`, `plugins`, `mcp_servers` with their status, and `tools`; with `--include-hook-events` the hooks of
+  `SessionStart` and `UserPromptSubmit` are seen as well. Only the decision of a `PreToolUse` hook needs a tool call, and so a turn or a stand-in for the API.
 **Rejected**: pod environment variables (they win over nothing and are shown in the pod's spec); files in the workspace (#2778 FR-092, FR-023).
 **A worker with another CLI** that has no equivalent shows the addition as not in effect.
 
