@@ -508,20 +508,26 @@ under a worktree are its sessions.
 ## Sessions that need you
 
 A session needs you when it is waiting for you (a permission prompt, a question, a finished turn) or
-the daemon flagged it for your attention. The status bar's **Need you: N** (on the pages of **All sessions**), the Overview's **Needs
+the daemon flagged it for your attention. Two kinds of session are held to less. A stopped session does
+not need you. A coordinator's worker needs you only while it waits for your own answer (a permission
+prompt or a question) or its pod is kept for your decision: a finished turn reads **Idle**, not
+**Waiting for you**. A worker whose pod is unreachable is not counted; the offline note and the
+coordinator desk show it. The status bar's **Need you: N** (on the pages of **All sessions**), the Overview's **Needs
 you** group and the **Needs attention** list above the sidebar all count the same sessions, and the
 session open in your pane is never one of them. On the coordinator desk **All sessions** says how many wait. Press **Need you: N** to open the first session of
 the **Needs you** group; it does nothing when no session needs you.
 
-Flagged sessions also carry a **Needs you** flag on their sidebar row. Choose **Allow notifications**
+Flagged sessions also carry a **Needs you** flag on their sidebar row and run row, by the same rule. Choose **Allow notifications**
 (there, or at the end of "Needs you" on the coordinator desk) once to get a browser notification when a
-session that is not in view is flagged; clicking it opens that session.
+session that is not in view is flagged, or a worker starts to wait for you; clicking it opens that session.
+A worker's question is announced once, by the question's own notification.
 
 The web client tells the orchestrator which session it shows, so the daemon reads it: the flag
 clears when the session is open in a browser window that has focus, and no new **Needs you** is
 raised for it while you look at it. A window without focus (another window or tab, or a minimised
 one) reports nothing, and the session is flagged again the next time it needs you. Two windows each
-report their own session.
+report their own session. A worker that waits for you, or whose pod is kept, keeps its flag while you
+look at it: the flag goes when the wait ends.
 
 ## Starting, typing in and ending sessions
 
@@ -1024,12 +1030,14 @@ the page you came from, or to the coordinator desk when you opened Settings from
 for example `/settings?section=tokens`), so you can bookmark a section; opening it scrolls to that
 section.
 
-The page is one scrolling column of cards. Each of its sections (Account, Appearance, Projects,
-Coordinators, Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
-of its own with a title and an outline, so you see where one ends and the next starts. A screen
-reader lists every card as a named region, and Tab moves through them in the order you see them.
-The section index stays in place while the cards scroll: on a wide window it is a column beside
-them, below 600 px a row of chips under the title. Picking a section scrolls to its card, and the
+The page is one scrolling grid of cards across the window. Account and Appearance share a row, the other
+sections take a row each, and the groups of Daemons and Tokens stand in columns; below 600 px
+everything is one column. Each of its sections (Account, Appearance, Projects,
+Coordinators, Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a block
+under its own divider and title, so you see where one ends and the next starts. A screen
+reader lists every card and group as a named region, and Tab moves through them in the order you see them.
+The section index is a row of tabs under the title; it stays in place while the cards scroll and
+scrolls sideways when the window is narrow. Picking a section scrolls to its card, and the
 index marks the section you are looking at.
 
 ### Projects

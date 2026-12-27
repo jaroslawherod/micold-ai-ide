@@ -49,6 +49,17 @@ describe("triageGroup", () => {
   });
 });
 
+describe("triage of workers (3075)", () => {
+  it("counts only the worker that waits for the user", () => {
+    const sessions = [s("done", "waiting", "l1", true), s("gone", "stopped", "l2", true), s("asks", "waiting", "l3", true)];
+    const child = (session: string, state: "done" | "waiting_on_user") => ({ unit: session, session, coordinator: "c", project: "p", workspace: [], state, last_activity: 0, prs: [], ready_to_close: false });
+    const board = triage({ ...snapshot(sessions), children: [child("done", "done"), child("gone", "done"), child("asks", "waiting_on_user")] }, CONNECTED, undefined);
+    expect(board.counts["needs-you"]).toBe(1);
+    expect(board.counts.idle).toBe(2);
+    expect(board.needsYou.map((x) => x.id)).toEqual(["asks"]);
+  });
+});
+
 describe("triage", () => {
   it("puts each card in the group of its most urgent session, lines most urgent first, empty groups omitted", () => {
     const board = triage(

@@ -7,7 +7,7 @@ import React from "react";
 import { View } from "react-native";
 import { LevelBadge } from "./LevelBadge";
 import { AppText } from "../../../ui/AppText";
-import type { LocationReviewRow, LocationStatus } from "@micold/protocol";
+import type { ChildRow, LocationReviewRow, LocationStatus } from "@micold/protocol";
 import type {
   LocationRowModel,
   SessionRowModel,
@@ -15,6 +15,7 @@ import type {
 import { useT } from "../../../i18n/IntlProvider";
 import type { Translator } from "../../../i18n/translator";
 import { locationTitle } from "../../workspaces/worktreeLabel";
+import { marked, shownState } from "../../sessions/attention/attention";
 import { sessionLabel } from "../../sessions/label";
 import { spacing } from "../../../theme/tokens.generated";
 import { SetupTag } from "../../workspaces/setup/SetupTag";
@@ -57,11 +58,12 @@ export function worktreeLabel(
 export function sessionRowLabel(
   row: SessionRowModel,
   t: Translator["t"],
+  worker?: ChildRow,
 ): string {
   const { session } = row;
   const values = {
     name: sessionLabel(session, t),
-    state: t(`state.${session.state}`),
+    state: t(`state.${shownState(session, worker)}`),
   };
   const label = t(
     session.reachable === false
@@ -79,9 +81,12 @@ export function sessionRowLabel(
 
 export function SessionRowContent({
   row,
+  worker,
   onDismissLostToOom,
 }: {
   row: SessionRowModel;
+  /** Its coordinator's row, when the session is a worker (3075). */
+  worker?: ChildRow;
   /** Clears the "lost to OOM" marker (#2383 FR-011); the dismiss action is absent without it. */
   onDismissLostToOom?: (row: SessionRowModel) => void;
 }) {
@@ -98,13 +103,13 @@ export function SessionRowContent({
         paddingVertical: spacing.xs,
       }}
     >
-      <StateIndicator state={session.state} />
+      <StateIndicator state={shownState(session, worker)} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <AppText testID="session-name" role="caption" numberOfLines={1}>
           {sessionLabel(session, t)}
         </AppText>
       </View>
-      {session.attention ? (
+      {marked(session, worker) ? (
         <View style={{ flexShrink: 0 }}>
           <AppText testID="session-attention" role="caption" tone="danger">
             {t("attention.flag")}
