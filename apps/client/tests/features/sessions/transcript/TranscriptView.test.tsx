@@ -228,13 +228,18 @@ describe("TranscriptView", () => {
     expect(screen.getByText("broken")).toBeTruthy();
   });
 
-  it("centres the conversation and the composer in one readable column", async () => {
+  it("centres the conversation at a readable width and gives the composer the whole width", async () => {
     const { mock, send } = scripted();
     await show(mock);
     await send({ type: "opened", entries: [e(1, "text", "hello")] });
     const column = { width: "100%", maxWidth: 720, alignSelf: "center" };
     expect(StyleSheet.flatten(screen.getByTestId("transcript-scroll").props.contentContainerStyle)).toMatchObject(column);
-    expect(StyleSheet.flatten(screen.getByTestId("composer-scroll").props.style)).toMatchObject(column);
+    for (const id of ["composer", "composer-notes", "composer-scroll", "composer-box"]) {
+      const style = StyleSheet.flatten(screen.getByTestId(id).props.style) as Record<string, unknown>;
+      expect(style.maxWidth).toBeUndefined();
+      expect(style.alignSelf).toBeUndefined();
+      expect(style.width ?? "100%").toBe("100%");
+    }
   });
 
   it("says a lost connection in a banner above the conversation", async () => {
@@ -366,7 +371,7 @@ describe("TranscriptView", () => {
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "late"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
     await settle();
-    expect(screen.getByText("The prompt was not sent.")).toBeTruthy();
+    expect(screen.getByText(/^The prompt was not sent\. /)).toBeTruthy();
     expect(screen.getByLabelText("Prompt").props.value).toBe("late");
   });
 
@@ -380,7 +385,7 @@ describe("TranscriptView", () => {
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "after the restart"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
     await settle();
-    expect(screen.getByText("The session did not start, so the prompt was not sent. The session shows why.")).toBeTruthy();
+    expect(screen.getByText(/The session did not start, so the prompt was not sent\. The session shows why\./)).toBeTruthy();
     expect(screen.queryByText("The daemon refused the request.")).toBeNull();
   });
 

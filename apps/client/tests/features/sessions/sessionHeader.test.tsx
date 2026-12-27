@@ -8,6 +8,7 @@ import { SessionContent } from "../../../src/features/sessions/SessionContent";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { registerPaste } from "../../../src/features/sessions/terminal/paste";
 import { localeStore } from "../../../src/i18n/localeStore";
+import { SESSION_LOW_HEIGHT } from "../../../src/theme/layout";
 import { renderWithApi } from "../../support/renderWithApi";
 
 async function open(kind: "terminal" | "structured") {
@@ -99,6 +100,28 @@ describe("session header", () => {
     expect(onOpenChanges).toHaveBeenCalledWith(location.id);
     await act(async () => fireEvent.press(crumb.getByRole("link", { name: project.name })));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  const height = (px: number) => act(async () => fireEvent(screen.getByTestId("session-content"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 500, height: px } } }));
+
+  it("leaves very little height on the desk to an agent session's message box (3030 FR-005)", async () => {
+    await open("structured");
+    await height(SESSION_LOW_HEIGHT);
+    expect(screen.getByTestId("session-header")).toBeTruthy();
+    await height(SESSION_LOW_HEIGHT - 1);
+    expect(screen.queryByTestId("session-header")).toBeNull();
+    await height(SESSION_LOW_HEIGHT);
+    expect(screen.getByTestId("session-header")).toBeTruthy();
+  });
+
+  it("stays in little height with a way back, and on a terminal session (3030)", async () => {
+    await withNav("structured");
+    await height(100);
+    expect(screen.getByTestId("session-back")).toBeTruthy();
+    await screen.unmount();
+    await open("terminal");
+    await height(100);
+    expect(screen.getByTestId("session-header")).toBeTruthy();
   });
 
   it("puts Rename and End session in an overflow menu, not in the header row", async () => {

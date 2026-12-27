@@ -3,7 +3,7 @@
 // on its way and a notice are drafts of the session (platform/drafts): they outlive a remount, and an
 // answer that comes while another session is shown reaches its own.
 import React, { useEffect, useRef, useState } from "react";
-import { ScrollView, type ScrollViewInstance, View, type ViewStyle } from "react-native";
+import { ScrollView, type ScrollViewInstance, View } from "react-native";
 import type { DaemonId, QueuedView, SessionId, SessionInputView } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { errorKeyOf } from "../../../platform/api/errors";
@@ -11,7 +11,7 @@ import { useMayChange } from "../../../platform/api/useMayChange";
 import { useDraft } from "../../../platform/drafts";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
-import { QUEUE_FOLDED_HEIGHT, QUEUE_HOLD_REASON_HEIGHT, QUEUE_EDIT_MAX_HEIGHT, QUEUE_MAX_HEIGHT, QUEUE_MAX_HEIGHT_TIGHT } from "../../../theme/layout";
+import { QUEUE_FOLDED_HEIGHT, QUEUE_HOLD_REASON_HEIGHT, QUEUE_EDIT_MAX_HEIGHT, QUEUE_MAX_HEIGHT, QUEUE_MAX_HEIGHT_TIGHT, YIELDS } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppBanner, AppButton, AppCard, AppListRow, AppPill, AppText, type BannerTone } from "../../../ui";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
@@ -48,19 +48,25 @@ export interface QueueCardProps {
   opened: number;
   /** Little height is left for the view: the card starts folded to its header. */
   tight?: boolean;
+  /** It is `tight` by its own height alone, nothing above it gives way: a message is edited in the full form there. */
+  low?: boolean;
+  /** Told while a message is edited: the form with its Save goes before the conversation's last lines. */
+  onEditing?: (editing: boolean) => void;
   /** While true the folded card gives its place to a notice that needs it. */
   giveWay?: boolean;
   /** The height the card needs in a `tight` view; 0 without it. */
   onWantsHeight?: (height: number) => void;
-  /** The width and place of the view's one column. */
-  column: ViewStyle;
+  /** The most it may keep of the view when all give way: its notice and header scroll in less than they need. */
+  room?: number;
+  /** Told the height that the card and its notice never give up; 0 without them. */
+  onLeastHeight?: (height: number) => void;
   /** Gives the focus to the composer. */
   focusComposer(): void;
   /** Opens the transcript again: its first input shows what a change without an answer came to. */
   reopen(): void;
 }
 
-export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = false, giveWay = false, onWantsHeight, column, focusComposer, reopen }: QueueCardProps) {
+export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = false, low = false, onEditing, giveWay = false, onWantsHeight, onLeastHeight, room = Infinity, focusComposer, reopen }: QueueCardProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -73,6 +79,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
   const [releasing, setReleasing] = useState(false);
   const [unfolded, setUnfolded] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
+  const [noticeHeight, setNoticeHeight] = useState(0);
   const latest = useRef(input);
   latest.current = input;
 
@@ -246,6 +253,12 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
   const foldedReason = tight && !open && hold === "stopped";
   const wants = !tight || !showCard ? 0 : QUEUE_FOLDED_HEIGHT + (open ? QUEUE_MAX_HEIGHT_TIGHT : foldedReason ? QUEUE_HOLD_REASON_HEIGHT : 0);
   useEffect(() => onWantsHeight?.(wants), [onWantsHeight, wants]);
+  const editing = edit !== null;
+  useEffect(() => onEditing?.(editing), [onEditing, editing]);
+  const listMost = editing && (low || !tight) ? QUEUE_EDIT_MAX_HEIGHT : tight ? QUEUE_MAX_HEIGHT_TIGHT : QUEUE_MAX_HEIGHT;
+  const own = (showNotice ? noticeHeight : 0) + (showNotice && showCard ? spacing.sm : 0) + (showCard ? headerHeight : 0);
+  const least = Math.min(own, Math.max(0, room));
+  useEffect(() => onLeastHeight?.(least), [onLeastHeight, least]);
   const hint: MessageId | null = hold === "held" ? (mayChange ? "queue.holdHint" : null) : hold === "stopped" ? (mayChange ? "queue.holdStopped" : "queue.holdStoppedReader") : null;
   const holdHint = hint ? (
     <AppText role="caption" tone="muted">
@@ -254,50 +267,53 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
   ) : null;
   return (
     <>
-      {showNotice ? (
-        <View style={column}>
-          <AppBanner
-            tone={notice.tone}
-            testID="queue-notice"
-            text={[t(notice.id), notice.reason ? t(notice.reason) : null, lost].filter((x) => x !== null).join(" ")}
-            action={{ label: t("common.close"), testID: "queue-notice-close", onPress: () => setNotice(null) }}
-          />
-        </View>
-      ) : null}
-      {showCard ? (
-        // The list gives way before the composer below it does; the header never does.
-        <View style={{ ...column, flexShrink: 1000, minHeight: headerHeight }}>
-          <AppCard testID="queue-card" padding="sm" gap="xs" shrink>
-            <View testID="queue-header" onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height + CARD_EDGES)} style={{ gap: spacing.xs }}>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
-                {queue.length === 0 ? null : tight && !edit ? (
-                  <FoldToggle open={open} label={t("queue.title", { count: queue.length })} onToggle={() => setUnfolded((o) => !o)} />
-                ) : (
-                  <AppText role="heading">{t("queue.title", { count: queue.length })}</AppText>
-                )}
-                {hold === "none" ? null : (
-                  <View testID="queue-hold" accessibilityLiveRegion="polite">
-                    <AppPill tone="warning" icon="pause" label={t("queue.onHold")} />
-                  </View>
-                )}
-                {hold === "held" && mayChange ? <AppButton testID="queue-send" emphasis="tonal" compact label={t("queue.send")} disabled={!enabled || releasing} onPress={release} /> : null}
-                </View>
-              {!tight || foldedReason ? holdHint : null}
-              {!tight && drafting && mayChange && enabled && queue.length > 0 ? (
-                <AppText role="caption" tone="muted">
-                  {t("queue.takeBackBlocked")}
-                </AppText>
-              ) : null}
+      {showNotice || showCard ? (
+        // The list gives way before the composer below it does; the header and the notice only where a view is too
+        // low for them and for Send: they then scroll here.
+        <ScrollView style={{ flexGrow: 0, flexShrink: YIELDS, minHeight: least }} contentContainerStyle={{ flexShrink: 1, minHeight: own, gap: spacing.sm }}>
+          {showNotice ? (
+            <View onLayout={(e) => setNoticeHeight(e.nativeEvent.layout.height)}>
+              <AppBanner
+                tone={notice.tone}
+                testID="queue-notice"
+                text={[t(notice.id), notice.reason ? t(notice.reason) : null, lost].filter((x) => x !== null).join(" ")}
+                action={{ label: t("common.close"), testID: "queue-notice-close", onPress: () => setNotice(null) }}
+              />
             </View>
-            {open ? (
-              <ScrollView ref={list} testID="queue-list" style={{ flexGrow: 0, flexShrink: 1, minHeight: 0, maxHeight: tight ? QUEUE_MAX_HEIGHT_TIGHT : edit ? QUEUE_EDIT_MAX_HEIGHT : QUEUE_MAX_HEIGHT }}>
-                {tight ? holdHint : null}
-                {queue.map(row)}
-                {form && !queue.some((q) => q.id === edit?.entry) ? form : null}
-              </ScrollView>
-            ) : null}
-          </AppCard>
-        </View>
+          ) : null}
+          {showCard ? (
+            <AppCard testID="queue-card" padding="sm" gap="xs" shrink>
+              <View testID="queue-header" onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height + CARD_EDGES)} style={{ gap: spacing.xs }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
+                  {queue.length === 0 ? null : tight && !edit ? (
+                    <FoldToggle open={open} label={t("queue.title", { count: queue.length })} onToggle={() => setUnfolded((o) => !o)} />
+                  ) : (
+                    <AppText role="heading">{t("queue.title", { count: queue.length })}</AppText>
+                  )}
+                  {hold === "none" ? null : (
+                    <View testID="queue-hold" accessibilityLiveRegion="polite">
+                      <AppPill tone="warning" icon="pause" label={t("queue.onHold")} />
+                    </View>
+                  )}
+                  {hold === "held" && mayChange ? <AppButton testID="queue-send" emphasis="tonal" compact label={t("queue.send")} disabled={!enabled || releasing} onPress={release} /> : null}
+                  </View>
+                {!tight || foldedReason ? holdHint : null}
+                {!tight && drafting && mayChange && enabled && queue.length > 0 ? (
+                  <AppText role="caption" tone="muted">
+                    {t("queue.takeBackBlocked")}
+                  </AppText>
+                ) : null}
+              </View>
+              {open ? (
+                <ScrollView ref={list} testID="queue-list" style={{ flexGrow: 0, flexShrink: 1, minHeight: 0, maxHeight: listMost }}>
+                  {tight ? holdHint : null}
+                  {queue.map(row)}
+                  {form && !queue.some((q) => q.id === edit?.entry) ? form : null}
+                </ScrollView>
+              ) : null}
+            </AppCard>
+          ) : null}
+        </ScrollView>
       ) : null}
       {removing ? (
         <ConfirmDialog

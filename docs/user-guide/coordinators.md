@@ -185,12 +185,16 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   **Workers**; each coordinator keeps the tab you chose. The **⋮** menu holds **Start** (never started) or **Start
   again** (after a failure), **Edit projects and models** and **Remove**.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
-  conversation is not restored.
+  conversation is not restored. In a very low window, such as a phone on its side, the chat has no session header and no row of
+  workers, so that the message box fits: open the session from **All sessions** to rename, restart or end it, and the workers
+  from the **Workers** tab or the **⋮** menu.
 - **The right column** shows [**Needs you**](#needs-you), the workers in short and the queue: the tasks still in **To do**, in the
   order they are to be taken, marked when they are first, on hold or blocked.
 - **All sessions**, at the foot of the list, says how many sessions there are and how many wait for you, and opens
   the [Overview](web-client.md#the-overview) with the tree of projects, worktrees and sessions. **Coordinators**
   there leads back to the desk.
+- **[The connection and the plan usage](#connection-and-plan-usage)** are under it. Nothing is below the chat's
+  [message box](web-client.md#structured-agent-sessions), which fills the chat's width and names the coordinator you talk to.
 
 **New coordinator** asks for a name and the projects it may use; each project shows how many
 repositories it holds. An empty name, no project ticked, or a name already in use is refused in
@@ -200,6 +204,17 @@ While the coordinator is not running, the chat's place says its state and the ca
 ended*, with **Start** or **Start again**; it becomes the chat by itself once the coordinator runs. With no coordinator yet, the desk
 offers **New coordinator**. The desk never names the daemon the coordinator runs on. A viewer sees the same desk
 with a line that says it is read only, and no action. Everything follows the orchestrator's live feed.
+
+### Connection and plan usage
+
+The foot of the list says **Connected** or **Not connected** and how many daemons are online, such as *2 of 2 daemons*. Under
+that is each online daemon's Claude plan usage: its fullest limit window, how much of it is used and when it resets, with
+"near the limit" when it passes the warning threshold; point at it for every window. With several daemons online each is
+named, and when there are many the usage scrolls by itself. While the client is not connected only that is said.
+
+When the list is collapsed, a mark at the foot of the rail stands for the same: connected, near a plan limit, or not
+connected. Point at it, focus it or press it to read the words; a press keeps them until you press again, press elsewhere
+or press **Escape**.
 
 ### Choosing the model and effort
 
@@ -237,8 +252,8 @@ Below 600 px the desk is one column: the name and state, the first thing that ne
 sums up the workers, and the chat. Answer the question there and the next one takes its place. The badge and
 *1 of 3* open the whole **Needs you** list, the workers' row opens **Workers**, and the **⋮** menu has all four views:
 **Needs you**, **Board**, **Workers** and **Queue**, beside the coordinator's actions. **Back to chat**, or the
-browser's Back, leaves a view. The navigation icon (☰) opens the list of coordinators, with **New coordinator**
-and **All sessions**.
+browser's Back, leaves a view. The navigation icon (☰) opens the list of coordinators, with **New coordinator**,
+**All sessions**, the connection and the plan usage. It has a small mark while another coordinator or a session waits for you.
 
 Between that and a wide window, where there is no room for the right column, the tabs stay, the first thing that
 needs you and the workers' row are above the chat, and the **⋮** menu opens **Needs you** and **Queue**.
@@ -463,7 +478,7 @@ first answer wins: if someone answered before you, the card says who and what, a
 question** puts the card away. A viewer
 reads the list but cannot answer.
 
-The badge on the coordinator's row counts the questions and the tasks. The status bar's **Questions: N** and the
+The badge on the coordinator's row counts the questions and the tasks. The **Questions: N** in the status bar of **All sessions** and the
 Overview's **Questions for you** count the questions of all coordinators. A browser notification fires once per
 newly waiting question when the page is hidden or another coordinator or page is open, and pressing it opens that
 coordinator. While the browser has not been asked, **Allow notifications** is at the end of "Needs you". An answer clears the badge in every open window of yours.

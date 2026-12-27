@@ -59,7 +59,7 @@ export function scriptedQueue(role: CallerRole = "owner", { coordinator = false 
     opened: (view: SessionInputView | undefined, rest: Partial<Extract<TranscriptEvent, { type: "opened" }>> = {}) => send({ type: "opened", entries: [], stream: ++stream, ...(view ? { input: view } : {}), ...rest }),
     push: (view: SessionInputView) => send({ type: "input", stream, input: view }),
     show: async (session = "s9") => {
-      const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={sessionId(session)} coordinator={coordinator} />, mock);
+      const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={sessionId(session)} {...(coordinator ? { coordinator: "alpha" } : {})} />, mock);
       const shown = await view;
       await act(async () => {});
       return shown;

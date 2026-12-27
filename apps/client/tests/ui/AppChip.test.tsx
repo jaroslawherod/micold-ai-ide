@@ -33,6 +33,25 @@ describe.each(["light", "dark"] as const)("AppChip (%s)", (scheme) => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  // #3030: "Default" for "Model: Default".
+  it("says its whole name in a tooltip", async () => {
+    await show(<AppChip label="Attach" accessibilityLabel="Attach pictures" onPress={jest.fn()} testID="c" />, scheme);
+    await act(async () => fireEvent(screen.getByTestId("c"), "hoverIn"));
+    expect(screen.getByTestId("tooltip")).toHaveTextContent("Attach pictures");
+  });
+
+  it("drops its tip and its focus ring when it goes off, which a browser tells no blur of (#3030)", async () => {
+    const chip = (disabled: boolean) => <PaperProvider theme={buildTheme(scheme)}><AppChip label="Commands" onPress={jest.fn()} testID="c" disabled={disabled} /></PaperProvider>;
+    let rerender: (ui: ReactElement) => unknown = () => undefined;
+    await act(async () => void ({ rerender } = await render(chip(false))));
+    await act(async () => fireEvent(screen.getByTestId("c"), "focus"));
+    expect(screen.getByTestId("tooltip")).toBeTruthy();
+    expect(flat(screen.getByTestId("c")).outlineStyle).toBe("solid");
+    await act(async () => void (await rerender(chip(true))));
+    expect(screen.queryByTestId("tooltip")).toBeNull();
+    expect(flat(screen.getByTestId("c")).outlineStyle).toBeUndefined();
+  });
+
   it("is a 40 px target on a phone (R-DENS-1)", async () => {
     mockWindowWidth = 390;
     await show(<AppChip label="Attach" onPress={jest.fn()} testID="c" />, scheme);
@@ -47,12 +66,13 @@ describe.each(["light", "dark"] as const)("AppChip (%s)", (scheme) => {
     expect(screen.getByTestId("off")).toBeCollapsed();
   });
 
-  it("does not press while disabled", async () => {
+  it("does not press while disabled, and still says whether it is expanded", async () => {
     const onPress = jest.fn();
-    await show(<AppChip label="Off" disabled onPress={onPress} testID="c" />, scheme);
+    await show(<AppChip label="Off" disabled expanded onPress={onPress} testID="c" />, scheme);
     await act(async () => fireEvent.press(screen.getByTestId("c")));
     expect(onPress).not.toHaveBeenCalled();
     expect(screen.getByTestId("c")).toBeDisabled();
+    expect(screen.getByTestId("c")).toBeExpanded();
   });
 
   it("shows a focus ring and hands out its node", async () => {

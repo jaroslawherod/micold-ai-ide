@@ -34,13 +34,13 @@ export function SplitSendButton({ options, onSend, label, optionsLabel, busy = f
         mode="contained"
         icon="arrow-up"
         size={24}
-        style={{ margin: 0 }}
         accessibilityLabel={label}
         accessibilityState={{ disabled: off, busy }}
         disabled={off}
         containerColor={off ? theme.colors.surfaceDisabled : theme.colors.primary}
         iconColor={off ? theme.colors.onSurfaceDisabled : theme.colors.onPrimary}
         onPress={() => first && onSend(first.id)}
+        style={{ margin: 0 }}
       />
       {options.length > 1 ? (
         <OverflowMenu
