@@ -3,8 +3,9 @@
 // way: the field is cleared once saved, and the daemon answers only whether one is stored.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Switch, Text, TextInput } from "react-native-paper";
+import { Switch } from "react-native-paper";
 import type { DaemonId, GithubTokensState } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -41,13 +42,15 @@ export function GithubTokens({ daemon }: { daemon: DaemonId }) {
     );
   return (
     <View testID={`settings-github-tokens-${daemon}`} style={{ gap: spacing.xs }}>
-      <Text variant="titleSmall">{t("settings.githubTokens.title")}</Text>
-      <Text variant="bodySmall">{t("settings.githubTokens.hint")}</Text>
+      <AppText role="bodyStrong">{t("settings.githubTokens.title")}</AppText>
+      <AppText role="caption" tone="muted">{t("settings.githubTokens.hint")}</AppText>
       {state ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <Text variant="bodyMedium" style={{ flex: 1 }}>
-            {t("settings.githubTokens.use")}
-          </Text>
+          <View style={{ flex: 1 }}>
+            <AppText>
+              {t("settings.githubTokens.use")}
+            </AppText>
+          </View>
           <Switch
             value={state.enabled}
             disabled={busy}
@@ -56,36 +59,25 @@ export function GithubTokens({ daemon }: { daemon: DaemonId }) {
           />
         </View>
       ) : null}
-      <TextInput
-        label={t("settings.githubTokens.field")}
-        accessibilityLabel={t("settings.githubTokens.field")}
-        value={token}
-        onChangeText={setToken}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy}
-      />
+      <AppTextField label={t("settings.githubTokens.field")} value={token} onChangeText={setToken} secure autoCapitalize="none" autoCorrect={false} disabled={busy} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="labelSmall" style={{ flex: 1 }}>
-          {state === undefined ? "" : t(state.saved ? "settings.token.saved" : "settings.token.none")}
-        </Text>
-        <Button compact disabled={busy || token.trim() === ""} onPress={() => store(token)} accessibilityLabel={t("settings.githubTokens.save")}>
-          {t("settings.save")}
-        </Button>
-        <Button compact disabled={busy || !state?.saved} onPress={() => store(null)} accessibilityLabel={t("settings.githubTokens.remove")}>
-          {t("common.remove")}
-        </Button>
+        <View style={{ flex: 1 }}>
+          <AppText role="caption" tone="muted">
+            {state === undefined ? "" : t(state.saved ? "settings.token.saved" : "settings.token.none")}
+          </AppText>
+        </View>
+        <AppButton label={t("common.remove")} disabled={busy || !state?.saved} onPress={() => store(null)} accessibilityLabel={t("settings.githubTokens.remove")} />
+        <AppButton label={t("settings.save")} emphasis="tonal" disabled={busy || token.trim() === ""} onPress={() => store(token)} accessibilityLabel={t("settings.githubTokens.save")} />
       </View>
       {loadFailure ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID="settings-github-load-failed">
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID="settings-github-load-failed">
           {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );

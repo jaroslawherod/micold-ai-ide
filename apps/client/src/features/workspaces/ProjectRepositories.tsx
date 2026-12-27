@@ -5,8 +5,8 @@
 // that row arrives. No timer. A viewer reads and gets no control.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import type { ProjectWarning, RegistryProjectEntry, RepositoryEntry } from "@micold/protocol";
+import { AppButton, AppPill, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -48,66 +48,47 @@ export function ProjectRepositories({ project, beginSave }: { project: RegistryP
     <View testID={`project-repositories-${id}`} style={{ gap: spacing.sm }}>
       {repositories.map((r) => (
         <View key={r.id} testID={`project-repository-${r.label}`} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
-          <Text variant="bodyMedium">{r.label}</Text>
-          <Text variant="bodySmall">{r.url ?? t("settings.project.repositories.noUrl")}</Text>
+          <AppText>{r.label}</AppText>
+          <AppText role="caption" tone="muted">{r.url ?? t("settings.project.repositories.noUrl")}</AppText>
           {r.harness ? (
-            <Text variant="labelMedium" testID={`project-repository-harness-${r.label}`}>
-              {t("settings.project.repositories.harness")}
-            </Text>
+            <AppPill label={t("settings.project.repositories.harness")} testID={`project-repository-harness-${r.label}`} />
           ) : null}
           {mayChange && !r.harness ? (
-            <Button compact disabled={busy} onPress={() => change(() => orchestrator.setProjectHarness(id, r.id))} accessibilityLabel={t("settings.project.repositories.makeHarness", { label: r.label })}>
-              {t("settings.project.repositories.makeHarness", { label: r.label })}
-            </Button>
+            <AppButton label={t("settings.project.repositories.makeHarness", { label: r.label })} disabled={busy} onPress={() => change(() => orchestrator.setProjectHarness(id, r.id))} />
           ) : null}
           {/* Offered on every row: the orchestrator refuses the harness and the last one in words (FR-083). */}
           {mayChange ? (
             <>
-              <Button compact disabled={busy} onPress={() => (clear(), setRemoving(r))} accessibilityLabel={t("settings.project.repositories.remove", { label: r.label })}>
-                {t("settings.project.repositories.remove", { label: r.label })}
-              </Button>
+              <AppButton label={t("settings.project.repositories.remove", { label: r.label })} disabled={busy} onPress={() => (clear(), setRemoving(r))} />
             </>
           ) : null}
         </View>
       ))}
       {mayChange ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <TextInput
-            style={{ flex: 1 }}
-            label={t("settings.project.repositories.url", { project: project.name })}
-            accessibilityLabel={t("settings.project.repositories.url", { project: project.name })}
-            value={url}
-            onChangeText={setUrl}
-            autoCapitalize="none"
-            autoCorrect={false}
-            disabled={busy}
-          />
-          <Button
-            compact
-            disabled={busy || url.trim() === ""}
-            onPress={() =>
+          <View style={{ flex: 1 }}>
+            <AppTextField label={t("settings.project.repositories.url", { project: project.name })} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} disabled={busy} />
+          </View>
+          <AppButton label={t("settings.project.repositories.add")} emphasis="tonal" disabled={busy || url.trim() === ""} onPress={() =>
               change(
                 () => orchestrator.addProjectRepository(id, url.trim()),
                 () => setUrl(""),
               )
-            }
-          >
-            {t("settings.project.repositories.add")}
-          </Button>
+            } />
         </View>
       ) : null}
       {failure && !removing ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID={`project-repositories-failure-${id}`}>
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID={`project-repositories-failure-${id}`}>
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
-      <Text variant="labelLarge">{t("settings.project.repositories.warnings")}</Text>
+      <AppText role="bodyStrong">{t("settings.project.repositories.warnings")}</AppText>
       <View testID={`project-warnings-${id}`}>
-        {warnings.length === 0 ? <Text variant="bodySmall">{t("settings.project.repositories.noWarnings")}</Text> : null}
+        {warnings.length === 0 ? <AppText role="caption" tone="muted">{t("settings.project.repositories.noWarnings")}</AppText> : null}
         {warnings.map((w) => (
-          <Text key={`${w.kind}\u0000${w.args.join("\u0000")}`} variant="bodySmall">
+          <AppText role="caption" tone="muted" key={`${w.kind}\u0000${w.args.join("\u0000")}`}>
             {t("settings.project.repositories.warning", { kind: w.kind, args: w.args.join(", ") })}
-          </Text>
+          </AppText>
         ))}
       </View>
       {removing ? (

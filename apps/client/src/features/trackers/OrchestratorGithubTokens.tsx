@@ -4,8 +4,8 @@
 // first, naming them. The Projects section maps projects to tokens (M4; its own section since #2277 M2).
 import React, { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import type { GithubTokenEntry } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SecretInput } from "../../ui/SecretInput";
 import { SettingsCard } from "../../ui/SettingsCard";
@@ -65,7 +65,7 @@ const NO_TOKENS: GithubTokenEntry[] = [];
 
 type Confirm = { token: GithubTokenEntry; projects: string[] };
 
-export function OrchestratorGithubTokens() {
+export function OrchestratorGithubTokens({ weight }: { weight?: number }) {
   const t = useT();
   const { orchestrator } = useApi();
   const { tokens, setTokens, loadFailure } = useOrchestratorTokens();
@@ -114,100 +114,64 @@ export function OrchestratorGithubTokens() {
       },
     );
   return (
-    <SettingsCard testID="settings-orchestrator-tokens" title={t("settings.orchestratorTokens.title")} description={t("settings.orchestratorTokens.hint")}>
-      <Text variant="bodySmall" testID="settings-orchestrator-tokens-security">
+    <SettingsCard weight={weight} testID="settings-orchestrator-tokens" title={t("settings.orchestratorTokens.title")} description={t("settings.orchestratorTokens.hint")}>
+      <AppText role="caption" tone="muted" testID="settings-orchestrator-tokens-security">
         {t("settings.orchestratorTokens.security")}
-      </Text>
+      </AppText>
       {tokens ? <MigrationNotice tokens={tokens} /> : null}
-      {tokens?.length === 0 ? <Text variant="bodyMedium">{t("settings.orchestratorTokens.empty")}</Text> : null}
+      {tokens?.length === 0 ? <AppText>{t("settings.orchestratorTokens.empty")}</AppText> : null}
       {(tokens ?? []).map((token) => (
         <View key={token.id} testID={`orchestrator-token-${token.name}`} style={{ gap: spacing.xs }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-            <Text variant="bodyMedium" style={{ flex: 1 }}>
-              {token.name}
-              {token.owner ? ` · ${t("settings.orchestratorTokens.ownerOf", { owner: token.owner })}` : ""}
-              {` · ${t(token.saved ? "settings.orchestratorTokens.saved" : "settings.orchestratorTokens.missing")}`}
-            </Text>
-            <Button compact disabled={busy} onPress={() => startReplace(token)} accessibilityLabel={t("settings.orchestratorTokens.replace", { name: token.name })}>
-              {t("settings.orchestratorTokens.replaceAction")}
-            </Button>
-            <Button compact disabled={busy} onPress={() => remove(token, false)} accessibilityLabel={t("settings.orchestratorTokens.remove", { name: token.name })}>
-              {t("common.remove")}
-            </Button>
+            <View style={{ flex: 1 }}>
+              <AppText>
+                {token.name}
+                {token.owner ? ` · ${t("settings.orchestratorTokens.ownerOf", { owner: token.owner })}` : ""}
+                {` · ${t(token.saved ? "settings.orchestratorTokens.saved" : "settings.orchestratorTokens.missing")}`}
+              </AppText>
+            </View>
+            <AppButton label={t("settings.orchestratorTokens.replaceAction")} disabled={busy} onPress={() => startReplace(token)} accessibilityLabel={t("settings.orchestratorTokens.replace", { name: token.name })} />
+            <AppButton label={t("common.remove")} disabled={busy} onPress={() => remove(token, false)} accessibilityLabel={t("settings.orchestratorTokens.remove", { name: token.name })} />
           </View>
           {token.mappedProjects.length > 0 ? (
-            <Text variant="labelSmall">{t("settings.orchestratorTokens.usedBy", { projects: token.mappedProjects.join(", ") })}</Text>
+            <AppText role="caption" tone="muted">{t("settings.orchestratorTokens.usedBy", { projects: token.mappedProjects.join(", ") })}</AppText>
           ) : null}
           {replacing === token.id ? (
             <View style={{ gap: spacing.xs }}>
               <SecretInput label={t("settings.orchestratorTokens.newValue", { name: token.name })} value={newValue} onChangeText={setNewValue} disabled={busy} />
-              <TextInput
-                label={t("settings.orchestratorTokens.newOwner", { name: token.name })}
-                accessibilityLabel={t("settings.orchestratorTokens.newOwner", { name: token.name })}
-                value={newOwner}
-                onChangeText={setNewOwner}
-                autoCapitalize="none"
-                autoCorrect={false}
-                disabled={busy}
-              />
+              <AppTextField label={t("settings.orchestratorTokens.newOwner", { name: token.name })} value={newOwner} onChangeText={setNewOwner} autoCapitalize="none" autoCorrect={false} disabled={busy} />
               <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.sm }}>
-                <Button compact disabled={busy} onPress={() => setReplacing(null)}>
-                  {t("common.cancel")}
-                </Button>
-                <Button compact disabled={busy || newValue.trim() === ""} onPress={() => replace(token)} accessibilityLabel={t("settings.orchestratorTokens.saveReplace", { name: token.name })}>
-                  {t("settings.save")}
-                </Button>
+                <AppButton label={t("common.cancel")} disabled={busy} onPress={() => setReplacing(null)} />
+                <AppButton label={t("settings.save")} emphasis="tonal" disabled={busy || newValue.trim() === ""} onPress={() => replace(token)} accessibilityLabel={t("settings.orchestratorTokens.saveReplace", { name: token.name })} />
               </View>
             </View>
           ) : null}
           {confirm?.token.id === token.id ? (
             <View accessibilityRole="alert" testID="orchestrator-token-confirm" style={{ gap: spacing.xs }}>
-              <Text variant="bodySmall">{t("settings.orchestratorTokens.confirm", { name: token.name, projects: confirm.projects.join(", ") })}</Text>
+              <AppText>{t("settings.orchestratorTokens.confirm", { name: token.name, projects: confirm.projects.join(", ") })}</AppText>
               <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.sm }}>
-                <Button compact disabled={busy} onPress={() => setConfirm(null)}>
-                  {t("common.cancel")}
-                </Button>
-                <Button compact disabled={busy} onPress={() => remove(token, true)} accessibilityLabel={t("settings.orchestratorTokens.confirmAction")}>
-                  {t("settings.orchestratorTokens.confirmAction")}
-                </Button>
+                <AppButton label={t("common.cancel")} disabled={busy} onPress={() => setConfirm(null)} />
+                <AppButton label={t("settings.orchestratorTokens.confirmAction")} emphasis="destructive" disabled={busy} onPress={() => remove(token, true)} />
               </View>
             </View>
           ) : null}
         </View>
       ))}
-      <TextInput
-        label={t("settings.orchestratorTokens.name")}
-        accessibilityLabel={t("settings.orchestratorTokens.name")}
-        value={name}
-        onChangeText={setName}
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy}
-      />
+      <AppTextField label={t("settings.orchestratorTokens.name")} value={name} onChangeText={setName} autoCapitalize="none" autoCorrect={false} disabled={busy} />
       <SecretInput label={t("settings.orchestratorTokens.value")} value={value} onChangeText={setValue} disabled={busy} testID="orchestrator-token-value" />
-      <TextInput
-        label={t("settings.orchestratorTokens.owner")}
-        accessibilityLabel={t("settings.orchestratorTokens.owner")}
-        value={owner}
-        onChangeText={setOwner}
-        autoCapitalize="none"
-        autoCorrect={false}
-        disabled={busy}
-      />
+      <AppTextField label={t("settings.orchestratorTokens.owner")} value={owner} onChangeText={setOwner} autoCapitalize="none" autoCorrect={false} disabled={busy} />
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button compact disabled={busy || name.trim() === "" || value.trim() === ""} onPress={add} accessibilityLabel={t("settings.orchestratorTokens.add")}>
-          {t("settings.orchestratorTokens.add")}
-        </Button>
+        <AppButton label={t("settings.orchestratorTokens.add")} emphasis="tonal" disabled={busy || name.trim() === "" || value.trim() === ""} onPress={add} />
       </View>
       {loadFailure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
     </SettingsCard>
   );
