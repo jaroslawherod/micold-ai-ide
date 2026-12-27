@@ -541,3 +541,18 @@ These tests were written with or after their code, so what follows proves that e
 
 - red: `a_restored_session_that_is_stopped_while_the_script_runs_is_not_starting` (`lifecycle: Starting` after the stop); `a_text_is_refused_for_what_it_holds_and_not_for_what_it_refers_to` (`DB_PASSWORD: correcthorse` passed)
 - green: who calls a start off also takes the session from those that resume after the script; a colon is prose only after a word before the name; an expansion and `/` begin a path. `session_records_restore` 21, `credential_shape` 5
+
+### Cycle 64: what an addition can hold, and what an added hook may say (T089, T091, T092; tests first, the functions as stubs)
+
+- red: `core/sessions/additions.rs`, 5 of 8: a hook with a good form is `Form(Hook)`; `allowed-tools: Bash` in a skill's header is `None`, not `Permission`; an escaped token in a hook is not `Secret`; `{"decision":"approve"}` passes; half a decision passes
+- green: a skill's header is read by a stricter rule than YAML's; a hook and a server are parsed with no unknown key; the output of a hook is built anew from a block, a request to ask and texts. 8
+
+### Cycle 65: the plugin directory and the guard (T089, T091; tests first, the functions as stubs)
+
+- red: `tests/additions.rs`, 6 of 6: no instructions, nothing `not_in_effect` (`left: []`), the guard ends with 0 where the hook ended with 7 or 2
+- green: 6. With the pinned CLI 2.1.358 and the directory in that form (by hand, no model): the answer to `initialize` lists `project-additions:tests`, the MCP server and, through `hook-guard`, the `SessionStart` hook wrote their markers, all without a turn
+
+### Cycle 66: a launch gets them (T089, T090; tests first)
+
+- red: `added_instructions_follow_the_role_and_give_way_to_every_other` (the text without them), `each_launch_gets_the_additions_and_the_worktree_stays_clean` (no `--plugin-dir`, the role's text alone)
+- green: `structured_args_tests` 9, `mcp_binding_spawn` 24

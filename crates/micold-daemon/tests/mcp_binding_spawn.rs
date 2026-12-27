@@ -1052,3 +1052,96 @@ async fn a_session_with_no_role_gets_no_role_prompt() {
     assert_eq!(role_prompt_of(&plain), None, "{plain:?}");
     assert_eq!(role_prompt_of(&copilot), None, "{copilot:?}");
 }
+
+// --- #2996: the harness additions of a project's workers ---
+
+/// T089, T090 (FR-023): on a start and a respawn, of a worker of a task and of a session without a
+/// role; the worktree has no file of them, and what the repository has by the name is reported.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_launch_gets_the_additions_and_the_worktree_stays_clean() {
+    use micold_core::fleet::provisioning::worker_file::WorkerFile;
+    use micold_core::sessions::additions::Additions;
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let (worker, plain) = (sid(0x0029_9601), sid(0x0029_9602));
+    let state = sandbox.state(vec![
+        with_standing(claude(0x0029_9601, None), worker_standing()),
+        claude(0x0029_9602, Some("b")),
+    ]);
+    let skill = sandbox.repo().join(".claude/skills/own");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "own").unwrap();
+    write_role_file(sandbox.repo(), "worker.md", "WORKER ROLE");
+    let git = |args: &[&str]| {
+        let mut git = std::process::Command::new("git");
+        let ran = git.args(args).current_dir(sandbox.repo()).output().unwrap();
+        String::from_utf8(ran.stdout).unwrap()
+    };
+    git(&["add", "-A"]);
+    let before = git(&["status", "--porcelain"]);
+    let skills = ["own", "tests"].map(|name| (name.to_owned(), "Run them.".to_owned()));
+    let additions = Additions {
+        instructions: Some("BE SHORT".into()),
+        skills: skills.into(),
+        ..Additions::default()
+    };
+    state.worker_start().given(&WorkerFile {
+        additions,
+        ..WorkerFile::default()
+    });
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+    let task = micold_core::coordination::work_order::TaskId::generate();
+    state
+        .begin_session_task(&task, "p", None, &[], &[], None, sandbox.repo())
+        .unwrap();
+
+    // The recorded launch ends at the first line of the instructions, and goes on after them.
+    let record = sandbox.bin.path().join("claude.launches");
+    let ran = async |count: usize| {
+        for _ in 0..400 {
+            let text = std::fs::read_to_string(&record).unwrap_or_default();
+            if text.matches("BE SHORT\t").count() == count {
+                return text;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("launch {count}: {:?}", std::fs::read_to_string(&record));
+    };
+    state.start_session(worker, LaunchMode::Fresh).unwrap();
+    let first = ran(1).await;
+    crash(&state, worker).await;
+    let second = ran(2).await;
+    kill(&state, worker);
+    let plugin = micold_daemon::sessions::additions::dir_of(worker);
+    let given = format!("--plugin-dir\t{}\t", plugin.display());
+    for launch in [first.as_str(), &second[first.len()..]] {
+        assert!(launch.contains(&given), "{launch}");
+        assert!(
+            launch.contains("WORKER ROLE\n\n## Added instructions\n"),
+            "{launch}"
+        );
+        assert_eq!(launch.matches("--append-system-prompt").count(), 1);
+        assert!(
+            launch.find(&given) < launch.find("--mcp-config"),
+            "{launch}"
+        );
+    }
+    assert!(plugin.join("skills/tests/SKILL.md").exists());
+    assert!(!plugin.starts_with(sandbox.repo()) && !plugin.join("skills/own").exists());
+    assert_eq!(git(&["status", "--porcelain"]), before);
+    let out = state.worker_start().report().not_in_effect.unwrap();
+    let out: Vec<_> = out.iter().map(|one| one.setting.as_str()).collect();
+    assert_eq!(out, ["skill:own"]);
+
+    state.remove_session(worker);
+    assert!(!plugin.exists(), "it goes with its session");
+    state.end_task(&task);
+    state.start_session(plain, LaunchMode::Fresh).unwrap();
+    let third = ran(3).await;
+    kill(&state, plain);
+    let third = &third[second.len()..];
+    assert!(
+        third.contains("--append-system-prompt\t## Added instructions\n"),
+        "{third}"
+    );
+}

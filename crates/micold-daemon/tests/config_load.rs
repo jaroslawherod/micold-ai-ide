@@ -605,6 +605,7 @@ fn a_workers_daemon_reads_the_values_of_its_pod_beside_its_own_file() {
         settings_source: Some("ab12".into()),
         startup_script: Some("#!/bin/sh\necho \"$CACHE\"\n".into()),
         env: [("CACHE".to_owned(), "/c d".to_owned())].into(),
+        ..WorkerFile::default()
     };
     put(dir.path(), "worker.toml", &written.to_text());
     assert_eq!(worker_file(&config), written);

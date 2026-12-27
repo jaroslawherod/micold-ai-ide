@@ -15,6 +15,7 @@ mod review_support;
 #[path = "../../micold-core/tests/support/test_wiring.rs"]
 mod test_wiring;
 
+mod additions;
 mod clone_restart;
 mod config_load;
 mod config_migrate;

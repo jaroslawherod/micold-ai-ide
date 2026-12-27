@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::coordination::worker_settings_view::Setting;
 use crate::fleet::daemon_instance::worker_settings::source_hash;
 use crate::fleet::daemon_instance::WorkerSettingsSpec;
+use crate::sessions::additions::Additions;
 
 /// The file's name.
 pub const WORKER_FILE: &str = "worker.toml";
@@ -25,6 +26,9 @@ pub struct WorkerFile {
     /// The script that runs before the sessions, at each start.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub startup_script: Option<String>,
+    /// Instructions, skills, hooks and MCP servers of the sessions.
+    #[serde(flatten)]
+    pub additions: Additions,
     /// Variables of the script and the sessions.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
@@ -48,6 +52,7 @@ impl WorkerFile {
             hold_resume: true,
             settings_source: Some(source_hash(settings)),
             startup_script: value(&Setting::StartupScript),
+            additions: Additions::default(),
             env: variables.collect(),
         }
     }

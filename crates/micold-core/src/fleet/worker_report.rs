@@ -63,6 +63,8 @@ pub struct NotInEffect {
 pub enum NotInEffectCause {
     /// The repository of the harness sets it itself.
     Repository,
+    /// The worker's CLI is one that cannot take it.
+    Cli,
     /// A cause of a later release.
     #[serde(other)]
     Unknown,
@@ -91,6 +93,7 @@ impl NotInEffectCause {
                 let repository = project.strip_prefix("remote:").unwrap_or(project);
                 format!("set by the repository {repository}")
             }
+            Self::Cli => "the worker's CLI cannot take it".to_owned(),
             Self::Unknown => "the worker does not use it".to_owned(),
         }
     }

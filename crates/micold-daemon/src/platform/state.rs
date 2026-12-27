@@ -2804,7 +2804,9 @@ impl DaemonState {
         let mut extra = self.activity_launch_for(id, spec);
         extra.extend(self.workspace_launch_for(id, spec));
         // Before the binding, which must stay last so no positional argument can follow it.
-        extra.extend(self.role_prompt_launch_for(id, spec));
+        let (plugin, added) = self.additions_launch_for(id, spec);
+        extra.extend(plugin);
+        extra.extend(self.role_prompt_launch_for(id, spec, added.as_deref()));
         let binding = self.tool_server_launch_for(id, spec, respawn, kind);
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
@@ -2851,6 +2853,40 @@ impl DaemonState {
             .collect()
     }
 
+    /// The harness additions of a session of the project's workers (#2996, FR-023): the arguments
+    /// that name its plugin directory, laid out anew, and the added instructions. What it does not
+    /// get is reported.
+    fn additions_launch_for(
+        &self,
+        id: SessionId,
+        spec: &LaunchSpec,
+    ) -> (Vec<OsString>, Option<String>) {
+        use crate::sessions::additions::{dir_of, lay_out, Place};
+        let additions = self.worker_start.additions();
+        if additions == micold_core::sessions::additions::Additions::default() {
+            return (Vec::new(), None);
+        }
+        let others = self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        let place = Place {
+            dir: &dir_of(id),
+            daemon: &std::env::current_exe().unwrap_or_else(|_| "micold-daemon".into()),
+            cwd: &spec.cwd,
+            others: &others,
+            cli: spec.provider,
+        };
+        let laid = lay_out(&additions, &place);
+        self.worker_start.leaves_out(&spec.cwd, laid.not_in_effect);
+        let plugin = laid.plugin.into_iter();
+        let args = plugin.flat_map(|dir| ["--plugin-dir".into(), dir.into_os_string()]);
+        (args.collect(), laid.instructions)
+    }
+
     /// The role a session acts in (#2894): a coordinator by the standing stored at creation, a
     /// worker only when the runtime started it for a task. Any other session, a user's own, has no
     /// role prompt.
@@ -2872,16 +2908,35 @@ impl DaemonState {
         }
     }
 
-    /// The role prompt of a launch (#2894): the arguments that give the session its role's
+    /// The role prompt of a launch (#2894), and after it the instructions `added` to the project's
+    /// workers (#2996): the arguments that give the session its role's
     /// instructions as its highest-priority ones, on **every** launch (a fresh start, a resume and
     /// a crash respawn), so it is in force again after each of them and after a compaction. None
-    /// for a session with no role, or for a CLI with no system-prompt flag. Reads the project's
+    /// for a session with neither, or for a CLI with no system-prompt flag. Reads the project's
     /// extension file, so it runs off the state lock like [`Self::tool_server_launch_for`].
-    fn role_prompt_launch_for(&self, id: SessionId, spec: &LaunchSpec) -> Vec<OsString> {
+    fn role_prompt_launch_for(
+        &self,
+        id: SessionId,
+        spec: &LaunchSpec,
+        added: Option<&str>,
+    ) -> Vec<OsString> {
+        let role = self.role_of_launch(id, &spec.cwd);
+        let role = role.map(|role| self.role_prompt_of(id, spec, role));
+        micold_core::sessions::provider::system_prompt(role.as_deref(), added)
+            .and_then(|text| spec.provider.provider().role_prompt_args(&text))
+            .unwrap_or_default()
+            .into_iter()
+            .map(OsString::from)
+            .collect()
+    }
+
+    fn role_prompt_of(
+        &self,
+        id: SessionId,
+        spec: &LaunchSpec,
+        role: micold_core::workspaces::depth::Role,
+    ) -> String {
         use micold_core::coordination::role_prompt::{self, RoleFacts};
-        let Some(role) = self.role_of_launch(id, &spec.cwd) else {
-            return Vec::new();
-        };
         let facts = RoleFacts {
             project: self
                 .lock()
@@ -2897,21 +2952,14 @@ impl DaemonState {
             .join(role_prompt::OVERRIDE_DIR)
             .join(role_prompt::override_file(role));
         let extension = std::fs::read_to_string(&extension_path).ok();
-        let text = role_prompt::render(role, &facts, extension.as_deref()).unwrap_or_else(|why| {
+        role_prompt::render(role, &facts, extension.as_deref()).unwrap_or_else(|why| {
             tracing::warn!(
                 session = %id.0,
                 file = %extension_path.display(),
                 "the project's role prompt is not used: {why}"
             );
             role_prompt::render(role, &facts, None).expect("the shipped templates render")
-        });
-        spec.provider
-            .provider()
-            .role_prompt_args(text.trim_end())
-            .unwrap_or_default()
-            .into_iter()
-            .map(OsString::from)
-            .collect()
+        })
     }
 
     /// The arguments that bind an AI-CLI session to the tool server (feature 034, FR-002), appended
@@ -9882,6 +9930,8 @@ impl DaemonState {
         if let Some(receiver) = self.hooks.get() {
             receiver.forget(session);
         }
+        // So do its harness additions (#2996).
+        let _ = crate::sessions::additions::forget(&crate::sessions::additions::dir_of(session));
         self.guards
             .lock()
             .expect("guards lock poisoned")

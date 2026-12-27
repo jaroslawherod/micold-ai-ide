@@ -1,6 +1,7 @@
 //! Sessions: a run of an AI CLI, its terminal or structured stream, and what it needs from the user.
 
 pub mod activity;
+pub mod additions;
 pub mod attention;
 pub mod claude_state;
 pub mod env_notice;
@@ -8,6 +9,7 @@ pub mod event_log;
 pub mod framer;
 /// Capturing, seeding and saving a session terminal's history (feature 041).
 pub mod history;
+pub mod hook_guard;
 pub mod hooks;
 pub mod input_driver;
 pub mod output_log;

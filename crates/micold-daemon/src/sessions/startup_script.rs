@@ -16,6 +16,7 @@ use micold_core::fleet::worker_report::{
 };
 use micold_core::platform::process::Stream;
 use micold_core::platform::protocol::hashing::sha256_hex;
+use micold_core::sessions::additions::Additions;
 use micold_core::sessions::session::AiCli;
 use micold_core::sessions::session_env::set_by_repository;
 use micold_core::workspaces::env_include::{run_script, ScriptEnd};
@@ -33,10 +34,13 @@ pub struct WorkerStart(Mutex<Held>);
 #[derive(Debug, Default)]
 struct Held {
     env: BTreeMap<String, String>,
+    additions: Additions,
     /// Without what the repositories set, which is in `set_in`.
     report: WorkerReport,
     /// What the repository sets itself where a session started last, by its directory.
     set_in: BTreeMap<PathBuf, Vec<NotInEffect>>,
+    /// The additions that the session which started last in a directory did not get.
+    left_out: BTreeMap<PathBuf, Vec<NotInEffect>>,
     session_started: bool,
 }
 
@@ -49,6 +53,7 @@ impl WorkerStart {
     pub fn given(&self, file: &WorkerFile) {
         let mut held = self.held();
         held.env.clone_from(&file.env);
+        held.additions.clone_from(&file.additions);
         held.report
             .settings_source
             .clone_from(&file.settings_source);
@@ -58,6 +63,19 @@ impl WorkerStart {
     #[must_use]
     pub fn env(&self) -> BTreeMap<String, String> {
         self.held().env.clone()
+    }
+
+    /// The harness additions of the sessions.
+    #[must_use]
+    pub fn additions(&self) -> Additions {
+        self.held().additions.clone()
+    }
+
+    /// A session that starts in `cwd` does not get the additions `left_out`.
+    pub fn leaves_out(&self, cwd: &Path, left_out: Vec<NotInEffect>) {
+        let mut held = self.held();
+        held.left_out.retain(|dir, _| dir.exists());
+        held.left_out.insert(cwd.to_owned(), left_out);
     }
 
     /// A session of `cli` starts in `cwd`: look which variables its repository sets itself. Only
@@ -80,7 +98,8 @@ impl WorkerStart {
         let held = self.held();
         let mut report = held.report.clone();
         if held.session_started {
-            let mut all: Vec<NotInEffect> = held.set_in.values().flatten().cloned().collect();
+            let all = held.set_in.values().chain(held.left_out.values());
+            let mut all: Vec<NotInEffect> = all.flatten().cloned().collect();
             all.sort_by(|a, b| a.setting.cmp(&b.setting));
             all.dedup();
             report.not_in_effect = Some(all);
