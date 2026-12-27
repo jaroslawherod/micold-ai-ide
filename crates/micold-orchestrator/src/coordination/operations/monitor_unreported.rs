@@ -269,7 +269,7 @@ mod tests {
     }
 
     fn look(board: &Board, unit: &str, gh: Gh, fit: bool) -> Looked {
-        look_while(board, unit, gh, fit, &|| {})
+        look_while(board, unit, gh, fit, 0, &|| {})
     }
 
     /// [`look`], with `during` done while GitHub answers.
@@ -278,6 +278,7 @@ mod tests {
         unit: &str,
         gh: Gh,
         fit: bool,
+        began_ago: i64,
         during: &(dyn Fn() + Sync),
     ) -> Looked {
         let coordination = &board.coordination;
@@ -286,7 +287,7 @@ mod tests {
             prs: &coordination.prs,
             messages: &*coordination.messages,
             units: &*coordination.units,
-            now,
+            now: now - began_ago,
         };
         let units = coordination.units.units().unwrap();
         let unit = units.iter().find(|u| u.record.id.as_str() == unit).unwrap();
@@ -446,10 +447,55 @@ mod tests {
                     }
                 }
             };
-            look_while(&board, &id, Gh(Some(false)), true, &during);
+            look_while(&board, &id, Gh(Some(false)), true, 0, &during);
             assert_eq!(events(&board), 0, "{case}");
             let links = coordination.prs.links().unwrap();
             assert!(links.iter().all(|l| !l.only_monitored), "{case}");
+        }
+    }
+
+    #[test]
+    fn each_worker_is_judged_by_its_own_task() {
+        let board = Board::new();
+        // The first task stays in PLAN; the second is the one looked up.
+        board.worker("zero", "s0");
+        let id = implementing(&board);
+        assert!(look(&board, &id, Gh(Some(false)), true).monitored);
+        let tasks = loaded(&board.coordination.queue_env()).unwrap().tasks;
+        let own = tasks.iter().find(|t| t.unit.as_deref() == Some(&id));
+        let all = board.coordination.messages.list("c1").unwrap();
+        let told = all
+            .iter()
+            .find(|(m, _)| m.message.request_id.contains(":unreported:"))
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_str(&told.0.message.body).unwrap();
+        assert_eq!(body["task"], own.unwrap().task.id);
+    }
+
+    #[test]
+    fn a_stopped_unit_or_a_message_sent_during_the_lookup_drops_its_result() {
+        for case in ["stopped", "sent"] {
+            let board = Board::new();
+            let id = implementing(&board);
+            let coordination = &board.coordination;
+            let units = coordination.units.units().unwrap();
+            let during = || match case {
+                "stopped" => coordination
+                    .units
+                    .set_state(&units[0].record.id, UnitState::Failed)
+                    .unwrap(),
+                _ => {
+                    let env = MessageEnv {
+                        messages: &*coordination.messages,
+                        units: &*coordination.units,
+                        now: coordination.now(),
+                    };
+                    store_event_for(&env, "c1", Some("s1"), Some(&id), "k", "note", "s", "b")
+                        .unwrap();
+                }
+            };
+            let looked = look_while(&board, &id, Gh(Some(false)), true, 1, &during);
+            assert!(!looked.monitored, "{case}");
         }
     }
 }

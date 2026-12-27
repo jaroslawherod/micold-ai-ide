@@ -1285,6 +1285,23 @@ mod tests {
             assert!(r.looked.borrow().is_empty());
         }
 
+        #[test]
+        fn what_a_lookup_found_counts_only_while_the_session_stands_at_that_turn_end() {
+            let mut r = at_work();
+            r.about.as_mut().unwrap().awaits_report = true;
+            r.seen(100, idle(100));
+            r.seen(130, idle(100));
+            let key = r.looked.borrow()[0].clone();
+            let unit = r.unit().record.id.to_string();
+            assert!(!r.sup.lookup_found(&unit, "another", 131));
+            r.seen(132, |s| s.activity = ActivitySignal::Working);
+            assert!(!r.sup.lookup_found(&unit, &key, 133));
+            r.seen(134, idle(100));
+            assert!(r.sup.lookup_found(&unit, &key, 135));
+            r.sup.set_parked(&unit, true, 136);
+            assert!(!r.sup.lookup_found(&unit, &key, 137));
+        }
+
         fn idle(since: i64) -> impl Fn(&mut SessionSummary) {
             move |s| {
                 s.activity = ActivitySignal::AwaitingInput;
