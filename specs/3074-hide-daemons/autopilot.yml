@@ -81,7 +81,7 @@ tasks:
         result: "its steps by hand (no mise): fmt and clippy (core, orchestrator, all targets, -D warnings) clean; all tests of both crates green but 4 of micold-core that fail as root (files that must be unreadable), untouched here; upkeep, user_daemon and version_mismatch 120 times under load, all green; the suites of the changed scripts green"
       - gate: chart tests
         status: excluded
-        reason: "no helm in the cloud session: scripts/tests/chart-*.test.sh run in CI"
+        reason: "no helm in the cloud session; chart-provisioner.test.sh passed in CI on 2ba75255f"
       - gate: plan-drift
         status: run
         result: "none unrecorded (drift-M1.md)"
