@@ -9,9 +9,12 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use micold_core::access::redact::scrub;
+use micold_core::access::redact::{scrub, LineScrub, ScrubbedLine, REDACTED};
 use micold_core::fleet::provisioning::worker_file::WorkerFile;
-use micold_core::fleet::worker_report::{tail_of, ScriptReport, ScriptResult, WorkerReport};
+use micold_core::fleet::worker_report::{
+    head_of, tail_of, ScriptReport, ScriptResult, WorkerReport,
+};
+use micold_core::platform::process::Stream;
 use micold_core::platform::protocol::hashing::sha256_hex;
 use micold_core::sessions::session::SessionId;
 use micold_core::sessions::session_env::set_by_repository;
@@ -151,7 +154,22 @@ pub fn run(
         crate::sessions::supervisor::apply_session_base(&mut command);
         command.envs(env);
         // Masked line by line too: a kept line is cut, and a cut token has no shape.
-        run_script(command, limit, |_, line| tail.push(&scrub(line)))
+        let (mut out, mut err) = (LineScrub::default(), LineScrub::default());
+        run_script(command, limit, |stream, line| {
+            let scrubbed = match stream {
+                Stream::Stdout => out.line(line),
+                Stream::Stderr => err.line(line),
+            };
+            match scrubbed {
+                // Here and not by the tail, which cuts within a word.
+                ScrubbedLine::Kept(line) => tail.push(head_of(&line.replace('\0', "\u{FFFD}"))),
+                ScrubbedLine::Gone => {}
+                ScrubbedLine::EndsUnseen => {
+                    tail = Tail::default();
+                    tail.push(REDACTED);
+                }
+            }
+        })
     });
     let (result, exit_code) = match end {
         Ok(ScriptEnd::Exited(0)) => (ScriptResult::Ok, Some(0)),

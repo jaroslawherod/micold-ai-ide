@@ -490,3 +490,13 @@ within the revert reaches it.
 
 - the parts were there, so the test had no red run for the product; it failed once on a process of the pod before
 - green: `worker_tuning_e2e` 7
+
+### Cycle 56: review round 1 of M11, what a script prints (F1, F2; tests before the code)
+
+- red: `no_cut_leaves_a_part_of_a_word` (`left: "éé…"`, `right: ""`), `a_known_secret_across_a_cut_leaves_no_part` (the end of the secret in the tail), `a_printed_private_key_is_not_in_the_output` (the body in the tail)
+- green: both cuts drop the word they fall in; the output is scrubbed per stream with a memory of the open block, and an end without its begin clears what came before it. `worker_startup_script` 7
+
+### Cycle 57: review round 1 of M11, a credential with a sign of a reference in it (F4; tests before the code)
+
+- red: `a_text_is_refused_for_what_it_holds_and_not_for_what_it_refers_to`, at the first new text that has to be refused (`DB_PASSWORD=hunter/22`)
+- green: only an expansion, a path from its begin or an address refers; what a value has beside an expansion is judged by itself; after `word: value` a value has to look made up. `access::` and `worker_report` 204

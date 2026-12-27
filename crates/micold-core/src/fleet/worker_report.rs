@@ -109,14 +109,35 @@ impl WorkerReport {
     }
 }
 
-/// The last [`TAIL_BYTES`] of `text`, from the begin of a character on.
+/// The last [`TAIL_BYTES`] of `text`, without the word that the cut falls in: a part of a secret is
+/// not known as one any more, so nobody after this could mask it.
 #[must_use]
 pub fn tail_of(text: &str) -> &str {
     let mut at = text.len().saturating_sub(TAIL_BYTES);
     while !text.is_char_boundary(at) {
         at += 1;
     }
-    &text[at..]
+    let (gone, kept) = text.split_at(at);
+    if gone.is_empty() || gone.ends_with(char::is_whitespace) {
+        return kept;
+    }
+    let word_ends = kept.find(char::is_whitespace);
+    word_ends.map_or("", |end| kept[end..].trim_start())
+}
+
+/// The first [`TAIL_BYTES`] of `text`, cut as in [`tail_of`].
+#[must_use]
+pub fn head_of(text: &str) -> &str {
+    let mut at = text.len().min(TAIL_BYTES);
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    let (kept, gone) = text.split_at(at);
+    if gone.is_empty() || gone.starts_with(char::is_whitespace) {
+        return kept;
+    }
+    let word_begins = kept.rfind(char::is_whitespace);
+    word_begins.map_or("", |end| kept[..end].trim_end())
 }
 
 #[cfg(test)]
@@ -127,11 +148,30 @@ mod tests {
     #[test]
     fn the_tail_is_the_end_of_the_output_and_no_half_character() {
         assert_eq!(tail_of("short"), "short");
-        let long = format!("x{}", "é".repeat(TAIL_BYTES));
+        let long = format!("x{}", " é".repeat(TAIL_BYTES));
         let tail = tail_of(&long);
-        assert!(tail.len() <= TAIL_BYTES && tail.starts_with('é'));
-        let odd = format!("{}y", "é".repeat(TAIL_BYTES));
-        assert_eq!(tail_of(&odd).len(), TAIL_BYTES - 1);
+        assert!(tail.len() > TAIL_BYTES - 4 && tail.len() <= TAIL_BYTES && tail.starts_with('é'));
+    }
+
+    /// SC-007: a part of a secret has no shape and is in no mask, so neither cut leaves one.
+    #[test]
+    fn no_cut_leaves_a_part_of_a_word() {
+        let word = "é".repeat(TAIL_BYTES);
+        assert_eq!((tail_of(&word), head_of(&word)), ("", ""));
+        assert_eq!(head_of("short"), "short");
+        // How many characters after the space beside `fill` are inside the cut.
+        for within in 0..10 {
+            let fill = "x".repeat(TAIL_BYTES - 1 - within);
+            let whole = within >= "secret1".len();
+            for kept in [
+                tail_of(&format!("a secret1 {fill}")),
+                head_of(&format!("{fill} secret1 a")),
+            ] {
+                assert_eq!(kept.contains("secret1"), whole, "{within}");
+                assert_eq!(kept.contains('s'), whole, "{within}");
+                assert_eq!(kept.contains('1'), whole, "{within}");
+            }
+        }
     }
 
     #[test]

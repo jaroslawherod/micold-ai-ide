@@ -6,11 +6,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use micold_core::access::scoped_credential::SecretToken;
 use micold_core::fleet::provisioning::worker_file::WorkerFile;
-use micold_core::fleet::worker_report::{ScriptReport, ScriptResult, TAIL_BYTES};
+use micold_core::fleet::worker_report::{ScriptReport, ScriptResult, WorkerReport, TAIL_BYTES};
 use micold_core::platform::process::pid_is_running;
 use micold_core::platform::protocol::hashing::sha256_hex;
 use micold_core::platform::protocol::messages::HoldAnswer;
+use micold_core::sessions::secret_mask::SecretMask;
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::startup_script::{begin, run};
@@ -72,6 +74,55 @@ fn a_failure_has_its_code_and_the_masked_end_of_its_output() {
     assert!(report.tail.len() <= TAIL_BYTES);
     assert!(report.tail.contains("line 299") && !report.tail.contains("line 5 "));
     assert!(!report.tail.contains("ghp_0123"), "{}", report.tail);
+}
+
+/// SC-007: the orchestrator masks the secrets that it knows by their whole text, so the daemon cuts
+/// none of them in two: not at the begin of the end that it keeps, and not in a long line.
+#[test]
+fn a_known_secret_across_a_cut_leaves_no_part() {
+    let home = tempfile::tempdir().unwrap();
+    let secret = "plainknownvalue";
+    let mut mask = SecretMask::default();
+    mask.add(&SecretToken::new(secret));
+    for at in [TAIL_BYTES - 8, TAIL_BYTES - 1] {
+        let fill = "x".repeat(at);
+        for script in [
+            format!("echo '{secret} {fill}'\n"),
+            format!("echo 'a {secret}'; echo '{fill}'\n"),
+            format!("echo '{fill} {secret} b'\n"),
+            format!("echo '{fill}{secret}'\n"),
+        ] {
+            let mut told = WorkerReport::default();
+            told.script = Some(ran(home.path(), &script, &[]));
+            let tail = told.masked(&mask).script.unwrap().tail;
+            assert!(!tail.contains("known") && !tail.contains("value"), "{tail}");
+            assert!(!tail.contains("plain"), "{tail}");
+        }
+    }
+}
+
+/// SC-007: a private key is many lines, and no line of its body has a shape.
+#[test]
+fn a_printed_private_key_is_not_in_the_output() {
+    let home = tempfile::tempdir().unwrap();
+    let body = "echo b3BlbnNzaC1r; ".repeat(250);
+    let (begin, end) = (
+        "echo '-----BEGIN PRIVATE KEY-----'",
+        "echo '-----END PRIVATE KEY-----'",
+    );
+    for script in [
+        format!("echo before; {begin}; {body} {end}; echo after"),
+        format!(
+            "echo before; {begin}; echo b3BlbnNzaC1r; echo other >&2; {body} {end}; echo after"
+        ),
+        // Only its end is printed, as by `tail`.
+        format!("{body} {end}; echo after"),
+        // It is cut off: what follows may be a part of it.
+        format!("echo after; {begin}; echo b3BlbnNzaC1r"),
+    ] {
+        let tail = ran(home.path(), &script, &[]).tail;
+        assert!(!tail.contains("b3Blb") && tail.contains("after"), "{tail}");
+    }
 }
 
 /// The whole process group of the script ends at the limit.

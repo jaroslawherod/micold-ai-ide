@@ -48,23 +48,64 @@ impl<T> fmt::Display for Secret<T> {
 pub fn scrub(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(start) = rest.find("-----BEGIN ") {
+    while let Some(start) = rest.find(BLOCK_BEGINS) {
         out.push_str(&scrub_words(&rest[..start]));
         out.push_str(REDACTED);
-        let tail = &rest[start..];
-        rest = match tail.find("-----END ") {
-            Some(end) => {
-                let after = &tail[end + "-----END ".len()..];
-                match after.find("-----") {
-                    Some(close) => &after[close + 5..],
-                    None => "",
-                }
-            }
-            None => "",
-        };
+        rest = after_block(&rest[start..]).unwrap_or_default();
     }
     out.push_str(&scrub_words(rest));
     out
+}
+
+const BLOCK_BEGINS: &str = "-----BEGIN ";
+const BLOCK_ENDS: &str = "-----END ";
+
+/// What follows the first end of a PEM block in `text`, if it has one.
+fn after_block(text: &str) -> Option<&str> {
+    let (_, label) = text.split_once(BLOCK_ENDS)?;
+    Some(label.split_once("-----").map_or("", |(_, after)| after))
+}
+
+/// [`scrub`] for a text that comes line by line: it knows a line that is inside of a PEM block, which
+/// has no shape of its own.
+#[derive(Debug, Default)]
+pub struct LineScrub {
+    in_block: bool,
+}
+
+/// What [`LineScrub::line`] makes of a line.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ScrubbedLine {
+    /// This is left of it.
+    Kept(String),
+    /// Nothing is.
+    Gone,
+    /// A block ends here whose begin did not come: the lines before it may be its body.
+    EndsUnseen,
+}
+
+impl LineScrub {
+    /// The next `line`, without its secrets.
+    pub fn line(&mut self, line: &str) -> ScrubbedLine {
+        let ends = line.find(BLOCK_ENDS);
+        let begins = line.find(BLOCK_BEGINS);
+        let mut rest = line;
+        if self.in_block {
+            let Some(after) = after_block(line) else {
+                return ScrubbedLine::Gone;
+            };
+            self.in_block = false;
+            rest = after;
+        } else if ends.is_some_and(|end| begins.is_none_or(|begin| end < begin)) {
+            return ScrubbedLine::EndsUnseen;
+        }
+        let last = rest.rfind(BLOCK_BEGINS);
+        self.in_block = last.is_some_and(|at| after_block(&rest[at..]).is_none());
+        if rest.trim().is_empty() && !line.trim().is_empty() {
+            return ScrubbedLine::Gone;
+        }
+        ScrubbedLine::Kept(scrub(rest))
+    }
 }
 
 /// Key names whose value is a secret.
