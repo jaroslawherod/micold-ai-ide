@@ -19,7 +19,6 @@ Files that no task names:
 | `apps/client/src/ui/AppChip.tsx`, `apps/client/tests/ui/AppChip.test.tsx` | T001, T002: main brought the kit's one chip with #3048; it took over what `ActionChip` had. |
 | `apps/client/src/ui/AppMenu.tsx` | T002: one comment, that a menu item's choices have the check too (merge of #3043). |
 | `.github/workflows/ci.yml` | The web client's e2e jobs get 30 minutes: WebKit's suite reached the limit of 20. |
-| `scripts/local-stack/local-stack-session-probe.sh` | It flipped the setting that #2999 removed on main; it flips `worktree_guard` now. |
 | `apps/client/src/features/sessions/transcript/QueueCard.tsx`, `apps/client/src/features/sessions/transcript/TurnStrip.tsx` | D17: main brought the waiting messages and the running turn with #3001, in the same view; they share its height and stand above the box, Stop in its row. |
 | `apps/client/tests/support/turnQueue.tsx` | D17: #3001's test support; `coordinator` is the coordinator's name now. |
 | `apps/client/tests/support/composer.ts` | T003: `composerMenu.ts` under the name #3048 gave its file. |

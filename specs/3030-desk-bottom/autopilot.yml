@@ -402,6 +402,18 @@ reviews:
     snapshot: "6af1a2773bb405deb602c9ffd56e14cfcb0d3a67:49da297e52bef6dd3d4d00134a44114baf1facef"
     head: 49da297e52bef6dd3d4d00134a44114baf1facef
     verdict: "CLEAN (2 MINOR left open: chips have no hover fill, as #3048 draws them; the + button is 32 px in wide low windows)"
+  - review: Review A
+    round: 10
+    scope: M1
+    snapshot: "b821d5f2b3c4f32a826c2cc3ff42a94a454997c6:89c73396de29919587da2479dec79b68bec540b4"
+    head: 89c73396de29919587da2479dec79b68bec540b4
+    verdict: "CHANGES (1 MAJOR: Save and Cancel of an edited waiting message out of view in a low desk view; fixed in 2df3de3c4)"
+  - review: Review B
+    round: 10
+    scope: M1
+    snapshot: "b821d5f2b3c4f32a826c2cc3ff42a94a454997c6:89c73396de29919587da2479dec79b68bec540b4"
+    head: 89c73396de29919587da2479dec79b68bec540b4
+    verdict: "CHANGES (1 MAJOR: three files of #3001 not in drift-M1.md; fixed in 2df3de3c4)"
 declined: []
 handover: None.
 escalation: None.
