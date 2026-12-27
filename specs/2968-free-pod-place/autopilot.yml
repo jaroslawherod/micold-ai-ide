@@ -1,0 +1,149 @@
+flow: feature
+issue: 2968
+slug: free-pod-place
+input: "Issue #2968: Free the pod place of a held or finished worker, and bring it back on its files. jaro 2026-12-27: \"when the worker is on hold/paused then his slot should become free\", \"currently when worker reaches done phase the pod is left and slot is still occupied\"."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:k8s"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-cngpjj
+started: 2026-12-27
+phase: tasks
+next_step: "Design PR #3082 merges, then milestone M1 (T001-T034). Pushed branch claude/project-thread-cngpjj."
+prs:
+  - pr: 3082
+    purpose: design
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T034
+    tier: full
+    deliverable: finished workers give their pod back and come back on their files
+    state: queued
+  - id: M2
+    tasks: T035-T056
+    tier: full
+    deliverable: held, paused and waiting workers likewise, slot and place taken together
+    state: queued
+tasks:
+  - id: SPEC
+    unit: Spec 2968
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Redesign the pod part of a hold, or take over #2956 FR-028 to FR-030?"
+    answer: "Take them over by reference; #3064 removes the blocker of research R9, so the rest of m2-draft.md can be used and its R15 stays rejected"
+    by: agent-resolved
+    evidence: "specs/2956-hold-and-run-first/spec.md FR-028..FR-030, research.md R9, m2-draft.md; commit ab88f52"
+  - id: D2
+    phase: spec
+    question: "Can a done worker keep its pod with nothing unsaved because its check cannot read a repository it never had?"
+    answer: "Yes, read in the code, not reproduced: unsaved_work asks for every repository the project has now and answers unknown (git_failed) for one that the worker's daemon lacks, and for a project that left the registry; repositories are cloned only while the worker starts. In scope as FR-003"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/worker_pods.rs unsaved_work, project, clone_missing"
+  - id: D3
+    phase: spec
+    question: "Can a done worker stay in the check for ever?"
+    answer: "Yes, read in the code, not reproduced: checking() stays with no bound while the daemon is linked and sessions_of answers None (no project listed, or a session not reachable); discard refuses the state checking. In scope as FR-003"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/worker_pod.rs checking; worker_pods.rs sessions_of; worker_loss.rs discard"
+  - id: D4
+    phase: spec
+    question: "Do tasks that end failed or rejected leave a unit open, and so a pod?"
+    answer: "No: failed follows from a closed unit or a removed coordinator, and clear_away closes the unit of a rejected or done item. No fix needed"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board.rs ending; crates/micold-orchestrator/src/coordination/merge_gate.rs clear_away"
+  - id: D5
+    phase: spec
+    question: "What becomes of the pod that came back to save work and is then left alone?"
+    answer: "Given back again after 10 minutes without a turn, else the place is taken as before (FR-010)"
+    by: agent-resolved
+    evidence: "#2915 FR-017 uses 10 minutes for a last turn; issue #2968 acceptance 2"
+  - id: D6
+    phase: clarify
+    question: "Which workers give up their pod? (FR-004)"
+    answer: "Every worker with no work now: held, done with unsaved work, Paused, and waiting for checks. Phase slots unchanged (#2814), e2e check required (FR-016, FR-014)"
+    by: user
+    evidence: "jaro 2026-12-27: card 'Hold, done and Paused', then the CI and SHIP messages"
+  - id: D7
+    phase: clarify
+    question: "Review round 1: failed come-back, its bound and the retry action"
+    answer: "#2915 FR-008 attempts, three, then BLOCKED with neither slot nor place; Start session clears it; over once linked and the session runs"
+    by: agent-resolved
+    evidence: "specs/2915-worker-pods/spec.md FR-008, FR-009, FR-034"
+  - id: D8
+    phase: clarify
+    question: "Does a worker waiting for review, approval or merge give up its pod too?"
+    answer: "Yes: it has no work; our reading of jaro's answers"
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/spec.md FR-030, FR-031, FR-043"
+  - id: D9
+    phase: clarify
+    question: "Does a worker with an unanswered question (BLOCKED) keep its pod?"
+    answer: "Yes, unless its task is on hold; a parked worker blocked for failed checks gives it back"
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/spec.md FR-030, FR-035, FR-036"
+reviews:
+  - review: spec
+    round: 1
+    scope: design
+    snapshot: "6aa1946b74a03764d5e9e62ea5298aae06f76d04:c5672cd93bcc9a4d2040eb24e5873f99e4c504a9"
+    head: c5672cd93bcc9a4d2040eb24e5873f99e4c504a9
+    verdict: "CHANGES: F1-F4 major, F5-F7 minor"
+  - review: spec
+    round: 2
+    scope: design
+    snapshot: "708f61cf9a2eac5dc98cb9b24808a5a82fb96ab7:e72e6774c5372057ffb063d8281fbeaa06ec6822"
+    head: 6d7aca37a495ce021532e86c20107bfad5ce385f
+    verdict: "CHANGES: F1-F3 major, F4-F5 minor"
+  - review: spec
+    round: 3
+    scope: design
+    snapshot: "44cf90712ac8c7870a4d8e248e37300ffb11caca:4a7c7a67982633d638fe73f50b2d83d578a25d47"
+    head: d08f77d3ae77e19d70205238f1483c994078e3c7
+    verdict: "CLEAN: re-check of the round 2 fixes inside plan review round 1, no spec finding"
+  - review: plan
+    round: 1
+    scope: design
+    snapshot: "44cf90712ac8c7870a4d8e248e37300ffb11caca:4a7c7a67982633d638fe73f50b2d83d578a25d47"
+    head: d08f77d3ae77e19d70205238f1483c994078e3c7
+    verdict: "CHANGES: F1-F2 blocker, F3-F6 major, F7-F8 minor; all fixed"
+  - review: plan
+    round: 2
+    scope: design
+    snapshot: "6481905f0488bdcca1fb2e813f6784d20b3f1b5e:9614d1f7f52dd9e240faecd5969e9dbe13fa51c0"
+    head: 7fa99c96f8a8ec86ea94b2b7d0477cbadb7d104b
+    verdict: "CHANGES: F1-F2 blocker, F3-F5 major; all fixed"
+  - review: plan
+    round: 3
+    scope: design
+    snapshot: "01f0e5530b0576455149ad33855dd887b6049924:3d31a24c75ee59500f5aa9833c1d6a81f081e79f"
+    head: 207fc18435504012b3e62d5882933b96c8b29b40
+    verdict: "CHANGES: F1 blocker, F2-F4 major; all fixed"
+  - review: tasks
+    round: 1
+    scope: design
+    snapshot: "01f0e5530b0576455149ad33855dd887b6049924:3d31a24c75ee59500f5aa9833c1d6a81f081e79f"
+    head: 207fc18435504012b3e62d5882933b96c8b29b40
+    verdict: "CHANGES: F1 blocker, F2-F4 major, F5-F7 minor; all fixed"
+  - review: conformance
+    round: 1
+    scope: design
+    snapshot: "0ba13865cdeaca5212b77672c849ec63177c6fb6:7e4553d6a93db091f4cd091ab0deed306695bdc7"
+    head: 7e4553d6a93db091f4cd091ab0deed306695bdc7
+    verdict: MINOR-ONLY one wording fix applied
+declined: []
+handover: None.
+escalation: None.
+followups: []
