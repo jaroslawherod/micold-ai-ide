@@ -129,7 +129,7 @@ One pull request at the end of the feature; a milestone is not merged by itself 
 - **Tasks**: T010–T016
 - **Deliverable**: a user sets the value of a coordinator and of a task through the client API, the coordinator reads it, and it survives restarts.
 - **Satisfies**: US3 scenarios 1, 4, 5, 6; FR-001 to FR-007, FR-032 (values); SC-006 (values)
-- **Verify**: `scripts/dev/build-lock.sh cargo test -p micold-core coordination::board`, `… -p micold-orchestrator --test orchestrator auto_fix`, `… --test orchestrator ws_board_contract`, `pnpm --filter @micold/protocol test`, `pnpm --filter @micold/protocol typecheck`, `mise run api-types -- --check`
+- **Verify**: `scripts/dev/build-lock.sh cargo test -p micold-core coordination::board`, `… -p micold-orchestrator --test orchestrator auto_fix`, `… --test orchestrator ws_board_contract`, `pnpm --filter @micold/protocol test`, `pnpm --filter @micold/protocol typecheck`, `pnpm --filter @micold/client typecheck`, `mise run api-types -- --check`
 - **Depends on**: M1
 - **Tier**: full
 
@@ -156,7 +156,7 @@ One pull request at the end of the feature; a milestone is not merged by itself 
 - **Tasks**: T030–T036
 - **Deliverable**: a worker's instructions state the rule for its value at every start and resume.
 - **Satisfies**: US4; US5 scenarios 3, 4; FR-022 to FR-025, FR-026 (instructions)
-- **Verify**: `scripts/dev/build-lock.sh cargo test -p micold-core --test role_prompt_contract`, `… -p micold-daemon --test main mcp_binding_spawn`, `… -p micold-orchestrator --test orchestrator auto_fix`
+- **Verify**: `scripts/dev/build-lock.sh cargo test -p micold-core --test role_prompt_contract`, `… -p micold-daemon --test mcp_binding_spawn`, `… -p micold-orchestrator --test orchestrator auto_fix`
 - **Depends on**: M4
 - **Tier**: full
 
