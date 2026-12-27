@@ -56,6 +56,19 @@ None.
 
 ## Handover
 None. Plan unit done (plan.md, research.md, data-model.md, contracts/, quickstart.md). Next: tasks unit.
+## M5.8 overview, desk, All sessions, board
+
+- Unit of T064-T066, tier full, branch task-5b423732, no PR yet. State: `running`. Gates: client lint, typecheck, Jest (8 shards),
+  Chromium e2e, `ui-review`, doc-set check. Excluded: the Rust gate (no Rust in the diff), Firefox and WebKit (left to CI).
+- T064-T066 done. `speckit-tdd-run`: no `tdd/` list for 2381, so red was taken from `tests/features/coordination/restyle.test.tsx`
+  (4 of 4 failed on the old look) before the change.
+
+### Follow-ups (not filed)
+
+- Desk: the count badges are Paper's `Badge`. Its error fill makes a waiting count read as an error (R-COLOR-2); the kit needs a badge.
+- Desk: the header's tabs are Paper's `SegmentedButtons`. Its radius is off the shape scale; restyle it or move it to the kit.
+- Settings: `ProjectKanbanGroup` still imports Paper's components. It is shown in Settings, so it was outside this unit.
+
 ## Tokens
 
 Append-only, written at each phase end and at the handoff by `scripts/autopilot-tokens.py --ledger`. `unit` rows hold the change since the last rows of that unit; `total` and `model` rows are cumulative. Sum only `unit` rows.

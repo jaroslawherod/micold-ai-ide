@@ -3,8 +3,11 @@
 // activity; finished rows greyed and collapsed. A row opens the child's transcript.
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
-import { Button, Chip, Text } from "react-native-paper";
 import type { ChildRow } from "@micold/protocol";
+import { AppButton } from "../../ui/AppButton";
+import { AppChip } from "../../ui/AppChip";
+import { AppPill } from "../../ui/AppPill";
+import { AppText } from "../../ui/AppText";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
@@ -39,13 +42,13 @@ export function ChildrenPane({
       accessibilityLabel={t("coordinator.page.children")}
       style={{ gap: spacing.xs }}
     >
-      <Text variant="titleMedium" role="heading" aria-level={2}>
+      <AppText role="heading" level={2}>
         {t("coordinator.page.children")}
-      </Text>
+      </AppText>
       {sorted.length === 0 ? (
-        <Text variant="bodySmall" testID="children-empty">
+        <AppText role="caption" tone="muted" testID="children-empty">
           {t("child.childrenEmpty")}
-        </Text>
+        </AppText>
       ) : null}
       <View
         testID="children-list"
@@ -60,15 +63,9 @@ export function ChildrenPane({
           />
         ))}
         {finished.length > 0 ? (
-          <Button
-            mode="text"
-            compact
-            testID="children-finished-toggle"
-            onPress={() => setShowFinished((v) => !v)}
-            style={{ alignSelf: "flex-start" }}
-          >
-            {`${t("child.finished", { count: finished.length })} · ${t(showFinished ? "child.hideFinished" : "child.showFinished")}`}
-          </Button>
+          <View style={{ alignSelf: "flex-start" }}>
+            <AppButton testID="children-finished-toggle" onPress={() => setShowFinished((v) => !v)} label={`${t("child.finished", { count: finished.length })} · ${t(showFinished ? "child.hideFinished" : "child.showFinished")}`} />
+          </View>
         ) : null}
         {showFinished
           ? finished.map((c) => (
@@ -128,25 +125,17 @@ function ChildLine({
           gap: spacing.sm,
         }}
       >
-        <Chip
-          compact
-          style={{ maxWidth: "100%" }}
-          testID={`child-project-${c.unit}`}
-        >{`${label} · ${t("child.repositories", { count: c.workspace.length })}`}</Chip>
-        <Text variant="labelMedium" testID={`child-state-${c.unit}`}>
+        <AppChip role="text" testID={`child-project-${c.unit}`} label={`${label} · ${t("child.repositories", { count: c.workspace.length })}`} />
+        <AppText role="labelMedium" testID={`child-state-${c.unit}`}>
           {state}
-        </Text>
-        <Text variant="bodySmall">{time}</Text>
-        {c.ready_to_close ? (
-          <Chip compact testID={`child-ready-${c.unit}`}>
-            {t("child.readyToClose")}
-          </Chip>
-        ) : null}
+        </AppText>
+        <AppText role="caption" tone="muted">{time}</AppText>
+        {c.ready_to_close ? <AppPill testID={`child-ready-${c.unit}`} label={t("child.readyToClose")} /> : null}
       </Pressable>
       {runsOn ? (
-        <Text variant="bodySmall" testID={`child-choices-${c.unit}`}>
+        <AppText role="caption" tone="muted" testID={`child-choices-${c.unit}`}>
           {t("child.choices", { model: modelLabel(t, runsOn.model), effort: effortLabel(t, runsOn.effort) })}
-        </Text>
+        </AppText>
       ) : null}
       <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
       {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={label} /> : null}
@@ -168,15 +157,9 @@ function ChildLine({
         </View>
       ) : null}
       {c.state === "waiting_on_user" && c.question ? (
-        <Button
-          mode="text"
-          compact
-          testID={`child-question-${c.unit}`}
-          onPress={() => onOpenQuestion(c.question!)}
-          style={{ alignSelf: "flex-start" }}
-        >
-          {t("child.toQuestion")}
-        </Button>
+        <View style={{ alignSelf: "flex-start" }}>
+          <AppButton testID={`child-question-${c.unit}`} onPress={() => onOpenQuestion(c.question!)} label={t("child.toQuestion")} />
+        </View>
       ) : null}
     </View>
   );

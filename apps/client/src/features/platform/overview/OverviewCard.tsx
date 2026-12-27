@@ -6,14 +6,16 @@
 // the worktree's Runs screen (#1956 FR-007).
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
 import type { LocationRowModel, SessionRowModel } from "../sidebar/store";
 import { sessionLabel } from "../../sessions/label";
 import { useT } from "../../../i18n/IntlProvider";
 import { useFocusRing } from "../../../platform/focusRing";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing } from "../../../theme/tokens.generated";
+import { AppCard } from "../../../ui/AppCard";
+import { AppText } from "../../../ui/AppText";
 import { RunCountBadge } from "../../coordination/runs/RunCountBadge";
 import { stateLabel, StateIndicator } from "../../../ui/StateIndicator";
 import { locationTitle } from "../../workspaces/worktreeLabel";
@@ -41,7 +43,7 @@ export interface OverviewCardProps {
 
 export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpenSession, onOpenChanges, runCount = 0, onOpenRuns }: OverviewCardProps) {
   const t = useT();
-  const theme = useTheme() as AppTheme;
+  const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   const { location, project } = row;
   return (
@@ -49,53 +51,55 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
       testID="overview-card"
       role="group"
       accessibilityLabel={t("overview.card", { project: project.name, name: locationTitle(location, t), sessions: row.sessions.length })}
-      style={{ width, borderRadius: 12, backgroundColor: theme.extraColors.surfaceContainerHighest, opacity: stale ? 0.6 : 1 }}
+      style={{ width, opacity: stale ? 0.6 : 1 }}
     >
-      <Pressable
-        testID="overview-card-open"
-        accessibilityRole="button"
-        accessibilityLabel={t("overview.openChanges", { project: project.name, name: locationTitle(location, t) })}
-        focusable
-        onFocus={ring.onFocus}
-        onBlur={ring.onBlur}
-        onPress={() => onOpenChanges?.(row)}
-        style={[StyleSheet.absoluteFill, { borderRadius: 12 }, ring.style]}
-      />
-      {onOpenRuns && !stale && runCount >= PARALLEL_MIN ? (
-        // A sibling above the card's button, not inside it, and before the lines so focus follows the
-        // visual order; out of the flow, so the card keeps its height. A stale card's count is not live.
-        <View testID="card-runs-corner" style={{ position: "absolute", top: spacing.md, end: spacing.md, zIndex: 1 }}>
-          <RunCountBadge count={runCount} onPress={() => onOpenRuns(location.id)} testID="card-runs" />
+      <AppCard grow gap="xs">
+        <Pressable
+          testID="overview-card-open"
+          accessibilityRole="button"
+          accessibilityLabel={t("overview.openChanges", { project: project.name, name: locationTitle(location, t) })}
+          focusable
+          onFocus={ring.onFocus}
+          onBlur={ring.onBlur}
+          onPress={() => onOpenChanges?.(row)}
+          style={[StyleSheet.absoluteFill, { borderRadius: shape.medium }, ring.style]}
+        />
+        {onOpenRuns && !stale && runCount >= PARALLEL_MIN ? (
+          // A sibling above the card's button, not inside it, and before the lines so focus follows the
+          // visual order; out of the flow, so the card keeps its height. A stale card's count is not live.
+          <View testID="card-runs-corner" style={{ position: "absolute", top: spacing.md, end: spacing.md, zIndex: 1 }}>
+            <RunCountBadge count={runCount} onPress={() => onOpenRuns(location.id)} testID="card-runs" />
+          </View>
+        ) : null}
+        <View pointerEvents="box-none" style={{ gap: spacing.xs }}>
+          <View pointerEvents="none" style={{ paddingEnd: BADGE_RESERVE }}>
+            <AppText role="labelMedium" tone="muted" numberOfLines={1}>
+              {project.name}
+            </AppText>
+            <AppText role="heading" numberOfLines={1}>
+              {locationTitle(location, t)}
+            </AppText>
+            <AppText role="caption" tone="muted" numberOfLines={1}>
+              {t("overview.branch", { branch: location.branch })}
+            </AppText>
+            {stale ? (
+              <AppText testID="card-stale" role="labelMedium" tone="muted">
+                {t("overview.stale")}
+              </AppText>
+            ) : null}
+          </View>
+          {sessions.map((s) => (
+            <SessionLine key={s.key} line={s} onOpen={onOpenSession} />
+          ))}
         </View>
-      ) : null}
-      <View pointerEvents="box-none" style={{ padding: spacing.md, gap: spacing.xs }}>
-        <View pointerEvents="none" style={{ paddingEnd: BADGE_RESERVE }}>
-          <Text variant="labelMedium" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
-            {project.name}
-          </Text>
-          <Text variant="titleMedium" numberOfLines={1}>
-            {locationTitle(location, t)}
-          </Text>
-          <Text variant="bodySmall" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
-            {t("overview.branch", { branch: location.branch })}
-          </Text>
-          {stale ? (
-            <Text testID="card-stale" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-              {t("overview.stale")}
-            </Text>
-          ) : null}
-        </View>
-        {sessions.map((s) => (
-          <SessionLine key={s.key} line={s} onOpen={onOpenSession} />
-        ))}
-      </View>
+      </AppCard>
     </View>
   );
 }
 
 function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: SessionId) => void }) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme<AppTheme>();
   const ring = useFocusRing(theme.colors.primary);
   const { session } = line;
   const name = sessionLabel(session, t);
@@ -109,15 +113,17 @@ function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: Se
       onBlur={ring.onBlur}
       onPress={() => onOpen?.(session.id)}
       style={({ pressed }) => [
-        { height: LINE_HEIGHT, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: 8 },
-        pressed ? { backgroundColor: theme.colors.surfaceVariant } : null,
+        { height: LINE_HEIGHT, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: shape.small },
+        pressed ? { backgroundColor: theme.extraColors.surfaceContainer } : null,
         ring.style,
       ]}
     >
       <StateIndicator state={session.state} />
-      <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-        {name}
-      </Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <AppText role="caption" numberOfLines={1}>
+          {name}
+        </AppText>
+      </View>
     </Pressable>
   );
 }

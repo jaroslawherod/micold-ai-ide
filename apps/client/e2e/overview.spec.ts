@@ -62,3 +62,22 @@ test("Need you: N equals the needs-you group and opens its first session", async
   await expect(page).toHaveURL(/\?session=/);
   await expect(page.getByTestId("session-title")).toHaveText(label.replace(/^Open /, "").replace(/, [^,]+$/, ""));
 });
+
+// #2381 M5.8 (T064): the card grid on theme A, with its daemons online and offline.
+for (const [state, query] of [["online", ""], ["offline", "?mock-daemons=offline"]] as const) {
+  test(`cards are outlined surfaces in one grid, daemons ${state}`, async ({ page }) => {
+    if (query) {
+      await page.goto(`/sessions${query}`);
+      await page.getByRole("button", { name: /GitHub/ }).click();
+    } else await signIn(page);
+    const card = page.getByTestId("overview-card").first();
+    await expect(card).toBeVisible();
+    const surface = await card.evaluate((el) => {
+      const s = getComputedStyle(el.firstElementChild as Element);
+      return { border: s.borderTopWidth, radius: s.borderTopLeftRadius, height: (el.firstElementChild as HTMLElement).offsetHeight - (el as HTMLElement).offsetHeight };
+    });
+    // The surface fills its grid cell, so cards of a row are equally tall.
+    expect(surface).toEqual({ border: "1px", radius: "10px", height: 0 });
+    if (query) await expect(page.getByTestId("card-stale").first()).toBeVisible();
+  });
+}

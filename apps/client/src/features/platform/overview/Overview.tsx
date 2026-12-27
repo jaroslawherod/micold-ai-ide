@@ -4,8 +4,10 @@
 // focused line keeps focus. Card widths follow the column rule (FR-012, research R13).
 import React, { useState } from "react";
 import { Pressable, View, type LayoutChangeEvent } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
+import { AppButton } from "../../../ui/AppButton";
+import { AppText } from "../../../ui/AppText";
+import { EmptyState } from "../../../ui/EmptyState";
 import { OverviewCard } from "./OverviewCard";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import { useT } from "../../../i18n/IntlProvider";
@@ -15,7 +17,6 @@ import { spacing } from "../../../theme/tokens.generated";
 import { needsYouQuestions } from "../../coordination/child";
 import { projectLabel } from "../../coordination/coordinatorCauseKey";
 import { openCoordinator } from "../../coordination/desk/address";
-import { Notice } from "../sidebar/Sidebar";
 import { parallelCount } from "../../coordination/runs/runs";
 import { questionTitle } from "../../coordination/workerTuning";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
@@ -56,7 +57,6 @@ export function Overview({
   onNewSession,
 }: OverviewProps) {
   const t = useT();
-  const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   const connection = useSnapshot((s) => s.connection);
   const [measured, setMeasured] = useState<number | null>(null);
@@ -70,9 +70,7 @@ export function Overview({
   const empty = board !== undefined && board.groups.length === 0;
   return (
     <View style={{ gap: spacing.sm }}>
-      <Text variant="titleLarge" accessibilityRole="header">
-        {t("overview.title")}
-      </Text>
+      <AppText role="title">{t("overview.title")}</AppText>
       {board ? (
         <View
           testID="triage-counts"
@@ -83,59 +81,26 @@ export function Overview({
           }}
         >
           {TRIAGE_ORDER.map((g) => (
-            <Text
-              key={g}
-              variant="labelLarge"
-              style={{ color: theme.colors.onSurfaceVariant }}
-            >
+            <AppText key={g} role="label" tone="muted">
               {t(GROUP[g].count, { count: board.counts[g] })}
-            </Text>
+            </AppText>
           ))}
         </View>
       ) : null}
       {board && board.offline > 0 ? (
-        <Text
-          testID="triage-offline"
-          variant="bodySmall"
-          style={{ color: theme.colors.onSurfaceVariant }}
-        >
+        <AppText testID="triage-offline" role="caption" tone="muted">
           {t("overview.offline", { count: board.offline })}
-        </Text>
+        </AppText>
       ) : null}
       {empty ? (
-        <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
-          <Notice
-            id={
-              snapshot?.locations.length === 0
-                ? "overview.empty"
-                : "overview.noSessions"
-            }
-          />
+        <EmptyState icon="source-branch" title={t(snapshot?.locations.length === 0 ? "overview.empty" : "overview.noSessions")}>
           <WhenMayChange>
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: spacing.sm,
-              }}
-            >
-              <Button
-                mode="contained-tonal"
-                onPress={onNewSession}
-                accessibilityLabel={t("session.new.action")}
-              >
-                {t("session.new.action")}
-              </Button>
-              <Button
-                mode="outlined"
-                onPress={onAddProject}
-                accessibilityLabel={t("project.add.action")}
-              >
-                {t("project.add.action")}
-              </Button>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.sm }}>
+              <AppButton emphasis="tonal" onPress={() => onNewSession?.()} label={t("session.new.action")} />
+              <AppButton onPress={() => onAddProject?.()} label={t("project.add.action")} />
             </View>
           </WhenMayChange>
-        </View>
+        </EmptyState>
       ) : null}
       <QuestionsGroup />
       <View
@@ -151,9 +116,7 @@ export function Overview({
             testID={`triage-group-${group.id}`}
             style={{ width: "100%" }}
           >
-            <Text variant="titleMedium" accessibilityRole="header">
-              {t(GROUP[group.id].title)}
-            </Text>
+            <AppText role="heading">{t(GROUP[group.id].title)}</AppText>
           </View>,
           ...group.cards.map((card) => (
             <OverviewCard
@@ -184,9 +147,7 @@ function QuestionsGroup() {
   if (questions.length === 0) return null;
   return (
     <View testID="triage-group-questions" style={{ gap: spacing.xs }}>
-      <Text variant="titleMedium" accessibilityRole="header">
-        {t("overview.group.questions")}
-      </Text>
+      <AppText role="heading">{t("overview.group.questions")}</AppText>
       {questions.map((q) => (
         <Pressable
           key={q.request_id}
@@ -194,14 +155,14 @@ function QuestionsGroup() {
           accessibilityRole="link"
           onPress={() => openCoordinator(q.coordinator)}
         >
-          <Text variant="bodyMedium">
+          <AppText>
             {t("overview.question", {
               coordinator:
                 snapshot?.coordinators?.find((c) => c.id === q.coordinator)
                   ?.name ?? "",
               subject: questionTitle(t, q, (identity) => projectLabel(identity, snapshot?.projects)),
             })}
-          </Text>
+          </AppText>
         </Pressable>
       ))}
     </View>

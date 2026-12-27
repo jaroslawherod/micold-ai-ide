@@ -145,3 +145,13 @@ beside the list or the session) when the content pane passes `fitsBeside`, else 
 the session behind it (`?session=…&changes=…`, `features/platform/navigation/history.ts`). In the panel
 `ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
 `AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.
+
+### Board, All sessions and runs
+
+The board and the children page (`features/coordination/`), All sessions (`features/platform/overview/`) and a
+worktree's Runs screen (`features/coordination/runs/`) use the kit (#2381 M5.8). A board item and an overview
+card are `AppCard`s; a column of the board stays a bordered region, not a card. Empty All sessions and an empty
+Runs screen are `EmptyState`s. A mark is `Mark` (`muted` or `danger`). A pull request is an `AppChip` with
+`role="link"`, or `role="text"` when it has no page. A heading in the board's outline passes `level` to
+`AppText`. The desk's count badges and its segmented tabs are still Paper's.
+

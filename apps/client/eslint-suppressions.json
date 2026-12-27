@@ -33,62 +33,9 @@
       "count": 3
     }
   },
-  "src/features/coordination/BoardColumn.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/coordination/BoardItem.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/coordination/BoardPane.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/coordination/ChildrenPane.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/coordination/Mark.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/coordination/PrChip.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/features/coordination/ProjectKanbanGroup.tsx": {
     "no-restricted-imports": {
       "count": 3
-    }
-  },
-  "src/features/coordination/StartRefusal.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/coordination/WorkerPod.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/coordination/runs/RunRow.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/coordination/runs/RunsView.tsx": {
-    "no-restricted-imports": {
-      "count": 2
     }
   },
   "src/features/fleet/DaemonConnections.tsx": {
@@ -136,19 +83,6 @@
     }
   },
   "src/features/fleet/StepProgress.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/platform/overview/Overview.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/platform/overview/OverviewCard.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 3
-    },
     "no-restricted-imports": {
       "count": 1
     }

@@ -75,7 +75,7 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
   };
   return (
     <View ref={card} tabIndex={-1} testID={`question-${id}`} role="group" accessibilityLabel={title}>
-      <AppCard padding="sm" tone="outlined">
+      <AppCard padding="sm">
         <View style={{ gap: spacing.sm }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
             <View style={{ flexShrink: 1, minWidth: 0 }}>

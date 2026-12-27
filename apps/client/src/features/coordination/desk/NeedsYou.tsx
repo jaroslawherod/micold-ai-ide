@@ -103,7 +103,7 @@ function OverdueCard({ task, onOpenBoard }: { task: TaskRow; onOpenBoard(): void
   const { wait, error } = useItemText()(task);
   return (
     <View testID={`needs-you-review-${task.id}`} role="group" accessibilityLabel={task.title}>
-      <AppCard padding="sm" tone="outlined">
+      <AppCard padding="sm">
         <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
           <AppText role="bodyStrong">{task.title}</AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
