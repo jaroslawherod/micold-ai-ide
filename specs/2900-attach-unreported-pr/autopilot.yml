@@ -228,3 +228,93 @@ tokens:
     tool_calls: 32
     rebuilds: 1
     review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 204810
+    cache_write: 4092
+    output: 1692
+    cost_eq: 37129
+    wall_s: 349
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Plan 2900 [a0b81d]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 1018326
+    cache_write: 189319
+    output: 24937
+    cost_eq: 463186
+    wall_s: 161893
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Spec 2900 [a14a70]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 132950
+    cache_write: 1320
+    output: 520
+    cost_eq: 17547
+    wall_s: 9
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 118
+    cache_read: 3774422
+    cache_write: 623876
+    output: 73968
+    cost_eq: 1653736
+    wall_s: 970016
+    tool_calls: 101
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: Plan 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 66
+    cache_read: 2419279
+    cache_write: 397352
+    output: 57230
+    cost_eq: 1024834
+    wall_s: 485092
+    tool_calls: 66
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 52
+    cache_read: 1355143
+    cache_write: 226524
+    output: 16738
+    cost_eq: 628902
+    wall_s: 484924
+    tool_calls: 35
+    rebuilds: 1
+    review_rounds: -
