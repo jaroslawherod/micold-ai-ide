@@ -230,6 +230,8 @@ button there) opening the first needs-you session at press time.
 
 **Alternatives rejected**: renaming the waiting state (A1); grouping cards by worktree only (no
 triage); a separate count in the status bar (the mismatch SC-001 fixes).
+**Bugfix**: 2026-12-27 — [BUG-3075] The waiting-or-flagged rule is limited by FR-002 for workers and
+stopped sessions.
 
 ## R12. Test layers
 
