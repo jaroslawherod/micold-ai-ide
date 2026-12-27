@@ -20,7 +20,7 @@ milestones:
     tasks: T001-T012
     tier: full
     deliverable: "images hold the plugin and CI proves the real claude loads it"
-    state: queued
+    state: running
   - id: M1b
     tasks: T013-T021
     tier: full
@@ -72,6 +72,22 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: T001-T012
+    unit: M1a
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "fmt, clippy of micold-e2e, its fake_model tests, tests of micold-core that read the changed files, the touched shell suites"
+      - gate: flow-plugin-smoke
+        status: run
+        result: "green on the orchestrator image and on a stand-in for the daemon image (this machine cannot reach deb.debian.org); both real images in CI"
+      - gate: client-e2e
+        status: excluded
+        reason: "nothing visible changes"
   - id: TASKS
     unit: Tasks 3060
     model: sonnet
@@ -265,6 +281,24 @@ decisions:
     answer: "Yes. The amendment of Principle IX is MINOR, 4.5.0, in M1a. Closes the open half of D23"
     by: user
     evidence: "decision card of 2026-12-27 (Yes, add flow/), passed on by the coordinator"
+  - id: D28
+    phase: milestones
+    question: "Does a change of flow/ run the kind suite workers on a pull request, as the plan said?"
+    answer: "No, core alone: product code selects no shard of the full set. workers runs on main and with full-ci"
+    by: agent-resolved
+    evidence: "scripts/tests/ci-plan.test.sh fails on it (#2850)"
+  - id: D29
+    phase: milestones
+    question: "Does each pull request with an e2e run pay for the image check (about 8 minutes on the critical path)?"
+    answer: "No: only when the framework, packaging, the check, its model server or ci.yml changed, and on the nightly"
+    by: agent-resolved
+    evidence: "the same rule as image_cold in ci.yml; each pin of Claude Code is in packaging/"
+  - id: D30
+    phase: milestones
+    question: "Where is the seed layout written, when two images with two build contexts need it?"
+    answer: "Once, in flow/seed.sh, which goes into both contexts with flow/ and is left out of the images"
+    by: agent-resolved
+    evidence: "packaging/sandbox has its own context"
 reviews:
   - review: Spec 3060
     round: 1

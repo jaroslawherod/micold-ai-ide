@@ -101,12 +101,21 @@ expect crates/micold-core/README.md               unspecified
 # Only `skills/` under `.claude`; the rest of that directory is the app's runtime state.
 expect .claude/worktrees/feat-x/src/lib.rs        unspecified
 expect .claude/settings.local.json                unspecified
+# #3060: the flow framework is code, its Markdown too.
+expect flow/skills/run-flow/SKILL.md              unspecified
 # Only the `.specify` prose; scripts and config there are read by tooling.
 expect .specify/scripts/bash/common.sh            unspecified
 expect .specify/extensions.yml                    unspecified
 expect .specify/feature.json                      unspecified
 expect .specify/workflows/speckit/workflow.yml    unspecified
 expect .specify/extensions/tdd/extension.yml      unspecified
+
+# #3060: other projects load this repository as an action; its archive leaves the screenshots out, and nothing else.
+for want in specs/x/img/a.png:set specs/x/spec.md:unspecified flow/action.yml:unspecified docs/a.png:unspecified; do
+  got="$(git check-attr export-ignore -- "${want%:*}")"
+  if [ "${got##*: }" = "${want##*:}" ]; then echo "ok    export-ignore of ${want%:*} is ${want##*:}"
+  else echo "FAIL  export-ignore: $got, want ${want##*:}"; failures=$((failures + 1)); fi
+done
 
 echo
 if [ "$failures" -ne 0 ]; then

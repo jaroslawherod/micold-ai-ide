@@ -114,8 +114,8 @@ run "$SCRIPT" compile
 builder="$(sed -n 's/^FROM \(docker.io\/library\/rust:[^ ]*\) AS builder$/\1/p' "$ROOT/packaging/orchestrator/Dockerfile")"
 check "compile: one container of the Dockerfile's own builder image, the source and the target dir mounted" \
   '[ "$rc" -eq 0 ] && [ -n "$builder" ] && [ "$(grep -c "^docker run" "$calls")" -eq 1 ] && grep -q "^docker run .*-v $ROOT:/src " "$calls" && grep -q -- "-v $work/target:/build/target" "$calls" && grep -q -- "$builder" "$calls"'
-check "compile: both daemon builds (plain and auth-test-control) and the two fakes are built in the container" \
-  'grep -q -- "--features auth-test-control" "$calls" && grep -q "micold-fake-github" "$calls" && grep -q "micold-fake-idp" "$calls" && grep -q -- "--locked" "$calls"'
+check "compile: both daemon builds (plain and auth-test-control) and the three fakes are built in the container" \
+  'grep -q -- "--features auth-test-control" "$calls" && grep -q "micold-fake-github" "$calls" && grep -q "micold-fake-idp" "$calls" && grep -q -- "--bin micold-fake-model" "$calls" && grep -qF "micold-fake-{github,idp,model}" "$calls" && grep -q -- "--locked" "$calls"'
 
 # #2633: the daemon and fakes compile with --release but the workspace crates at opt-level 1 (dependencies
 # keep release settings, so main's cache still holds them), installed from target/release.
@@ -167,6 +167,12 @@ check "the action the kind jobs load it with unpacks both" 'grep -q "e2e-images.
 check "e2e-images runs the orchestrator image check on the prebuilt image" 'grep -q "chart-check.sh --image" <<<"$block" && grep -q "MICOLD_E2E_PREBUILT: \"1\"" <<<"$block"'
 check "kube-chart builds the image only when e2e-images did not, or for its compile stage" \
   'job_block kube-chart | grep -B4 "chart-check.sh --image" >/dev/null && job_block kube-chart | grep -q "if: needs.classify.outputs.run_e2e != .true. || needs.classify.outputs.image_cold != .false."'
+
+# #3060: the real claude of both daemon images loads the flow framework. It takes minutes, so it runs when what it proves changed.
+check "e2e-images checks the flow framework in the prebuilt images, or kube-chart in images of its own" \
+  'grep -B4 "flow-plugin-smoke.sh --images" <<<"$block" | grep -q "MICOLD_E2E_PREBUILT: \"1\"" && grep -B4 "flow-plugin-smoke.sh --images" <<<"$block" | grep -q "if: needs.classify.outputs.flow_images != .false." && job_block kube-chart | grep -B4 "flow-plugin-smoke.sh --images" | grep -q "if: needs.classify.outputs.run_e2e != .true. && needs.classify.outputs.flow_images != .false."'
+check "the flow image check runs when the framework, an image, the script or the model server changed" \
+  'grep -qF -- "HEAD\" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml" "$CI"'
 
 for job in kube-e2e kube-prod-e2e kube-policy compose-example; do
   block="$(job_block "$job")"

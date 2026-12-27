@@ -197,12 +197,12 @@ verdicts must cover the head that is merged.
 | Milestone | Where | Change |
 |---|---|---|
 | M1a | `.gitattributes` | `flow/**` gets `micold-kube`, `micold-packaging` and `micold-rust` (image input, read by tests of `micold-core`); `specs/**/*.png` gets `export-ignore`, which makes the archive the action downloads 23 MB instead of 204 MB |
-| M1a | `scripts/ci/ci-e2e-map.txt` | `flow/*` selects `core` and `workers` |
+| M1a | `scripts/ci/ci-e2e-map.txt` | `flow/*` selects `core`: product code selects no shard of the full set on a pull request (#2850), so `workers` runs on main and with `full-ci` |
 | M1a | `scripts/ci/ci-plan.sh` | `flow/*` selects the suites `flow.test.sh` and `flow-plugin-smoke.test.sh`, and the crates `micold-core` and `micold-orchestrator` |
 | M1a | `scripts/tests/flow.test.sh` | runs the framework's `unittest`, so it runs in CI's shell suites and in `mise run gate` |
 | M1a | `scripts/e2e/e2e-images.sh` | `compile` also builds `micold-fake-model` into `e2e-bin/plain/` |
-| M1a | `.github/workflows/ci.yml`, job `e2e-images` | runs `flow-plugin-smoke.sh` on the orchestrator's daemon image it just built; copies `flow/` and `e2e-bin/plain/micold-daemon` into `packaging/sandbox`, builds that image and runs the script on it |
-| M1a | `.github/workflows/ci.yml`, job `kube-chart` | when `e2e-images` does not run (`run_e2e` is not `true`), does the same: builds the daemon target and `micold-fake-model` there, then both images and the script |
+| M1a | `.github/workflows/ci.yml`, job `e2e-images` | runs `flow-plugin-smoke.sh --images`: it checks the orchestrator's image and the daemon image just built, builds the published daemon image from `flow/` and `e2e-bin/plain/micold-daemon`, and checks that too. About 8 minutes, so on a pull request or a push only when `flow/`, `packaging/`, the script, the model server or the workflow changed (output `flow_images`), always on the nightly |
+| M1a | `.github/workflows/ci.yml`, job `kube-chart` | when `e2e-images` does not run (`run_e2e` is not `true`), does the same with images and a `micold-fake-model` it builds itself |
 | M1a | `release.yml`, job `image`; `packaging/sandbox/README.md` | both copy `flow/` into the context of `packaging/sandbox`, as they do the binary (the README's local build commands) |
 | M1d | `release-please-config.json` | an extra file `flow/.claude-plugin/plugin.json`, `$.version`; a commit on `flow/` counts for the application's version and stands in its `CHANGELOG.md` |
 | M1d | `release.yml`, new job `flow-file` | checks that the version is the tag's, packs, and runs `gh release upload` on the draft; it is in `needs` of `publish` |
