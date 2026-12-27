@@ -43,7 +43,8 @@ case "$#:${1:-}" in 1:--images) [ "$kind" = daemon ] || usage; kind=images ;; 1:
 detect_container_runtime || exit 1
 
 work="$(mktemp -d)"
-trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+# The image's files belong to the pods' user: chmod on them is refused to anyone but root, and is not needed there.
+trap 'chmod -R u+w "$work" 2>/dev/null || true; rm -rf "$work" || true' EXIT
 
 # Build or take the three images and check each with this script.
 check_images() {

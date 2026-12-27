@@ -16,7 +16,7 @@ fail() { cases=$((cases + 1)); failures=$((failures + 1)); printf 'FAIL  %s\n' "
 check() { if eval "$2"; then ok "$1"; else fail "$1 (rc $rc; out: $out)"; fi; }
 
 work="$(mktemp -d)"
-trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 stubs="$work/bin"
 mkdir -p "$stubs"
 rc=0
@@ -97,6 +97,14 @@ check "without the model server it fails, saying how to build it" '[ "$rc" -eq 1
 record "$work/records"
 run "$SCRIPT" good
 check "correct recordings pass" '[ "$rc" -eq 0 ] && grep -q "every check passed" <<<"$out" && ! grep -q "^FAIL" <<<"$out"'
+# The pods' user owns what the image wrote. For another user, as on a CI runner, chmod on it is refused.
+mkdir -p "$work/foreign"
+printf '#!/bin/sh\n[ "$1 $2" = "-R u+w" ] || exec "%s" "$@"\necho "chmod: Operation not permitted" >&2; exit 1\n' "$(command -v chmod)" >"$work/foreign/chmod"
+chmod +x "$work/foreign/chmod"
+mkdir -p "$work/tmp"
+run env PATH="$work/foreign:$stubs:$PATH" TMPDIR="$work/tmp" "$SCRIPT" good
+check "files of another user do not fail a good run, and the work directory goes" \
+  '[ "$rc" -eq 0 ] && grep -q "every check passed" <<<"$out" && [ -z "$(ls -A "$work/tmp")" ]'
 check "the sessions run without a network, as a worker's user, on a read-only root" \
   'grep "run /opt/micold-flow/seed $VERSION 180 /out" "$work/calls" | grep -- "--network none" | grep -- "--user 65532:65532" | grep -q -- "--read-only"'
 run env STUB_DIGEST=other "$SCRIPT" good
@@ -143,6 +151,8 @@ touch "$work/prebuilt/micold-daemon"; cp "$stubs/micold-fake-model" "$work/prebu
 run env -u MICOLD_FAKE_MODEL MICOLD_E2E_PREBUILT=1 MICOLD_E2E_BIN_DIR="$work/prebuilt" "$SCRIPT" --images
 check "--images with MICOLD_E2E_PREBUILT=1 takes the built images and builds the published daemon image alone" \
   '[ "$rc" -eq 0 ] && [ "$(grep -c "^docker build" "$work/calls")" -eq 1 ] && grep -q "^docker build .*packaging/sandbox/Containerfile" "$work/calls" && grep -q "^docker tag micold-prebuilt/daemon:ci" "$work/calls" && [ "$(grep -c "run /opt/micold-flow/seed" "$work/calls")" -eq 2 ]'
+check "the release builds the published daemon image with the framework in its context" \
+  'grep -q "cp -R flow packaging/sandbox/flow" "$ROOT/.github/workflows/release.yml"'
 record "$work/records" 'sessions["fresh"][-1]["model"] = "other"'
 run env -u MICOLD_FAKE_MODEL MICOLD_E2E_PREBUILT=1 MICOLD_E2E_BIN_DIR="$work/prebuilt" "$SCRIPT" --images
 check "--images fails when a daemon image fails, and shows why" '[ "$rc" -eq 1 ] && [ "$(grep -c "^FAIL  fresh: the reviewer runs on" <<<"$out")" -eq 2 ]'

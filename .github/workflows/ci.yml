@@ -190,7 +190,7 @@ jobs:
           echo "image_cold=$cold" >> "$GITHUB_OUTPUT"
           flow=true
           case "${{ github.event_name }}" in
-            pull_request | push) git diff --quiet "$BASE...HEAD" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml 2>/dev/null && flow=false ;;
+            pull_request | push) git diff --quiet "$BASE...HEAD" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/bin/micold-fake-model.rs crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml 2>/dev/null && flow=false ;;
           esac
           echo "flow_images=$flow" >> "$GITHUB_OUTPUT"
           if scripts/ci/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"

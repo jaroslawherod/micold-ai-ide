@@ -165,14 +165,16 @@ check "the action the kind jobs load it with unpacks both" 'grep -q "e2e-images.
 # #2845: the chart job's image check runs on the image built here; the chart job builds its own only without it, or when
 # the Dockerfile's compile stage has to be proven.
 check "e2e-images runs the orchestrator image check on the prebuilt image" 'grep -q "chart-check.sh --image" <<<"$block" && grep -q "MICOLD_E2E_PREBUILT: \"1\"" <<<"$block"'
+# Captured once: `job_block | grep -q` fails under pipefail when grep leaves before awk has written it all.
+chart="$(job_block kube-chart)"
 check "kube-chart builds the image only when e2e-images did not, or for its compile stage" \
-  'job_block kube-chart | grep -B4 "chart-check.sh --image" >/dev/null && job_block kube-chart | grep -q "if: needs.classify.outputs.run_e2e != .true. || needs.classify.outputs.image_cold != .false."'
+  'grep -q "chart-check.sh --image" <<<"$chart" && grep -B4 "chart-check.sh --image" <<<"$chart" | grep "if: needs.classify.outputs.run_e2e != .true. || needs.classify.outputs.image_cold != .false." >/dev/null'
 
 # #3060: the real claude of both daemon images loads the flow framework. It takes minutes, so it runs when what it proves changed.
 check "e2e-images checks the flow framework in the prebuilt images, or kube-chart in images of its own" \
-  'grep -B4 "flow-plugin-smoke.sh --images" <<<"$block" | grep -q "MICOLD_E2E_PREBUILT: \"1\"" && grep -B4 "flow-plugin-smoke.sh --images" <<<"$block" | grep -q "if: needs.classify.outputs.flow_images != .false." && job_block kube-chart | grep -B4 "flow-plugin-smoke.sh --images" | grep -q "if: needs.classify.outputs.run_e2e != .true. && needs.classify.outputs.flow_images != .false."'
+  'grep -B4 "flow-plugin-smoke.sh --images" <<<"$block" | grep "MICOLD_E2E_PREBUILT: \"1\"" >/dev/null && grep -B4 "flow-plugin-smoke.sh --images" <<<"$block" | grep "if: needs.classify.outputs.flow_images != .false." >/dev/null && grep -B4 "flow-plugin-smoke.sh --images" <<<"$chart" | grep "if: needs.classify.outputs.run_e2e != .true. && needs.classify.outputs.flow_images != .false." >/dev/null'
 check "the flow image check runs when the framework, an image, the script or the model server changed" \
-  'grep -qF -- "HEAD\" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml" "$CI"'
+  'grep -qF -- "HEAD\" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/bin/micold-fake-model.rs crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml" "$CI"'
 
 for job in kube-e2e kube-prod-e2e kube-policy compose-example; do
   block="$(job_block "$job")"
