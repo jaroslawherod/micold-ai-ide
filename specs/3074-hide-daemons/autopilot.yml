@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: milestones
-next_step: "Milestone M1 3074 continues at T009 and T012 (see handover), on this branch into PR #3085"
+next_step: "Reviews A and B of M1 (prompts in /tmp/scratch-daemons/review-A-M1.md and review-B-M1.md), then the fixes, on this branch into PR #3085"
 prs:
   - pr: 3085
     purpose: "Design, M1, M2 and close, one PR (D23)"
@@ -22,7 +22,7 @@ milestones:
     tier: full
     deliverable: "A fresh install has a daemon with nobody adding one, a failed start is tried again, a daemon unseen for 30 days leaves the list"
     pr: 3085
-    state: handover
+    state: in-review
   - id: M2
     tasks: T022-T031
     tier: full
@@ -73,12 +73,18 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: in-review
     pr: 3085
     gates:
       - gate: scoped-gate
         status: run
-        result: "so far: fmt and clippy (core, orchestrator, all targets, -D warnings) clean; the tests of the touched files green"
+        result: "its steps by hand (no mise): fmt and clippy (core, orchestrator, all targets, -D warnings) clean; all tests of both crates green but 4 of micold-core that fail as root (files that must be unreadable), untouched here; upkeep, user_daemon and version_mismatch 120 times under load, all green; the suites of the changed scripts green"
+      - gate: chart tests
+        status: excluded
+        reason: "no helm in the cloud session: scripts/tests/chart-*.test.sh run in CI"
+      - gate: plan-drift
+        status: run
+        result: "none unrecorded (drift-M1.md)"
       - gate: duplication, mutants, sandbox and kind e2e
         status: excluded
         reason: "CI only; no kind or kubectl in the cloud session"
@@ -233,6 +239,12 @@ decisions:
     answer: "A failed start by the orchestrator appends the last line of its output, scrubbed, at most 300 characters, when the reason does not hold it"
     by: agent-resolved
     evidence: "supervisor.rs last_line; plan.md section 3; spec.md#FR-015"
+  - id: D26
+    phase: milestones
+    question: Which kind suites run without the daemon that is made by itself
+    answer: "Every environment under deploy/environments/e2e with a provisioner (auth, tokens, workers): they count places and daemons. The local suite runs a release image and uses that daemon in L16, then stops it: it has the template's coordinator entry, 8Gi on the local stack, and the CI runner holds one such pod"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/fleet/provisioning/crd.rs MadeFor::Owner; scripts/e2e/e2e-desk-browser.mjs header"
 reviews:
   - review: Spec review
     round: 1
@@ -284,33 +296,9 @@ reviews:
     verdict: "MINOR-ONLY: 2 MINOR, declined as cosmetic"
 declined: []
 handover: |
-  DONE and pushed: T001-T008, T010, T011 (ticked). Tools: no mise, no Agent, no LSP; `gh api` only.
-  Built already: core fleet/upkeep.rs (Upkeep, Seen, Listed, UserRow, Effect, Seen::lost, Upkeep::is_stale, CAUSE_*),
-  Registry::seen, ProvisionedSummary.lost (always false so far, service.rs summary_of), Supervisor::start_by_itself,
-  EnrollmentMinter::enrolled (FakeMinter: has_enrolled marks one), LinkOutcomeSink::take_early, CrdBounds.unexplained,
-  fakes Behavior::{FailOnCancel, AwaitLink}, FakeMinter::gate_revoke. set_settings exists in provisioned_store.rs.
-  NEXT, in this order: T012 then T013 (loop), T017-T020, T009, T014, T015, T016, T021.
-  Wiring: spawn the loop in runtime.rs serve_all inside `api.map(...)` beside `migrating` (AbortOnDrop; it needs the
-  InProcess directory for forget_daemon and `pods` for the service), also when there is no provisioning (forgetting only).
-  The registry records come from shared.registry().list(); linked = health Online or registry.link_live(id); edges announce
-  the capability edge-mcp; revoked from shared.enrollment().enrolled(id).revoked_at; the clock is shared's (TestClock in tests).
-  The first-hour and first-minute times count from the loop's own start on that clock. The look is every 5 s of real time; tests
-  need a shorter one (see ApiOptions.pod_poll for how the pods' loops do it).
-  ProvisioningService.changed is one notify_one: call notify_changed after set_lost changed something, and after a make or start.
-  A row's cause is state Failed.failure.cause, not the failure column. UserRow only for MadeFor::Owner. Ask Supervisor::target only for
-  Running or Failed rows that are not linked; Emptied is the only answer that counts.
-  owned: coordinator_runtime.live() daemons plus rows MadeFor::Worker{coordinator} of those; read only when Upkeep::is_stale
-  is true for a listed daemon; an error gives None. Without services (no coordination) nobody owns one: Some(empty).
-  Test harness: tests/orchestrator/ws_support.rs Api::start_provisioning_in(dir, options, make) (start again on the same dir for a
-  restart), support.rs TestClock, worker_pods.rs Stand and PlayedListener. T009 rig: worker_tuning_e2e.rs daemon_process (line 365).
-  T019: link.rs claim (line 209, Claim::NeedsUpdate) and claim_failed with a version mismatch (line 445); refusals for certificates
-  return before both. Stamp last_seen 0 in serve_all between store.load() and Registry::restore, and save.
-  T014: build_provisioning (runtime.rs 700) calls set_user_daemon; KindSettings of research.md R10. T015: beside
-  e2e_shared_coordinators (runtime.rs 801) and deploy/environments/e2e/tokens.yaml:37.
-  Test files are their own binaries (--test provisioning_supervisor, crd_provisioner, provisioning_pod); only those in tests/main.rs and
-  tests/orchestrator/main.rs share one (--test main, --test orchestrator).
-  The branch has no tdd/ directory, so speckit-tdd-run was not used; red was seen before green for every task above.
-  THEN: scoped-gate.sh, review A (code-review high on origin/main...HEAD) and review B (conformance), not started: with no Agent tool write
-  the prompts under /tmp/scratch-daemons/ and return REVIEW-NEEDED. Then update the title and body of #3085 for M1, no new PR.
+  M1's code, tests and documentation are done and pushed (T001 to T021 ticked); main is merged in. No review has run yet: no Agent
+  tool in the session. Prompts: /tmp/scratch-daemons/review-A-M1.md (code-review high) and review-B-M1.md (conformance, sonnet).
+  For the owner to weigh: the daemon made by itself takes the template's coordinator entry, 8Gi on the local stack, so a machine with
+  room for one coordinator there runs it only when that daemon is stopped (docs/user-guide/web-client.md says so).
 escalation: None.
 followups: []

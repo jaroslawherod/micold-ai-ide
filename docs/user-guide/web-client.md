@@ -22,19 +22,20 @@ installs the last four at the versions the project uses). It creates a kind clus
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
-orchestrator**, then open **Settings > Daemons** and choose **Add provisioned daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
-to the orchestrator. The stack runs no fixed daemons (#2838).
+orchestrator** and add a project. The daemon it is on [is made by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself): it starts in
+a pod of its own and is online once it has linked to the orchestrator. The stack runs no fixed daemons (#2838).
 
 Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
-`deploy/environments/local/micold.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
+`deploy/environments/local/micold.yaml`) a coordinator's pod and that of the daemon made by itself have 500m CPU and 8Gi of memory each, and a worker's 1 CPU and
 2Gi, requests equal to limits. A daemon whose sessions (a large build, say) pass the memory limit is stopped by the
 cluster and restarted, taking its running sessions with it: raise the limit for such work
 ([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.
 
-The template has 8 places, so one coordinator and 7 workers run at once. Their pods request 7.5 CPUs and 22 GiB of
-memory, so allow about 9 CPUs and 24 GiB for the container runtime with the rest of the cluster. With less, the stack
+The template has 8 places, so beside the daemon made by itself one coordinator and 6 workers run at once. Their pods request 7 CPUs and 28 GiB of
+memory, so allow about 9 CPUs and 30 GiB for the container runtime with the rest of the cluster. With less, the stack
 still works: a pod that does not fit waits, and its task goes back to **Todo**. A second coordinator takes a place and
-8 GiB.
+8 GiB. When you work with coordinators only, [stop the daemon made by itself](provisioned-daemons.md#stopping-one): it stays
+stopped and gives its memory back.
 
 The command returns once the stack is up, and the stack keeps running in the cluster. Both
 addresses are published by the cluster itself, on `127.0.0.1` only, so nothing has to stay open in
