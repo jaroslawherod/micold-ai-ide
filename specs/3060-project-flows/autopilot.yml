@@ -171,6 +171,18 @@ reviews:
     snapshot: "d17aef7dadcf00cd4f965f3515191c611d65c879:4ebe333800ec23f4a6036abe7abb6487819797a0"
     head: 4ebe333800ec23f4a6036abe7abb6487819797a0
     verdict: "pending: reviewer not dispatched yet"
+  - review: Plan 3060
+    round: 1
+    scope: design
+    snapshot: "d17aef7dadcf00cd4f965f3515191c611d65c879:4ebe333800ec23f4a6036abe7abb6487819797a0"
+    head: 0e1ede213b0f80256bb4d39d9451b01f87bdcb5d
+    verdict: "CHANGES: 6 MAJOR, 2 MINOR (F1 to F8), all fixed"
+  - review: Plan 3060
+    round: 2
+    scope: design
+    snapshot: "2505f7ce07750577bd7451dcef3282a4ca9ee48d:0e1ede213b0f80256bb4d39d9451b01f87bdcb5d"
+    head: 0e1ede213b0f80256bb4d39d9451b01f87bdcb5d
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: None.
 escalation: None.
