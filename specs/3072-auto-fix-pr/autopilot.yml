@@ -21,32 +21,32 @@ milestones:
     tasks: T001-T009
     tier: full
     deliverable: "ON without gaps: a conflict returns the task or reaches the worker"
-    state: pending
+    state: queued
   - id: M2
     tasks: T010-T016
     tier: full
     deliverable: "Both values are set, read and persist"
-    state: pending
+    state: queued
   - id: M3
     tasks: T017-T024
     tier: full
     deliverable: "With OFF trouble asks and Go on returns"
-    state: pending
+    state: queued
   - id: M4
     tasks: T025-T029
     tier: full
     deliverable: "Changes apply to work in progress"
-    state: pending
+    state: queued
   - id: M5
     tasks: T030-T036
     tier: full
     deliverable: "Worker instructions state the rule"
-    state: pending
+    state: queued
   - id: M6
     tasks: T037-T043
     tier: full
     deliverable: "Client controls, question and user guide"
-    state: pending
+    state: queued
 tasks:
   - id: spec
     unit: Spec 3072
