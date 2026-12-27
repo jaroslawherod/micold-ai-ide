@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
 phase: milestones
-next_step: "Review A of M1c round 2 (fix diff), reviews A and B of M1d round 1; when they are clean, mark PR 3077 ready"
+next_step: "Re-review of the last fix diff; when it is clean, mark PR 3077 ready"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -616,7 +616,37 @@ reviews:
     snapshot: "f946d690f5d938836c6990c75f5bd16af78994bf:ece7acd2424e8b03d807fa765d3d145d219e23a5"
     head: ece7acd2424e8b03d807fa765d3d145d219e23a5
     verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M1c
+    round: 2
+    scope: M1c
+    snapshot: "f946d690f5d938836c6990c75f5bd16af78994bf:ece7acd2424e8b03d807fa765d3d145d219e23a5"
+    head: fcba5fcc5c9052961515d4376c7412afdee054b8
+    verdict: "CHANGES: fixed in the commit after it (returned after a lost journal and the other findings of the last reviews, F1 to F5 together with Review A M1d); re-review due"
+  - review: Review A M1d
+    round: 1
+    scope: M1d
+    snapshot: "f946d690f5d938836c6990c75f5bd16af78994bf:ece7acd2424e8b03d807fa765d3d145d219e23a5"
+    head: fcba5fcc5c9052961515d4376c7412afdee054b8
+    verdict: "CHANGES: fixed (guide's download link by tag, F1 to F5 together with Review A M1c); re-review due"
+  - review: Review B M1d
+    round: 1
+    scope: M1d
+    snapshot: "f946d690f5d938836c6990c75f5bd16af78994bf:ece7acd2424e8b03d807fa765d3d145d219e23a5"
+    head: ece7acd2424e8b03d807fa765d3d145d219e23a5
+    verdict: "CLEAN: 1 MINOR"
+  - review: Review A M1c
+    round: 3
+    scope: M1c
+    snapshot: "f9f1fcab773d0bccb4f61e12f515146f7f0b3373:fcba5fcc5c9052961515d4376c7412afdee054b8"
+    head: fcba5fcc5c9052961515d4376c7412afdee054b8
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M1d
+    round: 2
+    scope: M1d
+    snapshot: "f9f1fcab773d0bccb4f61e12f515146f7f0b3373:fcba5fcc5c9052961515d4376c7412afdee054b8"
+    head: fcba5fcc5c9052961515d4376c7412afdee054b8
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
-handover: "M1a to M1d (T001 to T035) are done. Due, since the unit had no Agent tool: review A of M1c round 2 on the fix commit 7d1dc8ec9 (sonnet), review A (code-review, high, opus) and review B (conformance, sonnet) of M1d round 1 on 7d1dc8ec9..ece7acd24; prompts in /tmp/3060-reviews. When they are clean, mark PR 3077 ready and wait for ci complete. PR 2 then starts with M2a (T036). For M3a and M3b: T061 names the full path of bin/micold-flow and D35."
+handover: "PR 1 (M1a to M1d, T001 to T035) is complete and reviewed, except a short re-review (sonnet) of the last fix diff 736913c9e..fcba5fcc5c9052961515d4376c7412afdee054b8 (Review A M1c round 3 and M1d round 2, one reviewer, prompt /tmp/3060-reviews/A-M1-fixes.md). When it is clean, record it, mark PR 3077 ready and wait for ci complete. PR 2 then starts with M2a (T036). For M3a and M3b: T061 names the full path of bin/micold-flow and D35."
 escalation: None.
 followups: []
