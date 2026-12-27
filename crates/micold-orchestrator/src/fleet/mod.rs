@@ -1,5 +1,6 @@
 //! Fleet: the daemons, where they run, and the links that join them to the orchestrator.
 
+pub(crate) mod ask;
 pub mod client;
 pub mod daemon_migrations_store;
 pub mod directory;

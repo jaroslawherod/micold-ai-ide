@@ -3,7 +3,7 @@
 //! this orchestrator's own links: the list is `list::gather`, a session's content a one-shot
 //! `ReadStructuredEvents` conversation on the owning daemon's link.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -15,21 +15,17 @@ use micold_core::platform::client_api::attach::prompt_image;
 use micold_core::platform::client_api::commands::CommandTracker;
 use micold_core::platform::client_api::content::Transcriber;
 use micold_core::platform::client_api::messages::{
-    AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
-    ChecksState, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine,
-    DiffLineKind, ErrorCode, FileDiff, GithubIssue, Hunk, InterruptedTask, IssueStatus, JiraTicket,
-    Location, LocationReview, LocationStatus, NewSessionKind, PendingConfirmation, PlanUsage,
-    PlanWindow, PrHead, ProcessState, Project, PullRequest, PullRequestState, ReviewComment,
-    ReviewDecision, ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind,
-    SessionState, Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome,
-    StartupRunReason, StartupRunReasonKind, StartupState, TerminalPosition,
+    AgentRow, Branch, BranchSource, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail,
+    DaemonStatus, ErrorCode, InterruptedTask, Location, LocationStatus, NewSessionKind,
+    PendingConfirmation, PlanUsage, PlanWindow, ProcessState, Project, ServerBody, ServerMessage,
+    Session, SessionKind, SessionState, Settings, SettingsChange, Snapshot, StartupRun,
+    StartupRunOutcome, StartupRunReason, StartupRunReasonKind, StartupState, TerminalPosition,
 };
 use micold_core::platform::client_api::models::ModelTracker;
 use micold_core::platform::client_api::permission::PermissionChoice;
 use micold_core::platform::client_api::session_input::{QueueChange, TakenMessage, WholeInput};
 use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
 use micold_core::sessions::plan_usage::UsageReading;
-use micold_core::trackers::issue_types::LabelTypeEntry;
 use micold_core::workspaces::project_identity::ProjectIdentity;
 use micold_core::workspaces::unsaved::{UnsavedWork, Why};
 
@@ -39,10 +35,10 @@ use micold_core::coordination::work_order::{
     CAP_WORKSPACE_ACCESS, CAP_WORKSPACE_PROVISION, CAP_WORK_ORDER,
 };
 use micold_core::platform::protocol::messages::{
-    ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, HeldToken,
-    HoldAnswer, ListRows, OperationResult, ProjectSnapshot, PromptId, QueueEntryId, SecretText,
-    SessionProcess, SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor,
-    TurnId, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
+    ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, HoldAnswer,
+    ListRows, OperationResult, ProjectSnapshot, PromptId, QueueEntryId, SessionProcess,
+    SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, TurnId,
+    WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::platform::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::platform::protocol::version::QUEUE_EDIT_CHECK_PROTOCOL_VERSION;
@@ -51,20 +47,20 @@ use micold_core::sessions::session::{AiCli, SessionId, ShellInstanceId};
 use micold_core::sessions::structured::attachment::ImageAttachment;
 use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
 use micold_core::sessions::structured::model::{ModelChoice, ModelName};
-use micold_core::workspaces::project_registry::{
-    ProjectEntry, ProjectJira, ProjectTokenChoice, ProjectTracker, TrackerKind,
-};
-use micold_core::workspaces::worktree::{BranchOrigin, CreateMode};
+use micold_core::workspaces::project_registry::{ProjectEntry, ProjectJira, ProjectTokenChoice};
 use tokio::sync::mpsc;
 
 use micold_core::access::scoped_credential::SecretToken;
 
+use super::ask::{Capabilities, DaemonAsk};
 use super::link_start::{root_name, unit_key};
 use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
 use crate::access::project_access::{foreign_repositories, project_of_location};
 use crate::coordination::coordinator_runtime::{blocking, internal};
-use crate::review::review_relay;
 use crate::trackers::github_api::Issues;
+use crate::trackers::host::{self as tracker_host, GithubReads, TokenHandover, TokenHolders};
+use crate::trackers::lagging::TrackerSupport;
+use crate::trackers::list_tickets::{DaemonsJira, TicketHost};
 /// How often the daemons of live units are checked for a running watch (#2286 M9).
 const UNIT_WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -89,8 +85,13 @@ use crate::sessions::restart_session::{summary_is_hosted, RestartHost};
 use crate::sessions::stop_session::StopHost;
 use crate::sessions::terminal::{InputSerial, Relay, TerminalHandle};
 use crate::sessions::transcript::{self, TranscriptHandle};
-use crate::workspaces::setup::{self, SetupHandle};
-use micold_core::platform::mcp::peer::{CREATE_DEADLINE, WORKTREE_DEADLINE};
+use crate::workspaces::clone_project::CloneHost;
+use crate::workspaces::create_worktree::WorktreeHost;
+use crate::workspaces::follow_setup::{FollowHost, Followed, OpenedSetup};
+use crate::workspaces::forget_project::ForgetHost;
+use crate::workspaces::host::{Placements, SetupKeeper, SetupLock, WorkInHand};
+use crate::workspaces::setup;
+use micold_core::platform::mcp::peer::CREATE_DEADLINE;
 use micold_daemon::platform::mcp::tools::lifecycle_name;
 
 use micold_core::coordination::coordinator::SessionPicks;
@@ -140,11 +141,7 @@ impl ApiError {
 }
 
 /// What the directory answers to a request it does not serve.
-/// The refusal of a per-daemon GitHub token request for a daemon that takes work orders (#2126
-/// M6, FR-013): the client names the orchestrator's GitHub tokens section.
-pub const GITHUB_TOKENS_MOVED: &str = "github_tokens_moved";
-
-fn unsupported() -> ApiError {
+pub(crate) fn unsupported() -> ApiError {
     ApiError::refused("unsupported", "this request is not served here")
 }
 
@@ -153,29 +150,6 @@ pub type OpenedTerminal = (ServerBody, TerminalHandle);
 
 /// The answer to `open_transcript` and the handle that keeps its relay running.
 pub type OpenedTranscript = (ServerBody, TranscriptHandle);
-
-/// The answer to `open_setup` and the handle that keeps its relay running (#2061 M6a2).
-pub type OpenedSetup = (ServerBody, SetupHandle);
-
-/// What a web client changes about a daemon's stored GitHub token (#2061 M5d2).
-#[derive(Clone, Copy)]
-pub enum GithubTokensChange<'a> {
-    /// Nothing: read the state.
-    Read,
-    /// Turn the opt-in on or off.
-    Enable(bool),
-    /// Store the token, or remove it for `None`.
-    Token(Option<&'a SecretText>),
-}
-
-/// A daemon's stored GitHub token as the web sees it: never the token (#2061 M5d2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GithubTokensState {
-    /// The opt-in is on.
-    pub enabled: bool,
-    /// A token is stored.
-    pub saved: bool,
-}
 
 /// What a create asks beyond where it goes and what runs (#2061 M3a, M6c3; #2206).
 #[derive(Debug, Clone, Copy, Default)]
@@ -220,11 +194,6 @@ pub trait LinkDirectory: Send + Sync {
     /// The orchestrator's domain services over its store; `None` where there is none (a test double,
     /// a JSON-store orchestrator), and its requests are refused.
     fn services(&self) -> Option<Arc<crate::platform::runtime::Services>> {
-        None
-    }
-    /// Whether `daemon` announced `issue-tracker/1` (#2341); `None` when this directory does not
-    /// know the daemon (a test double, a daemon that never linked).
-    fn follows_issue_tracker(&self, _daemon: &str) -> Option<bool> {
         None
     }
     /// Resolves when a daemon linked or left, or a daemon's catalogue changed, since the last
@@ -461,15 +430,6 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session);
         Err(unsupported())
     }
-    /// Add the git repository root `path` on `daemon` as a project (#2061 M4a).
-    fn add_project<'a>(
-        &'a self,
-        daemon: &'a str,
-        path: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        let _ = (daemon, path);
-        async { Err(unsupported()) }.boxed()
-    }
     /// Clone GitHub repository `repo` on `daemon` and add it as a project; answers the project's
     /// id as soon as it is registered, before the clone ends (#2081).
     fn add_project_url<'a>(
@@ -479,23 +439,6 @@ pub trait LinkDirectory: Send + Sync {
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         let _ = (daemon, repo);
         async { Err(unsupported()) }.boxed()
-    }
-    /// The token `token` changed: `Some(value)` replaced it, `None` removed it (#2126 M5b,
-    /// FR-010). Every daemon holding it for work in hand is told, so the next git command of that
-    /// work uses the new value or fails naming the token.
-    fn token_changed<'a>(
-        &'a self,
-        token: &'a str,
-        value: Option<SecretToken>,
-    ) -> BoxFuture<'a, ()> {
-        let _ = (token, value);
-        async {}.boxed()
-    }
-    /// The settings of project `identity` (the registry's id) changed, its token mapping among
-    /// them (#2614): work in hand there is handed the token the project maps now.
-    fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
-        let _ = identity;
-        async {}.boxed()
     }
     /// The upstream credentials mapped to project `identity` changed, nothing else (#2630, FR-006):
     /// work in hand there is handed them; its git token stays, being still the one mapped.
@@ -641,15 +584,6 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, change);
         async { Err(unsupported()) }.boxed()
     }
-    /// Remove `project` from its daemon's list; no file is touched (#2061 M4a).
-    fn forget_project<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        let _ = (daemon, project);
-        async { Err(unsupported()) }.boxed()
-    }
     /// The branches a worktree of `project` can be created on (#2061 M4a).
     fn list_branches<'a>(
         &'a self,
@@ -657,28 +591,6 @@ pub trait LinkDirectory: Send + Sync {
         project: &'a str,
     ) -> BoxFuture<'a, Result<Vec<Branch>, ApiError>> {
         let _ = (daemon, project);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// `project`'s open GitHub issues, or the hits for `search`: the issues, GitHub's count and
-    /// whether every open issue is held (#2061 M4c1).
-    fn list_issues<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        search: Option<&'a str>,
-    ) -> BoxFuture<'a, Result<IssueListing, ApiError>> {
-        let _ = (daemon, project, search);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// `project`'s open Jira tickets, or the hits for `search`: the tickets, how many are held
-    /// and whether every open ticket is held (#2061 M4c3).
-    fn list_tickets<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        search: Option<&'a str>,
-    ) -> BoxFuture<'a, Result<TicketListing, ApiError>> {
-        let _ = (daemon, project, search);
         async { Err(unsupported()) }.boxed()
     }
     /// `daemon`'s settings, by the web's names (#2061 M5c).
@@ -733,35 +645,6 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, change);
         async { Err(unsupported()) }.boxed()
     }
-    /// Whether `project`'s Jira token is stored on its daemon's machine (#2061 M5c2). `token`:
-    /// `None` only reads; `Some(None)` removes the token; `Some(Some(t))` stores `t`.
-    fn jira_token<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        token: Option<Option<&'a SecretText>>,
-    ) -> BoxFuture<'a, Result<bool, ApiError>> {
-        let _ = (daemon, project, token);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// `daemon`'s "GitHub tokens" opt-in and whether it stores a token, after `change` (#2061
-    /// M5d2). The token goes to the daemon and nowhere else.
-    fn github_tokens<'a>(
-        &'a self,
-        daemon: &'a str,
-        change: GithubTokensChange<'a>,
-    ) -> BoxFuture<'a, Result<GithubTokensState, ApiError>> {
-        let _ = (daemon, change);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// The GitHub tokens `daemon` holds for its work now, never a value (#2126 M6, FR-017).
-    fn held_tokens<'a>(
-        &'a self,
-        daemon: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<HeldToken>, ApiError>> {
-        let _ = daemon;
-        async { Err(unsupported()) }.boxed()
-    }
     /// The tasks a restart of their daemon interrupted (#2126 M9, FR-023).
     fn interrupted_tasks<'a>(&'a self) -> BoxFuture<'a, Result<Vec<InterruptedTask>, ApiError>> {
         async { Ok(Vec::new()) }.boxed()
@@ -773,112 +656,6 @@ pub trait LinkDirectory: Send + Sync {
         task: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         let _ = (daemon, task);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// `daemon`'s label mapping, after replacing it with `entries` when given (#2061 M5c2).
-    fn label_mapping<'a>(
-        &'a self,
-        daemon: &'a str,
-        entries: Option<&'a [LabelTypeEntry]>,
-    ) -> BoxFuture<'a, Result<Vec<LabelTypeEntry>, ApiError>> {
-        let _ = (daemon, entries);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// The pull request, check and issue status of `project`'s worktrees (#2061 M4c1).
-    fn review_status<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-    ) -> BoxFuture<'a, Result<ReviewListing, ApiError>> {
-        let _ = (daemon, project);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// The changed files of `location` against its base (#2098).
-    fn list_changes<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-    ) -> BoxFuture<'a, Result<ChangeListing, ApiError>> {
-        let _ = (daemon, project, location);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// One file's diff in `location` (#2098).
-    fn file_diff<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        file: &'a FileDiffRequest,
-    ) -> BoxFuture<'a, Result<FileDiff, ApiError>> {
-        let _ = (daemon, project, location, file);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// The changed files of `project`'s pull request `pr` (#2061 M5e5).
-    fn list_pr_changes<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        pr: u64,
-    ) -> BoxFuture<'a, Result<PrChangeListing, ApiError>> {
-        let _ = (daemon, project, pr);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// One file's diff in `project`'s pull request, read for `location`'s branch, with the head
-    /// it was read at (#2061 M5e6b).
-    fn pr_file_diff<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        file: &'a PrFileRequest,
-    ) -> BoxFuture<'a, Result<(FileDiff, PrHead), ApiError>> {
-        let _ = (daemon, project, location, file);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// The review comments of `location` and whether a send is in progress (#2061 M5e2).
-    fn get_review<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        let _ = (daemon, project, location);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// Apply `edit` to `location`'s review comments; the entry read after it (#2061 M5e2).
-    fn edit_review<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        edit: &'a ReviewEdit,
-    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        let _ = (daemon, project, location, edit);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// Mark `path` of `location`'s working tree, or of pull request `pr`, reviewed on its change
-    /// now, or unmark it; the entry read after it (#2061 M5e3, M5e5).
-    fn set_reviewed<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        file: ReviewedFile<'a>,
-    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        let _ = (daemon, project, location, file);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// Type `location`'s drafts, of the working tree or of pull request `pr`, into its session;
-    /// the entry read after (#2061 M5e3, M5e6b).
-    fn send_review<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        pr: Option<u64>,
-    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        let _ = (daemon, project, location, pr);
         async { Err(unsupported()) }.boxed()
     }
     /// Create a worktree of `project` on `branch`; the new location's id (#2061 M4a).
@@ -903,121 +680,6 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, location);
         async { Err(unsupported()) }.boxed()
     }
-    /// `project`'s setup command, after replacing it when `change` is given: `Some(None)` clears
-    /// it (#2061 M6a2).
-    fn project_setup<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        change: Option<Option<&'a str>>,
-    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
-        let _ = (daemon, project, change);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// Run `project`'s setup command at `location`, or end the run there when `stop` (#2061
-    /// M6a2).
-    fn drive_setup<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        stop: bool,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        let _ = (daemon, project, location, stop);
-        async { Err(unsupported()) }.boxed()
-    }
-    /// Follow `location`'s latest setup run; its later changes and output go to `sink` until the
-    /// handle drops (#2061 M6a2).
-    fn open_setup<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        sink: mpsc::Sender<ServerMessage>,
-    ) -> BoxFuture<'a, Result<OpenedSetup, ApiError>> {
-        let _ = (daemon, project, location, sink);
-        async { Err(unsupported()) }.boxed()
-    }
-}
-
-/// The answer to `list_issues`: the issues, GitHub's count, and whether every open issue is held.
-pub type IssueListing = (Vec<GithubIssue>, u64, bool);
-
-/// The answer to `list_tickets`: the tickets, how many are held, and whether every open ticket is.
-pub type TicketListing = (Vec<JiraTicket>, u64, bool);
-
-/// The answer to the review requests: the comments, whether a send is in progress, the marks.
-pub type ReviewEntry = (Vec<ReviewComment>, bool, Vec<ReviewMark>);
-
-/// The answer to `list_pr_changes`: the files, every file's count, and those left out (#2061 M5e5).
-pub type PrChangeListing = (Vec<ChangedFile>, u32, u32);
-
-/// The file a `set_reviewed` marks or unmarks (#2061 M5e3, M5e5).
-#[derive(Debug, Clone, Copy)]
-pub struct ReviewedFile<'a> {
-    /// The file, relative to the location.
-    pub path: &'a str,
-    /// Mark (`true`) or unmark.
-    pub reviewed: bool,
-    /// The pull request whose file it is; `None` for the working tree.
-    pub pr: Option<u64>,
-}
-
-/// What a review request changes before the entry is read back (#2061 M5e2, M5e3).
-#[derive(Clone, Copy)]
-enum ReviewAction<'a> {
-    /// Nothing: a plain read.
-    Read,
-    /// One edit of the comments.
-    Edit(&'a ReviewEdit),
-    /// Mark or unmark a file of the working tree or a pull request on its change now.
-    SetReviewed(ReviewedFile<'a>),
-    /// Type the drafts of the working tree, or of a pull request, into the session.
-    Send(Option<u64>),
-}
-
-/// The answer to `review_status`: the rows, and whether pull requests and issues were read.
-pub type ReviewListing = (Vec<LocationReview>, bool, bool);
-
-/// The answer to `list_changes`: the header and the rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChangeListing {
-    /// The checked-out branch; `None` when detached.
-    pub branch: Option<String>,
-    /// What the files are compared with.
-    pub base: ChangeBase,
-    /// Commits ahead of the base's branch.
-    pub ahead: Option<u32>,
-    /// Commits behind the base's branch.
-    pub behind: Option<u32>,
-    /// The changed files.
-    pub files: Vec<ChangedFile>,
-    /// Every changed file.
-    pub total: u32,
-    /// `total` minus the rows sent.
-    pub omitted: u32,
-}
-
-/// What `file_diff` asks about one file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileDiffRequest {
-    /// The file's path, relative to the location.
-    pub path: String,
-    /// The old path of a rename.
-    pub from: Option<String>,
-    /// Send a diff over the size limits too.
-    pub force_large: bool,
-}
-
-/// What `pr_file_diff` asks about one file of a pull request (#2061 M5e6b).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrFileRequest {
-    /// The pull request's number.
-    pub pr: u64,
-    /// The file's path, relative to the repository.
-    pub path: String,
-    /// Send a diff over the size limits too.
-    pub force_large: bool,
 }
 
 /// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
@@ -1034,10 +696,6 @@ const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from
 const START_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// How often its state is read meanwhile.
 const START_POLL: std::time::Duration = std::time::Duration::from_millis(200);
-
-/// How long a review read waits, in all, on GitHub for its pull request marks' currency (#2061
-/// M5e5): past it the marks not yet read have no `current`, and the comments still answer.
-const PR_MARKS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How [`InProcess::hold_location`] treats the task book and an order with nothing to hand over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1365,6 +1023,394 @@ impl CreateHost for InProcess {
     }
 }
 
+// The ports of the review, tracker and workspace use cases.
+
+impl DaemonAsk for InProcess {
+    async fn ask(
+        &self,
+        link: &mut Conversation,
+        request: &ClientMsg,
+        within: std::time::Duration,
+    ) -> Result<OperationResult, ApiError> {
+        Self::operation(link, request, within).await
+    }
+
+    async fn ask_slow(
+        &self,
+        link: &mut Conversation,
+        request: &ClientMsg,
+    ) -> Result<OperationResult, ApiError> {
+        Self::github(link, request).await
+    }
+}
+
+impl Capabilities for InProcess {
+    fn announced(&self, daemon: &str, capability: &str) -> bool {
+        self.announced(daemon, capability)
+    }
+}
+
+impl GithubReads for InProcess {
+    async fn github_read(
+        &self,
+        conversation: &mut Conversation,
+        ask: &ClientMsg,
+        issues: Issues,
+    ) -> Result<OperationResult, ApiError> {
+        let Some(services) = self.services.clone() else {
+            return Self::github(conversation, ask).await;
+        };
+        let Some((catalog, settings)) = conversation.welcomed().cloned() else {
+            return Err(ApiError::new(ErrorCode::Internal, "no Welcome read"));
+        };
+        let (base, ask) = (self.github_api.clone(), ask.clone());
+        let read = tokio::task::spawn_blocking(move || {
+            crate::trackers::github_api::answer(
+                &base,
+                &services.tokens,
+                &catalog,
+                &settings,
+                &issues,
+                &ask,
+            )
+        });
+        match tokio::time::timeout(GITHUB_DEADLINE, read).await {
+            Ok(Ok(Ok(answer))) => Ok(answer),
+            Ok(Ok(Err(refusal))) => Err(ApiError::refused(refusal.code, refusal.message)),
+            Ok(Err(e)) => Err(ApiError::new(ErrorCode::Internal, e.to_string())),
+            Err(_) => Err(ApiError::new(
+                ErrorCode::Timeout,
+                "GitHub did not answer in time",
+            )),
+        }
+    }
+}
+
+impl TokenHandover for InProcess {
+    fn hands_tokens_to(&self, daemon: &str) -> bool {
+        self.hands_tokens_to(daemon)
+    }
+}
+
+impl TokenHolders for InProcess {
+    async fn tell_holders(&self, token: &str, value: Option<SecretToken>) {
+        // Exclusive only while the change is sent: the daemons' answers are awaited after, so a
+        // slow daemon holds no location order back for long (#2780).
+        let changing = self.shared.token_changes.write().await;
+        let mut sent = Vec::new();
+        for (daemon, name, tasks) in self.shared.handovers().holders(token) {
+            let msg = match &value {
+                Some(value) => ClientMsg::TokenUpdate {
+                    token_name: name,
+                    value: value.clone(),
+                    task_ids: tasks,
+                },
+                None => ClientMsg::TokenRevoke {
+                    token_name: name,
+                    task_ids: tasks,
+                },
+            };
+            sent.extend(self.send_to_daemon(&daemon, &msg).await);
+        }
+        if value.is_none() {
+            self.shared.handovers().forget_token(token);
+        }
+        drop(changing);
+        for conversation in sent {
+            Self::read_by_daemon(conversation).await;
+        }
+        // A session over several repositories has several tokens, which no note holds.
+        self.hold_workspaces(None, None).await;
+    }
+}
+
+impl TrackerSupport for InProcess {
+    fn follows_issue_tracker(&self, daemon: &str) -> Option<bool> {
+        self.shared
+            .registry()
+            .list()
+            .into_iter()
+            .find(|r| r.id.to_string() == daemon)
+            .map(|r| micold_core::coordination::work_order::takes_issue_tracker(&r.capabilities))
+    }
+}
+
+impl tracker_host::Registry for InProcess {
+    async fn row(&self, identity: &ProjectIdentity) -> Result<Option<ProjectRow>, ApiError> {
+        let Some(services) = self.services.clone() else {
+            return Ok(None);
+        };
+        let wanted = identity.as_str().to_owned();
+        Ok(
+            tokio::task::spawn_blocking(move || services.projects.rows.list())
+                .await
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+                .into_iter()
+                .find(|row| row.identity == wanted),
+        )
+    }
+}
+
+impl TicketHost for InProcess {
+    async fn read_jira(
+        &self,
+        identity: &ProjectIdentity,
+        jira: Option<ProjectJira>,
+        search: Option<&str>,
+    ) -> Result<Option<OperationResult>, ApiError> {
+        let Some(services) = self.services.clone() else {
+            return Ok(None);
+        };
+        let (reader, identity) = (self.jira.clone(), identity.as_str().to_owned());
+        let search = search.map(str::to_owned);
+        let read = tokio::task::spawn_blocking(move || {
+            let token = services.projects.jira_tokens.read(&identity)?;
+            Some(crate::trackers::jira_api::answer(
+                &reader,
+                jira.as_ref(),
+                &token,
+                search.as_deref(),
+            ))
+        });
+        match tokio::time::timeout(GITHUB_DEADLINE, read).await {
+            Ok(Ok(None)) => Ok(None),
+            Ok(Ok(Some(Ok(answer)))) => Ok(Some(answer)),
+            Ok(Ok(Some(Err(refusal)))) => Err(ApiError::refused(refusal.code, refusal.message)),
+            Ok(Err(e)) => Err(ApiError::new(ErrorCode::Internal, e.to_string())),
+            Err(_) => Err(ApiError::new(
+                ErrorCode::Timeout,
+                "Jira did not answer in time",
+            )),
+        }
+    }
+
+    fn daemons_jira(&self, conversation: &Conversation, key: &str) -> Option<DaemonsJira> {
+        let (_, held) = conversation.welcomed()?;
+        Some((
+            held.jira_connections.get(key).cloned(),
+            held.jira_base_urls.get(key).cloned(),
+        ))
+    }
+}
+
+impl SetupKeeper for InProcess {
+    fn setup_lock(&self, daemon: &str, project: &str) -> SetupLock {
+        Arc::clone(
+            self.setup_locks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry((daemon.to_owned(), project.to_owned()))
+                .or_default(),
+        )
+    }
+
+    /// In the orchestrator's store when it has one (#2061 M6a2b T219, so it outlives a restart of
+    /// either side), else in memory.
+    async fn held_setup(&self, daemon: &str, project: &str) -> Result<Option<String>, ApiError> {
+        let Some(services) = self.services.clone() else {
+            return Ok(self
+                .setup_commands
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&(daemon.to_owned(), project.to_owned()))
+                .cloned());
+        };
+        let (daemon, project) = (daemon.to_owned(), project.to_owned());
+        kept_setup(move || services.projects.setups.get(&daemon, &project)).await
+    }
+
+    async fn keep_setup(
+        &self,
+        daemon: &str,
+        project: &str,
+        command: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let Some(services) = self.services.clone() else {
+            let mut held = self
+                .setup_commands
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let key = (daemon.to_owned(), project.to_owned());
+            match command {
+                Some(command) => held.insert(key, command.to_owned()),
+                None => held.remove(&key),
+            };
+            return Ok(());
+        };
+        let (daemon, project) = (daemon.to_owned(), project.to_owned());
+        let command = command.map(str::to_owned);
+        kept_setup(move || {
+            services
+                .projects
+                .setups
+                .set(&daemon, &project, command.as_deref())
+        })
+        .await
+    }
+}
+
+impl Placements for InProcess {
+    async fn place_added(
+        &self,
+        daemon: &str,
+        which: impl Fn(&ProjectSnapshot) -> bool + Send + Sync,
+    ) {
+        self.place(daemon, which, Reconcile::AddOnly).await;
+    }
+}
+
+impl WorkInHand for InProcess {
+    async fn hand_over_again(&self, identity: &str) {
+        self.rehold_project(identity, false).await;
+    }
+}
+
+impl CloneHost for InProcess {
+    async fn clone_order(
+        &self,
+        daemon: &str,
+        repo: &micold_core::trackers::github_url::RepoIdentity,
+        url: &str,
+    ) -> Result<Option<WorkOrder>, ApiError> {
+        let Some(services) = self
+            .services
+            .clone()
+            .filter(|_| self.takes_task_tokens(daemon))
+        else {
+            return Ok(None);
+        };
+        let identity = micold_daemon::workspaces::project_clone::identity_of(repo);
+        let (task, url) = (TaskId::generate(), url.to_owned());
+        let asked = task.clone();
+        let handed = tokio::task::spawn_blocking(move || {
+            services
+                .projects
+                .clone_order("orchestrator", &identity, asked, &url)
+        })
+        .await
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+        .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))?;
+        let Some((id, name)) = handed.token else {
+            return Ok(None);
+        };
+        self.shared
+            .handovers()
+            .record_until_clone_ends(daemon, task, id.as_str(), &name);
+        Ok(Some(self.for_daemon(daemon, handed.order)))
+    }
+}
+
+impl ForgetHost for InProcess {
+    fn drop_setup_lock(&self, daemon: &str, project: &str) {
+        self.setup_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&(daemon.to_owned(), project.to_owned()));
+    }
+
+    async fn drop_placement(&self, daemon: &str, identity: &str, path: &str) {
+        let Some(services) = self.shared.services().cloned() else {
+            return;
+        };
+        let (id, identity, path) = (daemon.to_owned(), identity.to_owned(), path.to_owned());
+        let dropped = tokio::task::spawn_blocking(move || {
+            services.projects.rows.drop_placement(&identity, &id, &path)
+        })
+        .await;
+        if !matches!(dropped, Ok(Ok(_))) {
+            tracing::warn!(daemon, "a forgotten project's placement was not dropped");
+        }
+    }
+}
+
+impl WorktreeHost for InProcess {
+    async fn order(
+        &self,
+        daemon: &str,
+        identity: &ProjectIdentity,
+        request: OrderRequest,
+    ) -> Result<WorkOrder, ApiError> {
+        self.work_order(daemon, identity, request).await
+    }
+
+    fn begin(
+        &self,
+        daemon: &str,
+        task: &TaskId,
+        project: &str,
+        found: &ProjectSnapshot,
+        dir: &str,
+    ) {
+        self.shared
+            .tasks()
+            .begin(daemon, task, project, &found.identity, &found.path, dir);
+    }
+
+    /// Waits up to [`RESTART_WAIT`] (#2126 M9).
+    async fn back_after_restart(&self, daemon: &str, task: &TaskId) -> Option<Conversation> {
+        let deadline = tokio::time::Instant::now() + RESTART_WAIT;
+        while tokio::time::Instant::now() < deadline {
+            if self.shared.tasks().take_resend(daemon, task) {
+                return self.welcome(daemon).await.ok().map(|(c, _)| c);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        None
+    }
+
+    fn end(&self, conversation: &mut Conversation, daemon: &str, task: &TaskId) {
+        let _ = conversation.send(&ClientMsg::EndTask {
+            task_id: task.clone(),
+        });
+        self.shared.handovers().forget_task(daemon, task);
+        self.shared.tasks().end(daemon, task);
+    }
+}
+
+impl FollowHost for InProcess {
+    async fn follow(
+        &self,
+        mut conversation: Conversation,
+        run: Followed,
+    ) -> Result<OpenedSetup, ApiError> {
+        let Followed {
+            project,
+            location,
+            name,
+            sink,
+        } = run;
+        conversation
+            .send(&ClientMsg::SetupOutputWatch {
+                project: project.clone(),
+                location: location.clone(),
+                from_line: 0,
+            })
+            .map_err(missing)?;
+        let opening = within(
+            LIST_DEADLINE,
+            setup::opening(&mut conversation, &project, &location),
+        )
+        .await?;
+        let opened = ServerBody::SetupOpened {
+            location: name.clone(),
+            run: opening.run,
+            first_line: opening.first_line,
+            lines: opening.lines,
+            dropped: opening.dropped,
+        };
+        let relay = setup::Relay {
+            conversation,
+            project,
+            location,
+            name,
+            sink,
+        };
+        Ok((opened, relay.spawn()))
+    }
+}
+
 /// A refused prompt's reason (BUG-2216): the daemon's own name for why (`detail`), so the client
 /// can say it, else the refusal's kind.
 fn prompt_refusal(kind: ErrorKind, detail: Option<String>) -> String {
@@ -1439,9 +1485,6 @@ async fn kept_setup<T: Send + 'static>(
             )
         })
 }
-
-/// One project's setup lock (#2061 M6a2b).
-type SetupLock = Arc<tokio::sync::Mutex<()>>;
 
 /// A session's shared input serial, held while a relay of it is open.
 type InputLane = std::sync::Weak<std::sync::Mutex<u64>>;
@@ -2623,63 +2666,6 @@ impl InProcess {
         .await?
     }
 
-    /// A conversation with `daemon` and the path of its project `project`.
-    async fn project(
-        &self,
-        daemon: &str,
-        project: &str,
-    ) -> Result<(Conversation, std::path::PathBuf), ApiError> {
-        let (conversation, catalog) = self.welcome(daemon).await?;
-        let path = find_project(&catalog, project)?.path.clone();
-        Ok((conversation, path))
-    }
-
-    /// The open-project gate (FR-001a): the daemon's git must call `path` a repository
-    /// root, because `ProjectAdd` itself takes any folder.
-    async fn add(&self, daemon: &str, path: &str) -> Result<(), ApiError> {
-        // Stored as given, so one repository typed two ways would be two projects: take only an
-        // absolute path with no `..`, rebuilt from its parts (no `.`, no trailing separator).
-        let typed = std::path::Path::new(path);
-        if !typed.is_absolute()
-            || typed
-                .components()
-                .any(|c| c == std::path::Component::ParentDir)
-        {
-            return Err(ApiError::refused(
-                "invalid_path",
-                format!("{path} is not an absolute path without `..`"),
-            ));
-        }
-        let path: std::path::PathBuf = typed.components().collect();
-        let (mut conversation, _) = self.welcome(daemon).await?;
-        let not_a_repository = || {
-            ApiError::refused(
-                "not_a_repository",
-                format!("{} is not a git repository root", path.display()),
-            )
-        };
-        let query = ClientMsg::RepoRootQuery {
-            req: REQ,
-            path: path.clone(),
-        };
-        // `git rev-parse` and the worktree scan `ProjectAdd` runs are slow on a cold or network
-        // mount: allow for them as for a session's create.
-        match Self::operation(&mut conversation, &query, CREATE_DEADLINE).await? {
-            OperationResult::RepoRoot {
-                is_repo_root: true, ..
-            } => {}
-            _ => return Err(not_a_repository()),
-        }
-        let add = ClientMsg::ProjectAdd {
-            req: REQ,
-            path: path.clone(),
-        };
-        Self::operation(&mut conversation, &add, CREATE_DEADLINE).await?;
-        self.place(daemon, |p| p.path == path, Reconcile::AddOnly)
-            .await;
-        Ok(())
-    }
-
     /// Make the registry follow `daemon`'s whole catalog under `mode` (#2277, FR-004): on
     /// connect. `false` when the daemon did not answer, so the caller may try again.
     pub(crate) async fn reconcile_registry(&self, daemon: &str, mode: Reconcile) -> bool {
@@ -2926,7 +2912,7 @@ impl InProcess {
         }
         let extra = ordered.iter().filter(|o| !paths.contains(o));
         for path in paths.iter().chain(extra) {
-            if let Err(err) = self.add(daemon, path).await {
+            if let Err(err) = crate::workspaces::add_project::run(self, daemon, path).await {
                 if link_was_cut(&err) || err.code == ErrorCode::Timeout {
                     return Err(err);
                 }
@@ -2934,107 +2920,6 @@ impl InProcess {
             }
         }
         Ok(())
-    }
-
-    /// Add by URL (#2081): the daemon registers the project `cloning` and answers at once.
-    async fn add_url(
-        &self,
-        daemon: &str,
-        repo: &micold_core::trackers::github_url::RepoIdentity,
-    ) -> Result<String, ApiError> {
-        let (mut conversation, _) = self.welcome(daemon).await?;
-        let url = repo.clone_url();
-        // #2126 M5b (FR-011): a daemon that takes task tokens clones by an order carrying the
-        // project's token, chosen here from the URL's owner and repository. With no token to
-        // hand over, or an older daemon, the request is the old one and the daemon's own
-        // credentials apply until M6 retires them.
-        let add = match self.clone_order(daemon, repo, &url).await? {
-            Some(order) => ClientMsg::WorkOrder {
-                req: REQ,
-                project: std::path::PathBuf::new(),
-                order: Box::new(order),
-            },
-            None => ClientMsg::ProjectAddUrl { req: REQ, url },
-        };
-        match Self::operation(&mut conversation, &add, CREATE_DEADLINE).await? {
-            OperationResult::ProjectAdded {
-                daemon: holder,
-                identity,
-            } => {
-                self.place(daemon, |p| p.identity == identity, Reconcile::AddOnly)
-                    .await;
-                Ok(format!("{holder}:{identity}"))
-            }
-            _ => Err(ApiError::new(ErrorCode::Internal, "no project added")),
-        }
-    }
-
-    /// The clone order for `repo` on `daemon`, when there is a token to hand over to a daemon
-    /// that takes it; an ambiguous choice is refused `github_token_ambiguous` (FR-006). The
-    /// hand-over is noted so a change of the token reaches the clone (FR-010).
-    async fn clone_order(
-        &self,
-        daemon: &str,
-        repo: &micold_core::trackers::github_url::RepoIdentity,
-        url: &str,
-    ) -> Result<Option<WorkOrder>, ApiError> {
-        let Some(services) = self
-            .services
-            .clone()
-            .filter(|_| self.takes_task_tokens(daemon))
-        else {
-            return Ok(None);
-        };
-        let identity = micold_daemon::workspaces::project_clone::identity_of(repo);
-        let (task, url) = (TaskId::generate(), url.to_owned());
-        let asked = task.clone();
-        let handed = tokio::task::spawn_blocking(move || {
-            services
-                .projects
-                .clone_order("orchestrator", &identity, asked, &url)
-        })
-        .await
-        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-        .map_err(|refusal| ApiError::refused(refusal.code(), refusal.to_string()))?;
-        let Some((id, name)) = handed.token else {
-            return Ok(None);
-        };
-        self.shared
-            .handovers()
-            .record_until_clone_ends(daemon, task, id.as_str(), &name);
-        Ok(Some(self.for_daemon(daemon, handed.order)))
-    }
-
-    /// Tell each daemon that holds token `token` for work in hand that it changed (FR-010).
-    async fn tell_holders(&self, token: &str, value: Option<SecretToken>) {
-        // Exclusive only while the change is sent: the daemons' answers are awaited after, so a
-        // slow daemon holds no location order back for long (#2780).
-        let changing = self.shared.token_changes.write().await;
-        let mut sent = Vec::new();
-        for (daemon, name, tasks) in self.shared.handovers().holders(token) {
-            let msg = match &value {
-                Some(value) => ClientMsg::TokenUpdate {
-                    token_name: name,
-                    value: value.clone(),
-                    task_ids: tasks,
-                },
-                None => ClientMsg::TokenRevoke {
-                    token_name: name,
-                    task_ids: tasks,
-                },
-            };
-            sent.extend(self.send_to_daemon(&daemon, &msg).await);
-        }
-        if value.is_none() {
-            self.shared.handovers().forget_token(token);
-        }
-        drop(changing);
-        for conversation in sent {
-            Self::read_by_daemon(conversation).await;
-        }
-        // A session over several repositories has several tokens, which no note holds.
-        self.hold_workspaces(None, None).await;
     }
 
     /// Send `msg` to `daemon` and wait until it has read it (it answers a later ping).
@@ -3093,64 +2978,6 @@ impl InProcess {
         }
     }
 
-    async fn forget(&self, daemon: &str, project: &str) -> Result<(), ApiError> {
-        let lock = self.setup_lock(daemon, project);
-        let _one_at_a_time = lock.lock().await;
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let found = find_project(&catalog, project)?;
-        let (identity, path) = (found.identity.as_str().to_owned(), found.path.clone());
-        let placed = placement_path(found);
-        // Its setup command goes first: adding it again never runs one nobody saved for it, and a
-        // store that cannot forget it refuses the whole forget, which the user can try again. A
-        // lost answer to the removal follows the user's intent: the command is not put back, as
-        // the daemon may have removed the project (#2061 D18).
-        self.keep_setup(daemon, project, None).await?;
-        let remove = ClientMsg::ProjectRemove { req: REQ, path };
-        Self::operation(&mut conversation, &remove, LIST_DEADLINE).await?;
-        self.drop_setup_lock(daemon, project);
-        // #2277 (FR-002, data-model.md *Commit before ack*): the placement goes, committed before
-        // the forget is answered, so a relink at once does not list the project again. A store
-        // that fails is logged; the next full reconcile drops it.
-        if let Some(services) = self.shared.services().cloned() {
-            let id = daemon.to_owned();
-            let dropped = tokio::task::spawn_blocking(move || {
-                services
-                    .projects
-                    .rows
-                    .drop_placement(&identity, &id, &placed)
-            })
-            .await;
-            if !matches!(dropped, Ok(Ok(_))) {
-                tracing::warn!(daemon, "a forgotten project's placement was not dropped");
-            }
-        }
-        Ok(())
-    }
-
-    async fn branches(&self, daemon: &str, project: &str) -> Result<Vec<Branch>, ApiError> {
-        let (mut conversation, path) = self.project(daemon, project).await?;
-        let list = ClientMsg::BranchList {
-            req: REQ,
-            project: path,
-        };
-        let OperationResult::BranchList { candidates } =
-            Self::operation(&mut conversation, &list, LIST_DEADLINE).await?
-        else {
-            return Err(ApiError::new(ErrorCode::Internal, "no branch list"));
-        };
-        Ok(candidates
-            .into_iter()
-            .map(|c| Branch {
-                blocked: !c.is_available(),
-                remote: match c.origin {
-                    BranchOrigin::Local => None,
-                    BranchOrigin::Remote { remote } => Some(remote),
-                },
-                name: c.name,
-            })
-            .collect())
-    }
-
     /// A GitHub or Jira read: its result, or a refusal whose reason is the daemon's code (#2061
     /// M4c1, M4c3).
     async fn github(
@@ -3163,361 +2990,6 @@ impl InProcess {
                 .unwrap_or_else(|| refusal_reason(kind))
         })
         .await
-    }
-
-    /// One of the five GitHub reads (#2126, FR-018). With the token store the orchestrator
-    /// answers it itself from GitHub, with the project's token and the catalog and settings of
-    /// the conversation's `Welcome`; the daemon is not asked, whatever its version. Without the
-    /// store (a JSON-registry orchestrator) the daemon answers it with its own `gh`, as before.
-    async fn github_read(
-        &self,
-        conversation: &mut Conversation,
-        ask: &ClientMsg,
-    ) -> Result<OperationResult, ApiError> {
-        self.github_read_issues(conversation, ask, Issues::DaemonSwitch)
-            .await
-    }
-
-    /// [`Self::github_read`] with its issues from `issues` (#2341).
-    async fn github_read_issues(
-        &self,
-        conversation: &mut Conversation,
-        ask: &ClientMsg,
-        issues: Issues,
-    ) -> Result<OperationResult, ApiError> {
-        let Some(services) = self.services.clone() else {
-            return Self::github(conversation, ask).await;
-        };
-        let Some((catalog, settings)) = conversation.welcomed().cloned() else {
-            return Err(ApiError::new(ErrorCode::Internal, "no Welcome read"));
-        };
-        let (base, ask) = (self.github_api.clone(), ask.clone());
-        let read = tokio::task::spawn_blocking(move || {
-            crate::trackers::github_api::answer(
-                &base,
-                &services.tokens,
-                &catalog,
-                &settings,
-                &issues,
-                &ask,
-            )
-        });
-        match tokio::time::timeout(GITHUB_DEADLINE, read).await {
-            Ok(Ok(Ok(answer))) => Ok(answer),
-            Ok(Ok(Err(refusal))) => Err(ApiError::refused(refusal.code, refusal.message)),
-            Ok(Err(e)) => Err(ApiError::new(ErrorCode::Internal, e.to_string())),
-            Err(_) => Err(ApiError::new(
-                ErrorCode::Timeout,
-                "GitHub did not answer in time",
-            )),
-        }
-    }
-
-    async fn issues(
-        &self,
-        daemon: &str,
-        project: &str,
-        search: Option<&str>,
-    ) -> Result<IssueListing, ApiError> {
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let found = find_project(&catalog, project)?;
-        let from = match self.effective_tracker(&found.identity).await? {
-            EffectiveTracker::Daemon => Issues::DaemonSwitch,
-            EffectiveTracker::Registry { tracker, .. } => match tracker.kind {
-                TrackerKind::GithubIssues => Issues::Tracker(tracker.github.repository),
-                TrackerKind::Jira => return Err(tracker_refusal(TrackerKind::Jira)),
-                TrackerKind::None => return Err(tracker_refusal(TrackerKind::None)),
-            },
-        };
-        let list = ClientMsg::IssueList {
-            req: REQ,
-            project: found.path.clone(),
-            search: search.map(str::to_owned),
-        };
-        let OperationResult::Issues {
-            issues,
-            total_open,
-            complete,
-        } = self
-            .github_read_issues(&mut conversation, &list, from)
-            .await?
-        else {
-            return Err(ApiError::new(ErrorCode::Internal, "no issue list"));
-        };
-        let issues = issues
-            .into_iter()
-            .map(|i| GithubIssue {
-                number: i.number,
-                title: i.title,
-                labels: i.labels,
-                updated_at: i.updated_at,
-                author: i.author,
-                body: i.body,
-            })
-            .collect();
-        Ok((issues, total_open, complete))
-    }
-
-    async fn tickets(
-        &self,
-        daemon: &str,
-        project: &str,
-        search: Option<&str>,
-    ) -> Result<TicketListing, ApiError> {
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let found = find_project(&catalog, project)?;
-        let path = found.path.clone();
-        let mut jira_set = false;
-        let read = match self.effective_tracker(&found.identity).await? {
-            EffectiveTracker::Daemon => None,
-            EffectiveTracker::Registry { tracker, jira } => match tracker.kind {
-                TrackerKind::GithubIssues => {
-                    return Err(tracker_refusal(TrackerKind::GithubIssues))
-                }
-                TrackerKind::None => return Err(tracker_refusal(TrackerKind::None)),
-                // With no token held, relayed to a daemon that does not follow the tracker
-                // (contracts/client-api.md).
-                TrackerKind::Jira => {
-                    jira_set = true;
-                    self.jira_read(&found.identity, jira, search).await?
-                }
-            },
-        };
-        let read = match read {
-            Some(read) => read,
-            None => {
-                // With no token held and a serving daemon that follows the registry's tracker,
-                // there is nothing to relay: its own Jira switch no longer decides (#2341, FR-010).
-                if jira_set
-                    && self.announced(
-                        daemon,
-                        micold_core::coordination::work_order::CAP_ISSUE_TRACKER,
-                    )
-                {
-                    return Err(ApiError::refused(
-                        "no_token",
-                        "no Jira API token is saved for this project",
-                    ));
-                }
-                if self.takes_work_orders(daemon) {
-                    self.push_jira(&mut conversation, &found.identity, &path)
-                        .await?;
-                }
-                let list = ClientMsg::TicketList {
-                    req: REQ,
-                    project: path,
-                    search: search.map(str::to_owned),
-                };
-                Self::github(&mut conversation, &list).await?
-            }
-        };
-        let OperationResult::Tickets {
-            tickets,
-            total_open,
-            complete,
-        } = read
-        else {
-            return Err(ApiError::new(ErrorCode::Internal, "no ticket list"));
-        };
-        let tickets = tickets
-            .into_iter()
-            .map(|t| JiraTicket {
-                key: t.key,
-                number: t.number,
-                title: t.title,
-                labels: t.labels,
-                updated_at: t.updated_at,
-                author: t.author,
-                type_name: t.type_name,
-            })
-            .collect();
-        Ok((tickets, total_open, complete))
-    }
-
-    /// The registry's row of `identity`; `None` with no store or no row.
-    async fn registry_row(
-        &self,
-        identity: &ProjectIdentity,
-    ) -> Result<Option<crate::workspaces::projects_store::ProjectRow>, ApiError> {
-        let Some(services) = self.services.clone() else {
-            return Ok(None);
-        };
-        let wanted = identity.as_str().to_owned();
-        Ok(
-            tokio::task::spawn_blocking(move || services.projects.rows.list())
-                .await
-                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-                .into_iter()
-                .find(|row| row.identity == wanted),
-        )
-    }
-
-    /// The tracker a read of project `identity` follows (#2341, FR-010): the registry's, read once
-    /// per request, else the serving daemon's switches.
-    async fn effective_tracker(
-        &self,
-        identity: &ProjectIdentity,
-    ) -> Result<EffectiveTracker, ApiError> {
-        Ok(match self.registry_row(identity).await? {
-            Some(crate::workspaces::projects_store::ProjectRow {
-                tracker: Some(tracker),
-                jira,
-                ..
-            }) => EffectiveTracker::Registry { tracker, jira },
-            _ => EffectiveTracker::Daemon,
-        })
-    }
-
-    /// Project `identity`'s tickets read by the orchestrator with the Jira API token it holds
-    /// (#2341, FR-005), from its Jira settings `jira`; `None` when it holds no token.
-    async fn jira_read(
-        &self,
-        identity: &ProjectIdentity,
-        jira: Option<ProjectJira>,
-        search: Option<&str>,
-    ) -> Result<Option<OperationResult>, ApiError> {
-        let Some(services) = self.services.clone() else {
-            return Ok(None);
-        };
-        let (reader, identity) = (self.jira.clone(), identity.as_str().to_owned());
-        let search = search.map(str::to_owned);
-        let read = tokio::task::spawn_blocking(move || {
-            let token = services.projects.jira_tokens.read(&identity)?;
-            Some(crate::trackers::jira_api::answer(
-                &reader,
-                jira.as_ref(),
-                &token,
-                search.as_deref(),
-            ))
-        });
-        match tokio::time::timeout(GITHUB_DEADLINE, read).await {
-            Ok(Ok(None)) => Ok(None),
-            Ok(Ok(Some(Ok(answer)))) => Ok(Some(answer)),
-            Ok(Ok(Some(Err(refusal)))) => Err(ApiError::refused(refusal.code, refusal.message)),
-            Ok(Err(e)) => Err(ApiError::new(ErrorCode::Internal, e.to_string())),
-            Err(_) => Err(ApiError::new(
-                ErrorCode::Timeout,
-                "Jira did not answer in time",
-            )),
-        }
-    }
-
-    /// Give `daemon` the Jira settings the registry holds for `identity` (`path` there) before a
-    /// read that needs them (#2279): they otherwise reach it only with a work order, and a ticket
-    /// list is asked before any order exists. Each part is sent only when it differs from the
-    /// `Welcome`'s, as an order does; a project with no (or invalid) registry settings, or a daemon taking no orders, keeps its own.
-    async fn push_jira(
-        &self,
-        conversation: &mut Conversation,
-        identity: &ProjectIdentity,
-        path: &std::path::Path,
-    ) -> Result<(), ApiError> {
-        use micold_core::platform::settings::{
-            JiraBaseUrlChange, JiraChange, JiraConnectionChange,
-        };
-        let Some((_, held)) = conversation.welcomed().cloned() else {
-            return Err(ApiError::new(ErrorCode::Internal, "no Welcome read"));
-        };
-        let row = self.registry_row(identity).await?;
-        let Some(jira) = row.and_then(|row| row.jira) else {
-            return Ok(());
-        };
-        // Settings that fail their check are an order's to refuse: a read leaves the daemon's own.
-        let Ok((connection, base_url)) = jira.check() else {
-            return Ok(());
-        };
-        let key = micold_core::trackers::jira::connection_key(path);
-        let connection_change =
-            (held.jira_connections.get(&key) != connection.as_ref()).then(|| {
-                JiraConnectionChange {
-                    project: key.clone(),
-                    change: connection.map_or(JiraChange::Remove, JiraChange::Upsert),
-                }
-            });
-        let base_url_change = (held.jira_base_urls.get(&key) != base_url.as_ref()).then(|| {
-            Box::new(JiraBaseUrlChange {
-                project: key,
-                url: base_url,
-            })
-        });
-        if connection_change.is_none() && base_url_change.is_none() {
-            return Ok(());
-        }
-        let set = ClientMsg::SettingsSet {
-            req: REQ,
-            env_include_enabled: None,
-            env_include_script_path: None,
-            env_include_timeout_secs: None,
-            default_prompt_template: None,
-            save_terminal_history: None,
-            pr_status_enabled: None,
-            worktree_guard_enabled: None,
-            jira_enabled: None,
-            jira_connection: connection_change,
-            github_issues_enabled: None,
-            jira_base_url: base_url_change,
-        };
-        Self::operation(conversation, &set, LIST_DEADLINE).await?;
-        Ok(())
-    }
-
-    /// Whether `project`'s Jira token is stored, after setting it when `token` is `Some` (#2061
-    /// M5c2). The token goes to the daemon and nowhere else.
-    async fn token(
-        &self,
-        daemon: &str,
-        project: &str,
-        token: Option<Option<&SecretText>>,
-    ) -> Result<bool, ApiError> {
-        let (mut conversation, project) = self.project(daemon, project).await?;
-        let ask = match token {
-            None => ClientMsg::JiraTokenState { req: REQ, project },
-            Some(token) => ClientMsg::JiraTokenSet {
-                req: REQ,
-                project,
-                token: token.cloned(),
-            },
-        };
-        match Self::github(&mut conversation, &ask).await? {
-            OperationResult::JiraToken { saved } => Ok(saved),
-            _ => Err(ApiError::new(ErrorCode::Internal, "no Jira token state")),
-        }
-    }
-
-    /// The daemon's "GitHub tokens" state, after `change` (#2061 M5d2).
-    async fn github_tokens_of(
-        &self,
-        daemon: &str,
-        change: GithubTokensChange<'_>,
-    ) -> Result<GithubTokensState, ApiError> {
-        // #2126 M6 (FR-013, FR-025): a daemon that is handed the orchestrator's tokens per task has
-        // its own token retired, and these requests change nothing. An older daemon, one with no
-        // task sockets and any daemon of an orchestrator with no token store keep it (review A F5,
-        // F6): nothing would be handed to them instead.
-        if self.hands_tokens_to(daemon) {
-            return Err(ApiError::refused(
-                GITHUB_TOKENS_MOVED,
-                "this daemon's GitHub tokens are set in the orchestrator's GitHub tokens section",
-            ));
-        }
-        let (mut conversation, _) = self.welcome(daemon).await?;
-        let ask = match change {
-            GithubTokensChange::Read => ClientMsg::GithubTokensState { req: REQ },
-            GithubTokensChange::Enable(enabled) => {
-                ClientMsg::GithubTokensEnable { req: REQ, enabled }
-            }
-            GithubTokensChange::Token(token) => ClientMsg::GithubTokenSet {
-                req: REQ,
-                token: token.cloned(),
-            },
-        };
-        match Self::github(&mut conversation, &ask).await? {
-            OperationResult::GithubTokens { enabled, saved } => {
-                Ok(GithubTokensState { enabled, saved })
-            }
-            _ => Err(ApiError::new(ErrorCode::Internal, "no GitHub tokens state")),
-        }
     }
 
     /// The user restarts `task`, which a restart of `daemon` interrupted (#2126 M9, FR-023): a
@@ -3553,8 +3025,14 @@ impl InProcess {
                     provider_id(AiCli::default())
                 }
             };
-            self.send_setup(&mut conversation, daemon, &row.project, &row.path)
-                .await?;
+            crate::workspaces::project_setup::send_kept(
+                self,
+                &mut conversation,
+                daemon,
+                &row.project,
+                &row.path,
+            )
+            .await?;
             drop(conversation);
             crate::sessions::create_session::run(
                 self,
@@ -3580,25 +3058,6 @@ impl InProcess {
                 self.shared.tasks().restore_interrupted(&row);
                 Err(e)
             }
-        }
-    }
-
-    /// The tokens `daemon` holds now (#2126 M6, FR-017); `unsupported` for a daemon that did not
-    /// announce `held-tokens/1` or keeps its own token (`hands_tokens_to`), so the client shows
-    /// the per-daemon block there.
-    async fn held_tokens_of(&self, daemon: &str) -> Result<Vec<HeldToken>, ApiError> {
-        if !self.hands_tokens_to(daemon)
-            || !self.announced(
-                daemon,
-                micold_core::coordination::work_order::CAP_HELD_TOKENS,
-            )
-        {
-            return Err(unsupported());
-        }
-        let (mut conversation, _) = self.welcome(daemon).await?;
-        match Self::github(&mut conversation, &ClientMsg::HeldTokensList { req: REQ }).await? {
-            OperationResult::HeldTokens { tokens } => Ok(tokens),
-            _ => Err(ApiError::new(ErrorCode::Internal, "no held tokens")),
         }
     }
 
@@ -3750,26 +3209,6 @@ impl InProcess {
         };
         Self::github(&mut conversation, &confirmed).await?;
         Ok(())
-    }
-
-    /// The daemon's label mapping, after replacing it when `entries` is `Some` (#2061 M5c2).
-    async fn mapping(
-        &self,
-        daemon: &str,
-        entries: Option<&[LabelTypeEntry]>,
-    ) -> Result<Vec<LabelTypeEntry>, ApiError> {
-        let (mut conversation, _) = self.welcome(daemon).await?;
-        let ask = match entries {
-            None => ClientMsg::LabelMappingGet { req: REQ },
-            Some(entries) => ClientMsg::LabelMappingSet {
-                req: REQ,
-                entries: entries.to_vec(),
-            },
-        };
-        match Self::github(&mut conversation, &ask).await? {
-            OperationResult::LabelMapping { entries } => Ok(entries),
-            _ => Err(ApiError::new(ErrorCode::Internal, "no label mapping")),
-        }
     }
 
     /// The daemon's start script, after replacing it when `change` is `Some` (#2061 M6a3b).
@@ -4343,709 +3782,6 @@ impl InProcess {
         self.settings(daemon).await
     }
 
-    async fn reviews(&self, daemon: &str, project: &str) -> Result<ReviewListing, ApiError> {
-        use micold_core::platform::protocol::messages as wire;
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let found = find_project(&catalog, project)?;
-        // Issue rows only for *GitHub issues* (#2341); pull request rows whatever the tracker.
-        let from = match self.effective_tracker(&found.identity).await? {
-            EffectiveTracker::Daemon => Issues::DaemonSwitch,
-            EffectiveTracker::Registry { tracker, .. } => match tracker.kind {
-                TrackerKind::GithubIssues => Issues::Tracker(tracker.github.repository),
-                TrackerKind::Jira | TrackerKind::None => Issues::Off,
-            },
-        };
-        let ask = ClientMsg::ReviewStatus {
-            req: REQ,
-            project: found.path.clone(),
-        };
-        let OperationResult::ReviewStatus {
-            rows,
-            pull_requests,
-            issues,
-        } = self
-            .github_read_issues(&mut conversation, &ask, from)
-            .await?
-        else {
-            return Err(ApiError::new(ErrorCode::Internal, "no review status"));
-        };
-        let pull_request = |pr: wire::PullRequestRow| PullRequest {
-            number: pr.number,
-            title: pr.title,
-            url: pr.url,
-            state: match pr.state {
-                wire::PullRequestState::Open => PullRequestState::Open,
-                wire::PullRequestState::Draft => PullRequestState::Draft,
-                wire::PullRequestState::Merged => PullRequestState::Merged,
-                wire::PullRequestState::Closed => PullRequestState::Closed,
-            },
-            checks: match pr.checks {
-                wire::ChecksState::None => ChecksState::None,
-                wire::ChecksState::Pending => ChecksState::Pending,
-                wire::ChecksState::Passing => ChecksState::Passing,
-                wire::ChecksState::Failing => ChecksState::Failing,
-            },
-            review: match pr.review {
-                wire::ReviewDecision::None => ReviewDecision::None,
-                wire::ReviewDecision::Approved => ReviewDecision::Approved,
-                wire::ReviewDecision::ChangesRequested => ReviewDecision::ChangesRequested,
-                wire::ReviewDecision::ReviewRequired => ReviewDecision::ReviewRequired,
-            },
-            conflict: pr.conflict,
-        };
-        let rows = rows
-            .into_iter()
-            .map(|row| LocationReview {
-                location: location_id(project, Some(&row.dir_name)),
-                branch: row.branch,
-                pull_request: row.pull_request.map(pull_request),
-                issue: row.issue.map(|i| IssueStatus {
-                    number: i.number,
-                    open: i.open,
-                }),
-            })
-            .collect();
-        Ok((rows, pull_requests, issues))
-    }
-
-    /// The conversation and the worktree directory of `location` (`project#dir`, empty = root),
-    /// refused `not_found` for a location the daemon's catalog does not list (#2098).
-    async fn changes_location(
-        &self,
-        daemon: &str,
-        project: &str,
-        location: &str,
-    ) -> Result<(Conversation, std::path::PathBuf, Option<String>), ApiError> {
-        let (conversation, catalog) = self.welcome(daemon).await?;
-        let (found, dir, _) = find_location(&catalog, project, location)?;
-        let worktree = (!dir.is_empty()).then(|| dir.to_owned());
-        Ok((conversation, found.path.clone(), worktree))
-    }
-
-    async fn changes(
-        &self,
-        daemon: &str,
-        project: &str,
-        location: &str,
-    ) -> Result<ChangeListing, ApiError> {
-        use micold_core::platform::protocol::messages as wire;
-        let (mut conversation, path, worktree) =
-            self.changes_location(daemon, project, location).await?;
-        let ask = ClientMsg::ChangeList {
-            req: REQ,
-            project: path,
-            worktree,
-        };
-        let OperationResult::ChangeList {
-            branch,
-            base,
-            ahead,
-            behind,
-            files,
-            total,
-            omitted,
-        } = Self::github(&mut conversation, &ask).await?
-        else {
-            return Err(ApiError::new(ErrorCode::Internal, "no change list"));
-        };
-        let base = match base {
-            wire::ChangeBase::MergeBase { branch } => ChangeBase::MergeBase { branch },
-            wire::ChangeBase::Unknown { reason } => ChangeBase::Unknown {
-                reason: match reason {
-                    wire::ChangeBaseUnknown::NoDefaultBranch => ChangeBaseUnknown::NoDefaultBranch,
-                    wire::ChangeBaseUnknown::NoCommonHistory => ChangeBaseUnknown::NoCommonHistory,
-                },
-            },
-            wire::ChangeBase::Head => ChangeBase::Head,
-        };
-        let files = files.into_iter().map(web_file).collect();
-        Ok(ChangeListing {
-            branch,
-            base,
-            ahead,
-            behind,
-            files,
-            total,
-            omitted,
-        })
-    }
-
-    /// The files of `project`'s pull request `pr`, from the daemon's `PrChanges` (#2061 M5e5).
-    async fn pr_changes(
-        &self,
-        daemon: &str,
-        project: &str,
-        pr: u64,
-    ) -> Result<PrChangeListing, ApiError> {
-        if pr == 0 {
-            return Err(ApiError::refused("invalid_input", "pull request 0"));
-        }
-        let (mut conversation, path) = self.project(daemon, project).await?;
-        let (files, total, omitted, _) = self.pr_read(&mut conversation, &path, pr).await?;
-        Ok((files.into_iter().map(web_file).collect(), total, omitted))
-    }
-
-    /// Pull request `pr`'s change ids, with whether they cover every file of it (#2061 M5e5).
-    async fn pr_ids(
-        &self,
-        conversation: &mut Conversation,
-        project: &std::path::Path,
-        pr: u64,
-    ) -> Result<review_relay::PrIds, ApiError> {
-        let (_, _, omitted, ids) = self.pr_read(conversation, project, pr).await?;
-        Ok(review_relay::PrIds {
-            ids,
-            complete: omitted == 0,
-        })
-    }
-
-    /// The daemon's `PrChanges` answer for pull request `pr`: files, total, omitted, ids.
-    async fn pr_read(
-        &self,
-        conversation: &mut Conversation,
-        project: &std::path::Path,
-        pr: u64,
-    ) -> Result<
-        (
-            Vec<micold_core::platform::protocol::messages::ChangedFile>,
-            u32,
-            u32,
-            review_relay::ChangeIds,
-        ),
-        ApiError,
-    > {
-        let ask = ClientMsg::PrChanges {
-            req: REQ,
-            project: project.to_path_buf(),
-            number: pr,
-        };
-        let OperationResult::PrChanges {
-            files,
-            total,
-            omitted,
-            ids,
-        } = self.github_read(conversation, &ask).await?
-        else {
-            return Err(ApiError::new(ErrorCode::Internal, "no pull request files"));
-        };
-        let ids = ids.into_iter().map(|f| (f.path, f.change)).collect();
-        Ok((files, total, omitted, ids))
-    }
-
-    /// A location's review entry, after `action` (#2061 M5e2, M5e3). The action and the read
-    /// share one conversation, so the answer is what the daemon holds after it.
-    async fn review(
-        &self,
-        daemon: &str,
-        project: &str,
-        location: &str,
-        action: ReviewAction<'_>,
-    ) -> Result<ReviewEntry, ApiError> {
-        let (mut conversation, path, worktree) =
-            self.changes_location(daemon, project, location).await?;
-        let worktree_dir = worktree.clone().unwrap_or_default();
-        let edit = |edit| ClientMsg::ReviewEdit {
-            req: REQ,
-            project: path.clone(),
-            worktree_dir: worktree_dir.clone(),
-            edit,
-        };
-        let mut ids = None;
-        let mut pr_ids = BTreeMap::new();
-        let ask = match action {
-            ReviewAction::Read => None,
-            ReviewAction::Edit(e) => Some(edit(review_relay::wire_edit(e)?)),
-            ReviewAction::SetReviewed(file) => {
-                // A malformed path or pull request is refused before any read, and so is a pull
-                // request's mark on the project root, which has none (the daemon's W18).
-                let unmark = review_relay::set_reviewed(file.path, file.pr, None)?;
-                if file.pr.is_some() && file.reviewed && worktree.is_none() {
-                    return Err(ApiError::refused(
-                        "invalid_input",
-                        "the project root has no pull request to mark files of",
-                    ));
-                }
-                let change = if file.reviewed {
-                    let read = match file.pr {
-                        None => review_relay::PrIds {
-                            ids: Self::change_ids(&mut conversation, &path, &worktree).await?,
-                            complete: true,
-                        },
-                        Some(pr) => self.pr_ids(&mut conversation, &path, pr).await?,
-                    };
-                    let change = match read.ids.get(file.path) {
-                        Some(change) => *change,
-                        // Past the daemon's cap the file may be changed but has no id here.
-                        None if !read.complete => {
-                            return Err(ApiError::refused(
-                                "not_listed",
-                                format!("{} is past the pull request's listed files", file.path),
-                            ))
-                        }
-                        None => {
-                            return Err(ApiError::refused(
-                                "not_changed",
-                                format!("{} has no change to mark", file.path),
-                            ))
-                        }
-                    };
-                    match file.pr {
-                        None => ids = Some(read.ids),
-                        Some(pr) => {
-                            pr_ids.insert(pr, read);
-                        }
-                    }
-                    Some(change)
-                } else {
-                    None
-                };
-                Some(edit(match change {
-                    Some(change) => review_relay::set_reviewed(file.path, file.pr, Some(change))?,
-                    None => unmark,
-                }))
-            }
-            ReviewAction::Send(pr) => {
-                let pr = match pr {
-                    None => None,
-                    Some(number) => Some(
-                        self.pr_head(&mut conversation, &path, &worktree, number)
-                            .await?,
-                    ),
-                };
-                Some(ClientMsg::ReviewSend {
-                    req: REQ,
-                    project: path.clone(),
-                    worktree_dir: worktree_dir.clone(),
-                    outdated: Vec::new(),
-                    pr,
-                })
-            }
-        };
-        let acted = ask.is_some();
-        if let Some(ask) = ask {
-            Self::operation(&mut conversation, &ask, CREATE_DEADLINE).await?;
-        }
-        let ask = ClientMsg::ReviewRead {
-            req: REQ,
-            project: path.clone(),
-            worktree_dir,
-        };
-        // After a stored change a failed read is not a refusal: the change stands.
-        let stored = |e: ApiError| {
-            ApiError::new(
-                ErrorCode::Internal,
-                format!("the change was stored but the review could not be read back: {e:?}"),
-            )
-        };
-        let read = Self::operation(&mut conversation, &ask, CREATE_DEADLINE).await;
-        let read = match read {
-            Err(e) if acted => return Err(stored(e)),
-            other => other?,
-        };
-        let OperationResult::Review {
-            comments,
-            sending,
-            marks,
-        } = read
-        else {
-            return Err(ApiError::new(ErrorCode::Internal, "no review entry"));
-        };
-        let ids = match ids {
-            None if marks
-                .iter()
-                .any(|m| m.scope == micold_core::review::comment::Scope::WorkingTree) =>
-            {
-                // Unreadable change ids (a removed worktree, a git error) leave the marks'
-                // currency unknown; the comments still read.
-                match Self::change_ids(&mut conversation, &path, &worktree).await {
-                    Ok(ids) => Some(ids),
-                    Err(e) => {
-                        tracing::warn!(?e, "review marks: change ids unreadable");
-                        None
-                    }
-                }
-            }
-            ids => ids,
-        };
-        // One `PrChanges` read per pull request with a mark, within PR_MARKS_DEADLINE in all; an
-        // unreadable one (GitHub refuses, status turned off, too slow) leaves its marks' currency
-        // unknown (#2061 M5e5). A refusal is an answer, so the next read goes on; any other
-        // failure stops them, as a late answer would be taken for the next one's.
-        let prs: BTreeSet<u64> = marks
-            .iter()
-            .filter_map(|m| match m.scope {
-                micold_core::review::comment::Scope::PullRequest(n) => Some(n),
-                micold_core::review::comment::Scope::WorkingTree => None,
-            })
-            .filter(|n| !pr_ids.contains_key(n))
-            .collect();
-        let reads = async {
-            for pr in prs {
-                match self.pr_ids(&mut conversation, &path, pr).await {
-                    Ok(read) => {
-                        pr_ids.insert(pr, read);
-                    }
-                    Err(e) => {
-                        tracing::warn!(?e, pr, "review marks: pull request ids unreadable");
-                        if e.code != ErrorCode::Refused {
-                            break;
-                        }
-                    }
-                }
-            }
-        };
-        if tokio::time::timeout(PR_MARKS_DEADLINE, reads)
-            .await
-            .is_err()
-        {
-            tracing::warn!("review marks: pull request ids not read in time");
-        }
-        Ok((
-            comments.iter().map(review_relay::web_comment).collect(),
-            sending,
-            marks
-                .iter()
-                .map(|m| review_relay::web_mark(m, ids.as_ref(), &pr_ids))
-                .collect(),
-        ))
-    }
-
-    /// The daemon's `PrHead` for pull request `number` of the worktree's branch, as a send names
-    /// it (#2061 M5e6b). The project root has no branch to ask about.
-    async fn pr_head(
-        &self,
-        conversation: &mut Conversation,
-        project: &std::path::Path,
-        worktree: &Option<String>,
-        number: u64,
-    ) -> Result<micold_core::platform::protocol::messages::PrSend, ApiError> {
-        if number == 0 {
-            return Err(ApiError::refused("invalid_input", "pull request 0"));
-        }
-        let Some(worktree) = worktree else {
-            return Err(ApiError::refused(
-                "invalid_input",
-                "the project root has no pull request",
-            ));
-        };
-        let ask = ClientMsg::PrHead {
-            req: REQ,
-            project: project.to_path_buf(),
-            worktree: worktree.clone(),
-            number,
-        };
-        match self.github_read(conversation, &ask).await? {
-            OperationResult::PrHead { pr } => Ok(pr),
-            _ => Err(ApiError::new(ErrorCode::Internal, "no pull request head")),
-        }
-    }
-
-    /// One file's diff of a pull request and its head, from the daemon's `PrFileDiff` (#2061
-    /// M5e6b).
-    async fn pr_diff(
-        &self,
-        daemon: &str,
-        project: &str,
-        location: &str,
-        file: &PrFileRequest,
-    ) -> Result<(FileDiff, PrHead), ApiError> {
-        if file.pr == 0 {
-            return Err(ApiError::refused("invalid_input", "pull request 0"));
-        }
-        let (mut conversation, path, worktree) =
-            self.changes_location(daemon, project, location).await?;
-        let Some(worktree) = worktree else {
-            return Err(ApiError::refused(
-                "invalid_input",
-                "the project root has no pull request",
-            ));
-        };
-        let ask = ClientMsg::PrFileDiff {
-            req: REQ,
-            project: path,
-            worktree,
-            number: file.pr,
-            path: file.path.clone(),
-            force_large: file.force_large,
-        };
-        let OperationResult::PrFileDiff { diff, pr } =
-            self.github_read(&mut conversation, &ask).await?
-        else {
-            return Err(ApiError::new(
-                ErrorCode::Internal,
-                "no pull request file diff",
-            ));
-        };
-        let state = match pr.state {
-            micold_core::review::pull_request::BranchPrState::Open => PullRequestState::Open,
-            micold_core::review::pull_request::BranchPrState::Draft => PullRequestState::Draft,
-            micold_core::review::pull_request::BranchPrState::Merged => PullRequestState::Merged,
-            micold_core::review::pull_request::BranchPrState::Closed => PullRequestState::Closed,
-        };
-        let head = PrHead {
-            number: pr.number,
-            title: pr.title,
-            head_branch: pr.head_branch,
-            state,
-            head_commit: pr.current_head,
-        };
-        Ok((web_diff(diff), head))
-    }
-
-    /// The change id of every changed file of the location, by path (#2061 M5e3).
-    async fn change_ids(
-        conversation: &mut Conversation,
-        project: &std::path::Path,
-        worktree: &Option<String>,
-    ) -> Result<review_relay::ChangeIds, ApiError> {
-        let ask = ClientMsg::ChangeIds {
-            req: REQ,
-            project: project.to_path_buf(),
-            worktree: worktree.clone(),
-        };
-        match Self::operation(conversation, &ask, CREATE_DEADLINE).await? {
-            OperationResult::ChangeIds { ids } => {
-                Ok(ids.into_iter().map(|f| (f.path, f.change)).collect())
-            }
-            _ => Err(ApiError::new(ErrorCode::Internal, "no change ids")),
-        }
-    }
-
-    async fn diff(
-        &self,
-        daemon: &str,
-        project: &str,
-        location: &str,
-        file: &FileDiffRequest,
-    ) -> Result<FileDiff, ApiError> {
-        let (mut conversation, path, worktree) =
-            self.changes_location(daemon, project, location).await?;
-        let ask = ClientMsg::ChangeDiff {
-            req: REQ,
-            project: path,
-            worktree,
-            path: file.path.clone(),
-            from: file.from.clone(),
-            force_large: file.force_large,
-        };
-        let OperationResult::ChangeDiff { diff } = Self::github(&mut conversation, &ask).await?
-        else {
-            return Err(ApiError::new(ErrorCode::Internal, "no file diff"));
-        };
-        Ok(web_diff(diff))
-    }
-
-    /// The directory is named from the branch (`naming::dir_name_from_branch`),
-    /// so the new location's id is known before the feed shows it.
-    async fn worktree(
-        &self,
-        daemon: &str,
-        project: &str,
-        branch: &str,
-        from: &BranchSource,
-    ) -> Result<String, ApiError> {
-        let branch = branch.trim();
-        let dir_name = micold_core::workspaces::naming::dir_name_from_branch(branch);
-        if branch.is_empty() || dir_name.is_empty() {
-            return Err(ApiError::refused(
-                "invalid_branch",
-                format!("no worktree can be named from the branch {branch:?}"),
-            ));
-        }
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let found = catalog
-            .projects
-            .iter()
-            .find(|p| project_id(p) == project)
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
-        self.send_setup(&mut conversation, daemon, project, &found.path)
-            .await?;
-        let mode = match from {
-            BranchSource::New => CreateMode::NewBranch,
-            BranchSource::Local => CreateMode::ReuseLocal,
-            BranchSource::Remote(remote) => CreateMode::TrackRemote {
-                remote: remote.clone(),
-            },
-        };
-        // #2126 M5a (FR-019, FR-025): a daemon that takes work orders gets one built from the
-        // registry; an older daemon is driven the old way.
-        let (path, identity) = (found.path.clone(), found.identity.clone());
-        let mut task = None;
-        let mut sent = 0;
-        let created = loop {
-            let create = if self.takes_work_orders(daemon) {
-                let request = OrderRequest {
-                    task_id: task.clone().unwrap_or_else(TaskId::generate),
-                    branch: branch.to_owned(),
-                    mode: mode.clone(),
-                    issue: None,
-                    session: None,
-                };
-                let order = self.work_order(daemon, &identity, request).await?;
-                if task.is_none() {
-                    self.shared.tasks().begin(
-                        daemon,
-                        &order.task_id,
-                        project,
-                        &identity,
-                        &path,
-                        &dir_name,
-                    );
-                }
-                task = Some(order.task_id.clone());
-                ClientMsg::WorkOrder {
-                    req: REQ,
-                    project: path.clone(),
-                    order: Box::new(order),
-                }
-            } else {
-                ClientMsg::WorktreeCreate {
-                    req: REQ,
-                    project: path.clone(),
-                    branch: branch.to_owned(),
-                    dir_name: dir_name.clone(),
-                    mode: mode.clone(),
-                    session: None,
-                }
-            };
-            let created = Self::operation(&mut conversation, &create, WORKTREE_DEADLINE).await;
-            let cut = created.as_ref().is_err_and(link_was_cut);
-            let Some(asked) = task.as_ref().filter(|_| cut && sent == 0) else {
-                break created;
-            };
-            // #2126 M9 (FR-023): the link was cut before the daemon answered. The order is
-            // idempotent: when the daemon comes back as a new process, the order is sent again
-            // once, with a fresh token; any other end of the link is the answer.
-            sent += 1;
-            let Some(back) = self.await_restart(daemon, asked).await else {
-                break created;
-            };
-            conversation = back;
-            self.send_setup(&mut conversation, daemon, project, &path)
-                .await?;
-        };
-        // The order is over: tell the daemon so, whatever came of it, in case it kept the task
-        // (a lost answer, a failure it did not end), and forget the hand-over (FR-009).
-        if let Some(task) = &task {
-            let _ = conversation.send(&ClientMsg::EndTask {
-                task_id: task.clone(),
-            });
-            self.shared.handovers().forget_task(daemon, task);
-            self.shared.tasks().end(daemon, task);
-        }
-        let OperationResult::WorktreeCreated { dir_name, .. } = created? else {
-            return Err(ApiError::new(ErrorCode::Internal, "no worktree created"));
-        };
-        Ok(location_id(project, Some(&dir_name)))
-    }
-
-    /// Delete the worktree `location` of `project` and its branch, stopping its sessions.
-    async fn delete_worktree_at(
-        &self,
-        daemon: &str,
-        project: &str,
-        location: &str,
-    ) -> Result<(), ApiError> {
-        let dir_name = location
-            .strip_prefix(project)
-            .and_then(|rest| rest.strip_prefix('#'))
-            .filter(|dir| !dir.is_empty())
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no location {location}")))?
-            .to_owned();
-        let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let found = catalog
-            .projects
-            .iter()
-            .find(|p| project_id(p) == project)
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
-        let request = ClientMsg::WorktreeDelete {
-            req: REQ,
-            project: found.path.clone(),
-            dir_name,
-            stop_sessions: true,
-            delete_branch: true,
-        };
-        Self::operation(&mut conversation, &request, WORKTREE_DEADLINE).await?;
-        Ok(())
-    }
-
-    /// Wait up to [`RESTART_WAIT`] for `daemon` to come back as a new process while `task`'s
-    /// order was pending, and open a conversation with it; `None` when it does not (#2126 M9).
-    async fn await_restart(&self, daemon: &str, task: &TaskId) -> Option<Conversation> {
-        let deadline = tokio::time::Instant::now() + RESTART_WAIT;
-        while tokio::time::Instant::now() < deadline {
-            if self.shared.tasks().take_resend(daemon, task) {
-                return self.welcome(daemon).await.ok().map(|(c, _)| c);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-        None
-    }
-
-    /// The setup command kept for `project`: in the orchestrator's store when it has one (#2061
-    /// M6a2b T219, so it outlives a restart of either side), else in memory.
-    async fn held_setup(&self, daemon: &str, project: &str) -> Result<Option<String>, ApiError> {
-        let Some(services) = self.services.clone() else {
-            return Ok(self
-                .setup_commands
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get(&(daemon.to_owned(), project.to_owned()))
-                .cloned());
-        };
-        let (daemon, project) = (daemon.to_owned(), project.to_owned());
-        kept_setup(move || services.projects.setups.get(&daemon, &project)).await
-    }
-
-    /// Keep `command` for `project`, or forget it when `None`, where [`Self::held_setup`] reads it.
-    async fn keep_setup(
-        &self,
-        daemon: &str,
-        project: &str,
-        command: Option<&str>,
-    ) -> Result<(), ApiError> {
-        let Some(services) = self.services.clone() else {
-            let mut held = self
-                .setup_commands
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let key = (daemon.to_owned(), project.to_owned());
-            match command {
-                Some(command) => held.insert(key, command.to_owned()),
-                None => held.remove(&key),
-            };
-            return Ok(());
-        };
-        let (daemon, project) = (daemon.to_owned(), project.to_owned());
-        let command = command.map(str::to_owned);
-        kept_setup(move || {
-            services
-                .projects
-                .setups
-                .set(&daemon, &project, command.as_deref())
-        })
-        .await
-    }
-
-    /// The lock of `project`'s setup command on `daemon`.
-    fn setup_lock(&self, daemon: &str, project: &str) -> SetupLock {
-        Arc::clone(
-            self.setup_locks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .entry((daemon.to_owned(), project.to_owned()))
-                .or_default(),
-        )
-    }
-
-    /// Drop the lock of a forgotten project: the next use makes a new one.
-    fn drop_setup_lock(&self, daemon: &str, project: &str) {
-        self.setup_locks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&(daemon.to_owned(), project.to_owned()));
-    }
-
     /// Remove the registry's placements on `daemon`; a failure is logged, and a revoked daemon's
     /// are swept at the next start.
     async fn unplace_daemon(&self, daemon: &str) {
@@ -5093,148 +3829,6 @@ impl InProcess {
             tracing::warn!(daemon, error = %e.message, "a forgotten daemon's setup commands were not forgotten");
         }
         drop(held);
-    }
-
-    /// Give the daemon the command kept for `project`, so a run or a new worktree finds it after
-    /// the daemon restarted. Keeping none sends nothing: the daemon's own command stands (it may
-    /// have been set elsewhere); only an explicit `set_project_setup` clears it.
-    async fn send_setup(
-        &self,
-        conversation: &mut Conversation,
-        daemon: &str,
-        project: &str,
-        path: &std::path::Path,
-    ) -> Result<(), ApiError> {
-        let lock = self.setup_lock(daemon, project);
-        let _one_at_a_time = lock.lock().await;
-        // An unreadable store sends nothing: the daemon's own command stands, and a worktree is
-        // still created.
-        let held = self.held_setup(daemon, project).await.unwrap_or_else(|e| {
-            tracing::warn!(daemon, project, error = %e.message, "the kept setup command was not read");
-            None
-        });
-        let Some(command) =
-            held.and_then(|text| micold_core::workspaces::setup::SetupCommand::parse(&text))
-        else {
-            return Ok(());
-        };
-        let set = ClientMsg::ProjectSetupSet {
-            req: REQ,
-            project: path.to_path_buf(),
-            command: Some(command),
-        };
-        Self::operation(conversation, &set, LIST_DEADLINE).await?;
-        Ok(())
-    }
-
-    async fn setup_of(
-        &self,
-        daemon: &str,
-        project: &str,
-        change: Option<Option<&str>>,
-    ) -> Result<Option<String>, ApiError> {
-        let Some(command) = change else {
-            return self.held_setup(daemon, project).await;
-        };
-        let command = command.and_then(micold_core::workspaces::setup::SetupCommand::parse);
-        // One change, send or forget of this project at a time, and the project looked up under
-        // the lock, so a forget in flight is not undone.
-        let lock = self.setup_lock(daemon, project);
-        let _one_at_a_time = lock.lock().await;
-        let (mut conversation, path) = self.project(daemon, project).await?;
-        let kept = command.as_ref().map(|c| c.as_str().to_owned());
-        let set = ClientMsg::ProjectSetupSet {
-            req: REQ,
-            project: path,
-            command,
-        };
-        match kept.as_deref() {
-            // A command is kept first: a timeout or a lost link leaves it kept, and the next run or
-            // worktree sends it again.
-            Some(text) => {
-                self.keep_setup(daemon, project, Some(text)).await?;
-                Self::operation(&mut conversation, &set, LIST_DEADLINE).await?;
-            }
-            // A clear follows the user's intent, whether or not the daemon's answer arrives: the
-            // kept command is cleared either way, so nothing the user cleared is sent again
-            // (#2061 D18). A refused clear is reported after the store is cleared.
-            None => {
-                let sent = Self::operation(&mut conversation, &set, LIST_DEADLINE).await;
-                self.keep_setup(daemon, project, None).await?;
-                sent?;
-            }
-        }
-        Ok(kept)
-    }
-
-    async fn drive_setup_at(
-        &self,
-        daemon: &str,
-        project: &str,
-        location: &str,
-        stop: bool,
-    ) -> Result<(), ApiError> {
-        let location = setup::location_of(project, location)
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no location {location}")))?;
-        let (mut conversation, path) = self.project(daemon, project).await?;
-        let request = if stop {
-            ClientMsg::SetupStop {
-                req: REQ,
-                project: path,
-                location,
-            }
-        } else {
-            self.send_setup(&mut conversation, daemon, project, &path)
-                .await?;
-            ClientMsg::SetupRun {
-                req: REQ,
-                project: path,
-                location,
-            }
-        };
-        Self::operation(&mut conversation, &request, LIST_DEADLINE).await?;
-        Ok(())
-    }
-
-    async fn setup_follow(
-        &self,
-        daemon: &str,
-        project: &str,
-        location: &str,
-        sink: mpsc::Sender<ServerMessage>,
-    ) -> Result<OpenedSetup, ApiError> {
-        let name = location;
-        let location = setup::location_of(project, location)
-            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no location {location}")))?;
-        let (mut conversation, path) = self.project(daemon, project).await?;
-        conversation
-            .send(&ClientMsg::SetupOutputWatch {
-                project: path.clone(),
-                location: location.clone(),
-                from_line: 0,
-            })
-            .map_err(missing)?;
-        let opening = within(
-            LIST_DEADLINE,
-            setup::opening(&mut conversation, &path, &location),
-        )
-        .await?;
-        let handle = setup::Relay {
-            conversation,
-            project: path,
-            location,
-            name: name.to_owned(),
-            sink,
-        }
-        .spawn();
-        let opened = ServerBody::SetupOpened {
-            location: name.to_owned(),
-            run: opening.run,
-            first_line: opening.first_line,
-            lines: opening.lines,
-            dropped: opening.dropped,
-        };
-        Ok((opened, handle))
     }
 
     async fn read(
@@ -5312,15 +3906,6 @@ impl LinkDirectory for InProcess {
     fn outbound_ready_at(&self, daemon: &str) -> Option<std::time::Instant> {
         let daemon = micold_core::platform::protocol::routing::WireDaemonId::new(daemon).ok()?;
         self.shared.hub().outbound_ready_at(&daemon)
-    }
-
-    fn follows_issue_tracker(&self, daemon: &str) -> Option<bool> {
-        self.shared
-            .registry()
-            .list()
-            .into_iter()
-            .find(|r| r.id.to_string() == daemon)
-            .map(|r| micold_core::coordination::work_order::takes_issue_tracker(&r.capabilities))
     }
 
     fn services(&self) -> Option<Arc<crate::platform::runtime::Services>> {
@@ -5898,28 +4483,12 @@ impl LinkDirectory for InProcess {
         ))
     }
 
-    fn add_project<'a>(
-        &'a self,
-        daemon: &'a str,
-        path: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.add(daemon, path).boxed()
-    }
-
     fn add_project_url<'a>(
         &'a self,
         daemon: &'a str,
         repo: &'a micold_core::trackers::github_url::RepoIdentity,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        self.add_url(daemon, repo).boxed()
-    }
-
-    fn token_changed<'a>(
-        &'a self,
-        token: &'a str,
-        value: Option<SecretToken>,
-    ) -> BoxFuture<'a, ()> {
-        self.tell_holders(token, value).boxed()
+        crate::workspaces::clone_project::run(self, daemon, repo).boxed()
     }
 
     fn upstream_changed<'a>(
@@ -5930,20 +4499,8 @@ impl LinkDirectory for InProcess {
         self.tell_upstream_holders(name, value).boxed()
     }
 
-    fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
-        self.rehold_project(identity, false).boxed()
-    }
-
     fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
         self.rehold_project(identity, true).boxed()
-    }
-
-    fn forget_project<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.forget(daemon, project).boxed()
     }
 
     fn list_branches<'a>(
@@ -5951,7 +4508,7 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
         project: &'a str,
     ) -> BoxFuture<'a, Result<Vec<Branch>, ApiError>> {
-        self.branches(daemon, project).boxed()
+        crate::workspaces::list_branches::run(self, daemon, project).boxed()
     }
 
     fn create_worktree<'a>(
@@ -5961,7 +4518,7 @@ impl LinkDirectory for InProcess {
         branch: &'a str,
         from: &'a BranchSource,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        self.worktree(daemon, project, branch, from).boxed()
+        crate::workspaces::create_worktree::run(self, daemon, project, branch, from).boxed()
     }
 
     fn remove_worktree<'a>(
@@ -5970,134 +4527,7 @@ impl LinkDirectory for InProcess {
         project: &'a str,
         location: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.delete_worktree_at(daemon, project, location).boxed()
-    }
-
-    fn project_setup<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        change: Option<Option<&'a str>>,
-    ) -> BoxFuture<'a, Result<Option<String>, ApiError>> {
-        self.setup_of(daemon, project, change).boxed()
-    }
-
-    fn drive_setup<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        stop: bool,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
-        self.drive_setup_at(daemon, project, location, stop).boxed()
-    }
-
-    fn open_setup<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        sink: mpsc::Sender<ServerMessage>,
-    ) -> BoxFuture<'a, Result<OpenedSetup, ApiError>> {
-        self.setup_follow(daemon, project, location, sink).boxed()
-    }
-
-    fn list_issues<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        search: Option<&'a str>,
-    ) -> BoxFuture<'a, Result<IssueListing, ApiError>> {
-        self.issues(daemon, project, search).boxed()
-    }
-
-    fn review_status<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-    ) -> BoxFuture<'a, Result<ReviewListing, ApiError>> {
-        self.reviews(daemon, project).boxed()
-    }
-
-    fn list_changes<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-    ) -> BoxFuture<'a, Result<ChangeListing, ApiError>> {
-        self.changes(daemon, project, location).boxed()
-    }
-
-    fn get_review<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        self.review(daemon, project, location, ReviewAction::Read)
-            .boxed()
-    }
-
-    fn edit_review<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        edit: &'a ReviewEdit,
-    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        self.review(daemon, project, location, ReviewAction::Edit(edit))
-            .boxed()
-    }
-
-    fn set_reviewed<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        file: ReviewedFile<'a>,
-    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        self.review(daemon, project, location, ReviewAction::SetReviewed(file))
-            .boxed()
-    }
-
-    fn list_pr_changes<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        pr: u64,
-    ) -> BoxFuture<'a, Result<PrChangeListing, ApiError>> {
-        self.pr_changes(daemon, project, pr).boxed()
-    }
-
-    fn send_review<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        pr: Option<u64>,
-    ) -> BoxFuture<'a, Result<ReviewEntry, ApiError>> {
-        self.review(daemon, project, location, ReviewAction::Send(pr))
-            .boxed()
-    }
-
-    fn file_diff<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        file: &'a FileDiffRequest,
-    ) -> BoxFuture<'a, Result<FileDiff, ApiError>> {
-        self.diff(daemon, project, location, file).boxed()
-    }
-
-    fn pr_file_diff<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        location: &'a str,
-        file: &'a PrFileRequest,
-    ) -> BoxFuture<'a, Result<(FileDiff, PrHead), ApiError>> {
-        self.pr_diff(daemon, project, location, file).boxed()
+        crate::workspaces::remove_worktree::run(self, daemon, project, location).boxed()
     }
 
     fn get_settings<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<Settings, ApiError>> {
@@ -6151,22 +4581,6 @@ impl LinkDirectory for InProcess {
         self.startup_script_of(daemon, change).boxed()
     }
 
-    fn jira_token<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        token: Option<Option<&'a SecretText>>,
-    ) -> BoxFuture<'a, Result<bool, ApiError>> {
-        self.token(daemon, project, token).boxed()
-    }
-
-    fn held_tokens<'a>(
-        &'a self,
-        daemon: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<HeldToken>, ApiError>> {
-        self.held_tokens_of(daemon).boxed()
-    }
-
     fn interrupted_tasks<'a>(&'a self) -> BoxFuture<'a, Result<Vec<InterruptedTask>, ApiError>> {
         let rows = self.shared.tasks().interrupted(None);
         async move {
@@ -6189,31 +4603,6 @@ impl LinkDirectory for InProcess {
         task: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.restart_task_of(daemon, task).boxed()
-    }
-
-    fn github_tokens<'a>(
-        &'a self,
-        daemon: &'a str,
-        change: GithubTokensChange<'a>,
-    ) -> BoxFuture<'a, Result<GithubTokensState, ApiError>> {
-        self.github_tokens_of(daemon, change).boxed()
-    }
-
-    fn label_mapping<'a>(
-        &'a self,
-        daemon: &'a str,
-        entries: Option<&'a [LabelTypeEntry]>,
-    ) -> BoxFuture<'a, Result<Vec<LabelTypeEntry>, ApiError>> {
-        self.mapping(daemon, entries).boxed()
-    }
-
-    fn list_tickets<'a>(
-        &'a self,
-        daemon: &'a str,
-        project: &'a str,
-        search: Option<&'a str>,
-    ) -> BoxFuture<'a, Result<TicketListing, ApiError>> {
-        self.tickets(daemon, project, search).boxed()
     }
 }
 
@@ -6238,33 +4627,8 @@ fn web_plan_usage(reading: Option<UsageReading>, warn_percent: u8, now: i64) -> 
     })
 }
 
-/// The tracker a read of a project follows (#2341).
-enum EffectiveTracker {
-    /// None set in the registry (or no registry): the serving daemon's switches, as before.
-    Daemon,
-    /// The registry's setting, with the project's Jira settings.
-    Registry {
-        tracker: ProjectTracker,
-        jira: Option<ProjectJira>,
-    },
-}
-
-/// The refusal of a read the project's tracker `kind` does not serve (contracts/client-api.md):
-/// `tracker_none` for *None*, else `tracker_other`.
-fn tracker_refusal(kind: TrackerKind) -> ApiError {
-    match kind {
-        TrackerKind::None => {
-            ApiError::refused("tracker_none", "the project's Issue tracker is set to None")
-        }
-        _ => ApiError::refused(
-            "tracker_other",
-            "the project's Issue tracker is another tracker",
-        ),
-    }
-}
-
 /// The project `project` names in `catalog`; `not_found` when there is none.
-fn find_project<'c>(
+pub(crate) fn find_project<'c>(
     catalog: &'c CatalogSnapshot,
     project: &str,
 ) -> Result<&'c ProjectSnapshot, ApiError> {
@@ -6479,7 +4843,7 @@ where
 
 /// Whether `error` says the link to the daemon ended before it answered (offline, or ended with
 /// `DaemonOffline`), not that the daemon refused: a refusal carries a `reason`.
-fn link_was_cut(error: &ApiError) -> bool {
+pub(crate) fn link_was_cut(error: &ApiError) -> bool {
     error.code == ErrorCode::DaemonUnreachable
         || (error.reason.is_none() && error.message.contains("DaemonOffline"))
 }
@@ -6753,66 +5117,6 @@ fn keep_previous(out: &mut Snapshot, previous: &Snapshot, daemon_id: &str) {
     );
     out.projects.extend(projects);
     out.locations.extend(locations);
-}
-
-/// The web's file diff for the daemon's.
-fn web_diff(diff: micold_core::platform::protocol::messages::ChangeFileDiff) -> FileDiff {
-    use micold_core::platform::protocol::messages::{ChangeFileDiff, ChangeLineKind};
-    match diff {
-        ChangeFileDiff::Text { hunks } => FileDiff::Text {
-            hunks: hunks
-                .into_iter()
-                .map(|h| Hunk {
-                    old_start: h.old_start,
-                    old_len: h.old_len,
-                    new_start: h.new_start,
-                    new_len: h.new_len,
-                    section: h.section,
-                    lines: h
-                        .lines
-                        .into_iter()
-                        .map(|l| DiffLine {
-                            kind: match l.kind {
-                                ChangeLineKind::Context => DiffLineKind::Context,
-                                ChangeLineKind::Added => DiffLineKind::Added,
-                                ChangeLineKind::Removed => DiffLineKind::Removed,
-                            },
-                            old: l.old,
-                            new: l.new,
-                            text: l.text,
-                        })
-                        .collect(),
-                    old_no_newline: h.old_no_newline,
-                    new_no_newline: h.new_no_newline,
-                })
-                .collect(),
-        },
-        ChangeFileDiff::Binary => FileDiff::Binary,
-        ChangeFileDiff::NotUtf8 => FileDiff::NotUtf8,
-        ChangeFileDiff::ModeOnly => FileDiff::ModeOnly,
-        ChangeFileDiff::TooLarge { added, removed } => FileDiff::TooLarge { added, removed },
-    }
-}
-
-/// The web's row for one of the daemon's changed files (#2098, #2061 M5e5).
-fn web_file(f: micold_core::platform::protocol::messages::ChangedFile) -> ChangedFile {
-    use micold_core::platform::protocol::messages::ChangeStatus;
-    ChangedFile {
-        path: f.path,
-        from: f.from,
-        status: match f.status {
-            ChangeStatus::Added => ChangedFileStatus::Added,
-            ChangeStatus::Modified => ChangedFileStatus::Modified,
-            ChangeStatus::Deleted => ChangedFileStatus::Deleted,
-            ChangeStatus::Renamed => ChangedFileStatus::Renamed,
-            ChangeStatus::ModeOnly => ChangedFileStatus::ModeOnly,
-        },
-        untracked: f.untracked,
-        added: f.added,
-        removed: f.removed,
-        binary: f.binary,
-        large: f.large,
-    }
 }
 
 #[cfg(test)]
@@ -7112,24 +5416,11 @@ mod tests {
     #[tokio::test]
     async fn project_requests_a_directory_does_not_serve_are_refused_as_unsupported() {
         let d = ListOnly;
-        assert_unsupported(d.add_project("d", "/repo").await);
-        assert_unsupported(d.forget_project("d", "p").await);
         assert_unsupported(d.list_branches("d", "p").await);
-        assert_unsupported(d.list_tickets("d", "p", None).await);
-        assert_unsupported(d.jira_token("d", "p", None).await);
-        assert_unsupported(d.label_mapping("d", None).await);
-        assert_unsupported(d.get_review("d", "p", "p#").await);
-        assert_unsupported(
-            d.edit_review("d", "p", "p#", &ReviewEdit::ClearSent { pr: None })
-                .await,
-        );
-        assert_unsupported(d.github_tokens("d", GithubTokensChange::Read).await);
         assert_unsupported(
             d.create_worktree("d", "p", "feat", &BranchSource::New)
                 .await,
         );
-        assert_unsupported(d.project_setup("d", "p", None).await);
-        assert_unsupported(d.drive_setup("d", "p", "p#", false).await);
         assert!(d.confirmations().is_empty());
         assert_unsupported(d.answer_confirmation("d", 1, true).await);
     }
