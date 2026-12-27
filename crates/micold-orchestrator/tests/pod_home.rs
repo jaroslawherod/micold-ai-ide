@@ -26,7 +26,7 @@ fn pod_home() -> PathBuf {
         advertise_url: "https://link:8443",
         helper_image: "helper:1",
         enrollment: None,
-        worker: false,
+        worker: None,
     });
     let container = &manifest.pod["spec"]["containers"][0];
     container["env"]
