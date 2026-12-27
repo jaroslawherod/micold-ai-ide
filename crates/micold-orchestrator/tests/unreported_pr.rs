@@ -49,8 +49,9 @@ const SESSION: &str = "7b1f3a52-0000-4000-8000-000000000001";
 fn github() -> SocketAddr {
     static AT: OnceLock<SocketAddr> = OnceLock::new();
     *AT.get_or_init(|| {
-        // It serves until the process ends, so its repository is kept for the next run.
-        let repos = Path::new(env!("CARGO_TARGET_TMPDIR")).join("unreported_pr");
+        // Each test may be a process of its own, so each process seeds a repository of its own.
+        let repos = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("unreported_pr-{}", std::process::id()));
         fake_github::seed_repo(&repos, "octo/repo");
         let base = fake_github::start(&repos, true).base;
         std::env::set_var(API_URL_ENV, &base);
