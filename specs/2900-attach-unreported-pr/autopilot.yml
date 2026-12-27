@@ -82,7 +82,140 @@ reviews:
     snapshot: "d04313527fb5190456aee5183bae046fab4c4bf3:1393ce64cf3671ba06092787fe395474611d8f41"
     head: 388c5b9dfadc04801446ff3d214180ee404fdfee
     verdict: "CHANGES: F1 MAJOR; fixed, none declined"
+  - review: Spec 2900
+    round: 3
+    scope: spec
+    snapshot: "ce106164e60fb9d1657e2afd8cb6301d7a84ef7f:9e7b313e5899b8473a19c8981d6e47194bd410b8"
+    head: 2f4a5619f7474b1d9a2f43168dd681edc19a3a4f
+    verdict: "CLEAN: F1 MINOR, fixed, prose only"
 declined: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-27T17:37:55Z"
+    ended_at: "2026-12-27T17:43:34Z"
+    wall_seconds: 339
 handover: None.
 escalation: None.
 followups: []
+tokens:
+  - phase: Spec 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 36
+    cache_read: 1052221
+    cache_write: 164562
+    output: 9429
+    cost_eq: 481527
+    wall_s: 161323
+    tool_calls: 23
+    rebuilds: 1
+    review_rounds: -
+  - phase: Spec 2900
+    kind: unit
+    unit: "Spec 2900 [a14a70]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 32
+    cache_read: 1038924
+    cache_write: 132950
+    output: 24060
+    cost_eq: 390412
+    wall_s: 161652
+    tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: unit
+    unit: "Review Spec 2900 round 3 [a4c675]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 48847
+    cache_write: 24613
+    output: 2580
+    cost_eq: 48557
+    wall_s: 161645
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: unit
+    unit: "Review Spec 2900 [a4f3c8]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 229079
+    cache_write: 73763
+    output: 7713
+    cost_eq: 153689
+    wall_s: 161538
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: unit
+    unit: "Review Spec 2900 round 2 [a59963]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 49265
+    cache_write: 33257
+    output: 3037
+    cost_eq: 61689
+    wall_s: 161607
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 92
+    cache_read: 2418336
+    cache_write: 429145
+    output: 46819
+    cost_eq: 1135874
+    wall_s: 807765
+    tool_calls: 72
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: Spec 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 44
+    cache_read: 1268003
+    cache_write: 206713
+    output: 31773
+    cost_eq: 544101
+    wall_s: 323190
+    tool_calls: 40
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 48
+    cache_read: 1150333
+    cache_write: 222432
+    output: 15046
+    cost_eq: 591773
+    wall_s: 484575
+    tool_calls: 32
+    rebuilds: 1
+    review_rounds: -
