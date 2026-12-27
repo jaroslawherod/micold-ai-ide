@@ -961,7 +961,9 @@ async fn run_start(
                 inner.minter.revoke_unused(&id).await;
             }
             let mut record = failure_record(&failure, &leftovers, began);
-            if let Some(words) = last_line(&failure.output).filter(|_| by_itself) {
+            let words = last_line(&failure.output)
+                .filter(|words| by_itself && !record.reason.contains(words));
+            if let Some(words) = words {
                 // Nobody asked for this start, so nobody looks at its attempt: the row says it.
                 record.reason.push_str(&format!(": {words}"));
             }

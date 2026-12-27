@@ -77,4 +77,5 @@ async fn a_new_mint_and_a_revoke_leave_no_usable_token() {
         .enroll(&second, csr(Some("d1")).as_bytes(), now())
         .is_err());
     assert!(minter.mint("bad id").await.is_err());
+    assert!(minter.enrolled("bad id").await, "not known counts as yes");
 }

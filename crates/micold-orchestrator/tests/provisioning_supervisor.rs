@@ -450,14 +450,18 @@ fn the_last_failure_stays_on_the_row_while_the_orchestrator_tries_again() {
     let rig = rig();
     rig.add("d1", ProvisionState::Stopped, 0);
     rig.minter.has_enrolled("d1");
-    let refused = ProvisionFailure::new(Step::AwaitPod, FailureCause::ImagePull);
-    let words = "pulling\nno such image\n";
+    let refused = ProvisionFailure::new(Step::AwaitPod, FailureCause::Internal);
+    let words = "looking\nthe template is full\n";
     rig.fake
         .default_behavior(Behavior::Fail(refused.with_output(words)));
     rig.by_itself("d1");
     let shown = |rig: &Rig| rig.store.get("d1").unwrap().unwrap().failure;
     let why = shown(&rig).expect("it failed");
-    assert!(why.reason.ends_with("no such image"), "{}", why.reason);
+    assert!(
+        why.reason.ends_with(": the template is full"),
+        "{}",
+        why.reason
+    );
     rig.fake.default_behavior(Behavior::WaitForCancel);
     rig.block(rig.supervisor.start_by_itself("d1")).unwrap();
     rig.waits("d1");
