@@ -34,7 +34,8 @@ volume would go).
 ## R5. Places and order
 
 **Decision**: the `Book` has no claim for an `away` row and holds back one place per row with `wanted_since` from every start that is not a
-first task's (FR-007). The board's come-backs keep the order of #2956; `room.rs` adds the pod to what an item needs. A **Start
+first task's (FR-007). The board's come-backs keep the order of #2956 and set `wanted_since` only when the place is all they lack; a
+**Start session** is ordered only against other **Start session** wishes, or it and an older return would wait for each other. `room.rs` adds the pod to what an item needs. A **Start
 session** is not on the board: it goes before the board's returns, behind first tasks, the longest waiting first.
 **Rejected**: a queue table for come-backs (the order is `wanted_since`); no reservation (a coordinator's `create_worktree` would pass a
 waiting come-back); **Start session** as an ask inside the board's walk (returns are grouped by project and phase and ordered by the

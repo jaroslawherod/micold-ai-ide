@@ -70,7 +70,11 @@ Due when, with `resize == None`:
 |---|---|
 | `Kept` (over, unsaved or unknown) | at once; for a hand-started session after 10 minutes without a turn (FR-010) |
 | held (M2) | its session ended, or its daemon away for the relink bound |
-| parked (M2) | parked and no turn, or away for the relink bound; hand-started: 10 idle minutes |
+| parked, unit `Running` (M2) | only while the board does not want its session (`!wants_session`): no turn, or away for the relink bound; hand-started: 10 idle minutes |
+
+The guard matters: a worker brought back stays parked until `bring_back` saw it live twice and sent its prompt. A failed or stopped unit
+of an open task keeps its pod unless it is on hold. All rows of pod, wish, item and mark together are in
+[data-model.md](data-model.md#state-table), which the driver and the board both follow.
 
 Then: read unsaved work (20 s bound, stored in `unsaved`/`checked_at`), `pod = suspending`, `Effect::GiveBack` =
 `supervisor.stop(id)` (sets `Desired::Stopped`, so no restart starts it). The row is `away` once the instance's status, written for
@@ -89,7 +93,11 @@ whose pod still starts), its comment no longer says that a run pod stays, and `p
 - **Start session** (`worker_loss::start_session`, finished or parked): sets `wanted_since`, `by_hand`, `attempts = 0`. The driver takes
   the place: `Book::judge(Asks::ComeBack(unit))` under the board lock, and it waits while `kept_host_room(None)` holds `Pool::Pods` for a
   first task. It therefore goes after a waiting coordinator and first tasks, before every other start and before the board's returns,
-  the longest waiting first. A user asked, and it has no queue position to rank it by.
+  the longest waiting first. A user asked, and it has no queue position to rank it by. It is ordered against other **Start session**
+  wishes only, never against the board's `wanted_since`: the board counts these wishes as reserved, so ordering both ways would let
+  neither go.
+  For an open task that, unblocked, waits for a slot or holds one in PLAN or IMPLEMENT, **Start session** only clears the failure
+  (below) and the board does the rest with `by_hand = 0`.
 - **The board (M2)**, below.
 
 `Effect::BringBack` = `supervisor.start(id)` (unsuspends, expects the link; a returning daemon re-enrols by #3064). `pod = present`,
@@ -99,28 +107,40 @@ whose pod still starts), its comment no longer says that a run pod stays, and `p
   for a parked worker, because `bring_back` acts only on a worker the board wants. A start that fails is asked again.
 - come-back asked by the board: its session runs or none is due (the `relinked` rule); `bring_back` starts it.
 
-- A counted failure (#2915 FR-008): `attempts + 1`, started again, same instance. At 3: `suspending`, then `away` with the cause; an open
-  task is BLOCKED `WorkerFailed` with its unit parked (M2); the coordinator is told once.
-- No room (place, node, quota): `suspending`, `wanted_since` kept, no attempt, the quiet time begins.
-- A new hold or a closed unit: `suspending`. A want that returns while `suspending` waits until `away`: never two pods on one claim.
+- A counted failure (#2915 FR-008): `attempts + 1`, started again, same instance. At 3: `suspending`, then `away` with the cause,
+  `wanted_since` and `by_hand` cleared, `attempts` kept at 3. For an open task (M2) the same write sets the unit `Failed` and parks it,
+  which is what makes the item BLOCKED `WorkerFailed`; the coordinator is told once.
+- The next tick drops the slot of such an item (FR-009): `take_slots` moves an item with `WorkerFailed` whose row has `attempts = 3`
+  and `pod != present` to `Slot::AfterHold`. Blocked and after a hold, it asks for nothing. A `WorkerFailed` of a session that died in a
+  present pod is not this case and keeps its slot, as today.
+- **Start session** on such a worker sets `attempts = 0`, clears the cause and sets the unit `Running`; the block goes at the next look,
+  and the item asks for slot and place together (or, not asking, comes back by hand).
+- No room (place, node, quota): `suspending`, `wanted_since` and `by_hand` kept, no attempt, the quiet time begins.
+- A new hold or a closed unit: `suspending`, `wanted_since` and `by_hand` cleared. A want that returns while `suspending` waits until
+  `away`: never two pods on one claim.
 
 **The board (M2).** The place is one more kind of room an item needs, so slot and place are taken together.
 
 - *Need* (`host_room::need`), for a unit with a worker row that is not over: `present`, `resuming` -> `Has`; `away` ->
-  `OneOf(Pods)`; `suspending` -> `Unreachable`, which is never admitted.
+  `OneOf(Pods)`; `suspending` -> `Unreachable`, which is never admitted. A task out of TODO with no unit yet and a `Starting` row of its
+  own -> `Has` (today `OneOf(Pods)`, which would ask for a second place).
+- *Gone*: `Rooms.gone` is the set of tasks whose unit has a worker row that is not over with `pod` `away` or `suspending`. The new pod
+  rules (`Step::Pod`, the pod on the paused and move paths, the slot given up) read it, not the need: a starting worker, and a task
+  whose need is unknown because the cluster or unit was not read, are never touched by them.
 - *Asks* (`room.rs::need`): today host room is added only for a resumed item, a TODO start and `machine_wait`. It is added also, when
-  the pod need is not `Has` and `works_after`, on the paused path (a paused item that gets its slot), on the move path (a return: failed
+  the task is in `gone` and `works_after`, on the paused path (a paused item that gets its slot), on the move path (a return: failed
   checks, changes asked, conflict; and a forward move into PLAN or IMPLEMENT) and for an item that holds a slot and wants a session.
   The last gets `Step::Pod`, which `admit` carries out by taking the place only. Workers without a pod of their own have no pod need, so
   nothing changes for them.
-- *Slot without a pod*: after the admissions of a run with fresh rooms, an item that holds a slot, wants a session and was not given
-  its pod gives the slot up: `Slot::AfterHold { since: now }`, and it waits for both (#2956 FR-029). This also covers a come-back that
+- *Slot without a pod*: after the admissions of a run with fresh rooms, an item in `gone` that holds a slot, wants a session and was not
+  given its pod gives the slot up: `Slot::AfterHold { since: now }`, and it waits for both (#2956 FR-029). This also covers a come-back that
   found no room. A slot is so held only while its pod is `present` or `resuming`. It is the stored state of a resume (`resumed_at`), so
   what reads that applies too, as FR-029 asks: the gate answers `NoSlot`, and input to the worker is refused as `waits_for_room`. A
   BLOCKED item is left as it is.
-- *Writes*, in the tick's own transaction: every `away` row whose task's need became `Has` is written `resuming` (`PodWrite` expecting
-  `pod = away`; a write that finds another value rolls the transaction back, and the next tick decides again). A row whose task asks for
-  the pod and did not get it gets `wanted_since` if it has none; a row with `by_hand = 0` whose task asks no more has it cleared.
+- *Writes*, in the tick's own transaction: every `away` row whose task was given its place is written `resuming` with `by_hand = 0`
+  (`PodWrite` expecting `pod = away`; a write that finds another value rolls the transaction back, and the next tick decides again). A
+  row whose task asks and lacks only the place (`waits_for_host`) gets `wanted_since` if it has none; a row with `by_hand = 0` whose
+  task asks no more, or lacks a slot too, has it cleared, so a come-back that waits for its phase keeps no place from new starts.
 - *Shown*: `wait_cause` answers `Machine` when `waits_for_host` and the item is resumed or asks for a pod, so a paused or returned task
   with a free slot and no place shows that it waits for room, not for its phase. `queue.rs::waiting` takes that answer as today.
 
@@ -150,10 +170,11 @@ Close and merge: `checking` of a row that is `away` uses the stored `unsaved`: n
 `delete_worktree` and coordinator removal take what is lost from the row; `Releasing` removes the suspended instance as today.
 
 **Places (M1).** An `away` row is no claim, no holder and nothing outside the board (also a `Kept` one, which today reads as
-`Outside::KeptPods`). One function in `places.rs` counts what is held for waiting come-backs (rows with `wanted_since`), and both the
-`Book` and the board's `pods_pool` use it: `Asks::Worker { first: false }` leaves those places free; `Worker { first: true }` does not;
-`ComeBack(unit)` leaves free only those of come-backs that wait longer. The board gets the count as `PoolRoom.reserved`, which every ask
-but a first task's subtracts; its own returns (M2, `by_hand = 0`) are not in it, the board orders them itself.
+`Outside::KeptPods`). One function in `places.rs` counts what is held for waiting come-backs (`away` rows with `wanted_since`):
+`Asks::Worker { first: false }` leaves all of them free; `Worker { first: true }` none; `ComeBack(unit)`, which only the driver asks
+for a **Start session**, leaves free only those of `by_hand` rows that wait longer, never the board's. A waiting coordinator still goes
+first. The board gets the count of the `by_hand` rows as `PoolRoom.reserved`, which every ask but a first task's subtracts; its own
+returns (M2, `by_hand = 0`) are not in it, the board orders them itself.
 
 ### 7. Concurrency and restarts
 
@@ -197,7 +218,7 @@ The `kept`, `discardBody` and `removeBody` texts stop saying that a pod is kept 
 
 | Layer | Covers |
 |---|---|
-| core unit (`worker_place`, `worker_pod`, `places`, `board`) | due rules, transitions, attempts, last order, Book counts and reservation (first task exempt, order of come-backs). M2, each with 0 and 1 free places: failed checks, changes asked, conflict, paused, a holding slot with its pod away, slot given up, the wait shown; a hold's `gives_back` of a running worker's place |
+| core unit (`worker_place`, `worker_pod`, `places`, `board`) | due rules, transitions, attempts, last order, Book counts and reservation (first task exempt, order of come-backs). M2, each with 0 and 1 free places: failed checks, changes asked, conflict, paused, a holding slot with its pod away, slot given up, the wait shown; a hold's `gives_back` of a running worker's place; a starting worker with 0 free places keeps its slot; a **Start session** and an older board return with 1 free place: the first goes; third failed come-back drops the slot; readmitted and still parked is not given back |
 | listener reconcile tests | `podLeft` with a deleting pod on a suspended worker (not free, still counted), counting, limit at scale-up |
 | `crd_provisioner.rs` | at each of the three give-ups: enrolled, revoked and unreadable workers are suspended, a never enrolled one deleted |
 | in-process e2e (`tests/orchestrator/worker_pods/away.rs`, `done.rs`, `hold.rs`) | M1: kept worker gives its place, comes back, saves, goes; discard and merge without a pod; FR-002, FR-003; upgrade rows. M2: hold past certificate expiry, resume; CI failed and green; paused; unreachable held worker; **Start session** on a paused task's worker: the session runs, then the pod goes after 10 idle minutes |
