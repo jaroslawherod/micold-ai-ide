@@ -129,6 +129,11 @@ pub trait EnrollmentMinter: Send + Sync {
     fn mint<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, Result<EnrollmentGrant, MintError>>;
     /// Revoke what [`EnrollmentMinter::mint`] gave `daemon_id` when it is still unused.
     fn revoke_unused<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, ()>;
+    /// Whether `daemon_id` enrolled and its certificate has expired (#3064); `false` when that
+    /// cannot be told.
+    fn expired<'a>(&'a self, _daemon_id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
 }
 
 /// The token lifetime of a provisioned daemon, seconds: long enough for a slow copy of the build.
@@ -225,6 +230,17 @@ impl EnrollmentMinter for ServiceMinter {
             if let Some(token_id) = self.take_minted(daemon_id) {
                 self.revoke(token_id).await;
             }
+        })
+    }
+
+    fn expired<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, bool> {
+        let (service, now) = (Arc::clone(&self.service), (self.clock)());
+        Box::pin(async move {
+            let Ok(id) = WireDaemonId::new(daemon_id) else {
+                return false;
+            };
+            let expired = tokio::task::spawn_blocking(move || service.is_expired(&id, now)).await;
+            matches!(expired, Ok(Ok(true)))
         })
     }
 }

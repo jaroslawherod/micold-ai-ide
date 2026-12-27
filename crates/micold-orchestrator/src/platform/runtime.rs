@@ -628,6 +628,9 @@ async fn run_ops_first(
     let listener_slot = enroll
         .as_ref()
         .map(enroll_http::EnrollListener::listener_slot);
+    let returning_slot = enroll
+        .as_ref()
+        .map(enroll_http::EnrollListener::returning_slot);
     let enrollment = match enroll {
         Some(enroll) => Some(
             enroll
@@ -642,7 +645,14 @@ async fn run_ops_first(
     };
     let provisioning = match (&enrollment, auth.provisioning.enabled) {
         (Some(service), true) => {
-            build_provisioning(service, &opened.handle, &auth.provisioning, listener_slot).await
+            build_provisioning(
+                service,
+                &opened.handle,
+                &auth.provisioning,
+                listener_slot,
+                returning_slot,
+            )
+            .await
         }
         (None, true) => {
             tracing::warn!(
@@ -677,12 +687,14 @@ async fn run_ops_first(
 /// The provisioning service over the open store, for an orchestrator with a CA (#1957): its
 /// enrollment tokens are minted through `enrollment`. The backend `settings.backend` names is the
 /// only provisioner (#2689, FR-015); with the `crd` backend and a listener credential the
-/// enrollment listener's `/listener/v1` is attached to `listener_slot`.
+/// enrollment listener's `/listener/v1` is attached to `listener_slot`. The daemons it has rows of may
+/// come back after an expiry (#3064), through `returning_slot`.
 async fn build_provisioning(
     enrollment: &Arc<EnrollmentService>,
     handle: &Arc<db::StoreHandle>,
     settings: &config::ProvisioningSettings,
     listener_slot: Option<enroll_http::ListenerSlot>,
+    returning_slot: Option<enroll_http::ReturningSlot>,
 ) -> Option<Arc<provisioning::ProvisioningService>> {
     let tenant = TenantId::default();
     let endpoints = enrollment.endpoints()?.clone();
@@ -692,7 +704,7 @@ async fn build_provisioning(
     let minter: Arc<dyn provisioning::EnrollmentMinter> =
         Arc::new(provisioning::ServiceMinter::new(
             Arc::clone(enrollment),
-            endpoints,
+            endpoints.clone(),
             actor,
             Arc::clone(&clock),
         ));
@@ -700,17 +712,24 @@ async fn build_provisioning(
         Arc::clone(handle),
         tenant.clone(),
     ));
+    if let Some(slot) = returning_slot {
+        let _ = slot.set(returning(&rows));
+    }
     let of_worker = Arc::new(
         crate::coordination::worker_pods_store::SqlWorkerPodStore::new(
             Arc::clone(handle),
             tenant.clone(),
         ),
     );
-    let provisioners: Vec<Arc<dyn provisioning::Provisioner>> =
-        provisioner_for(settings, Arc::clone(&clock), of_worker)
-            .await
-            .into_iter()
-            .collect();
+    let provisioners: Vec<Arc<dyn provisioning::Provisioner>> = provisioner_for(
+        settings,
+        &endpoints.enroll_url,
+        Arc::clone(&clock),
+        of_worker,
+    )
+    .await
+    .into_iter()
+    .collect();
     let crd = settings.backend == config::Backend::Crd && !provisioners.is_empty();
     if settings.backend == config::Backend::Crd {
         attach_listener_api(settings, listener_slot, &rows, enrollment, &minter);
@@ -749,6 +768,16 @@ async fn build_provisioning(
         }
     }
     Some(service)
+}
+
+/// Who may come back after an expiry (#3064): a daemon with a row in `rows` that is asked to run. A
+/// row that cannot be read is nobody's.
+pub fn returning(
+    rows: &Arc<crate::fleet::provisioned_store::SqlProvisionedStore>,
+) -> Arc<enroll_http::Returning> {
+    use crate::fleet::provisioned_store::Desired;
+    let rows = Arc::clone(rows);
+    Arc::new(move |id| matches!(rows.get(id), Ok(Some(row)) if row.desired == Desired::Running))
 }
 
 /// Where the daemons that coordinators and their workers get of their own run: the orchestrator's
@@ -804,11 +833,12 @@ fn attach_listener_api(
 /// `DaemonInstance` API, or `pod`; `None` when the cluster cannot be reached.
 async fn provisioner_for(
     settings: &config::ProvisioningSettings,
+    enroll_url: &str,
     clock: provisioning::Clock,
     of_worker: Arc<dyn provisioning::worker_settings::SettingsOfWorker>,
 ) -> Option<Arc<dyn provisioning::Provisioner>> {
     match settings.backend {
-        config::Backend::Pod => pod_provisioner(settings),
+        config::Backend::Pod => pod_provisioner(settings, enroll_url),
         config::Backend::Crd => crd_provisioner(settings, clock, of_worker).await,
     }
 }
@@ -850,6 +880,7 @@ async fn crd_provisioner(
 /// the daemon's URL and the pod has a service account token (FR-024: otherwise none is offered).
 fn pod_provisioner(
     settings: &config::ProvisioningSettings,
+    enroll_url: &str,
 ) -> Option<Arc<dyn provisioning::Provisioner>> {
     use crate::fleet::provisioning::{cluster_rest::RestCluster, pod};
     let namespace = settings.pod_namespace.as_deref()?;
@@ -863,7 +894,7 @@ fn pod_provisioner(
         tracing::warn!(reason = ?availability, "provisioning: the pod kind is not offered");
         return None;
     };
-    let config = pod::PodConfig::new(namespace, advertise_url, availability);
+    let config = pod::PodConfig::new(namespace, advertise_url, enroll_url, availability);
     Some(pod::PodProvisioner::new(Arc::new(cluster), config))
 }
 

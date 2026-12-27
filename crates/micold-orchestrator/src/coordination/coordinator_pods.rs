@@ -53,6 +53,8 @@ pub trait PodPorts: Send + Sync {
     fn gone<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool>;
     /// Whether the daemon `id` is linked now; `None` when that cannot be told.
     fn linked<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<bool>>;
+    /// Whether the certificate of daemon `id` has expired (#3064); `false` when that cannot be told.
+    fn expired<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool>;
     /// Whether linked `daemon` lists `session`; `None` when that cannot be told.
     fn session_listed<'a>(
         &'a self,
@@ -331,13 +333,15 @@ async fn retire_then_store(
 /// What [`step`] needs of `record`: the template only while an instance is to be made, the
 /// instance's row and link otherwise, and of a running coordinator whether its daemon lists its
 /// session (FR-008, FR-009). A row says `running` of an instance deleted under it, so where unlinked
-/// daemons are kept the target itself is asked once one is past the relink bound (BUG-2829).
+/// daemons are kept the target itself is asked once one is past the relink bound (BUG-2829), and
+/// likewise for one that is kept because its certificate expired (#3064).
 async fn observe(ports: &dyn PodPorts, record: &PodRecord, bounds: &Bounds) -> Observation {
     let mut seen = Observation {
         template: TemplateSeen::NotRead,
         place: None,
         instance: None,
         linked: None,
+        expired: false,
         session_listed: None,
         answer: None,
         now: ports.now(),
@@ -356,12 +360,11 @@ async fn observe(ports: &dyn PodPorts, record: &PodRecord, bounds: &Bounds) -> O
             seen.instance = ports.instance(id).await;
             if seen.instance == Some(InstanceSeen::Running) {
                 seen.linked = ports.linked(id).await;
-                if bounds.keep_unlinked
-                    && record.state == PodState::Running
-                    && seen.linked == Some(false)
-                    && bounds.relink_over(record.unlinked_since, seen.now)
-                    && ports.gone(id).await
-                {
+                let away = record.state == PodState::Running && seen.linked == Some(false);
+                seen.expired = away && !bounds.keep_unlinked && ports.expired(id).await;
+                let kept =
+                    bounds.keep_unlinked && bounds.relink_over(record.unlinked_since, seen.now);
+                if away && (kept || seen.expired) && ports.gone(id).await {
                     seen.instance = Some(InstanceSeen::Absent);
                 }
             } else if seen.instance.is_some() {
@@ -489,6 +492,7 @@ mod tests {
         place: Mutex<Option<bool>>,
         rows: Mutex<BTreeMap<String, InstanceSeen>>,
         linked: Mutex<bool>,
+        expired: Mutex<bool>,
         inserted: Mutex<u32>,
         started: Mutex<Vec<String>>,
         removed: Mutex<Vec<String>>,
@@ -517,6 +521,7 @@ mod tests {
     impl Fake {
         fn new(template: TemplateSeen) -> Self {
             Self {
+                expired: Mutex::new(false),
                 record: Mutex::new(Some(PodRecord::dedicated(C, 100))),
                 template: Mutex::new(template),
                 place: Mutex::new(Some(true)),
@@ -653,6 +658,10 @@ mod tests {
         fn linked<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<bool>> {
             let linked = *self.linked.lock().unwrap();
             Box::pin(async move { Some(linked) })
+        }
+        fn expired<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
+            let expired = *self.expired.lock().unwrap();
+            Box::pin(async move { expired })
         }
         fn session_listed<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Option<bool>> {
             let listed = *self.listed.lock().unwrap();
@@ -1056,6 +1065,20 @@ mod tests {
         assert_eq!((record.state, record.attempts), (PodState::Running, 0));
         assert_eq!(record.instance.as_deref(), Some("inst-1"));
         assert_eq!(record.session.as_deref(), Some("r3"));
+    }
+
+    /// #3064: in the `replace` mode a daemon that is away past the relink bound with an expired
+    /// certificate keeps its instance and so its volume; one with a certificate in force is lost.
+    #[tokio::test]
+    async fn an_expired_daemon_keeps_its_instance_past_the_relink_bound() {
+        for (expired, state) in [(true, PodState::Running), (false, PodState::Recovering)] {
+            let fake = Fake::running_on(InstanceSeen::Running);
+            *fake.linked.lock().unwrap() = false;
+            *fake.expired.lock().unwrap() = expired;
+            fake.record.lock().unwrap().as_mut().unwrap().unlinked_since = Some(1);
+            assert_eq!(tick_once(&fake).await.state, state);
+            assert_eq!(fake.retired.lock().unwrap().is_empty(), expired);
+        }
     }
 
     /// Review A2 M3 F3: a runtime row that could not be read ends nothing: the task looks again

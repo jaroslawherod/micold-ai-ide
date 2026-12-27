@@ -552,6 +552,7 @@ async fn run(
         bound,
         cert,
         timing,
+        kept_out: None,
     };
     loop {
         if link
@@ -568,7 +569,7 @@ async fn run(
                 // Nothing listens, or the dial failed: not an error to report.
                 Ok(None) | Err(_) => link.unreachable(),
             },
-            Carrier::Tls(target) => match tls::dial_tls_ws(target).await {
+            Carrier::Tls(target) => match link.dial(target).await {
                 Ok(stream) => {
                     let closed = stream.peer_close();
                     link.over(stream, true, Some(closed)).await
@@ -602,9 +603,40 @@ struct Link {
     cert: Option<Arc<renew::LinkCert>>,
     /// How often it reports its facts, when the orchestrator keeps them (#2452).
     timing: facts::FactsTiming,
+    /// Why the last return after an expiry failed, so a retry that fails the same way is silent.
+    kept_out: Option<String>,
 }
 
 impl Link {
+    /// Dial `target`, with a new certificate when ours expired while this daemon was off (#3064):
+    /// over the link, which is where it is renewed, an expired one is refused for good.
+    async fn dial(
+        &mut self,
+        target: &tls::TlsTarget,
+    ) -> Result<
+        crate::fleet::carrier::WsStream<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>,
+        tls::DialError,
+    > {
+        if let (Some(cert), Some(url)) = (&self.cert, &target.enroll_url) {
+            if unix_now() > cert.not_after() {
+                match crate::access::enroll::re_enroll(url, &target.ca_file, cert).await {
+                    Ok(()) => {
+                        tracing::info!("the certificate had expired; enrolled again");
+                        self.kept_out = None;
+                    }
+                    Err(e) => {
+                        let why = e.to_string();
+                        if self.kept_out.as_ref() != Some(&why) {
+                            tracing::warn!(error = %why, "the certificate expired and no new one was given");
+                        }
+                        self.kept_out = Some(why);
+                    }
+                }
+            }
+        }
+        tls::dial_tls_ws(target).await
+    }
+
     /// Nothing answered the dial.
     fn unreachable(&mut self) -> std::time::Duration {
         self.report.set(LinkStatus::NotLinked, "");

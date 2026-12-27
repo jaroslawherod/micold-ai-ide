@@ -124,6 +124,36 @@ async fn refusals_map_to_400_403_and_409_and_never_echo_the_token() {
     );
 }
 
+/// #3064: until the provisioned rows are attached nobody comes back, and a malformed request is no
+/// more than that.
+#[tokio::test]
+async fn a_return_without_a_valid_proof_is_refused() {
+    let rig = rig().await;
+    let send = |body: String| {
+        let rig = &rig;
+        async move {
+            let (status, body) = rig.send("/v1/re-enroll", body.as_bytes(), None).await;
+            (status, error_of(&body))
+        }
+    };
+    let malformed = (400, "malformed_request".to_owned());
+    assert_eq!(send("{}".to_owned()).await, malformed);
+    let token = rig.token(CreateToken::default());
+    let (_, enrolled) = rig.enroll(&token, &csr(None)).await;
+    let enrolled: serde_json::Value = serde_json::from_str(&enrolled).unwrap();
+    let ask = |signature: &str| {
+        serde_json::json!({
+            "certificate_pem": enrolled["certificate_pem"],
+            "csr_pem": csr(None),
+            "signature": signature,
+        })
+        .to_string()
+    };
+    assert_eq!(send(ask("not base64!")).await, malformed);
+    let refused = (403, "not_expired".to_owned());
+    assert_eq!(send(ask("AAAA")).await, refused, "it is in force: it links");
+}
+
 #[tokio::test]
 async fn other_paths_and_bad_json_are_refused() {
     let rig = rig().await;

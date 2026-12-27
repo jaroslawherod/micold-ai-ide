@@ -56,6 +56,7 @@ fn rig_with(bounds: StepBounds) -> Rig {
     let mut config = PodConfig::new(
         "sessions",
         "https://link.micold.svc:7443",
+        "https://enroll.micold.svc:8444/v1/enroll",
         Availability::Offered,
     );
     config.bounds = bounds;

@@ -27,9 +27,12 @@ use x509_parser::prelude::{FromDer, X509Certificate};
 
 use crate::fleet::carrier::tls_files::ring_provider;
 use crate::fleet::carrier::url_host;
+use crate::fleet::orchestrator_link::renew::LinkCert;
 
 /// The enrollment path appended to a URL that has none.
 const ENROLL_PATH: &str = "/v1/enroll";
+/// The path a daemon whose certificate expired comes back through (#3064), on the same listener.
+pub const REENROLL_PATH: &str = "/v1/re-enroll";
 /// The longest reply read.
 const MAX_REPLY: usize = 64 * 1024;
 /// The whole exchange, handshake included.
@@ -267,9 +270,9 @@ impl ServerCertVerifier for PinnedVerifier {
     }
 }
 
-fn connector(args: &EnrollArgs) -> Result<TlsConnector, EnrollFailure> {
+fn connector(ca_file: Option<&Path>, pin: Option<&str>) -> Result<TlsConnector, EnrollFailure> {
     let provider = ring_provider();
-    let roots = match &args.ca_file {
+    let roots = match ca_file {
         Some(path) => {
             let text = std::fs::read_to_string(path).map_err(|e| {
                 EnrollFailure(format!("cannot read the CA file {}: {e}", path.display()))
@@ -277,8 +280,8 @@ fn connector(args: &EnrollArgs) -> Result<TlsConnector, EnrollFailure> {
             let der = der_of(&text).ok_or_else(|| {
                 EnrollFailure(format!("{} holds no PEM certificate", path.display()))
             })?;
-            if let Some(pin) = &args.ca_sha256 {
-                if hex(&Sha256::digest(&der)) != *pin {
+            if let Some(pin) = pin {
+                if hex(&Sha256::digest(&der)) != pin {
                     return fail("the CA file does not match --ca-sha256");
                 }
             }
@@ -292,7 +295,7 @@ fn connector(args: &EnrollArgs) -> Result<TlsConnector, EnrollFailure> {
     };
     let verifier = PinnedVerifier {
         roots,
-        pin: args.ca_sha256.clone(),
+        pin: pin.map(str::to_owned),
         provider: Arc::clone(&provider),
     };
     let config = rustls::ClientConfig::builder_with_provider(provider)
@@ -326,14 +329,17 @@ fn split_url(url: &str) -> Result<(String, u16, String), EnrollFailure> {
     Ok((host, port, path))
 }
 
-async fn post(args: &EnrollArgs, body: &str) -> Result<(u16, String), EnrollFailure> {
-    let (host, port, path) = split_url(&args.enroll_url)?;
+async fn post(
+    connector: TlsConnector,
+    (host, port, path): (String, u16, String),
+    body: &str,
+) -> Result<(u16, String), EnrollFailure> {
     let name = ServerName::try_from(host.clone())
         .map_err(|_| EnrollFailure(format!("{host:?} is not a valid server name")))?;
     let tcp = tokio::net::TcpStream::connect((host.as_str(), port))
         .await
         .map_err(|e| EnrollFailure(format!("cannot reach {host}:{port}: {e}")))?;
-    let mut tls = connector(args)?.connect(name, tcp).await.map_err(|e| {
+    let mut tls = connector.connect(name, tcp).await.map_err(|e| {
         EnrollFailure(format!(
             "the server was not verified against the pinned CA: {e}"
         ))
@@ -365,6 +371,45 @@ async fn post(args: &EnrollArgs, body: &str) -> Result<(u16, String), EnrollFail
     Ok((status, body))
 }
 
+/// `body` sent to `to` within [`TIMEOUT`], and the reply when it is a certificate.
+async fn exchange(
+    connector: TlsConnector,
+    to: (String, u16, String),
+    body: &str,
+) -> Result<Reply, EnrollFailure> {
+    let (status, body) = tokio::time::timeout(TIMEOUT, post(connector, to, body))
+        .await
+        .map_err(|_| EnrollFailure("the enrollment timed out".to_owned()))??;
+    if status != 200 {
+        let why = serde_json::from_str::<ErrorReply>(&body)
+            .map_or_else(|_| format!("HTTP {status}"), |reply| reply.error);
+        return fail(format!("the orchestrator refused the enrollment: {why}"));
+    }
+    serde_json::from_str(&body)
+        .map_err(|_| EnrollFailure("the orchestrator's reply is not understood".to_owned()))
+}
+
+/// Come back after `cert` expired while this daemon was off (#3064): prove the expired key, get a
+/// certificate for a fresh one at `enroll_url`'s listener, and replace the files. The orchestrator
+/// grants it only to a daemon it provisioned and did not revoke.
+pub async fn re_enroll(
+    enroll_url: &str,
+    ca_file: &Path,
+    cert: &LinkCert,
+) -> Result<(), EnrollFailure> {
+    let failed = |e: io::Error| EnrollFailure(e.to_string());
+    let (host, port, _) = split_url(enroll_url)?;
+    let (key, csr) = LinkCert::new_request().map_err(failed)?;
+    let body = serde_json::json!({
+        "certificate_pem": cert.certificate_pem(),
+        "csr_pem": csr,
+        "signature": cert.sign_return(&csr).map_err(failed)?,
+    });
+    let to = (host, port, REENROLL_PATH.to_owned());
+    let reply = exchange(connector(Some(ca_file), None)?, to, &body.to_string()).await?;
+    cert.accept(&key, &reply.certificate_pem).map_err(failed)
+}
+
 /// Enroll: generate the key, send the CSR and token, check what comes back, write the files.
 pub async fn enroll(args: &EnrollArgs) -> Result<Enrolled, EnrollFailure> {
     let token = std::fs::read_to_string(&args.token_file).map_err(|e| {
@@ -390,16 +435,9 @@ pub async fn enroll(args: &EnrollArgs) -> Result<Enrolled, EnrollFailure> {
         .serialize_request(&key)
         .and_then(|csr| csr.pem())
         .map_err(|e| EnrollFailure(format!("cannot build a CSR: {e}")))?;
-    let (status, body) = tokio::time::timeout(TIMEOUT, post(args, &request_body(token, &csr)))
-        .await
-        .map_err(|_| EnrollFailure("the enrollment timed out".to_owned()))??;
-    if status != 200 {
-        let why = serde_json::from_str::<ErrorReply>(&body)
-            .map_or_else(|_| format!("HTTP {status}"), |reply| reply.error);
-        return fail(format!("the orchestrator refused the enrollment: {why}"));
-    }
-    let reply: Reply = serde_json::from_str(&body)
-        .map_err(|_| EnrollFailure("the orchestrator's reply is not understood".to_owned()))?;
+    let connector = connector(args.ca_file.as_deref(), args.ca_sha256.as_deref())?;
+    let to = split_url(&args.enroll_url)?;
+    let reply = exchange(connector, to, &request_body(token, &csr)).await?;
     check_reply(args, &key, &reply)?;
     let write = |path: &Path, bytes: &[u8]| -> Result<(), EnrollFailure> {
         let dir = path

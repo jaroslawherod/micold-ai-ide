@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shards `local-a` to `local-d` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack/local-stack.sh) on the production chart, the database as CloudNativePG and daemons only as provisioned pods (#2838: no fixed daemons).
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L27 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L28 the live
 # run, B3 seeded breakage that must make the state assertion fail. Each prints `check: <ID> ok|skip|FAILED`; the end
 # compares them with the registry rows of the part that ran. The run is split in four parts, one CI shard each, so that each
 # stays within SC-008's 25 minutes:
@@ -18,7 +18,8 @@
 #      secret scan (L15).
 #   part c (shard local-c, BUG-2829): its own new cluster with no static daemon and a coordinator, whose daemon, volume, Claude login,
 #      conversation and worker's session record must survive a rerun (L20) and its pod unlinked past relinkSeconds (L21)
-#   part d (shard local-d, BUG-2829): the same start on its own cluster, then a stopped node (L22) and `down` then up (L23); last,
+#   part d (shard local-d, BUG-2829): the same start on its own cluster, then a stopped node (L22), one stopped for longer than
+#      the daemon's certificate lasts (L28, #3064) and `down` then up (L23); last,
 #      `down` keeps a claim an older stack made (L24). Apart from part c for SC-008's 25 minutes.
 # MICOLD_E2E_PART=a|b|c|d runs one part (what CI does); unset runs a to d, each as its own process on a new cluster.
 # Needs docker or podman, kind, kubectl, helm, helmfile, cargo, node and openssl; Linux amd64 only.
@@ -565,6 +566,39 @@ c_node() {
   "$CONTAINER_RT" stop "$CLUSTER-control-plane" >/dev/null || return 1
   up_c && grep -q "is stopped; starting it" "$LOG" && state_kept node && [ "$(co_claim_uid)" = "$uid" ]
 }
+# L28 (#3064): the stack off for longer than the daemon's certificate lasts, then `up`. A day cannot be waited for, so the certificate
+# is exchanged for one of the same key and names that the stack's CA signed for the day before yesterday, and the orchestrator's row
+# says so too. The daemon must come back by itself on the same volume, and the audit trail must say how.
+CO_ENROLLMENT=/var/lib/micold-daemon/enrollment
+co_expire() {
+  local dir names rc=1
+  dir="$(mktemp -d)"
+  if co_exec "cat $CO_ENROLLMENT/daemon.crt" >"$dir/old.crt" && (umask 077 && co_exec "cat $CO_ENROLLMENT/daemon.key" >"$dir/daemon.key") \
+    && names="$(openssl x509 -in "$dir/old.crt" -noout -ext subjectAltName | tail -n +2 | tr -d ' ')" && [ -n "$names" ]; then
+    printf '%s\n' '[ca]' 'default_ca = d' '[d]' "database = $dir/index" "new_certs_dir = $dir" 'rand_serial = yes' 'default_md = sha256' 'policy = p' \
+      'x509_extensions = x' '[p]' 'commonName = supplied' '[x]' 'basicConstraints = critical,CA:FALSE' 'keyUsage = critical,digitalSignature' \
+      'extendedKeyUsage = clientAuth' 'authorityKeyIdentifier = keyid' "subjectAltName = $names" >"$dir/ca.cnf"
+    : >"$dir/index"
+    openssl req -new -key "$dir/daemon.key" -subj "/CN=$co_daemon" -out "$dir/daemon.csr" \
+      && openssl ca -batch -notext -config "$dir/ca.cnf" -cert "$DATA/secrets/ca.crt" -keyfile "$DATA/secrets/ca.key" -in "$dir/daemon.csr" \
+        -startdate "$(date -u -d '-3 days' +%Y%m%d%H%M%SZ)" -enddate "$(date -u -d '-2 days' +%Y%m%d%H%M%SZ)" -out "$dir/daemon.crt" 2>"$dir/log" \
+      && co_exec "echo $(base64 -w0 <"$dir/daemon.crt") | base64 -d >$CO_ENROLLMENT/daemon.crt" \
+      && psql "UPDATE enrolled_daemons SET current_expires_at = $(date -u -d '-2 days' +%s) WHERE daemon_id = '$co_daemon'" | grep -qx 'UPDATE 1' && rc=0
+    [ "$rc" = 0 ] || { say "could not expire the certificate of $co_daemon" >&2; cat "$dir/log" >&2; }
+  fi
+  rm -rf "$dir"
+  return "$rc"
+}
+co_returns() { psql "SELECT count(*) FROM audit_log WHERE action = 'daemon.reenrolled' AND target = '$co_daemon'"; }
+c_expired() {
+  local uid
+  uid="$(co_claim_uid)"
+  stop_stack
+  co_expire && [ "$(co_returns)" = 0 ] || return 1
+  "$CONTAINER_RT" stop "$CLUSTER-control-plane" >/dev/null || return 1
+  up_c && state_kept expired && [ "$(co_claim_uid)" = "$uid" ] || return 1
+  [ "$(co_returns)" = 1 ] || { say "the audit trail has $(co_returns) returns of $co_daemon, not 1" >&2; co_diagnose; return 1; }
+}
 # L23: local-stack-down, then local-stack: another cluster, the same coordinator, daemon and volume.
 c_recreate() {
   stop_stack
@@ -604,6 +638,7 @@ case "$PART" in c | d) phase coordinator co_baseline || { cat "$LOG"; compare_re
 row c L20 phase L20 c_rerun || note_rc 1
 row c L21 phase L21 c_unlinked || note_rc 1
 row d L22 phase L22 c_node || note_rc 1
+row d L28 phase L28 c_expired || note_rc 1
 row d L23 phase L23 c_recreate || note_rc 1
 row d L24 phase L24 c_older_claim || note_rc 1
 case "$PART" in c | d) stop_stack; kill "${E2E_PF_PID:-}" 2>/dev/null || true ;; esac

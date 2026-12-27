@@ -7,7 +7,8 @@
 //! that, is `ListenerNotRunning` (the instance is kept for the listener to resume). The
 //! [`CrdBounds::enrol`] clock starts at the first status, and for a coordinator's and a worker's
 //! instance at the first one that waits for no room (#2915 R4, R5); past it the instance is deleted
-//! and the start fails `LinkTimeout` (the listener's `NotEnrolled`), or what kept the pod down.
+//! and the start fails `LinkTimeout` (the listener's `NotEnrolled`), or what kept the pod down. An
+//! instance whose daemon's certificate has expired is suspended instead: its volume stays (#3064).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -570,7 +571,13 @@ impl CrdProvisioner {
                 now
             });
             if now.duration_since(since) >= self.bounds.enrol {
-                let _ = self.instances.delete(&name).await;
+                // The volume of a daemon that only came too late to renew is not given up (#3064):
+                // its pod is stopped, and the next start is on the same volume.
+                if run.minter.expired(&daemon.id).await {
+                    let _ = self.instances.set_suspended(&name, true).await;
+                } else {
+                    let _ = self.instances.delete(&name).await;
+                }
                 // What the listener says keeps the pod down is the cause; else it never linked.
                 return Err(match status.reason {
                     Some(Reason::ImagePull | Reason::StorageFailed) => {

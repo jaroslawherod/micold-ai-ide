@@ -112,6 +112,7 @@ fn executor(
         tokens: tokens.clone(),
         namespace: "sessions".into(),
         advertise_url: "https://orch-link:7000".into(),
+        enroll_url: "https://orch-enroll:8444/v1/enroll".into(),
         helper_image: "alpine/git".into(),
         volumes_persist: false,
         wall_secs: || 1_700_000_000,
