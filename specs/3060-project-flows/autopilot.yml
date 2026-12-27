@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
 phase: spec
-next_step: "Dispatch the round 1 spec review (opus, fresh reviewer), act on it, then return DONE; next unit: clarify (markers in FR-019 and FR-034)"
+next_step: "Dispatch the round 2 spec review (sonnet, fresh reviewer, fix diff from round 1's snapshot), act on it, then return DONE; next unit: clarify (markers in FR-019, FR-027 and FR-034)"
 prs: []
 milestones: []
 tasks:
@@ -46,7 +46,37 @@ decisions:
     answer: "Yes (FR-017): it is read from the worker's own worktree today, so a branch edit would change the worker's own run"
     by: agent-resolved
     evidence: "crates/micold-daemon/src/platform/state.rs, role_prompt_launch_for"
-reviews: []
+  - id: D4
+    phase: spec
+    question: "May a review have a shell tool, although it must not edit?"
+    answer: "Yes: it needs one to read the diff and run tests. Editing tools and tools that start agents are a mistake; a review after which the commit or a file is different counts as failed (FR-006)"
+    by: agent-resolved
+    evidence: ".claude/agents/autopilot-reviewer.md keeps Bash and drops Edit, Write, NotebookEdit and Agent"
+  - id: D5
+    phase: spec
+    question: "What happens to a .micold/prompts/worker.md that replaces the worker's instructions?"
+    answer: "Without a flow file it replaces every action but hand-off; beside a flow file it is a mistake (FR-017)"
+    by: agent-resolved
+    evidence: "docs/development/role-prompts.md, Per-project extension; an existing file must keep working"
+  - id: D6
+    phase: spec
+    question: "When does the hand-off of a task without a pull request run?"
+    answer: "After the succeeded report moved it to Done, by the same rules as after a merge (FR-032)"
+    by: agent-resolved
+    evidence: "docs/user-guide/coordinators.md, Closing: Done counts however it came about"
+  - id: D7
+    phase: spec
+    question: "When does the pod of a hand-started session of a finished task go?"
+    answer: "When the person has ended the session and everything is saved, or on Discard (FR-035). Changes today's rule, by which saving alone removes it"
+    by: agent-resolved
+    evidence: "#2947 acceptance: a session started by hand is not stopped by the runtime"
+reviews:
+  - review: Spec 3060
+    round: 1
+    scope: design
+    snapshot: "3af0d71d5fc79bacbaa0ed917f96157499799c93:d829c951b427514c955c57a89b580b54cffa762c"
+    head: e89d0d9cbf16789ff8608b3f92c6184942083f3b
+    verdict: "CHANGES: 8 MAJOR, all fixed"
 declined: []
 handover: None.
 escalation: None.
