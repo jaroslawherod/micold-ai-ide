@@ -10933,10 +10933,20 @@ impl DaemonState {
         session: SessionId,
         process: Option<SessionProcess>,
     ) -> bool {
-        let inner = self.lock();
-        let target = process.unwrap_or(SessionProcess::Primary);
-        target == SessionProcess::Primary
-            && Self::kind_of(&inner, session) == Some(SessionKind::Structured)
+        if process.unwrap_or(SessionProcess::Primary) != SessionProcess::Primary {
+            return false;
+        }
+        // On the input path (#3006): what runs answers it, and only a session with no AI process
+        // here is looked up in the catalog, under the core lock.
+        if let Some(proc) = self
+            .live
+            .lock()
+            .get(&session)
+            .and_then(|live| live.procs.get(&SessionProcess::Primary))
+        {
+            return matches!(proc, Proc::Structured(_));
+        }
+        Self::kind_of(&self.lock(), session) == Some(SessionKind::Structured)
     }
 
     /// The session's primary process PTY, whichever process is attached (feature 034: the first
@@ -11681,6 +11691,61 @@ mod live_session_counts_tests {
             (1, 1),
             "a finished start is not live"
         );
+    }
+}
+
+/// #3006: input for a running session does not wait for what another project's work holds.
+#[cfg(all(test, unix))]
+mod input_path_tests {
+    use super::*;
+    use micold_core::platform::settings::JsonFileSettingsStore;
+    use micold_core::workspaces::store::JsonFileStore;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn input_reaches_a_session_while_another_projects_worktree_is_being_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(dir.path().join("p.json"))),
+            Box::new(JsonFileSettingsStore::at(dir.path().join("s.json"))),
+        ));
+        let session = SessionId::new();
+        let received = dir.path().join("received");
+        let mut cmd = portable_pty::CommandBuilder::new("sh");
+        cmd.args(["-c", "cat > \"$1\"", "sh"]);
+        cmd.arg(&received);
+        cmd.cwd(dir.path());
+        state.register_session(
+            PtySession::spawn(session, cmd, 1_000, Some((80, 24))).expect("spawn"),
+        );
+
+        // What a create in another project holds while git runs, and the core lock, held as long
+        // as a slow section of that work would hold it.
+        let gate = state.worktree_gate(Path::new("/another/project"));
+        let _create = gate.try_lock().expect("the gate is free");
+        let core = state.lock();
+        let arrived = std::thread::scope(|s| {
+            s.spawn(|| {
+                assert!(!state.refuses_terminal_request(session, None));
+                state.session_input_to(session, 0, b"typed\n", None);
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let arrived = loop {
+                if std::fs::read_to_string(&received).is_ok_and(|text| text.contains("typed")) {
+                    break true;
+                }
+                if Instant::now() > deadline {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            drop(core);
+            arrived
+        });
+        for pty in state.remove_session(session) {
+            let _ = pty.kill();
+        }
+        assert!(arrived, "the input waited");
     }
 }
 
