@@ -118,7 +118,8 @@ test("a viewer reads a proposal and the settings, and has no buttons (s6)", asyn
   await expect(group(page).getByRole("button", { name: /^Revert/ })).toHaveCount(0);
 });
 
-test("an answer and a revert made in another window show without a reload", async ({ page }) => {
+// No second window: the mock lives in the page, so its feed says what another window would have changed.
+test("an answer and a revert of another window, simulated by a change of the feed, show without a reload", async ({ page }) => {
   await desk(page, WIDE);
   await pushChange(page, proposal("p1"));
   await expect(card(page, "p1")).toBeVisible();

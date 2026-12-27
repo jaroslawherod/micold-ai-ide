@@ -128,6 +128,51 @@ it("stays open when the value was not written, and says why", async () => {
   expect(screen.getByTestId("proposal-confirm-p1")).toBeEnabled();
 });
 
+it("tells of an unclear answer until the proposal is open again, then that it was not taken", async () => {
+  const { mock, id, propose, sent } = await desk();
+  await propose("p1");
+  const applying = proposalQuestion(proposalRow(id, "p1", { state: "applying" }));
+  sent.mockImplementationOnce(async () => ({ outcome: { outcome: "settling" }, question: applying }));
+  await press("proposal-confirm-p1");
+  const said = () => screen.getByTestId("proposal-outcome-p1");
+  expect(said()).toHaveTextContent(en["proposal.outcome.settling"]);
+  await push(mock, { type: "question", value: applying });
+  expect(said()).toHaveTextContent(en["proposal.outcome.settling"]);
+  expect(screen.queryByTestId("proposal-confirm-p1")).toBeNull();
+  await propose("p1");
+  expect(said()).toHaveTextContent("Your answer was not taken and nothing was stored. The proposal is still open; you can answer again.");
+  await act(async () => localeStore.getState().setLocale("pl"));
+  expect(said()).toHaveTextContent(pl["proposal.outcome.notTaken"]);
+  mock.control.failWorkerChanges("the cluster refused it");
+  await press("proposal-confirm-p1");
+  expect(said()).toHaveTextContent(/^Nie zapisano: /);
+});
+
+it("tells the same when the feed was open again before the answer came", async () => {
+  const { id, propose, sent } = await desk();
+  await propose("p1");
+  const applying = proposalQuestion(proposalRow(id, "p1", { state: "applying" }));
+  let done!: () => void;
+  sent.mockImplementationOnce(() => new Promise((resolve) => (done = () => resolve({ outcome: { outcome: "settling" }, question: applying }))));
+  await press("proposal-confirm-p1");
+  await propose("p1", { state: "applying" });
+  await propose("p1");
+  await act(async () => done());
+  expect(screen.getByTestId("proposal-outcome-p1")).toHaveTextContent(en["proposal.outcome.notTaken"]);
+});
+
+it.each<["confirm" | "decline", "confirmed" | "declined", string]>([
+  ["confirm", "confirmed", "Confirmed by you."],
+  ["decline", "declined", "Declined by you. Nothing was changed."],
+])("has no buttons once a %s was taken, before the feed says so", async (press_, state, said) => {
+  const { id, propose, sent } = await desk();
+  await propose("p1");
+  sent.mockImplementationOnce(async () => ({ outcome: { outcome: state }, question: proposalQuestion(proposalRow(id, "p1", { state }), { status: "answered", answered_by: { kind: "user", name: "you" } }) }));
+  await press(`proposal-${press_}-p1`);
+  for (const absent of ["proposal-confirm-p1", "proposal-decline-p1", "proposal-note-p1"]) expect(screen.queryByTestId(absent)).toBeNull();
+  expect(screen.getByTestId("proposal-outcome-p1")).toHaveTextContent(said);
+});
+
 const LATE: [string, ProposalOutcome, Partial<WorkerProposal>, Partial<QuestionRow>, string][] = [
   ["replaced", { outcome: "replaced", by_proposal: "p2" }, { state: "replaced" }, { status: "dismissed" }, "A newer proposal took its place. Nothing was changed."],
   ["outdated", { outcome: "outdated", why: "the value is 5Gi now" }, { state: "outdated", note: "the value is 5Gi now" }, { status: "dismissed" }, "It no longer holds: the value is 5Gi now. Nothing was changed."],

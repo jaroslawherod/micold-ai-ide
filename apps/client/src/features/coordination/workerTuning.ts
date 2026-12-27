@@ -38,6 +38,33 @@ export function valueText(t: T, setting: string, value: string | null | undefine
   return setting === "effort" ? effortLabel(t, value) : setting === "model" ? modelLabel(t, value) : value;
 }
 
+/** The server's reasons that have fixed words (`why`, `note` and `because`), and what they are called here. */
+export const REASONS: Readonly<Record<string, MessageId>> = {
+  "the workers of this installation have no pods of their own": "workerTuning.reason.noPods",
+  "the values of the project keep changing, try again": "workerTuning.reason.keepsChanging",
+  "the project was removed and added again, and its old values are not deleted yet": "workerTuning.reason.ofRemoved",
+  "the template or the values of the workers could not be read": "workerTuning.reason.unreadable",
+  "the template could not be read, try again": "workerTuning.reason.templateUnreadable",
+  "the limits could not be read, try again": "workerTuning.reason.limitsUnreadable",
+  "the cluster did not take it": "workerTuning.reason.clusterDidNotTake",
+  "that is what the next worker gets already": "workerTuning.reason.noChange",
+  "it gives the workers more now, which its evidence does not support": "workerTuning.reason.unsupported",
+  "the memory value is not a quantity like 8Gi": "workerTuning.reason.memoryForm",
+  "the cpu value is not a quantity like 500m": "workerTuning.reason.cpuForm",
+  "the value is no name that a CLI can have": "workerTuning.reason.nameForm",
+};
+
+/** The server's reason `why` in the user's language; one that this client does not know as it came. */
+export function reasonText(t: T, why: string): string {
+  if (Object.hasOwn(REASONS, why)) return t(REASONS[why]!);
+  const [, setting, now, then] = /^(memory|cpu|model|effort) is (.+) now, no longer (.+)$/.exec(why) ?? [];
+  if (setting && now && then) return t("workerTuning.reason.valueChanged", { setting: settingName(t, setting), now: valueText(t, setting, now), then: valueText(t, setting, then) });
+  const [, limit] = /^the largest limit was lowered to (.+), below the proposed value$/.exec(why) ?? [];
+  if (limit) return t("workerTuning.reason.limitLowered", { limit: sizeText(t, limit) ?? limit });
+  const [, detail] = /^the cluster refused it: (.+)$/s.exec(why) ?? [];
+  return detail ? t("workerTuning.reason.clusterRefused", { detail }) : why;
+}
+
 /** The title of `question`: a proposal's in the user's language, else its subject. */
 export function questionTitle(t: T, question: QuestionRow, project: (identity: string) => string): string {
   const p = question.proposal;
@@ -95,13 +122,13 @@ export function closedText(t: T, question: QuestionRow, p: WorkerProposal): stri
     case "withdrawn":
       return t("proposal.outcome.withdrawn");
     case "outdated":
-      return t("proposal.outcome.outdated", { why: p.note ?? "" });
+      return t("proposal.outcome.outdated", { why: reasonText(t, p.note ?? "") });
   }
 }
 
-/** An answer that changed nothing and left its proposal open. */
-export const keptOpenText = (t: T, o: ProposalOutcome): string | undefined =>
-  o.outcome === "not_written" ? t("proposal.outcome.notWritten", { why: o.why }) : o.outcome === "settling" ? t("proposal.outcome.settling") : undefined;
+/** An answer that changed nothing and left its proposal open; `settled`: an unclear one was given up since. */
+export const keptOpenText = (t: T, o: ProposalOutcome, settled: boolean): string | undefined =>
+  o.outcome === "not_written" ? t("proposal.outcome.notWritten", { why: reasonText(t, o.why) }) : o.outcome === "settling" ? t(settled ? "proposal.outcome.notTaken" : "proposal.outcome.settling") : undefined;
 
 /** What came of a revert. */
 export function revertText(t: T, o: RevertOutcome): string {
@@ -111,7 +138,7 @@ export function revertText(t: T, o: RevertOutcome): string {
     case "not_in_force":
       return t("workerSettings.revert.notInForce");
     case "not_written":
-      return t("workerSettings.revert.notWritten", { why: o.why });
+      return t("workerSettings.revert.notWritten", { why: reasonText(t, o.why) });
     case "settling":
       return t("workerSettings.revert.settling");
   }

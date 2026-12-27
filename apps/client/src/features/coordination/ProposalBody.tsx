@@ -1,10 +1,11 @@
 // A coordinator's proposal to change how a project's workers run, inside its question's card (#2996 FR-008 to
 // FR-010): what changes and why, what was measured, whom it reaches, and the answer in place. The note goes
 // with a decline only, so it has no send button and holds a confirmation back while it has text (D60). An
-// answer that comes too late says what became of the proposal; the card then has no buttons.
+// answer that comes too late says what became of the proposal; the card then has no buttons. What an answer
+// came to is told by the proposal of now: an unclear one is being stored until the feed has it open again.
 import React, { useState } from "react";
 import { View } from "react-native";
-import type { ProposalAnswer, QuestionRow, WorkerProposal } from "@micold/protocol";
+import type { ProposalAnswer, ProposalOutcome, QuestionRow, WorkerProposal } from "@micold/protocol";
 import { useDraft } from "../../platform/drafts";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
@@ -32,32 +33,41 @@ export interface ProposalBodyProps {
   onAnswered?(question: QuestionRow, taken: boolean): void;
 }
 
-export function ProposalBody({ question, proposal: p, request, onTry, onAnswered }: ProposalBodyProps) {
+const isOver = (state: WorkerProposal["state"]) => state !== "open" && state !== "applying";
+
+export function ProposalBody({ question: fed, proposal, request, onTry, onAnswered }: ProposalBodyProps) {
   const { t, formatSince } = useTranslator();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const tasks = useSnapshot((s) => s.snapshot?.tasks);
   const now = useNow();
+  // What the last answer came to, and whether the proposal was seen being stored since it was given.
+  const [came, setCame] = useState<{ outcome: ProposalOutcome; question: QuestionRow } | null>(null);
+  const [stored, setStored] = useState(false);
+  if (proposal.state === "applying" && !stored) setStored(true);
+  // Over is final: an answer that says so is ahead of the feed.
+  const question = came?.question.proposal && isOver(came.question.proposal.state) ? came.question : fed;
+  const p = question.proposal ?? proposal;
   const [note, setNote] = useDraft(`proposal-note:${p.id}`, "");
   const [whole, setWhole] = useState(false);
   const [asked, setAsked] = useState<ProposalAnswer | null>(null);
-  const [kept, setKept] = useState<string | undefined>();
   const { busy, run } = request;
   const written = note.trim();
   const tooLong = written.length > NOTE_MAX;
   const long = p.reason.length > REASON_FOLDS_AT;
   const to = valueText(t, p.setting, p.new_value);
   const change = t("proposal.change", { setting: settingName(t, p.setting), value: to });
-  const said = closedText(t, question, p) ?? kept;
+  const said = closedText(t, question, p) ?? (came ? keptOpenText(t, came.outcome, stored) : undefined);
   const answer = (value: ProposalAnswer) => {
     setAsked(value);
-    setKept(undefined);
+    setCame(null);
+    setStored(false);
     onTry?.();
     run(
       () => orchestrator.answerWorkerProposal(p.id, value, value === "decline" && written ? written : undefined),
       ({ outcome, question: now }) => {
         const taken = outcome.outcome === "confirmed" || outcome.outcome === "declined";
-        setKept(keptOpenText(t, outcome));
+        setCame({ outcome, question: now });
         if (taken) setNote("");
         onAnswered?.(now, taken);
       },

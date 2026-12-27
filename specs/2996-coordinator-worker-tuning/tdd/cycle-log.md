@@ -412,3 +412,10 @@ within the revert reaches it.
 
 - `a_user_confirms_and_reverts_in_the_browser`: a real orchestrator and daemon, the real export, Chromium: 1 passed. Without the answer of the user (the case not confirming) it cannot pass:
   the test reads the two changes and the values from the orchestrator afterwards
+
+### Cycle 43: the findings of review A, round 1 (A1 to A4)
+
+- red: `proposalBody`, `workerSettings`: `7 failed; 33 passed`: the text of an unclear answer stayed once the proposal was open again, also when the feed was ahead of the answer; the buttons stayed after an
+  answer or a revert was taken; the text of an unclear revert promised a result and stayed over a later read. Green: 40
+- `workerTuning.test` (the server's fixed reasons in the user's language) was written before `reasonText`, but first run with it. It reads the Rust files, so a reason that is worded anew there fails it
+- the whole jest run: 3119 passed

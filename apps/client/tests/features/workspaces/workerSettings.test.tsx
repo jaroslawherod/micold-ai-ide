@@ -79,12 +79,33 @@ it("reverts a change in one press, with no dialog; the list shows it", async () 
 it.each<[RevertOutcome, string]>([
   [{ outcome: "not_in_force" }, "Its value is no longer in force. Nothing was changed."],
   [{ outcome: "not_written", why: "the cluster refused it" }, "Not stored: the cluster refused it. You can try again."],
-  [{ outcome: "settling" }, "A change of this setting is being stored. This list shows the result."],
+  [{ outcome: "settling" }, "A change of this setting was still being stored. If this change stays in force, you can revert it again."],
 ])("says what a revert came to: %j", async (outcome, said) => {
   const mock = await opened([change("c1", { in_force: true })]);
   jest.spyOn(mock.api.orchestrator, "revertWorkerChange").mockResolvedValueOnce(outcome);
   await press("worker-revert-c1");
   expect(screen.getByTestId("worker-revert-outcome")).toHaveTextContent(said);
+});
+
+it("an unclear revert is told until the settings are read again", async () => {
+  const changes = [change("c1", { in_force: true })];
+  const mock = await opened(changes);
+  jest.spyOn(mock.api.orchestrator, "revertWorkerChange").mockResolvedValueOnce({ outcome: "settling" });
+  await press("worker-revert-c1");
+  expect(screen.getByTestId("worker-revert-outcome")).toBeTruthy();
+  expect(screen.getByTestId("worker-revert-c1")).toBeEnabled();
+  await act(async () => mock.control.setWorkerSettings(PROJECT, { changes }));
+  expect(screen.queryByTestId("worker-revert-outcome")).toBeNull();
+});
+
+it("has no revert once it was taken, before the list is read again", async () => {
+  const mock = await opened([change("c1", { in_force: true }), change("c0", { setting: "cpu", new_value: "3", in_force: true })]);
+  jest.spyOn(mock.api.orchestrator, "revertWorkerChange").mockResolvedValueOnce({ outcome: "reverted" });
+  jest.spyOn(mock.api.orchestrator, "workerSettings").mockImplementationOnce(() => new Promise(() => {}));
+  await press("worker-revert-c1");
+  expect(screen.getByTestId("worker-revert-outcome")).toHaveTextContent(en["workerSettings.revert.done"]);
+  expect(screen.queryByTestId("worker-revert-c1")).toBeNull();
+  expect(screen.getByTestId("worker-revert-c0")).toBeEnabled();
 });
 
 it("a refused revert says why at its place", async () => {

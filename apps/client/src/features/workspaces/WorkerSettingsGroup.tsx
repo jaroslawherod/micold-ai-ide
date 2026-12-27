@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { ActivityIndicator } from "react-native-paper";
-import type { WorkerChangeRow, WorkerSettingRow, WorkerSettingsView } from "@micold/protocol";
+import type { RevertOutcome, WorkerChangeRow, WorkerSettingRow, WorkerSettingsView } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { errorKeyOf } from "../../platform/api/errors";
 import { useMayChange } from "../../platform/api/useMayChange";
@@ -15,7 +15,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { AppBanner, AppButton, AppPill, AppText, type PillTone } from "../../ui";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { revertText, settingName, valueText } from "../coordination/workerTuning";
+import { reasonText, revertText, settingName, valueText } from "../coordination/workerTuning";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 
 const SOURCES: Record<NonNullable<WorkerSettingRow["source"]>, MessageId> = {
@@ -64,24 +64,30 @@ function useWorkerSettings(project: string) {
       asked.current += 1;
     };
   }, [read, revision]);
-  return { view, failure, reload: () => void read(shown.current), older: () => void read(shown.current + 1) };
+  return { view, revision, failure, reload: () => void read(shown.current), older: () => void read(shown.current + 1) };
 }
 
 export function WorkerSettingsGroup({ project }: { project: string }) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
-  const { view, failure, reload, older } = useWorkerSettings(project);
+  const { view, revision, failure, reload, older } = useWorkerSettings(project);
   const open = useSnapshot((s) => (s.snapshot?.questions ?? []).filter((q) => q.proposal?.project === project && (q.proposal.state === "open" || q.proposal.state === "applying")).length);
   const { busy, failure: refused, run } = useRequest();
-  // The change that was last taken back, and what came of it: said at its row.
-  const [last, setLast] = useState<{ change: string; said?: string } | null>(null);
+  // The change that was last taken back, and what came of it: said at its row. An unclear outcome holds until
+  // the feed has a word of a later state, `revision`.
+  const [last, setLast] = useState<{ change: string; outcome?: RevertOutcome; revision?: string | undefined } | null>(null);
+  const now = useRef(revision);
+  useEffect(() => {
+    now.current = revision;
+  }, [revision]);
+  const outcome = last?.outcome?.outcome === "settling" && last.revision !== revision ? undefined : last?.outcome;
   const revert = (change: string) => {
     setLast({ change });
     run(
       () => orchestrator.revertWorkerChange(change),
       (outcome) => {
-        setLast({ change, said: revertText(t, outcome) });
+        setLast({ change, outcome, revision: now.current });
         reload();
       },
     );
@@ -107,10 +113,10 @@ export function WorkerSettingsGroup({ project }: { project: string }) {
             </AppText>
           ) : null}
           {view.changes.map((c) => (
-            <Change key={c.id} row={c} busy={busy} working={busy && last?.change === c.id} onRevert={mayChange && c.in_force ? () => revert(c.id) : undefined}>
-              {last?.change === c.id && last.said ? (
+            <Change key={c.id} row={c} busy={busy} working={busy && last?.change === c.id} onRevert={mayChange && c.in_force && !(last?.change === c.id && outcome?.outcome === "reverted") ? () => revert(c.id) : undefined}>
+              {last?.change === c.id && outcome ? (
                 <View accessibilityLiveRegion="polite">
-                  <AppText testID="worker-revert-outcome">{last.said}</AppText>
+                  <AppText testID="worker-revert-outcome">{revertText(t, outcome)}</AppText>
                 </View>
               ) : null}
               {last?.change === c.id && refused ? (
@@ -156,7 +162,7 @@ function Setting({ row: s }: { row: WorkerSettingRow }) {
       ) : null}
       {s.because ? (
         <AppText role="caption" tone="muted">
-          {t("workerSettings.because", { why: s.because })}
+          {t("workerSettings.because", { why: reasonText(t, s.because) })}
         </AppText>
       ) : null}
     </View>
