@@ -14,11 +14,6 @@
       "count": 1
     }
   },
-  "src/features/coordination/ChildrenPane.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
   "src/features/coordination/Mark.tsx": {
     "no-restricted-imports": {
       "count": 1

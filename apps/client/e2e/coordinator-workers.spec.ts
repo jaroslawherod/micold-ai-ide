@@ -184,3 +184,31 @@ test("a worker's daemon names its coordinator, and its removal is refused in wor
   await expect(row).toContainText("This daemon belongs to a coordinator's worker. Closing the worker releases it.");
   await expect(page.getByTestId("provisioned-remove-confirm")).toHaveCount(0);
 });
+
+test("the workers are a table across the pane, each named by its task; a phone stacks them (3069 FR-209)", async ({ page }) => {
+  await open(page, "children");
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  const worker = (unit: string) => ({ kind: "upsert", entity: { type: "child", value: { unit, coordinator: "coord-1", project: BOARD_PROJECT, workspace: ["app"], state: "working", last_activity: 1_700_000_000, prs: [{ repository: "app", number: 7 }], ready_to_close: false } } });
+  await pushChange(page, boardTask("t1", "implement", 0, { unit: "u1", title: "Fix the parser" }));
+  await pushChange(page, worker("u1"));
+  await pushChange(page, worker("u2"));
+  const table = page.getByRole("table", { name: "Workers" });
+  await expect(table.getByRole("columnheader")).toHaveText(["Task", "State", "Project", "Model and effort", "Last activity", "Pull requests"]);
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(page.getByTestId("child-name-u1")).toHaveText("Fix the parser");
+  await expect(page.getByTestId("child-name-u2")).not.toHaveText("Fix the parser");
+  const pane = (await page.getByTestId("coordinator-children").boundingBox())!;
+  const box = (await table.boundingBox())!;
+  expect(Math.abs(box.width - pane.width)).toBeLessThanOrEqual(1);
+  const column = (await page.getByTestId("content-pane").boundingBox())!;
+  const side = await page.getByTestId("desk-side").boundingBox();
+  expect(column.width - (side?.width ?? 0) - box.width).toBeLessThanOrEqual(40);
+  expect(await violations(page, "coordinator-children")).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openDeskPart(page, "children");
+  await expect(page.getByTestId("child-name-u1")).toHaveText("Fix the parser");
+  await expect(page.getByRole("columnheader")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await page.getByTestId("child-row-u1").click();
+  await expect(page.getByTestId("child-transcript")).toBeVisible();
+});

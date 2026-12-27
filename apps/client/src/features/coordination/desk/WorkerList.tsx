@@ -64,7 +64,7 @@ function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
         testID={`desk-worker-${c.unit}`}
         title={title}
         tooltip={title}
-        accessibilityLabel={t("child.open", { project: title, state: word })}
+        accessibilityLabel={t("child.open", { name: title, state: word })}
         onPress={onOpen}
         meta={<StateMark {...(MARK[state] ?? MARK.stopped)} label={word} textTestID={`desk-worker-state-${c.unit}`} />}
       />
