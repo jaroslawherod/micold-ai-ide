@@ -93,6 +93,8 @@ pub struct Link {
     pub unit: String,
     /// Link order: larger is later.
     pub seq: i64,
+    /// A lookup found it and it was not reported since: the board does not read it (#2900).
+    pub only_monitored: bool,
 }
 
 /// What a registration found.
@@ -250,6 +252,7 @@ impl SqlPrStore {
                     monitor: r.try_get("monitor_id")?,
                     unit: r.try_get("unit_id")?,
                     seq: r.try_get("linked_seq")?,
+                    only_monitored: false,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()
@@ -378,6 +381,19 @@ impl SqlPrStore {
                 .map(|m| Registered::Monitor(Box::new(m)))
                 .ok_or_else(|| self.db.corrupt("a registered PR monitor is gone")),
         }
+    }
+
+    /// [`Self::register`] for a pull request of `unit` that a lookup found (#2900 FR-002).
+    pub fn monitor_only(
+        &self,
+        coordinator: &str,
+        project: &str,
+        repository: &str,
+        number: u64,
+        unit: &str,
+        now: i64,
+    ) -> Result<Registered, StoreError> {
+        self.register(coordinator, project, repository, number, Some(unit), now)
     }
 
     /// Save `record` read at `now` over the monitor still at `version`; `bump` adds 1 to the

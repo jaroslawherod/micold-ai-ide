@@ -64,8 +64,37 @@ pub fn step(
     seen: Observation<'_>,
     now: i64,
 ) -> (Option<TurnLookup>, Option<Effect>) {
-    let _ = (seen, now);
-    (lookup, None)
+    let of = |key: &str| lookup.as_ref().filter(|l| l.key == key);
+    let in_time = |l: &TurnLookup| !l.over && now - l.since < LOOKUP_SECS;
+    let over = |l: &TurnLookup| {
+        Some(TurnLookup {
+            over: true,
+            ..l.clone()
+        })
+    };
+    match seen {
+        Observation::Due { key, awaits_report } => match of(key) {
+            Some(l) if in_time(l) => (lookup, Some(Effect::Hold)),
+            Some(l) => (over(l), Some(Effect::Tell)),
+            None if awaits_report => {
+                let started = TurnLookup {
+                    key: key.to_owned(),
+                    since: now,
+                    over: false,
+                };
+                (Some(started), Some(Effect::LookUp))
+            }
+            None => (lookup, Some(Effect::Tell)),
+        },
+        Observation::Found { key, fit } => {
+            let go = fit && of(key).is_some_and(in_time);
+            (lookup, Some(if go { Effect::Go } else { Effect::Drop }))
+        }
+        Observation::Ended { key } => match of(key) {
+            Some(l) => (over(l), None),
+            None => (lookup, None),
+        },
+    }
 }
 
 #[cfg(test)]

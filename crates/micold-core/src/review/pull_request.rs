@@ -992,8 +992,9 @@ pub fn newest_open<'a>(
     list: &'a [BranchPullRequest],
     branch: &str,
 ) -> Option<&'a BranchPullRequest> {
-    let _ = (list, branch);
-    None
+    list.iter().find(|p| {
+        p.head_branch == branch && matches!(p.state, BranchPrState::Open | BranchPrState::Draft)
+    })
 }
 
 /// The list of one `gh` run that asked [`list_args`] over `branches`: the pull requests when `gh`
