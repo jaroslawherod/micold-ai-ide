@@ -18,7 +18,7 @@
 - **Attach**: the runtime does, by itself, what a report of that pull request would have done.
 - **Ready pull request**: an open pull request that is not a draft.
 - **Monitored for a task**: the runtime reads the pull request's state and checks, and the pull request is linked to that task.
-- **Only monitored**: monitored for a task because a lookup found it beside or as a draft (FR-002a), and since then neither reported nor attached. Whether it is still a draft does not matter.
+- **Only monitored**: monitored for a task because a lookup found it beside or as a draft (FR-002a), or because it could not be attached after it was found (FR-009, or the report was refused or failed), and since then neither reported nor attached. Whether it is still a draft does not matter.
 - **Unfinished turn end**: the worker's turn is over, it has done nothing for 30 seconds, nothing was sent to it in that time, it has no question open, and its task still needs it. It is the moment at which the coordinator is told today that "a worker ended its turn with its task unfinished" (the *idle notice*).
 
 ## User Scenarios & Testing *(mandatory)*

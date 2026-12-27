@@ -14,7 +14,7 @@ No tool, argument, result field or event is added.
 The user guide (`docs/user-guide/agent-tools.md`) says:
 
 - When a worker's turn ends with its task in IMPLEMENT and no report, the runtime looks for an open pull request on the task's branch and attaches it, as `report_pr` would. The worker should still report.
-- A draft is only monitored: `get_pr` answers, the task stays, and it is attached at a later turn end once it is ready.
+- A draft is only monitored: `get_pr` answers, the task stays, and it is attached at a later turn end once it is ready. A ready one that could not be attached is monitored in the same way until the next turn end.
 - A background command of the worker does not hold this up; it ends with the session.
 - Left as they are: a pull request on another branch or from a fork, one that another coordinator watches, a task with a reported open pull request (also one that came back from CI: report again), and a task on hold or with an open question.
 - `worker_idle` comes only when nothing was attached.
