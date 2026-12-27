@@ -600,3 +600,9 @@ These tests were written with or after their code, so what follows proves that e
 - `ui-design` before the code, by its rules (this unit cannot fork a skill): the plan's anchors (plan.md, *7. Client*) hold. New: `FoldToggle` for each long part, `PlainText` on `surfaceContainer` with `shape.small` and `spacing.sm` (R-SHAPE-1, R-SPACE-2, R-TYPE-3), the result of the script in words and in the `danger` tone (R-COLOR-4); no nested card (R-CARD-1), no new state
 - red, 14: `names the texts, …` (`startup_script` has its own name), `says why a text or a variable is not used, …` (the server's words), the five of `proposalBody` (no part `The change`), the six of `workerSettings` (`set -e` as the value), and of the mock `gives a project a text that it had none of, …` (`Cannot read properties of undefined (reading 'source')`)
 - green: client 3251, protocol 498. The type check then showed that a proposal's `diff` has the wire's keys (`old_start`), not those `DiffView` reads; the tests had used the others. They now have the wire's, and `diffFromWire` is shared
+
+### Cycle 75: the texts in a browser (T095)
+
+- written after the code of T094, whose red is cycle 74. On the export of the release before, none of the six new cases can pass: it names a script `startup_script`
+- green: Chromium 15 of 15, the case against a real orchestrator is skipped here. Playwright on main asks for a newer Chromium than the installed one, so a config outside the repository names the installed one. Firefox and WebKit run in CI with `run-e2e`
+- `ui-review` by its steps (no fork here): lint clean; the proposal and the settings looked at wide and on a phone, light and dark; no finding. The difference wraps in the 340 px column and does not widen the page

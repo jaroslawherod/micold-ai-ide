@@ -1698,7 +1698,7 @@
   "proposal.evidence.error": "Ended with an error",
   "proposal.evidence.evicted": "Evicted by the cluster",
   "proposal.evidence.noRoom": "Found no room",
-  "proposal.evidence.scriptFailed": "Start script failed",
+  "proposal.evidence.scriptFailed": "Start-up script failed",
   "proposal.evidence.couldNotStart": "Could not start",
   "proposal.evidence.unknown": "Failed for an unknown reason",
   "proposal.evidence.memoryUse": "High memory use",
