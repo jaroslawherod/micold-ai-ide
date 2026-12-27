@@ -2,13 +2,16 @@
 //! FR-040): the driver of the worker's pod asks [`worker_tuning::look`] at each of its looks, and
 //! stores the evidence, the row's columns and the message to the coordinator in one transaction.
 
-use micold_core::coordination::message::NewMessage;
+use micold_core::coordination::message::{
+    MessageState, MessageStore as _, NewMessage, StoredMessage,
+};
 use micold_core::coordination::worker_pod::{step, Change, Seen, WorkerRecord, WorkerState};
 use micold_core::coordination::worker_tuning::{self, EvidenceKind, Sources, WorkerFailure};
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
-use serde_json::json;
+use serde_json::{json, Value};
 
+use super::unit_supervision::INTERRUPTED_EVENT;
 use super::worker_evidence_store::Tell;
 use super::worker_pods::{of_worker, ref_of, text, told, WorkerPods, FAILED_EVENT};
 use crate::fleet::edge_controller::parse_rfc3339;
@@ -55,6 +58,8 @@ impl WorkerPods {
             return;
         }
         let tells = step(row, seen, &self.bounds).change == Some(Change::Unreachable);
+        let shared = self.shared.upgrade();
+        let in_turn = shared.is_some_and(|s| s.unit_supervision.cuts_off_a_turn(&row.unit));
         let row = row.clone();
         let unit = row.unit.clone();
         let stored = self
@@ -74,10 +79,17 @@ impl WorkerPods {
                     now,
                     linked,
                     told_away: tells.then(|| absence_from(row.unlinked_since.unwrap_or(now))),
+                    in_turn,
                 };
-                let Some(found) = worker_tuning::look(&known, &sources) else {
+                let Some(mut found) = worker_tuning::look(&known, &sources) else {
                     return Ok(None);
                 };
+                if !found.tell.is_empty() {
+                    let all = tokens.messages.list(&row.coordinator).map_err(text)?;
+                    found
+                        .tell
+                        .retain(|failure| !is_told_as_cut_off(&all, &row.unit, failure));
+                }
                 let tell: Vec<Tell> = found.tell.iter().map(|f| tell(tokens, &row, f)).collect();
                 let told_now = tokens
                     .worker_evidence
@@ -124,6 +136,47 @@ impl WorkerPods {
     }
 }
 
+/// Whether the message of a cut-off turn of `unit` in `all` names what `failure` is (#2995 FR-037): the
+/// one of this failure, or an earlier one that is unread.
+fn is_told_as_cut_off(
+    all: &[(StoredMessage, MessageState)],
+    unit: &str,
+    failure: &WorkerFailure,
+) -> bool {
+    all.iter().any(|(stored, state)| {
+        let message = &stored.message;
+        let of_unit = message.unit.as_deref() == Some(unit);
+        if !of_unit || message.event_type.as_deref() != Some(INTERRUPTED_EVENT) {
+            return false;
+        }
+        let body: Value = serde_json::from_str(&message.body).unwrap_or_default();
+        body["reason"] == failure.kind.as_str()
+            && (state.acked_at.is_none() || stored.created_at >= failure.at)
+    })
+}
+
+/// What ended the turn of `unit`'s worker, while nothing told it: for the message of the cut-off turn.
+pub(super) fn of_cut_off(tokens: &TokenService, unit: &str) -> Option<WorkerFailure> {
+    match tokens.worker_evidence.health(unit) {
+        Ok(health) => health?.of_cut_off().cloned(),
+        Err(error) => {
+            tracing::warn!(unit, %error, "worker pod: what cut off its turn was not read");
+            None
+        }
+    }
+}
+
+/// Add to the `body` of a message what `failure` it tells.
+pub(super) fn name_failure(body: &mut Value, failure: &WorkerFailure) {
+    body["reason"] = json!(failure.kind.as_str());
+    if let Some(limit) = &failure.limit {
+        body["limit"] = json!(limit);
+    }
+    if let Some(code) = failure.exit_code {
+        body["exit_code"] = json!(code);
+    }
+}
+
 /// `worker_failed` for `failure` of `row`'s worker.
 fn tell(tokens: &TokenService, row: &WorkerRecord, failure: &WorkerFailure) -> Tell {
     let same = format!("{FAILED_EVENT}:{}:{}:", row.unit, failure.kind.as_str());
@@ -131,16 +184,10 @@ fn tell(tokens: &TokenService, row: &WorkerRecord, failure: &WorkerFailure) -> T
         "unit": row.unit,
         "task": row.task,
         "ref": ref_of(tokens, row),
-        "reason": failure.kind.as_str(),
         "cause": format!("its workspace {}", failure.words()),
         "next": "get_worker_diagnostics has more",
     });
-    if let Some(limit) = &failure.limit {
-        body["limit"] = json!(limit);
-    }
-    if let Some(code) = failure.exit_code {
-        body["exit_code"] = json!(code);
-    }
+    name_failure(&mut body, failure);
     let subject = format!("a worker {}", failure.kind.words());
     let key = format!("{same}{}", failure.source);
     let message: NewMessage = of_worker(row, &key, FAILED_EVENT, &subject, &body);

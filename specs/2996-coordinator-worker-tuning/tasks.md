@@ -116,12 +116,12 @@
 
 Needs #2995 merged.
 
-- [ ] T074 [US1] Tests first, then `orch/coordination/worker_status.rs` reads the worker status of #2995 and the failure notice is the one #2995 sends, carrying the reason, with no second message (`worker_evidence.rs`)
-- [ ] T075 [US2] Tests first, then the *interrupted* mark and report of #2995 for a worker cut off by a resize (FR-029), in `worker_resize.rs`
+- [x] T074 [US1] Tests first, then `orch/coordination/worker_status.rs` reads the worker status of #2995 and the failure notice is the one #2995 sends, carrying the reason, with no second message (`worker_evidence.rs`)
+- [x] T075 [US2] Tests first, then the *interrupted* mark and report of #2995 for a worker cut off by a resize (FR-029), in `worker_resize.rs`
 - [ ] T076 [US2] End-to-end `crates/micold-e2e/tests/workers/tuning.rs` (wire in `main.rs`): steps 1 to 8 of [quickstart.md](quickstart.md), checking SC-001 (one message within 60 s), SC-002 (240 s, same conversation, file unchanged), SC-003 (`kubectl get workersettings,pods -o json` the same before the confirmation), SC-005 (second pod's UID), SC-009
 - [ ] T077 [US2] Steps 9, 10 and 11 of the quickstart in the same file (lost node, remove and revert, listener scaled to 0)
-- [ ] T078 [US3] Test that a known secret in a reason and in worker output is in no diagnostics, message, proposal, audit entry or log (SC-007), in `tests/orchestrator/secrecy.rs`
-- [ ] T079 [US2] Run `quickstart.md` *Without a cluster* and fix the commands there if they do not match the test names
+- [x] T078 [US3] Test that a known secret in a reason and in worker output is in no diagnostics, message, proposal, audit entry or log (SC-007), in `tests/orchestrator/secrecy.rs`
+- [x] T079 [US2] Run `quickstart.md` *Without a cluster* and fix the commands there if they do not match the test names
 
 ## Phase 11: M11 Script and variables (delivery 2)
 

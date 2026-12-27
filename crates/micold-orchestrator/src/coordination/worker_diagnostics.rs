@@ -606,6 +606,7 @@ mod tests {
                 attempt,
                 told: false,
                 why: (kind == EvidenceKind::CouldNotStart).then_some(Reason::ImagePull),
+                waits_until: None,
             }),
             ..Health::default()
         }

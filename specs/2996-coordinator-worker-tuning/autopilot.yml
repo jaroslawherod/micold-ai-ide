@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M10 (T074-T079) on claude/project-thread-sqp5dy, then the follow-up PR with label run-e2e."
+next_step: "M10: T076 and T077 (see handover) on claude/project-thread-sqp5dy, then the follow-up PR with label run-e2e."
 prs:
   - pr: 2997
     purpose: Design
@@ -74,7 +74,7 @@ milestones:
     tasks: T074-T079
     tier: full
     deliverable: "the end-to-end test of delivery 1 passes on kind, with #2995's status and interrupted notice."
-    state: queued
+    state: running
   - id: M11
     tasks: T080-T088
     tier: full
@@ -371,6 +371,31 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "no kind here, and M9 changes no server code; M10 has the proof on kind"
+  - id: M10
+    unit: Milestone M10 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core and micold-orchestrator, all targets (T074, T075, T078)"
+      - gate: core-tests
+        status: run
+        result: "green: --lib coordination:: (341), --lib and --test main daemon_instance worker_tuning (135)"
+      - gate: orchestrator-tests
+        status: run
+        result: "green with SQLite: --test orchestrator worker_ (250), --lib coordination::unit_supervision and worker (46), listener_reconcile (50). The other targets are left to CI"
+      - gate: script-tests
+        status: run
+        result: "green: agent-tools-parent-docs, autopilot-coordinator-resume-doc, autopilot-schema-drift, documentation-set, session-tool-list, check-doc-set-complete"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here: T076 and T077 will be written and compiled only; the PR needs the label run-e2e"
+      - gate: client
+        status: excluded
+        reason: no client file and nothing visible changed
 decisions:
   - id: D1
     phase: spec
@@ -864,6 +889,24 @@ decisions:
     answer: "R-CARD-1, R-BTN-1, R-BTN-2, R-BANNER-1, R-INPUT-1, R-LIST-1, R-SPACE-1 to R-SPACE-3, R-COLOR-2, R-COLOR-4, R-TYPE-1 to R-TYPE-4, R-SHAPE-1, R-STATE-1 to R-STATE-3, R-DENS-1. No deviation was planned; FoldToggle is below R-DENS-1 everywhere (followups)."
     by: agent-resolved
     evidence: "plan.md, 7. Client; docs/development/ui-design-rules.md"
+  - id: D83
+    phase: milestones
+    question: "Which message tells a failure that cut off a worker's turn (T074)?"
+    answer: "worker_interrupted, with reason, limit and exit code. The end of a container of a worker in a turn is left to it for 50 s; when it did not go out by then, or the worker gets another pod first (a resize), worker_failed goes out, and the later worker_interrupted has no reason. So FR-005 holds in every case: one message with the reason within a minute."
+    by: agent-resolved
+    evidence: "spec.md FR-005; core worker_tuning.rs Sources::waits; #2995 tells a cut-off turn 30 s after the session is back"
+  - id: D84
+    phase: milestones
+    question: "How is it known that a worker was in a turn?"
+    answer: "From the last session summary that the unit supervision saw, which looks every 5 s. An orchestrator that restarted in between does not know, and tells worker_failed at once."
+    by: agent-resolved
+    evidence: "unit_supervision.rs cuts_off_a_turn"
+  - id: D85
+    phase: milestones
+    question: "Is a secret in the user's own note of a decline masked?"
+    answer: "Yes, as the coordinator's words are: SC-007 allows none in messages. Answers to other questions are not touched here."
+    by: agent-resolved
+    evidence: "worker_proposals.rs decline_proposal; found by T078"
 reviews:
   - review: Spec review
     round: 1
@@ -1614,7 +1657,7 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: None.
+handover: "T074, T075, T078 and T079 are done and committed (D83 to D85, cycles 44 to 46, drift-M10.md). OPEN: T076 and T077, the kind tests in crates/micold-e2e/tests/workers/tuning.rs. No PR is open and no review of M10 ran yet. What was found for them. (1) Release: deploy/environments/e2e/workers.yaml: worker 1536Mi and 500m, limits 1Gi to 12Gi, three places (a coordinator, two workers), relinkSeconds 900; one kind node. For a largest limit of double the start value the test patches spec.workerLimits.memory.max of daemontemplate default to 3Gi and puts it back (catch_unwind as in rows::w4; patch_template is private in rows.rs, share it). (2) Helpers: Crew (run_task, conversation, resumed, in_worktree, worker, events, read_all, pod, gone, instances), rows.rs at_work, goes_on, restarts; w7 fills memory with `(tail /dev/zero >/dev/null 2>&1 &)`; w9 keeps a turn open with `kill -STOP ${p#/proc/}` and send_session_input. The CLI is signed out: crew.conversation writes the record that a resume needs. (3) The user's side over the client API: list_questions, {type: answer_worker_proposal, proposal, answer: confirm|decline}, worker_settings, revert (see tests/orchestrator/worker_tuning_{proposals,changes,write}.rs); the coordinator's: propose_worker_setting {project, setting: memory, value, reason, evidence: ids of list_worker_settings, user_asked, remove}. user_asked needs a user's message in the coordinator's chat since the last one. (4) A stopped kubelet ends kubectl port-forward and exec, so step 9 reads with kubectl get only, and Crew needs a way to open its tools again afterwards; run commands in the node as signal_orchestrator of src/fleet/cluster.rs does (docker, then podman), and start the kubelet again in a Drop. Cluster::restart_orchestrator exists; the listener is deployment/micold-listener in the release namespace. (5) Message counts: an OOM in a turn is worker_interrupted with reason out_of_memory, else worker_failed (D83): count events with out_of_memory, not a type. (6) CI time: the suite takes about 28 of 35 minutes and these tests add more than 4, so split: a shard workers2 in scripts/ci/ci-kube-shards.json with a new key workers_args (`tuning::`), workers with `--skip tuning::`, MICOLD_E2E_ARGS_workers from it in ci.yml beside MICOLD_E2E_ARGS_tokens, workers2 in scripts/ci/ci-e2e-map.txt wherever workers is, in the list of scripts/tests/ci-plan.test.sh and in the header of scripts/e2e/e2e-kind-workers.sh (T2 is missing there too). (7) A row per test in scripts/ci/ci-kind-checks.txt: full|workers|tuning::<t3..>|<twin>|<fault>|<failure>; each twin has to be seen to fail on its seeded fault. Twins: worker_pods/resize.rs, worker_tuning_{evidence,resume,write,changes}.rs, listener_reconcile.rs. Suites: e2e-inventory, ci-plan, ci-plan-select, ci-plan-miss, check-ci-paths, e2e-images, e2e-kind. Then: tick T076 and T077, clippy of micold-e2e, close the M10 rows, next_step the reviews of M10 and the follow-up PR."
 escalation: None.
 followups:
   - "M8 (review A round 2): a terminal session's first prompt can be refused by a hold taken while its CLI gets ready, and is not typed again (workspaces/ops.rs type_first_prompt)."
@@ -1622,7 +1665,7 @@ followups:
   - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn (micold-daemon) fails while the machine's load is above 4. Not touched by #2996."
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
-  - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42); M10 (D21) connects the notices; until then worker_failed and the notices of #2995 are not matched with each other."
+  - "#2995 is on main since 2026-12-25 (#3012) and merged here: M4 took its status and interrupted mark (D42), M10 its notice (D83)."
   - "Delivery 1: a daemon without worker-hold/1 (D74) has no test."
   - "M9: on a phone the buttons of a proposal are below the fold of the item area (35% of the height), which scrolls. Raising that cap is a question to the user (plan, 7. Client)."
   - "M9: FoldToggle is 30 px high on a phone too, below the 40 px of R-DENS-1, everywhere it is used. Older than #2996."

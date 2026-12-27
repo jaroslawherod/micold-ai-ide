@@ -9,6 +9,9 @@ use micold_orchestrator::coordination::worker_evidence_store::SqlWorkerEvidenceS
 
 use super::*;
 
+/// In this time the unit supervision, which looks every five seconds, has seen every session.
+const SUPERVISED: Duration = Duration::from_secs(6);
+
 /// A status in `phase` whose container ended for `reason` at `at`, under a limit of 4Gi.
 fn ended(phase: Phase, reason: EndReason, code: i32, at: i64) -> DaemonInstanceStatus {
     DaemonInstanceStatus {
@@ -64,6 +67,19 @@ impl Stand {
     fn listener_says(&self, row: &WorkerRecord, status: DaemonInstanceStatus) {
         let daemon = row.instance.as_ref().unwrap();
         self.listener.play_for(daemon, Play::Refuse(status.into()));
+    }
+
+    /// A worker whose pod goes in the middle of a turn that the unit supervision has seen; and what it was killed for, told now by the listener.
+    async fn killed_in_its_turn(&self, office: &Office, phase: Phase) -> (WorkerRecord, String) {
+        let (row, task) = self.in_its_turn(office).await;
+        tokio::time::sleep(SUPERVISED).await;
+        self.goes_away(&row).await;
+        self.listener_says(&row, ended(phase, EndReason::OutOfMemory, 137, self.now()));
+        until("it is seen", async || {
+            self.health(&row).await.failure.is_some()
+        })
+        .await;
+        (row, task)
     }
 
     /// Each attempt of the one start fails in its turn, its container ended for its reason.
@@ -392,4 +408,68 @@ async fn a_start_does_not_name_the_reason_of_an_earlier_attempt() {
     let cause = told[0].1["cause"].as_str().unwrap();
     assert!(!cause.contains("out of memory"), "{cause}");
     assert_eq!(stand.evidence().await.len(), 2);
+}
+
+/// FR-005: the kill that cuts off a worker's turn is told by the one message of #2995 for the cut-off
+/// turn, which carries the reason; no `worker_failed` goes beside it, not even later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kill_that_cuts_off_a_turn_is_told_by_the_message_of_the_cut_off_turn() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let (row, task) = stand.killed_in_its_turn(&office, Phase::Ready).await;
+    assert_eq!(stand.events_since(&office).await, Vec::<String>::new());
+    stand.listener.revive(row.instance.as_ref().unwrap()).await;
+    until("it is marked", async || {
+        stand.task(&office, &task).await["worker"]["interrupted"] == true
+    })
+    .await;
+    // Its thirty seconds count from when it is seen, and are over before the failure is told by itself.
+    tokio::time::sleep(SUPERVISED).await;
+    stand.passes(32).await;
+    until("it is told", async || {
+        !stand.events_since(&office).await.is_empty()
+    })
+    .await;
+    let stand = stand.restart().await;
+    stand.settle().await;
+    stand.passes(60).await;
+    let told = stand.told_since(&office).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    let (event, body) = &told[0];
+    assert_eq!(event, "worker_interrupted");
+    assert_eq!(body["task"], json!(task));
+    assert_eq!(
+        (&body["reason"], &body["limit"], &body["exit_code"]),
+        (&json!("out_of_memory"), &json!("4Gi"), &json!(137))
+    );
+    let cause = body["cause"].as_str().unwrap();
+    assert!(cause.contains("ran out of memory"), "{cause}");
+    let next = body["next"].as_str().unwrap();
+    assert!(next.contains("send_session_input"), "{next}");
+    assert!(next.contains("get_worker_diagnostics"), "{next}");
+}
+
+/// FR-005: a worker that is not back in time is told as failed within the minute; its cut-off turn is
+/// then told without the reason, which is not said twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kill_in_a_turn_is_told_within_a_minute_when_the_worker_is_not_back() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let (row, _) = stand.killed_in_its_turn(&office, Phase::Starting).await;
+    let at = stand.health(&row).await.failure.unwrap().at;
+    until("it is told", async || {
+        stand.leaps(5).await;
+        !stand.events_since(&office).await.is_empty()
+    })
+    .await;
+    let after = stand.now() - at;
+    assert!((30..60).contains(&after), "told after {after} s");
+    assert_eq!(stand.events_since(&office).await, ["worker_failed"]);
+    stand.listener.revive(row.instance.as_ref().unwrap()).await;
+    until("its cut-off turn is told", async || {
+        stand.passes(8).await;
+        stand.events_since(&office).await.len() > 1
+    })
+    .await;
+    let told = stand.told_since(&office).await;
+    assert_eq!((told.len(), told[1].0.as_str()), (2, "worker_interrupted"));
+    assert_eq!(told[1].1.get("reason"), None, "{}", told[1].1);
 }

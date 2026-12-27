@@ -660,7 +660,7 @@ Beside the messages above these are:
 
 | Event | Means |
 |---|---|
-| `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input` |
+| `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input`. When the pod failed, it has the `reason`, as `worker_failed` has it, and no `worker_failed` comes beside it |
 | `worker_idle` | the worker ended its turn, its task in PLAN or IMPLEMENT is unfinished and it has no question open: read its last output, then answer it or send it on |
 | `worker_waiting` | the worker stands at a permission prompt or a question for the user |
 | `stuck` | the worker was silent in its turn for 15 minutes |
@@ -684,7 +684,7 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 
 | Event | Means |
 |---|---|
-| `worker_failed` | a worker's pod failed; `reason` is `out_of_memory`, `error`, `evicted` or `could_not_start`. The worker comes back by itself. It is not the `worker_failed` that `item_blocked` names as a cause |
+| `worker_failed` | a worker's pod failed; `reason` is `out_of_memory`, `error`, `evicted` or `could_not_start`. The worker comes back by itself. When the failure cut off a turn and the worker is back within 50 seconds, `worker_interrupted` tells it instead. It is not the `worker_failed` that `item_blocked` names as a cause |
 | `worker_proposal_answered` | what became of a proposal: `confirmed`, `declined` with the user's `note`, `outdated` with why, or `replaced` by another coordinator's |
 
 No tool confirms, declines or reverts. When a project has a confirmed model or effort, `create_worktree` and

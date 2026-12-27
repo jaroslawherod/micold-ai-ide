@@ -313,6 +313,7 @@ pub(crate) fn about(
         reference: super::worker_pods::ref_at(tokens, &unit.record.project, &unit.record.worktree),
         needs_worker: task.is_some_and(|t| board.wants_session(&t.task.id)),
         task: task.map(|t| t.task.id.clone()),
+        failure: super::worker_evidence::of_cut_off(tokens, id),
     })
 }
 

@@ -219,3 +219,46 @@ async fn a_worker_whose_daemon_holds_while_it_starts_gets_its_session() {
     assert_eq!((runs.attempts, runs.instance), (0, row.instance.clone()));
     assert!(!stand.holds(&row));
 }
+
+/// FR-029: a worker that the kill cut off in its turn gets its larger pod, is marked as cut off, and its
+/// coordinator is told so once it is back and not while it waits; nothing takes the turn up again and
+/// no attempt is spent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_cut_off_by_a_kill_is_told_as_interrupted_once_it_has_its_larger_pod() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let (row, task) = stand.in_its_turn(&office).await;
+    stand.project_has("8Gi", None);
+    stand.is_held(&row, 2).await;
+    stand.says(&row, after(up(FIRST, "4Gi"), KILLED, 1, stand.now()));
+    until("it is suspended", async || stand.is_suspended(&row)).await;
+    stand.passes(40).await;
+    assert_eq!(
+        stand.events_since(&office).await,
+        ["worker_failed"],
+        "it is not back"
+    );
+    stand.pod_ends(&row).await;
+    until("its next pod may come", async || !stand.is_suspended(&row)).await;
+    stand.pod_comes(&row, "8Gi").await;
+    let back = stand.resizes(&row, Resize::None).await;
+    assert_eq!((back.state, back.attempts), (WorkerState::Running, 0));
+    let worker = async || stand.task(&office, &task).await["worker"].clone();
+    until("it is marked", async || {
+        let now = worker().await;
+        now["interrupted"] == true && now["state"] == "idle"
+    })
+    .await;
+    let events = ["worker_failed", "worker_back", "worker_interrupted"];
+    until("it is told", async || {
+        stand.passes(8).await;
+        stand.events_since(&office).await == events
+    })
+    .await;
+    stand.passes(60).await;
+    let told = stand.told_since(&office).await;
+    assert_eq!(told.len(), 3, "{told:?}");
+    assert_eq!(told[2].1["task"], json!(task));
+    assert!(!stand.in_turn(&row), "nothing takes the turn up again");
+    let shown = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(shown["status"]["interrupted"], true, "{shown}");
+}

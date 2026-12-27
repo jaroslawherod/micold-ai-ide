@@ -759,6 +759,7 @@ mod service {
                     reference: "app / feat".into(),
                     task: Some("t".into()),
                     needs_worker: false,
+                    failure: None,
                 })
             };
             tell_away(&w.env(now), watch, snapshot, &units, &elsewhere, &about)

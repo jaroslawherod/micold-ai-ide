@@ -419,3 +419,22 @@ within the revert reaches it.
   answer or a revert was taken; the text of an unclear revert promised a result and stayed over a later read. Green: 40
 - `workerTuning.test` (the server's fixed reasons in the user's language) was written before `reasonText`, but first run with it. It reads the Rust files, so a reason that is worded anew there fails it
 - the whole jest run: 3119 passed
+
+## M10
+
+### Cycle 44: the notices of #2995 (T074; tests before the code)
+
+- red: `-p micold-orchestrator --test orchestrator -- a_kill_ cut_off`: `10 passed; 2 failed`: a kill in a turn was told by `worker_failed` at once (`left: ["worker_failed"]`, `told after 5 s`),
+  and `worker_interrupted` came beside it without the reason
+- red on the way: the same two after the first code: the unit supervision sees a session every five seconds, and the tests did not wait for it
+- green: `worker_` of the suite 250, `--lib coordination::{unit_supervision,worker}` 46, core `coordination::` 341
+- the unit tests in the core (`an_end_that_cuts_off_a_turn_waits_for_the_message_of_that_turn`) and of the supervisor (`a_turn_cut_off_by_a_failure_names_it_and_a_later_spell_does_not`) were written with the code
+
+### Cycle 45: cut off by the kill before a resize (T075; test only)
+
+- `a_worker_cut_off_by_a_kill_is_told_as_interrupted_once_it_has_its_larger_pod` was green at once: M8 and #2995 do it together. Broken on purpose (a cut-off turn is no spell): `it is told: nothing within 20s`; restored
+
+### Cycle 46: a known secret (T078; test before the code)
+
+- red: `a_known_secret_is_in_no_diagnostics_message_proposal_audit_entry_or_log`: `in the inbox`: the user's note of a decline reached the coordinator unmasked, and the store. Green once `decline_proposal` masks it
+- the reasons were masked already, by the gateway of the coordinator's calls (#2816)

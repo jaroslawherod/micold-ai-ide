@@ -33,7 +33,7 @@ A call that names none gets the project value, before the worker default of the 
 
 | Event | When |
 |---|---|
-| `worker_failed` | FR-005: `{unit, task, reason, limit?, exit_code?}`, and that `get_worker_diagnostics` has more. Also `ref`, `cause` and `next`, as every worker event. Not sent where a message of #2915 or #2995 for the same event carries the reason: a start that fails (`worker_start_failed`), and a failure seen in the look that tells `worker_unreachable`. One seen earlier is told at once, and the later `worker_unreachable` names it too. No repeat of the same reason while unread |
+| `worker_failed` | FR-005: `{unit, task, reason, limit?, exit_code?}`, and that `get_worker_diagnostics` has more. Also `ref`, `cause` and `next`, as every worker event. Not sent where a message of #2915 or #2995 for the same event carries the reason: a start that fails (`worker_start_failed`), a failure seen in the look that tells `worker_unreachable`, and the end of a container in a turn, whose `worker_interrupted` of #2995 has `reason`, `limit?` and `exit_code?` when it goes out within 50 s of that end; else `worker_failed` goes out then and the later `worker_interrupted` has no reason. One seen earlier is told at once, and the later `worker_unreachable` names it too. No repeat of the same reason while unread |
 | `worker_proposal_answered` | confirmed, declined (with the note), outdated (with `why`), or replaced by another coordinator's (FR-015) |
 | `worker_waiting_for_room` | FR-030, once, instead of `worker_unreachable`: `{task, ref, cause, next}`, the size in `cause`. The mark of the item has the cause `waiting_for_room` and the size as its `detail` |
 | `worker_back` | exists; also after a resize (FR-029) |

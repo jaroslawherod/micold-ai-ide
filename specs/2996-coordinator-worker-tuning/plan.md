@@ -101,7 +101,7 @@ A failure at any step leaves the row, and the driver goes on from it after a res
 
 `worker_evidence.rs` takes the listener's status and the daemon's facts, writes evidence, the last failure and the peak on the worker's row, and stores the message in the same transaction. Repeats while the message is unread only
 count. `worker_diagnostics.rs` puts row, facts, values and `worker_status` (R13) together and masks with `sessions/secret_mask.rs`. Texts name the unit and task, never a daemon.
-Where a message of #2915 (`worker_start_failed`, `worker_unreachable`) covers the event, it gets the reason and `worker_failed` is not sent.
+Where a message of #2915 (`worker_start_failed`, `worker_unreachable`) or #2995 (`worker_interrupted`) covers the event, it gets the reason and `worker_failed` is not sent.
 
 ### 5. Proposals (FR-006 to FR-016, FR-018, FR-020, FR-025, FR-033)
 

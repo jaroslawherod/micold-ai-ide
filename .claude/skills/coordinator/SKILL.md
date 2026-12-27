@@ -241,7 +241,7 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
 - **What a worker does (#2995).** `worker` of a task in `list_queue` has the `state` (`working`, `waiting`, `idle`, `starting`,
   `unreachable`, `waiting_for_room`, `stopped`, `lost`), `parked` and `interrupted`. Each change that needs you comes as one event in `read_inbox`,
   whose `next` says what to do. `worker_interrupted`: a restart cut off its turn and it does nothing: send it on with
-  `send_session_input`. `worker_idle`: it ended its turn with the task unfinished and no question: read its last output, then
+  `send_session_input`. A `reason` in it says what its pod failed of, in place of a `worker_failed`. `worker_idle`: it ended its turn with the task unfinished and no question: read its last output, then
   answer or send it on. `worker_waiting`: it stands at a permission prompt or a question for the user: tell the user. On the first
   `list_queue` after your own restart, send on every worker with `interrupted` true. A `parked` worker needs nothing.
 - **Why a worker failed (#2996).** The event `worker_failed` (not the cause of the same name in `item_blocked`) names the `reason`:
