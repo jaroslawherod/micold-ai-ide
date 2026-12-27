@@ -424,6 +424,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // #2956: the row an order is about, and the dependents whose wait changes with it.
   const orderable = (task: string): TaskRow => {
     if (!isOwner) throw new ApiError("forbidden");
+    return liveTask(task);
+  };
+  const liveTask = (task: string): TaskRow => {
     const row = (snap.tasks ?? []).find((t) => t.id === task);
     if (!row) throw new ApiError("refused", "not_found");
     if (ended(row)) throw new ApiError("refused", "task_finished");
@@ -1801,7 +1804,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return { id: next.id, name: next.name, projects: next.projects, choices };
       },
       async setCoordinatorAutoFix(coordinator, on) {
-        if (!isOwner) throw new ApiError("forbidden");
+        // Owner and operator (#3072 FR-003).
+        if (role === "viewer") throw new ApiError("forbidden");
         const view = coordinatorOf(coordinator);
         const next: CoordinatorView = { ...view, auto_fix: on };
         // The tasks without a value of their own follow.
@@ -1947,7 +1951,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return structuredClone(next);
       },
       async setTaskAutoFix(task, value) {
-        const row = orderable(task);
+        if (role === "viewer") throw new ApiError("forbidden");
+        const row = liveTask(task);
         const all = (snap.coordinators ?? []).find((c) => c.id === row.coordinator)?.auto_fix ?? true;
         const next: TaskRow = { ...row, auto_fix: { value, in_force: value === "default" ? all : value === "on" } };
         if ((row.auto_fix?.value ?? "default") !== value) pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);

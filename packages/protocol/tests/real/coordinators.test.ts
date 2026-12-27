@@ -1,7 +1,7 @@
 // #2778 M1 (T013): the real client's coordinator and repository requests, and the feed rows they
 // change. Each request sends its wire shape and reads its reply; a reply of another type is an
 // internal error; the coordinator and project-repositories rows come through the feed.
-import { ApiError } from "../../src/api";
+import { ApiError, type TaskRow } from "../../src/api";
 import { createMockApi } from "../../src/mock";
 import { RealOrchestratorApi } from "../../src/real/RealOrchestratorApi";
 import { FakeClock, FakeTransport } from "../fakes";
@@ -268,6 +268,25 @@ describe("the mock's coordinator selection (#2778)", () => {
     await expect(o.setCoordinatorProjects(id, [])).rejects.toEqual(
       new ApiError("forbidden"),
     );
+  });
+
+  it("moves the value in force of the tasks that follow the coordinator, not of one with its own", async () => {
+    const { api, control } = createMockApi();
+    const o = api.orchestrator;
+    const { id } = await o.createCoordinator("payments", ["remote:github.com/acme-org/app"]);
+    control.pushBatch(
+      ["follows", "own"].map((task) => ({ kind: "upsert", entity: { type: "task", value: { id: task, coordinator: id, phase: "todo" } as TaskRow } })),
+    );
+    await o.setTaskAutoFix("own", "on");
+    const seen: TaskRow[] = [];
+    o.subscribe(0, (changes) => {
+      for (const c of changes) if (c.kind === "upsert" && c.entity.type === "task") seen.push(c.entity.value);
+    });
+    seen.length = 0;
+
+    await o.setCoordinatorAutoFix(id, false);
+
+    expect(seen.map((t) => [t.id, t.auto_fix])).toEqual([["follows", { value: "default", in_force: false }]]);
   });
 
   it("labels a second repository with the same name apart", async () => {

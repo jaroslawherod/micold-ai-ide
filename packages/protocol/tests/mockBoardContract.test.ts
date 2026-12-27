@@ -145,6 +145,7 @@ describe("the fake backend keeps the board contract (#2814 FR-062)", () => {
       const expected = await pending;
       // The mock gives the app the same.
       control.setOwner(step.role === "owner");
+      control.setRole(step.role);
       expect(await outcome(call(api.orchestrator, send))).toEqual(expected);
       const next = rowsAfter(rows, decoded(fill(step.changes, bound)));
       expect(rowsAfter(rows, seen.splice(0))).toEqual(next);
