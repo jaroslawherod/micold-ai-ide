@@ -45,8 +45,6 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false,
         flexShrink: 0,
         paddingHorizontal: spacing.xs,
         gap: spacing.xs,
-        borderBottomWidth: 1,
-        borderColor: theme.colors.outlineVariant,
         backgroundColor: scrolled ? theme.extraColors.surfaceContainer : theme.colors.surface,
       }}
     >
@@ -83,6 +81,8 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false,
         </Pressable>
       </View>
       {children}
+      {/* Over the 48 px targets, which would else hide a border of the bar's own. */}
+      <View testID="top-app-bar-line" pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1, backgroundColor: theme.colors.outlineVariant }} />
     </View>
   );
 }

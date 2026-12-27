@@ -149,7 +149,7 @@ export function DeskStatus({ status }: { status: DeskStatusView }) {
   const off = status.state === "disconnected";
   const label = `${t("status.label")}: ${[status.connection, status.daemons, status.plan?.text].filter((x) => x !== undefined).join(" · ")}`;
   return (
-    <View testID="desk-status" role="group" accessibilityLabel={t("status.label")} style={{ paddingHorizontal: spacing.sm }}>
+    <View testID="desk-status" role="group" accessibilityLabel={t("status.label")}>
       <AppPopover
         label={t("status.label")}
         testID="desk-status-popover"
