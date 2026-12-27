@@ -2,6 +2,7 @@
 
 pub mod projects;
 pub mod projects_store;
+pub mod service;
 pub mod setup;
 pub mod setup_store;
 pub mod workspace_warnings;

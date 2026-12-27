@@ -215,9 +215,9 @@ pub trait LinkDirectory: Send + Sync {
         session: &'a str,
         raw: bool,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>>;
-    /// The orchestrator's GitHub token store (#2126); `None` where there is none (a test double,
+    /// The orchestrator's domain services over its store; `None` where there is none (a test double,
     /// a JSON-store orchestrator), and its requests are refused.
-    fn github_token_store(&self) -> Option<Arc<crate::trackers::tokens::TokenService>> {
+    fn services(&self) -> Option<Arc<crate::platform::runtime::Services>> {
         None
     }
     /// Whether `daemon` announced `issue-tracker/1` (#2341); `None` when this directory does not
@@ -1453,8 +1453,8 @@ pub struct InProcess {
     last: Mutex<Snapshot>,
     /// Each session's input serial while a relay of it is open (Edge *Concurrency*).
     serials: Mutex<std::collections::HashMap<(String, SessionId, u64), InputLane>>,
-    /// The GitHub token store (#2126).
-    tokens: Option<Arc<crate::trackers::tokens::TokenService>>,
+    /// The domain services over the orchestrator's store (#2126).
+    services: Option<Arc<crate::platform::runtime::Services>>,
     /// The GitHub API the reads go to (#2126, FR-018).
     github_api: String,
     /// Where the orchestrator reads a project's Jira tickets with its token (#2341).
@@ -1485,7 +1485,7 @@ impl InProcess {
             shared,
             last: Mutex::default(),
             serials: Mutex::default(),
-            tokens: None,
+            services: None,
             github_api: micold_daemon::trackers::github_http::base_url(),
             jira: crate::trackers::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
@@ -1575,11 +1575,12 @@ impl InProcess {
         let worktree = if dir.is_empty() { "." } else { dir }.to_owned();
         let (project, daemon, session) =
             (project.to_owned(), daemon.to_owned(), session.to_owned());
-        let tokens = self.tokens.clone();
+        let services = self.services.clone();
         let recorded = tokio::task::spawn_blocking(move || {
             // A unit started on a coordinator's dedicated daemon is that coordinator's (#2460 R8).
-            let owner = tokens.and_then(|tokens| {
-                tokens
+            let owner = services.and_then(|services| {
+                services
+                    .coordination
                     .coordinator_runtime
                     .dedicated_on(&daemon)
                     .unwrap_or_else(|error| {
@@ -1614,12 +1615,12 @@ impl InProcess {
         }
     }
 
-    /// This directory, serving the GitHub token store `tokens` (#2126).
-    pub fn with_tokens(
+    /// This directory, serving `services` (#2126).
+    pub fn with_services(
         mut self,
-        tokens: Option<Arc<crate::trackers::tokens::TokenService>>,
+        services: Option<Arc<crate::platform::runtime::Services>>,
     ) -> Self {
-        self.tokens = tokens;
+        self.services = services;
         self
     }
 
@@ -1648,7 +1649,7 @@ impl InProcess {
     /// token store and the daemon takes work orders and holds task tokens. Only then is the
     /// daemon's own token retired and migrated.
     fn hands_tokens_to(&self, daemon: &str) -> bool {
-        self.tokens.is_some() && self.takes_work_orders(daemon) && self.takes_task_tokens(daemon)
+        self.services.is_some() && self.takes_work_orders(daemon) && self.takes_task_tokens(daemon)
     }
 
     /// Whether `daemon` announced `work-order/1` (#2126 M5a, FR-025).
@@ -1726,7 +1727,7 @@ impl InProcess {
             ApiError::refused(r.code(), r.to_string())
         };
         let identity = identity.clone();
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return build_work_order(
                 &ProjectEntry::new(identity),
                 &ProjectTokenChoice::None,
@@ -1746,7 +1747,9 @@ impl InProcess {
             let access = self.working_for.clone();
             let handed = tokio::task::spawn_blocking(move || {
                 let access = access.as_deref().unwrap_or(identity.as_str());
-                tokens.work_order_handed(&actor, &identity, access, request)
+                services
+                    .projects
+                    .work_order_handed(&actor, &identity, access, request)
             })
             .await
             .map_err(|e| internal(&e))?
@@ -1762,12 +1765,13 @@ impl InProcess {
             return Ok(order);
         }
         let task = request.task_id.clone();
-        let order = tokio::task::spawn_blocking(move || tokens.work_order(&identity, request))
-            .await
-            .map_err(|e| internal(&e))?
-            .map_err(|e| internal(&e))?
-            .map(|built| built.order)
-            .map_err(refused)?;
+        let order =
+            tokio::task::spawn_blocking(move || services.projects.work_order(&identity, request))
+                .await
+                .map_err(|e| internal(&e))?
+                .map_err(|e| internal(&e))?
+                .map(|built| built.order)
+                .map_err(refused)?;
         let order = self.with_upstreams(daemon, order).await?;
         self.note_upstreams(daemon, task, &order);
         Ok(order)
@@ -1777,7 +1781,7 @@ impl InProcess {
     /// credentials mapped to project `identity`, is refused `upstream_unsupported` rather than
     /// started without them (#2175 M16, FR-039).
     async fn require_relay(&self, daemon: &str, identity: &str) -> Result<bool, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(false);
         };
         if self.announced(daemon, micold_core::coordination::work_order::CAP_MCP_RELAY) {
@@ -1786,10 +1790,11 @@ impl InProcess {
         let identity = identity.to_owned();
         let internal =
             |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
-        let mapped = tokio::task::spawn_blocking(move || tokens.upstreams.mapped_names(&identity))
-            .await
-            .map_err(|e| internal(&e))?
-            .map_err(|e| internal(&e))?;
+        let mapped =
+            tokio::task::spawn_blocking(move || services.upstreams.mapped_names(&identity))
+                .await
+                .map_err(|e| internal(&e))?
+                .map_err(|e| internal(&e))?;
         if mapped.is_empty() {
             return Ok(false);
         }
@@ -1807,7 +1812,7 @@ impl InProcess {
     /// hand-over ([`Self::note_upstreams`]) once the order is sent, so a change of a credential
     /// reaches the work (FR-042).
     async fn with_upstreams(&self, daemon: &str, order: WorkOrder) -> Result<WorkOrder, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(order);
         };
         if !self.require_relay(daemon, &order.project_identity).await? {
@@ -1817,7 +1822,7 @@ impl InProcess {
             |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
         let identity = order.project_identity.clone();
         let grants = tokio::task::spawn_blocking(move || {
-            tokens.upstreams.grants_for("orchestrator", &identity)
+            services.upstreams.grants_for("orchestrator", &identity)
         })
         .await
         .map_err(|e| internal(&e))?
@@ -1945,8 +1950,8 @@ impl InProcess {
         hold: Hold,
     ) -> Result<Option<TaskId>, ApiError> {
         let track = hold == Hold::Begin;
-        let Some(tokens) = self
-            .tokens
+        let Some(services) = self
+            .services
             .clone()
             .filter(|_| self.takes_task_tokens(daemon))
         else {
@@ -1965,10 +1970,18 @@ impl InProcess {
         let handed = tokio::task::spawn_blocking(move || {
             let access = match given {
                 Some(access) => access,
-                None => project_of_location(&tokens, &on, &identity, &location, &dir_name)
-                    .map_err(|e| crate::trackers::tokens::TokenFailure::Store(e.to_string()))?,
+                None => project_of_location(
+                    &services.coordination,
+                    &on,
+                    &identity,
+                    &location,
+                    &dir_name,
+                )
+                .map_err(|e| crate::trackers::tokens::TokenFailure::Store(e.to_string()))?,
             };
-            tokens.location_order(&actor, &identity, &access, asked, &dir_name)
+            services
+                .projects
+                .location_order(&actor, &identity, &access, asked, &dir_name)
         })
         .await
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
@@ -2683,7 +2696,7 @@ impl InProcess {
         which: impl Fn(&ProjectSnapshot) -> bool,
         mode: Reconcile,
     ) -> bool {
-        let Some(store) = self.shared.token_store().cloned() else {
+        let Some(services) = self.shared.services().cloned() else {
             return true;
         };
         let listed = match self.welcome(daemon).await {
@@ -2701,8 +2714,10 @@ impl InProcess {
             }
         };
         let id = daemon.to_owned();
-        let placed =
-            tokio::task::spawn_blocking(move || store.projects.reconcile(&id, &listed, mode)).await;
+        let placed = tokio::task::spawn_blocking(move || {
+            services.projects.rows.reconcile(&id, &listed, mode)
+        })
+        .await;
         if !matches!(placed, Ok(Ok(()))) {
             tracing::warn!(
                 daemon,
@@ -2788,10 +2803,11 @@ impl InProcess {
         daemon: &str,
         known: &[(String, ProjectIdentity, std::path::PathBuf, String)],
     ) -> Vec<(String, ProjectIdentity, std::path::PathBuf, String)> {
-        let Some(store) = self.shared.token_store().cloned() else {
+        let Some(services) = self.shared.services().cloned() else {
             return Vec::new();
         };
-        let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || store.projects.list()).await else {
+        let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || services.projects.rows.list()).await
+        else {
             return Vec::new();
         };
         // A daemon that lists a project of its own (a coordinator's state area is none) is left as
@@ -2962,8 +2978,8 @@ impl InProcess {
         repo: &micold_core::trackers::github_url::RepoIdentity,
         url: &str,
     ) -> Result<Option<WorkOrder>, ApiError> {
-        let Some(tokens) = self
-            .tokens
+        let Some(services) = self
+            .services
             .clone()
             .filter(|_| self.takes_task_tokens(daemon))
         else {
@@ -2973,7 +2989,9 @@ impl InProcess {
         let (task, url) = (TaskId::generate(), url.to_owned());
         let asked = task.clone();
         let handed = tokio::task::spawn_blocking(move || {
-            tokens.clone_order("orchestrator", &identity, asked, &url)
+            services
+                .projects
+                .clone_order("orchestrator", &identity, asked, &url)
         })
         .await
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
@@ -3093,10 +3111,13 @@ impl InProcess {
         // #2277 (FR-002, data-model.md *Commit before ack*): the placement goes, committed before
         // the forget is answered, so a relink at once does not list the project again. A store
         // that fails is logged; the next full reconcile drops it.
-        if let Some(store) = self.shared.token_store().cloned() {
+        if let Some(services) = self.shared.services().cloned() {
             let id = daemon.to_owned();
             let dropped = tokio::task::spawn_blocking(move || {
-                store.projects.drop_placement(&identity, &id, &placed)
+                services
+                    .projects
+                    .rows
+                    .drop_placement(&identity, &id, &placed)
             })
             .await;
             if !matches!(dropped, Ok(Ok(_))) {
@@ -3164,7 +3185,7 @@ impl InProcess {
         ask: &ClientMsg,
         issues: Issues,
     ) -> Result<OperationResult, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Self::github(conversation, ask).await;
         };
         let Some((catalog, settings)) = conversation.welcomed().cloned() else {
@@ -3172,7 +3193,14 @@ impl InProcess {
         };
         let (base, ask) = (self.github_api.clone(), ask.clone());
         let read = tokio::task::spawn_blocking(move || {
-            crate::trackers::github_api::answer(&base, &tokens, &catalog, &settings, &issues, &ask)
+            crate::trackers::github_api::answer(
+                &base,
+                &services.tokens,
+                &catalog,
+                &settings,
+                &issues,
+                &ask,
+            )
         });
         match tokio::time::timeout(GITHUB_DEADLINE, read).await {
             Ok(Ok(Ok(answer))) => Ok(answer),
@@ -3311,16 +3339,18 @@ impl InProcess {
         &self,
         identity: &ProjectIdentity,
     ) -> Result<Option<crate::workspaces::projects_store::ProjectRow>, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(None);
         };
         let wanted = identity.as_str().to_owned();
-        Ok(tokio::task::spawn_blocking(move || tokens.projects.list())
-            .await
-            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
-            .into_iter()
-            .find(|row| row.identity == wanted))
+        Ok(
+            tokio::task::spawn_blocking(move || services.projects.rows.list())
+                .await
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+                .into_iter()
+                .find(|row| row.identity == wanted),
+        )
     }
 
     /// The tracker a read of project `identity` follows (#2341, FR-010): the registry's, read once
@@ -3347,13 +3377,13 @@ impl InProcess {
         jira: Option<ProjectJira>,
         search: Option<&str>,
     ) -> Result<Option<OperationResult>, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(None);
         };
         let (reader, identity) = (self.jira.clone(), identity.as_str().to_owned());
         let search = search.map(str::to_owned);
         let read = tokio::task::spawn_blocking(move || {
-            let token = tokens.jira_tokens.read(&identity)?;
+            let token = services.projects.jira_tokens.read(&identity)?;
             Some(crate::trackers::jira_api::answer(
                 &reader,
                 jira.as_ref(),
@@ -3588,9 +3618,11 @@ impl InProcess {
     /// (#2460, FR-020). Runs until dropped.
     pub async fn remove_areas_linked(self: Arc<Self>) {
         self.on_each_link(|this, daemon| async move {
-            if let Some(tokens) = this.tokens.clone() {
+            if let Some(services) = this.services.clone() {
                 crate::coordination::coordinator_runtime::remove_pending_on(
-                    &*this, tokens, &daemon,
+                    &*this,
+                    services.coordination.clone(),
+                    &daemon,
                 )
                 .await;
             }
@@ -3641,7 +3673,7 @@ impl InProcess {
     /// format 2, bringing each project's Jira settings into the registry; the daemon deletes
     /// nothing for it.
     pub async fn migrate(&self, daemon: &str) -> Result<(), ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(());
         };
         if !self.hands_tokens_to(daemon)
@@ -3649,10 +3681,10 @@ impl InProcess {
         {
             return Ok(());
         }
-        self.migration_step(&tokens, daemon, None).await?;
+        self.migration_step(&services, daemon, None).await?;
         if self.announced(daemon, micold_core::fleet::migration::CAP_MIGRATION_2) {
             let format = Some(micold_core::fleet::migration::FORMAT_2);
-            self.migration_step(&tokens, daemon, format).await?;
+            self.migration_step(&services, daemon, format).await?;
         }
         Ok(())
     }
@@ -3660,7 +3692,7 @@ impl InProcess {
     /// One step of [`Self::migrate`]: `format` `None` is step 1, `Some(2)` step 2.
     async fn migration_step(
         &self,
-        tokens: &Arc<crate::trackers::tokens::TokenService>,
+        services: &Arc<crate::platform::runtime::Services>,
         daemon: &str,
         format: Option<u32>,
     ) -> Result<(), ApiError> {
@@ -3674,8 +3706,8 @@ impl InProcess {
         };
         let migration_id = upload.migration_id.clone();
         let imported = {
-            let (tokens, daemon) = (Arc::clone(tokens), daemon.to_owned());
-            tokio::task::spawn_blocking(move || tokens.import_migration(&daemon, &upload))
+            let (services, daemon) = (Arc::clone(services), daemon.to_owned());
+            tokio::task::spawn_blocking(move || services.import_migration(&daemon, &upload))
                 .await
                 .map_err(|e| internal(&e))?
         };
@@ -3702,9 +3734,12 @@ impl InProcess {
             _ => return Err(ApiError::new(ErrorCode::Internal, "no migration complete")),
         }
         {
-            let (tokens, daemon, id) =
-                (Arc::clone(tokens), daemon.to_owned(), migration_id.clone());
-            tokio::task::spawn_blocking(move || tokens.confirm_migration(&daemon, &id))
+            let (services, daemon, id) = (
+                Arc::clone(services),
+                daemon.to_owned(),
+                migration_id.clone(),
+            );
+            tokio::task::spawn_blocking(move || services.confirm_migration(&daemon, &id))
                 .await
                 .map_err(|e| internal(&e))?
                 .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
@@ -3940,29 +3975,31 @@ impl InProcess {
         unit: &str,
         labels: Vec<String>,
     ) -> Result<Option<WorkspaceAccess>, ApiError> {
-        let Some(tokens) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(None);
         };
         let task = TaskId::for_location(&format!("workspace-{unit}"));
         let identity = identity.to_owned();
         let internal =
             |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
-        tokio::task::spawn_blocking(move || tokens.workspace_access(&identity, &labels, task))
-            .await
-            .map_err(|e| internal(&e))?
-            .map(Some)
-            .map_err(|e| internal(&e))
+        tokio::task::spawn_blocking(move || {
+            services.projects.workspace_access(&identity, &labels, task)
+        })
+        .await
+        .map_err(|e| internal(&e))?
+        .map(Some)
+        .map_err(|e| internal(&e))
     }
 
     /// Audit that the tokens `names` of project `identity` were handed over (FR-016).
     async fn audit_handed(&self, identity: &str, names: Vec<String>) {
-        let Some(tokens) = self.tokens.clone().filter(|_| !names.is_empty()) else {
+        let Some(services) = self.services.clone().filter(|_| !names.is_empty()) else {
             return;
         };
         let (actor, identity) = (self.actor.clone(), identity.to_owned());
         let written = tokio::task::spawn_blocking(move || {
             for name in &names {
-                tokens.audit(&actor, crate::workspaces::projects::HANDED, name, &identity);
+                services.audit(&actor, crate::workspaces::projects::HANDED, name, &identity);
             }
         });
         if let Err(error) = written.await {
@@ -3972,10 +4009,10 @@ impl InProcess {
 
     /// The stored units and the registry's rows.
     async fn units_and_projects(&self) -> Option<(Vec<StoredUnit>, Vec<ProjectRow>)> {
-        let tokens = self.tokens.clone()?;
+        let services = self.services.clone()?;
         let read = move || {
-            let units = tokens.units.units();
-            units.and_then(|units| Ok((units, tokens.projects.list()?)))
+            let units = services.coordination.units.units();
+            units.and_then(|units| Ok((units, services.projects.rows.list()?)))
         };
         let read = tokio::task::spawn_blocking(read).await.ok()?;
         read.inspect_err(|error| tracing::warn!(%error, "the units were not read"))
@@ -4223,8 +4260,8 @@ impl InProcess {
     /// when none is set, there is no store, or the store fails (logged), so the daemon-wide
     /// template applies.
     async fn project_prompt(&self, identity: String) -> Option<String> {
-        let store = self.shared.token_store().cloned()?;
-        let rows = tokio::task::spawn_blocking(move || store.projects.list()).await;
+        let services = self.shared.services().cloned()?;
+        let rows = tokio::task::spawn_blocking(move || services.projects.rows.list()).await;
         match rows {
             Ok(Ok(rows)) => rows
                 .into_iter()
@@ -4948,7 +4985,7 @@ impl InProcess {
     /// The setup command kept for `project`: in the orchestrator's store when it has one (#2061
     /// M6a2b T219, so it outlives a restart of either side), else in memory.
     async fn held_setup(&self, daemon: &str, project: &str) -> Result<Option<String>, ApiError> {
-        let Some(store) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return Ok(self
                 .setup_commands
                 .lock()
@@ -4957,7 +4994,7 @@ impl InProcess {
                 .cloned());
         };
         let (daemon, project) = (daemon.to_owned(), project.to_owned());
-        kept_setup(move || store.setups.get(&daemon, &project)).await
+        kept_setup(move || services.projects.setups.get(&daemon, &project)).await
     }
 
     /// Keep `command` for `project`, or forget it when `None`, where [`Self::held_setup`] reads it.
@@ -4967,7 +5004,7 @@ impl InProcess {
         project: &str,
         command: Option<&str>,
     ) -> Result<(), ApiError> {
-        let Some(store) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             let mut held = self
                 .setup_commands
                 .lock()
@@ -4981,7 +5018,13 @@ impl InProcess {
         };
         let (daemon, project) = (daemon.to_owned(), project.to_owned());
         let command = command.map(str::to_owned);
-        kept_setup(move || store.setups.set(&daemon, &project, command.as_deref())).await
+        kept_setup(move || {
+            services
+                .projects
+                .setups
+                .set(&daemon, &project, command.as_deref())
+        })
+        .await
     }
 
     /// The lock of `project`'s setup command on `daemon`.
@@ -5006,11 +5049,12 @@ impl InProcess {
     /// Remove the registry's placements on `daemon`; a failure is logged, and a revoked daemon's
     /// are swept at the next start.
     async fn unplace_daemon(&self, daemon: &str) {
-        let Some(store) = self.shared.token_store().cloned() else {
+        let Some(services) = self.shared.services().cloned() else {
             return;
         };
         let id = daemon.to_owned();
-        let dropped = tokio::task::spawn_blocking(move || store.projects.drop_daemon(&id)).await;
+        let dropped =
+            tokio::task::spawn_blocking(move || services.projects.rows.drop_daemon(&id)).await;
         if !matches!(dropped, Ok(Ok(_))) {
             tracing::warn!(daemon, "a removed daemon's placements were not removed");
         }
@@ -5041,11 +5085,11 @@ impl InProcess {
             .retain(|(d, _), _| d != daemon);
         self.shared.tasks().forget_daemon(daemon);
         self.shared.handovers().forget_daemon(daemon);
-        let Some(store) = self.tokens.clone() else {
+        let Some(services) = self.services.clone() else {
             return;
         };
         let owned = daemon.to_owned();
-        if let Err(e) = kept_setup(move || store.setups.forget_daemon(&owned)).await {
+        if let Err(e) = kept_setup(move || services.projects.setups.forget_daemon(&owned)).await {
             tracing::warn!(daemon, error = %e.message, "a forgotten daemon's setup commands were not forgotten");
         }
         drop(held);
@@ -5279,8 +5323,8 @@ impl LinkDirectory for InProcess {
             .map(|r| micold_core::coordination::work_order::takes_issue_tracker(&r.capabilities))
     }
 
-    fn github_token_store(&self) -> Option<Arc<crate::trackers::tokens::TokenService>> {
-        self.tokens.clone()
+    fn services(&self) -> Option<Arc<crate::platform::runtime::Services>> {
+        self.services.clone()
     }
 
     fn enrollment_service(&self) -> Option<Arc<micold_core::access::enroll::EnrollmentService>> {
@@ -5467,81 +5511,93 @@ impl LinkDirectory for InProcess {
                 None => Some(Vec::new()),
             };
             // #2778 FR-001: the coordinators, read off the runtime's threads; `None` keeps the last.
-            let coordinators = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => {
-                    tokio::task::spawn_blocking(move || tokens.coordinator_views().ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
+            let coordinators = match LinkDirectory::services(self) {
+                Some(services) => tokio::task::spawn_blocking(move || {
+                    services.coordination.coordinator_views().ok()
+                })
+                .await
+                .ok()
+                .flatten(),
                 None => Some(Vec::new()),
             };
             // #2992 FR-012: the default models of Settings; `None` keeps the last.
-            let default_models = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.default_models().ok())
-                    .await
-                    .ok()
-                    .flatten(),
+            let default_models = match LinkDirectory::services(self) {
+                Some(services) => {
+                    tokio::task::spawn_blocking(move || services.coordination.default_models().ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
                 None => None,
             };
             // #2778 SC-014: each registry project's repositories; `None` keeps the last.
-            let project_repositories = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => {
-                    tokio::task::spawn_blocking(move || tokens.project_repository_views().ok())
-                        .await
-                        .ok()
-                        .flatten()
-                }
+            let project_repositories = match LinkDirectory::services(self) {
+                Some(services) => tokio::task::spawn_blocking(move || {
+                    services.projects.project_repository_views().ok()
+                })
+                .await
+                .ok()
+                .flatten(),
                 None => Some(Vec::new()),
             };
             // #2778 M3 FR-032: the coordinators' questions; `None` keeps the last.
-            let questions = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => {
-                    tokio::task::spawn_blocking(move || tokens.question_views(None, None).ok())
+            let questions = match LinkDirectory::services(self) {
+                Some(services) => tokio::task::spawn_blocking(move || {
+                    services.coordination.question_views(None, None).ok()
+                })
+                .await
+                .ok()
+                .flatten(),
+                None => Some(Vec::new()),
+            };
+            // #2778 M4 FR-020: the coordinators' children; `None` keeps the last.
+            let children = match LinkDirectory::services(self) {
+                Some(services) => tokio::task::spawn_blocking(move || {
+                    services.coordination.child_views(None).ok()
+                })
+                .await
+                .ok()
+                .flatten(),
+                None => Some(Vec::new()),
+            };
+            // #2778 M5 FR-064: the coordinators' queues; `None` keeps the last.
+            let tasks = match LinkDirectory::services(self) {
+                Some(services) => {
+                    tokio::task::spawn_blocking(move || services.coordination.task_views(None).ok())
                         .await
                         .ok()
                         .flatten()
                 }
                 None => Some(Vec::new()),
             };
-            // #2778 M4 FR-020: the coordinators' children; `None` keeps the last.
-            let children = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.child_views(None).ok())
-                    .await
-                    .ok()
-                    .flatten(),
-                None => Some(Vec::new()),
-            };
-            // #2778 M5 FR-064: the coordinators' queues; `None` keeps the last.
-            let tasks = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.task_views(None).ok())
-                    .await
-                    .ok()
-                    .flatten(),
-                None => Some(Vec::new()),
-            };
             // #2778 M6 FR-071: the coordinators' PR monitors; `None` keeps the last.
-            let prs = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.pr_views(None).ok())
-                    .await
-                    .ok()
-                    .flatten(),
+            let prs = match LinkDirectory::services(self) {
+                Some(services) => {
+                    tokio::task::spawn_blocking(move || services.coordination.pr_views(None).ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
                 None => Some(Vec::new()),
             };
             // #2814: the boards of the registry's projects; `None` keeps the last.
-            let boards = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.board_views().ok())
-                    .await
-                    .ok()
-                    .flatten(),
+            let boards = match LinkDirectory::services(self) {
+                Some(services) => {
+                    tokio::task::spawn_blocking(move || services.coordination.board_views().ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
                 None => Some(Vec::new()),
             };
             // #2996: the projects whose workers' settings were changed; `None` keeps the last.
-            let settings = match LinkDirectory::github_token_store(self) {
-                Some(tokens) => tokio::task::spawn_blocking(move || tokens.settings_marks().ok())
-                    .await
-                    .ok()
-                    .flatten(),
+            let settings = match LinkDirectory::services(self) {
+                Some(services) => {
+                    tokio::task::spawn_blocking(move || services.coordination.settings_marks().ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
                 None => Some(Vec::new()),
             };
             let mut last = self
@@ -5594,8 +5650,8 @@ impl LinkDirectory for InProcess {
                     }
                 } => {}
                 () = async {
-                    match LinkDirectory::github_token_store(self) {
-                        Some(tokens) => tokens.coordinator_runtime.changes().notified().await,
+                    match LinkDirectory::services(self) {
+                        Some(services) => services.coordination.coordinator_runtime.changes().notified().await,
                         None => std::future::pending().await,
                     }
                 } => {}

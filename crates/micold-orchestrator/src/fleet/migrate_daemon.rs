@@ -15,14 +15,15 @@ use micold_core::trackers::github_token_store::TokenId;
 use micold_core::workspaces::project_registry::Placement;
 
 use crate::fleet::daemon_migrations_store::{MigrationRow, CONFIRMED, IMPORTED};
-use crate::trackers::tokens::{TokenFailure, TokenService};
+use crate::platform::runtime::Services;
+use crate::trackers::tokens::TokenFailure;
 
 /// The audit actor of an import: the daemon it came from.
 fn actor(daemon: &str) -> String {
     format!("daemon:{daemon}")
 }
 
-impl TokenService {
+impl Services {
     /// Import `upload` from `daemon` and answer what was imported. An upload already recorded is
     /// answered from its record and imported again by nothing; one recorded for another daemon is
     /// refused.
@@ -45,7 +46,7 @@ impl TokenService {
             return Ok(ack_of(&row));
         }
         let actor = actor(daemon);
-        let rows = self.projects.list()?;
+        let rows = self.projects.rows.list()?;
         let known: Vec<KnownProject> = rows
             .iter()
             .map(|row| KnownProject {
@@ -61,12 +62,12 @@ impl TokenService {
                 jira: row.jira.clone(),
             })
             .collect();
-        let tokens = self.rows.list()?;
+        let tokens = self.tokens.rows.list()?;
         let value = upload.token.as_ref().map(|t| t.expose().trim().to_owned());
         let token_named = |name: &str| {
             let row = tokens.iter().find(|row| row.name == name)?;
             let held = TokenId::parse(&row.id)
-                .and_then(|id| self.files.read(&id).ok().flatten())
+                .and_then(|id| self.tokens.files.read(&id).ok().flatten())
                 .map(|v| v.expose().trim().to_owned());
             Some(held.is_some() && held == value)
         };
@@ -101,23 +102,25 @@ impl TokenService {
         }
         if let (Some(import), Some(value)) = (&plan.token, &value) {
             if let TokenImport::Add { name, .. } = import {
-                self.add(&actor, name, &SecretText::new(value.clone()), None)?;
+                self.tokens
+                    .add(&actor, name, &SecretText::new(value.clone()), None)?;
             }
             let id = self
+                .tokens
                 .rows
                 .list()?
                 .into_iter()
                 .find(|row| row.name == import.name())
                 .map(|row| row.id)
                 .ok_or(TokenFailure::UnknownToken)?;
-            let mapped = self.projects.list()?;
+            let mapped = self.projects.rows.list()?;
             for project in &plan.projects {
                 let unmapped = mapped
                     .iter()
                     .find(|row| row.identity == project.identity)
                     .is_none_or(|row| row.token.is_none());
                 if unmapped {
-                    self.map(&actor, &project.identity, Some(&id))?;
+                    self.projects.map(&actor, &project.identity, Some(&id))?;
                 }
             }
         }

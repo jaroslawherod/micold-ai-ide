@@ -13,10 +13,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::github_writes::{reason, words};
-use super::tokens::TokenService;
 use crate::coordination::coordinator_calls::{
     authorize, role_of, CallRefusal, CallerRole, ProjectKey,
 };
+use crate::coordination::service::CoordinationService;
 use crate::trackers::issue_writes_store::Writer;
 use micold_daemon::trackers::github_http::HttpGh;
 use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
@@ -138,18 +138,22 @@ impl Target {
     /// Everything that can be refused before GitHub is asked: who calls, the project, the
     /// repository and its token.
     fn of(
-        tokens: &TokenService,
+        coordination: &CoordinationService,
         session: &str,
         tool: &str,
         args: &Value,
     ) -> Result<Self, CoordinatorCallError> {
-        let caller = role_of(tokens, session);
+        let caller = role_of(coordination, session);
         if let CallerRole::Worker = caller {
             let why = "a worker has gh; these tools are a coordinator's";
             return Err(refusal("worker_issues", why));
         }
         let named = text(args, "project", usize::MAX)?;
-        let rows = tokens.projects.list().map_err(CallRefusal::from)?;
+        let rows = coordination
+            .projects
+            .rows
+            .list()
+            .map_err(CallRefusal::from)?;
         let project = crate::coordination::pr_watch::project_repos(&rows, named);
         let key = project.as_ref().map_or_else(
             || ProjectKey {
@@ -161,7 +165,7 @@ impl Target {
                 name: p.name.clone(),
             },
         );
-        let coordinator = authorize(&*tokens.coordinators, &caller, tool, &key)?.id;
+        let coordinator = authorize(&*coordination.coordinators, &caller, tool, &key)?.id;
         let project = project.ok_or(CallRefusal::NotFound)?;
         let named = args["repository"].as_str();
         let label = crate::coordination::pr_watch::repository_of(&project.labels, named)?;
@@ -172,7 +176,8 @@ impl Target {
             let why = format!("repository {label} is not on github.com, so it has no issues here");
             refusal("invalid_argument", why)
         })?;
-        let token = tokens
+        let token = coordination
+            .tokens
             .resolve_for_repository(&project.identity, url.as_deref())
             .map_err(internal)?;
         let token = crate::access::project_access::chosen(&label, token).map_err(|missing| {
@@ -256,7 +261,7 @@ impl Target {
 /// GitHub's API at `base`. `args` are masked already: what the user is shown is what is sent.
 /// **Blocking.**
 pub fn serve(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     base: &str,
     session: &str,
     tool: &str,
@@ -264,12 +269,12 @@ pub fn serve(
 ) -> Result<String, CoordinatorCallError> {
     let args: Value =
         serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))?;
-    let target = Target::of(tokens, session, tool, &args)?;
+    let target = Target::of(coordination, session, tool, &args)?;
     let gh = HttpGh::new(base, target.token.1.clone());
     match tool {
         "list_issues" => list(&target, gh, &args),
         "get_issue" => get(&target, &gh, number(&args)?),
-        _ => write(tokens, &target, &gh, &args, &Write::of(tool, &args)?),
+        _ => write(coordination, &target, &gh, &args, &Write::of(tool, &args)?),
     }
     .map(|answer| answer.to_string())
 }
@@ -381,13 +386,13 @@ fn get(target: &Target, gh: &HttpGh, number: u64) -> Result<Value, CoordinatorCa
 
 /// Files the issue or makes the comment, or answers with the draft to ask the user about.
 fn write(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     target: &Target,
     gh: &HttpGh,
     args: &Value,
     write: &Write<'_>,
 ) -> Result<Value, CoordinatorCallError> {
-    let (store, writer) = (&tokens.issue_writes, &target.writer);
+    let (store, writer) = (&coordination.issue_writes, &target.writer);
     let (repository, hash) = (target.repo.to_string(), write.hash(&target.repo));
     if args["heard"] == json!(true) {
         // The daemon has the answer to this write: the next one like it is another write.
@@ -398,10 +403,10 @@ fn write(
     // that is marked already was asked about, or is under way, or its answer may be lost.
     if args["allowed"] == json!(true) {
         store
-            .approve(writer, &repository, tokens.now())
+            .approve(writer, &repository, coordination.now())
             .map_err(internal)?;
         store
-            .sending(writer, &hash, tokens.now())
+            .sending(writer, &hash, coordination.now())
             .map_err(internal)?;
     } else {
         // Read first, so that a number that is no issue is never asked about.
@@ -412,7 +417,7 @@ fn write(
         // The daemon says when its user did not allow the draft, or it had no answer.
         let asked = args["unanswered"] == json!(true);
         let new = store
-            .sending(writer, &hash, tokens.now())
+            .sending(writer, &hash, coordination.now())
             .map_err(internal)?;
         let covered = new && !asked && store.approved(writer, &repository).map_err(internal)?;
         if !covered {
@@ -440,7 +445,7 @@ fn write(
     let audit = |action: &str, number: Option<u64>| {
         let number = number.map(|n| format!("#{n}")).unwrap_or_default();
         let detail = format!("{} {}{number}", target.project, target.label);
-        tokens.audit(&actor, action, &target.token.0, &detail);
+        coordination.audit(&actor, action, &target.token.0, &detail);
     };
     let made = match &answer {
         Ok((200..=299, made)) => {

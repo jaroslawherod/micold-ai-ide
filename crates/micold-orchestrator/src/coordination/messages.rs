@@ -923,12 +923,12 @@ async fn answers(
 /// What the capacity watch compares between ticks: the running coordinators, each coordinator's
 /// selection, the online daemons and which have room for a worker (`roomy`). **Blocking.**
 fn capacity_fingerprint(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     online: &[String],
     roomy: &[&String],
 ) -> Option<String> {
-    let running = super::queue::running_coordinators(tokens).ok()?;
-    let selections: Vec<(String, Vec<String>)> = tokens
+    let running = super::queue::running_coordinators(coordination).ok()?;
+    let selections: Vec<(String, Vec<String>)> = coordination
         .coordinators
         .list()
         .ok()?
@@ -948,7 +948,7 @@ fn capacity_fingerprint(
 /// it: an orchestrator that stopped must not look again, for a pointer it parks dies with it.
 pub(crate) fn watch_worker_exits(
     shared: std::sync::Weak<crate::platform::runtime::Shared>,
-    tokens: std::sync::Arc<crate::trackers::tokens::TokenService>,
+    coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
     keeping: Option<std::sync::Weak<crate::fleet::provisioning::ProvisioningService>>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
@@ -975,17 +975,18 @@ pub(crate) fn watch_worker_exits(
                 ids.sort();
                 ids
             };
+            let services = strong.services().cloned();
             let directory: std::sync::Arc<dyn crate::fleet::directory::LinkDirectory> =
                 std::sync::Arc::new(
                     crate::fleet::directory::InProcess::new(std::sync::Arc::clone(&strong))
-                        .with_tokens(Some(std::sync::Arc::clone(&tokens))),
+                        .with_services(services),
                 );
             let handle = tokio::runtime::Handle::current();
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let dir = std::sync::Arc::clone(&directory);
             let gate = std::sync::Arc::clone(&strong);
             // The load of the daemons that exist says nothing about a pod that is not made yet.
-            let own_pods = tokens.worker_service().cloned();
+            let own_pods = coordination.worker_service().cloned();
             let by_daemon = own_pods.is_none();
             let (print, any, free, has_first) = tokio::task::spawn_blocking(move || {
                 // Which daemons have room, not only whether one does: a coordinator hears of room on
@@ -1009,14 +1010,14 @@ pub(crate) fn watch_worker_exits(
             if print.is_some() && print != last {
                 // The first look is a boot: a transition too, so a waiting coordinator hears.
                 last = print;
-                let store = std::sync::Arc::clone(&tokens);
+                let store = std::sync::Arc::clone(&coordination);
                 let _ = tokio::task::spawn_blocking(move || {
                     super::queue::capacity_changed(&store, &*dir, &handle, true, free);
                 })
                 .await;
             }
             // The board (#2814): an answer, a changed limit or selection, and what is due by time.
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let (dir, handle) = (
                 std::sync::Arc::clone(&directory),
                 tokio::runtime::Handle::current(),
@@ -1044,19 +1045,21 @@ pub(crate) fn watch_worker_exits(
             // room. Where workers get pods of their own it goes before each look, which tells only
             // of what it leaves.
             if has_first && (free || own_pods.is_some()) {
-                super::coordinator_calls::start_tick(true, &strong, &tokens, &directory).await;
+                super::coordinator_calls::start_tick(true, &strong, &coordination, &directory)
+                    .await;
             }
-            if free || (own_pods.is_some() && announced.due(tokens.now())) {
-                super::coordinator_calls::start_tick(false, &strong, &tokens, &directory).await;
+            if free || (own_pods.is_some() && announced.due(coordination.now())) {
+                super::coordinator_calls::start_tick(false, &strong, &coordination, &directory)
+                    .await;
             }
             if let Some(pods) = own_pods {
-                announced.look(&pods, &tokens, &directory).await;
+                announced.look(&pods, &coordination, &directory).await;
             }
             if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
             }
             let read_pods = || {
-                let store = std::sync::Arc::clone(&tokens);
+                let store = std::sync::Arc::clone(&coordination);
                 let read = tokio::task::spawn_blocking(move || store.worker_pods.list().ok());
                 async move { read.await.ok().flatten() }
             };
@@ -1064,7 +1067,7 @@ pub(crate) fn watch_worker_exits(
             let before = read_pods().await;
             let snapshot = directory.list().await;
             let mut stopped = stopped_sessions(&snapshot);
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let units =
                 tokio::task::spawn_blocking(move || store.units.units().unwrap_or_default())
                     .await
@@ -1085,12 +1088,12 @@ pub(crate) fn watch_worker_exits(
             kept.extend(pods.iter().filter_map(|row| row.instance.clone()));
             watch.keep(kept);
             let away = super::worker_pods::away_sessions(&units, &before, &pods);
-            let mut lost = watch.look(&snapshot, &units, &answered, tokens.now());
+            let mut lost = watch.look(&snapshot, &units, &answered, coordination.now());
             stopped.retain(|session| !away.contains(session.as_str()));
             lost.retain(|session| !away.contains(session.as_str()));
             stopped.extend(lost.iter().cloned());
-            tokens.set_lost(lost);
-            let store = std::sync::Arc::clone(&tokens);
+            coordination.set_lost(lost);
+            let store = std::sync::Arc::clone(&coordination);
             let dir = std::sync::Arc::clone(&directory);
             let handle = tokio::runtime::Handle::current();
             let looked = tokio::task::spawn_blocking(move || {
@@ -1102,7 +1105,7 @@ pub(crate) fn watch_worker_exits(
             if stopped.is_empty() {
                 continue;
             }
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let handle = tokio::runtime::Handle::current();
             let settled = tokio::task::spawn_blocking(move || {
                 let env = MessageEnv {
@@ -1128,7 +1131,7 @@ pub(crate) fn watch_worker_exits(
 
 /// [`tell_away`] over the stores, its pointers typed or parked. **Blocking.**
 fn workers_away(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
     watch: &LostWatch,
@@ -1137,15 +1140,15 @@ fn workers_away(
     pods: &[micold_core::coordination::worker_pod::WorkerRecord],
 ) {
     let env = MessageEnv {
-        messages: &*tokens.messages,
-        units: &*tokens.units,
-        now: tokens.now(),
+        messages: &*coordination.messages,
+        units: &*coordination.units,
+        now: coordination.now(),
     };
     let own_pod = |u: &StoredUnit| pods.iter().any(|row| row.unit == u.record.id.as_str());
     // Where the coordinator runs is its row's `instance`, not where a state area of it is: a failed first
     // start leaves one elsewhere. A row that is not read tells nothing.
     let with_its_coordinator = |u: &StoredUnit| {
-        let row = tokens
+        let row = coordination
             .coordinator_runtime
             .get(u.record.coordinator.as_str());
         row.map_or(true, |row| {
@@ -1154,11 +1157,11 @@ fn workers_away(
         })
     };
     let elsewhere = |u: &StoredUnit| own_pod(u) || with_its_coordinator(u);
-    let about = |u: &StoredUnit| super::queue::about(tokens, u);
+    let about = |u: &StoredUnit| super::queue::about(coordination, u);
     let pointers = tell_away(&env, watch, snapshot, units, &elsewhere, &about);
     if !pointers.is_empty() {
-        tokens.messages_changed();
-        super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
+        coordination.messages_changed();
+        super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
     }
 }
 
@@ -1806,7 +1809,7 @@ fn current_row(
     Ok(question_row(&all, &question, &state))
 }
 
-impl crate::trackers::tokens::TokenService {
+impl crate::coordination::service::CoordinationService {
     /// Every coordinator's id, `implicit` included, in the store's order.
     pub(crate) fn coordinator_ids(&self) -> Result<Vec<String>, CoordinatorCallError> {
         use micold_core::fleet::store::CoordinatorStore;

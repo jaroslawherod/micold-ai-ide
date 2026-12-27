@@ -24,10 +24,10 @@ use super::worker_pods::WorkerPods;
 use super::worker_proposals::{CONFIRM_TRIES, KEEPS_CHANGING, OF_REMOVED, UNREADABLE};
 use super::worker_proposals_store::With;
 use super::worker_settings_store::{Begun, Change, Write};
+use crate::coordination::service::CoordinationService;
 use crate::fleet::provisioning::worker_settings::{
     settle_change, write_change, NotStored, SettingsView,
 };
-use crate::trackers::tokens::TokenService;
 
 /// A pass over the writes that are under way comes after so many looks: every 30 seconds.
 pub(super) const SETTLE_LOOKS: u32 = 15;
@@ -79,12 +79,12 @@ impl WorkerPods {
             let of = project.to_owned();
             // They are listed before the cluster is read: one that is made later was judged by what
             // is read here or by something newer.
-            let open = self.db(move |tokens| {
+            let open = self.db(move |coordination| {
                 // What a removed project had is not what one that was added again has.
-                if tokens.projects.gone().holds(&of) {
+                if coordination.projects.rows.gone().holds(&of) {
                     return Ok(None);
                 }
-                let mut all = tokens.worker_proposals.of_project(&of);
+                let mut all = coordination.worker_proposals.of_project(&of);
                 if let Ok(all) = &mut all {
                     all.retain(|proposal| proposal.state == ProposalState::Open);
                 }
@@ -93,12 +93,12 @@ impl WorkerPods {
             let Some(open) = open.await? else {
                 return Ok(true);
             };
-            let tokens = self.hands.tokens()?;
-            let cluster = Cluster::read(self, &tokens, project).await;
+            let coordination = self.hands.coordination()?;
+            let cluster = Cluster::read(self, &coordination, project).await;
             let (Some(template), Some(seen)) = (cluster.template, cluster.values) else {
                 return Ok(false);
             };
-            let pointers = self.db(move |tokens| {
+            let pointers = self.db(move |coordination| {
                 let mut told = Vec::new();
                 for proposal in &open {
                     let spec = seen.as_ref().map(|seen| &seen.spec);
@@ -108,10 +108,13 @@ impl WorkerPods {
                     if refused.code == "busy" {
                         continue;
                     }
-                    let ended = tokens.end_outdated(RUNTIME_SENDER, proposal, &refused.message);
+                    let ended =
+                        coordination.end_outdated(RUNTIME_SENDER, proposal, &refused.message);
                     told.extend(ended.map_err(|error| error.message)?.unwrap_or_default());
                 }
-                let pointers = tokens.pointers_to(&told).map_err(|error| error.message)?;
+                let pointers = coordination
+                    .pointers_to(&told)
+                    .map_err(|error| error.message)?;
                 Ok((!told.is_empty()).then_some(pointers))
             });
             if let Some(pointers) = pointers.await? {
@@ -134,17 +137,28 @@ impl WorkerPods {
     /// a project that is not registered any more is forgotten.
     pub(super) async fn look_at_all(&self) -> Result<(), String> {
         let projects = self
-            .db(|tokens| {
+            .db(|coordination| {
                 let text = |error: micold_core::fleet::store::StoreError| error.to_string();
-                let rows = tokens.projects.list().map_err(text)?;
+                let rows = coordination.projects.rows.list().map_err(text)?;
                 let registered = |project: &String| rows.iter().any(|row| row.identity == *project);
                 let mut all: BTreeSet<String> = {
-                    let mut seen = tokens.settings_seen.all();
+                    let mut seen = coordination.settings_seen.all();
                     seen.retain(|project, _| registered(project));
                     seen.keys().cloned().collect()
                 };
-                all.extend(tokens.worker_changes.counts().map_err(text)?.into_keys());
-                all.extend(tokens.worker_proposals.open_projects().map_err(text)?);
+                all.extend(
+                    coordination
+                        .worker_changes
+                        .counts()
+                        .map_err(text)?
+                        .into_keys(),
+                );
+                all.extend(
+                    coordination
+                        .worker_proposals
+                        .open_projects()
+                        .map_err(text)?,
+                );
                 all.retain(registered);
                 Ok(all)
             })
@@ -162,12 +176,12 @@ impl WorkerPods {
     /// [`Self::writes`] is held by the caller.
     pub(super) async fn store_change(
         &self,
-        tokens: &Arc<TokenService>,
+        coordination: &Arc<CoordinationService>,
         write: &Write,
         seen: Option<&SettingsView>,
     ) -> Stored {
         let api = &*self.hands.template.settings;
-        let name = tokens.worker_pods.settings_name(&write.project);
+        let name = coordination.worker_pods.settings_name(&write.project);
         let spec = applied(
             seen.map(|seen| &seen.spec),
             write.setting,
@@ -180,8 +194,8 @@ impl WorkerPods {
             ..spec
         };
         match write_change(api, &name, seen, write.setting, &spec).await {
-            Ok(()) => finished(tokens, write).await,
-            Err(NotStored::Changed) => self.settled(tokens, write, Stored::Changed).await,
+            Ok(()) => finished(coordination, write).await,
+            Err(NotStored::Changed) => self.settled(coordination, write, Stored::Changed).await,
             Err(NotStored::Refused(why)) => {
                 tracing::warn!(
                     project = write.project,
@@ -189,7 +203,7 @@ impl WorkerPods {
                     "worker settings: a write was refused"
                 );
                 let why = format!("the cluster refused it: {why}");
-                given_up(tokens, write, Stored::No(why)).await
+                given_up(coordination, write, Stored::No(why)).await
             }
             Err(NotStored::Unclear(why)) => {
                 tracing::warn!(
@@ -197,7 +211,7 @@ impl WorkerPods {
                     why,
                     "worker settings: a write is unclear"
                 );
-                self.settled(tokens, write, not_taken()).await
+                self.settled(coordination, write, not_taken()).await
             }
         }
     }
@@ -206,16 +220,16 @@ impl WorkerPods {
     /// `otherwise`.
     async fn settled(
         &self,
-        tokens: &Arc<TokenService>,
+        coordination: &Arc<CoordinationService>,
         write: &Write,
         otherwise: Stored,
     ) -> Stored {
         let api = &*self.hands.template.settings;
-        let name = tokens.worker_pods.settings_name(&write.project);
+        let name = coordination.worker_pods.settings_name(&write.project);
         let object = (name.as_str(), write.project.as_str());
         match settle_change(api, object, write.setting, &write.change).await {
-            Ok(true) => finished(tokens, write).await,
-            Ok(false) => given_up(tokens, write, otherwise).await,
+            Ok(true) => finished(coordination, write).await,
+            Ok(false) => given_up(coordination, write, otherwise).await,
             Err(error) => {
                 tracing::warn!(
                     project = write.project,
@@ -232,21 +246,28 @@ impl WorkerPods {
     pub(super) async fn settle_writes(&self) -> Result<(), String> {
         let _one = self.writes.lock().await;
         let writes = self
-            .db(|tokens| tokens.worker_changes.under_way().map_err(|e| e.to_string()))
+            .db(|coordination| {
+                coordination
+                    .worker_changes
+                    .under_way()
+                    .map_err(|e| e.to_string())
+            })
             .await?;
         for write in writes {
-            let tokens = self.hands.tokens()?;
-            let told = match self.settled(&tokens, &write, not_taken()).await {
+            let coordination = self.hands.coordination()?;
+            let told = match self.settled(&coordination, &write, not_taken()).await {
                 Stored::Unknown => continue,
                 Stored::Yes(told) => told,
                 _ => Vec::new(),
             };
             let directory = self.hands.directory()?;
             let handle = tokio::runtime::Handle::current();
-            self.db(move |tokens| {
-                tokens.messages_changed();
-                let pointers = tokens.pointers_to(&told).map_err(|error| error.message)?;
-                deliver_or_park(tokens, &*directory, &handle, &pointers);
+            self.db(move |coordination| {
+                coordination.messages_changed();
+                let pointers = coordination
+                    .pointers_to(&told)
+                    .map_err(|error| error.message)?;
+                deliver_or_park(coordination, &*directory, &handle, &pointers);
                 Ok(())
             })
             .await?;
@@ -260,9 +281,12 @@ fn not_taken() -> Stored {
 }
 
 /// `write` landed: it is a change.
-async fn finished(tokens: &Arc<TokenService>, write: &Write) -> Stored {
+async fn finished(coordination: &Arc<CoordinationService>, write: &Write) -> Stored {
     let of = write.clone();
-    let done = blocking(tokens, move |tokens| tokens.finish_write(&of)).await;
+    let done = blocking(coordination, move |coordination| {
+        coordination.finish_write(&of)
+    })
+    .await;
     match done {
         Ok(Some(told)) => Stored::Yes(told),
         Ok(None) => Stored::Over,
@@ -271,9 +295,16 @@ async fn finished(tokens: &Arc<TokenService>, write: &Write) -> Stored {
 }
 
 /// `write` did not land and cannot any more: what came of it is `otherwise`.
-async fn given_up(tokens: &Arc<TokenService>, write: &Write, otherwise: Stored) -> Stored {
+async fn given_up(
+    coordination: &Arc<CoordinationService>,
+    write: &Write,
+    otherwise: Stored,
+) -> Stored {
     let of = write.clone();
-    let done = blocking(tokens, move |tokens| tokens.give_up_write(&of)).await;
+    let done = blocking(coordination, move |coordination| {
+        coordination.give_up_write(&of)
+    })
+    .await;
     match done {
         Ok(true) => otherwise,
         Ok(false) => Stored::Over,
@@ -344,11 +375,11 @@ fn is_in_force(change: &Change, spec: Option<&WorkerSettingsSpec>) -> bool {
 /// A page of the changes of a project, those before the change `before`, and whether there are
 /// older ones.
 pub(super) fn page(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     project: &str,
     before: Option<&str>,
 ) -> Result<(Vec<Change>, bool), CoordinatorCallError> {
-    let page = tokens
+    let page = coordination
         .worker_changes
         .changes(project, before, WORKER_CHANGES_PAGE);
     page.map_err(internal)
@@ -361,22 +392,25 @@ pub(super) fn listed(changes: Vec<Change>, cluster: &Cluster) -> Vec<WorkerChang
 
 /// How the workers of `project` run, for a user (FR-031), with the changes before `before`.
 pub(crate) async fn view(
-    tokens: &Arc<TokenService>,
+    coordination: &Arc<CoordinationService>,
     project: String,
     before: Option<String>,
 ) -> Result<WorkerSettingsView, CoordinatorCallError> {
     let of = project.clone();
-    let (last, (changes, more_changes), proposals) = blocking(tokens, move |tokens| {
-        let rows = tokens.projects.list().map_err(internal)?;
+    let (last, (changes, more_changes), proposals) = blocking(coordination, move |coordination| {
+        let rows = coordination.projects.rows.list().map_err(internal)?;
         if rows.iter().all(|row| row.identity != of) {
             return Err(no_such("project"));
         }
-        let last = tokens.worker_evidence.last_changes(&of).map_err(internal)?;
-        let page = page(tokens, &of, before.as_deref())?;
-        Ok((last, page, tokens.open_proposals(&of)?))
+        let last = coordination
+            .worker_evidence
+            .last_changes(&of)
+            .map_err(internal)?;
+        let page = page(coordination, &of, before.as_deref())?;
+        Ok((last, page, coordination.open_proposals(&of)?))
     })
     .await?;
-    let (cluster, settings) = project_settings(tokens, &project, &last).await;
+    let (cluster, settings) = project_settings(coordination, &project, &last).await;
     Ok(WorkerSettingsView {
         project,
         settings: settings.into_iter().map(Into::into).collect(),
@@ -389,26 +423,26 @@ pub(crate) async fn view(
 /// The user, an id and a name, takes the change `id` back (FR-032): what came of it. The value
 /// before it applies from the next pod on, held to the limits of then like any other.
 pub(crate) async fn revert(
-    tokens: Arc<TokenService>,
+    coordination: Arc<CoordinationService>,
     by: (String, String),
     id: String,
 ) -> Result<RevertOutcome, CoordinatorCallError> {
     // A client that goes away does not leave the write in the middle.
     let reverting = tokio::spawn(async move {
-        let found = blocking(&tokens, move |tokens| {
-            tokens.worker_changes.change(&id).map_err(internal)
+        let found = blocking(&coordination, move |coordination| {
+            coordination.worker_changes.change(&id).map_err(internal)
         });
         let change = found.await?.ok_or_else(|| no_such("change"))?;
         let not_written = |why: &str| RevertOutcome::NotWritten {
             why: why.to_owned(),
         };
-        let Some(pods) = tokens.worker_service().cloned() else {
+        let Some(pods) = coordination.worker_service().cloned() else {
             let why = "the workers of this installation have no pods of their own";
             return Ok(not_written(why));
         };
         let _one = pods.writes.lock().await;
         for _ in 0..CONFIRM_TRIES {
-            if let Some(came) = try_revert(&pods, &tokens, &by, &change).await? {
+            if let Some(came) = try_revert(&pods, &coordination, &by, &change).await? {
                 return Ok(came);
             }
         }
@@ -420,15 +454,18 @@ pub(crate) async fn revert(
 /// One look at `change` for [`revert`]; `None` when something else was faster.
 async fn try_revert(
     pods: &WorkerPods,
-    tokens: &Arc<TokenService>,
+    coordination: &Arc<CoordinationService>,
     by: &(String, String),
     change: &Change,
 ) -> Result<Option<RevertOutcome>, CoordinatorCallError> {
     let not_written = |why: String| Ok(Some(RevertOutcome::NotWritten { why }));
-    if tokens.projects.gone().holds(&change.project) {
+    if coordination.projects.rows.gone().holds(&change.project) {
         return not_written(OF_REMOVED.to_owned());
     }
-    let Some(seen) = Cluster::read(pods, tokens, &change.project).await.values else {
+    let Some(seen) = Cluster::read(pods, coordination, &change.project)
+        .await
+        .values
+    else {
         return not_written(UNREADABLE.to_owned());
     };
     if !is_in_force(change, seen.as_ref().map(|seen| &seen.spec)) {
@@ -443,18 +480,21 @@ async fn try_revert(
         by: by.clone(),
         old: change.new.clone(),
         new: change.old.clone(),
-        at: tokens.now(),
+        at: coordination.now(),
     };
     let new = write.clone();
-    let begun = blocking(tokens, move |tokens| {
-        tokens.worker_changes.begin_revert(&new).map_err(internal)
+    let begun = blocking(coordination, move |coordination| {
+        coordination
+            .worker_changes
+            .begin_revert(&new)
+            .map_err(internal)
     });
     match begun.await? {
         Begun::Yes => {}
         Begun::Settling | Begun::NotOpen => return Ok(Some(RevertOutcome::Settling)),
         Begun::Barred(_) => return Err(no_such("change")),
     }
-    match pods.store_change(tokens, &write, seen.as_ref()).await {
+    match pods.store_change(coordination, &write, seen.as_ref()).await {
         Stored::Yes(_) => {
             pods.look_at(&change.project).await;
             Ok(Some(RevertOutcome::Reverted))
@@ -470,16 +510,16 @@ async fn try_revert(
 /// tried again. Without a `project`, one that is registered, nothing is read: what a call names may be
 /// any text.
 pub(super) async fn for_start(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     project: Option<&str>,
 ) -> Result<Option<WorkerSettingsSpec>, CoordinatorCallError> {
-    let (Some(pods), Some(project)) = (tokens.worker_service(), project) else {
+    let (Some(pods), Some(project)) = (coordination.worker_service(), project) else {
         return Ok(None);
     };
-    if tokens.projects.gone().holds(project) {
+    if coordination.projects.rows.gone().holds(project) {
         return Ok(None);
     }
-    let values = Cluster::read(pods, tokens, project).await.values;
+    let values = Cluster::read(pods, coordination, project).await.values;
     let values = values.ok_or_else(|| {
         let message = "what a user confirmed for the workers of the project could not be read: \
                        try again later";
@@ -488,13 +528,13 @@ pub(super) async fn for_start(
     Ok(values.map(|view| view.spec))
 }
 
-impl TokenService {
+impl CoordinationService {
     /// A word for each project whose workers' settings were changed or looked at, for the feed
     /// (contracts/client-api.md). **Blocking.**
     pub fn settings_marks(&self) -> Result<Vec<WorkerSettingsMark>, CoordinatorCallError> {
         let counts = self.worker_changes.counts().map_err(internal)?;
         let seen = self.settings_seen.all().clone();
-        let rows = self.projects.list().map_err(internal)?.into_iter();
+        let rows = self.projects.rows.list().map_err(internal)?.into_iter();
         let mark = |row: crate::workspaces::projects_store::ProjectRow| {
             let count = counts.get(&row.identity);
             let seen = seen.get(&row.identity);
@@ -529,7 +569,7 @@ impl TokenService {
             None => With {
                 tell: Vec::new(),
                 audits: vec![reverted(write, now)?],
-                mask: self.files.mask(),
+                mask: self.tokens.files.mask(),
             },
         };
         let back = taken_back(write);
@@ -553,7 +593,7 @@ impl TokenService {
     fn drop_orphan(&self, write: &Write) -> Result<(), CoordinatorCallError> {
         let changes = self.worker_evidence.last_changes(&write.project);
         if changes.map_err(internal)?.is_empty() {
-            self.projects.gone().add(vec![write.project.clone()]);
+            self.projects.rows.gone().add(vec![write.project.clone()]);
         }
         Ok(())
     }

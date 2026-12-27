@@ -1,5 +1,6 @@
 //! Access: users, sign-in, permissions, certificates, credentials and the audit trail.
 
+pub mod audit_log;
 pub mod audit_store;
 pub mod auth_check;
 pub mod auth_cli;

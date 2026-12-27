@@ -23,8 +23,8 @@ use micold_core::workspaces::project_registry::{JiraLink, ProjectJira};
 use micold_daemon::fleet::migration_files;
 use micold_daemon::platform::state::DaemonState;
 use micold_orchestrator::platform::runtime::Clock;
+use micold_orchestrator::platform::runtime::Services;
 use micold_orchestrator::platform::store::StoreHandle;
-use micold_orchestrator::trackers::tokens::TokenService;
 use serde_json::{json, Value};
 
 use crate::history::catalog;
@@ -142,7 +142,7 @@ async fn a_cut_at_each_step_resumes_with_no_duplicate() {
         let api = Api::start_with_tokens(fast(), move |dir, clock: Arc<dyn Clock>| {
             let Some(confirmed) = recorded else { return };
             let service =
-                TokenService::open(StoreHandle::open_sqlite(dir).unwrap(), dir, clock).unwrap();
+                Services::open(StoreHandle::open_sqlite(dir).unwrap(), dir, clock).unwrap();
             let upload = MigrationUpload {
                 format: FORMAT_1,
                 migration_id: MIGRATION.to_owned(),
@@ -399,7 +399,7 @@ async fn a_cut_in_step_two_resumes_with_no_duplicate() {
         let api = Api::start_with_tokens(fast(), move |dir, clock: Arc<dyn Clock>| {
             let Some(confirmed) = recorded else { return };
             let service =
-                TokenService::open(StoreHandle::open_sqlite(dir).unwrap(), dir, clock).unwrap();
+                Services::open(StoreHandle::open_sqlite(dir).unwrap(), dir, clock).unwrap();
             let project = UploadedProject {
                 path,
                 name: "app".to_owned(),

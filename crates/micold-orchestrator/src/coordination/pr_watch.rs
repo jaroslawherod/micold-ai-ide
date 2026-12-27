@@ -802,7 +802,7 @@ pub fn mark_children(
     }
 }
 
-impl crate::trackers::tokens::TokenService {
+impl crate::coordination::service::CoordinationService {
     /// The PR monitors of `coordinator`, or of every coordinator (#2778 M6, `list_prs`, the
     /// feed's `prs`). **Blocking.**
     pub fn pr_views(
@@ -870,14 +870,17 @@ pub fn repository_url_of(
 
 /// The repository and token of the repository `label` of `project`.
 pub(crate) fn source_in(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     rows: &[crate::workspaces::projects_store::ProjectRow],
     project: &str,
     label: &str,
 ) -> Source {
     let url = repository_url_of(project, label, rows);
     let repo = url.as_deref().and_then(GithubRepo::from_remote_url);
-    let token = match tokens.resolve_for_repository(project, url.as_deref()) {
+    let token = match coordination
+        .tokens
+        .resolve_for_repository(project, url.as_deref())
+    {
         Ok(crate::trackers::tokens::ChosenToken::Token { value, .. }) => Some(value),
         _ => None,
     };
@@ -887,11 +890,11 @@ pub(crate) fn source_in(
 /// One cycle of the shared poller over the orchestrator's stores: reads every open monitor, stores
 /// the events, types the pointers. Whether a monitor is still open. **Blocking.**
 fn cycle(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
 ) -> bool {
-    let open = match tokens.prs.open() {
+    let open = match coordination.prs.open() {
         Ok(open) if !open.is_empty() => open,
         Ok(_) => return false,
         Err(error) => {
@@ -899,8 +902,8 @@ fn cycle(
             return true;
         }
     };
-    let rows = tokens.projects.list().unwrap_or_default();
-    let source_of = |m: &Monitor| source_in(tokens, &rows, &m.project, &m.repository);
+    let rows = coordination.projects.rows.list().unwrap_or_default();
+    let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
     let base = micold_daemon::trackers::github_http::base_url();
     let runner_of = |token| -> Box<dyn GhRunner> {
         Box::new(micold_daemon::trackers::github_http::HttpGh::new(
@@ -908,39 +911,42 @@ fn cycle(
         ))
     };
     let env = PrEnv {
-        prs: &tokens.prs,
-        messages: &*tokens.messages,
-        units: &*tokens.units,
-        now: tokens.now(),
+        prs: &coordination.prs,
+        messages: &*coordination.messages,
+        units: &*coordination.units,
+        now: coordination.now(),
     };
     match poll_once(&env, &open, &source_of, &runner_of) {
         Ok((pointers, changed)) => {
             if changed || !pointers.is_empty() {
-                tokens.messages_changed();
+                coordination.messages_changed();
             }
-            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
+            super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
         }
         Err(error) => tracing::warn!(error = %error.message, "PR poller: a cycle failed"),
     }
     // A read may move an item on, also when it says what was known before its report.
-    super::queue::board_changed(tokens, directory, handle, false);
-    tokens.prs.open().map_or(true, |open| !open.is_empty())
+    super::queue::board_changed(coordination, directory, handle, false);
+    coordination
+        .prs
+        .open()
+        .map_or(true, |open| !open.is_empty())
 }
 
 /// The pull requests of `unit`'s item are reported now. When something brought the item back before,
 /// GitHub is read first, so that a push the poller did not see yet counts and the failure that
 /// brought it back does not (#2814 FR-018). The pointers to type. **Blocking.**
 pub(crate) fn reported_fresh(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     env: &PrEnv<'_>,
     unit: &str,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let queue = tokens.queue_env();
+    let queue = coordination.queue_env();
     let at = super::board::wall_ms();
     let mut read = Vec::new();
     if super::board::returned_before(&queue, unit)? {
-        let rows = tokens.projects.list().unwrap_or_default();
-        let source_of = |m: &Monitor| source_in(tokens, &rows, &m.project, &m.repository);
+        let rows = coordination.projects.rows.list().unwrap_or_default();
+        let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
         let base = micold_daemon::trackers::github_http::base_url();
         let runner_of = |token| -> Box<dyn GhRunner> {
             Box::new(micold_daemon::trackers::github_http::HttpGh::new(
@@ -959,21 +965,21 @@ pub(crate) fn reported_fresh(
 /// for a registration. The first cycle after a boot is the reconcile read of FR-077.
 pub(crate) fn watch(
     shared: std::sync::Weak<crate::platform::runtime::Shared>,
-    tokens: std::sync::Arc<crate::trackers::tokens::TokenService>,
+    coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
 ) {
     tokio::spawn(async move {
-        let wake = std::sync::Arc::clone(&tokens.prs_wake);
+        let wake = std::sync::Arc::clone(&coordination.prs_wake);
         loop {
             let Some(strong) = shared.upgrade() else {
                 return;
             };
+            let services = strong.services().cloned();
             let directory: std::sync::Arc<dyn crate::fleet::directory::LinkDirectory> =
                 std::sync::Arc::new(
-                    crate::fleet::directory::InProcess::new(strong)
-                        .with_tokens(Some(std::sync::Arc::clone(&tokens))),
+                    crate::fleet::directory::InProcess::new(strong).with_services(services),
                 );
             let handle = tokio::runtime::Handle::current();
-            let store = std::sync::Arc::clone(&tokens);
+            let store = std::sync::Arc::clone(&coordination);
             let open = tokio::task::spawn_blocking(move || cycle(&store, &*directory, &handle))
                 .await
                 .unwrap_or(true);

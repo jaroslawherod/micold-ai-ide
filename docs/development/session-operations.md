@@ -57,6 +57,26 @@ The daemon's own agent tools run in the daemon, which does not build on the orch
 they share with the web client is a constant in `micold-core`
 (`sessions::naming::ROOT_NOT_RENAMABLE`).
 
+## A service per domain
+
+The orchestrator keeps one database. Each domain has a service over its own tables:
+
+| Service | Owns |
+|---|---|
+| `TokenService` (`trackers/tokens.rs`) | GitHub tokens: rows and value files |
+| `ProjectService` (`workspaces/service.rs`) | the project registry, setup commands, Jira tokens |
+| `CoordinationService` (`coordination/service.rs`) | coordinators, units, queues, messages, pull request monitors, workers |
+| `UpstreamService` (`access/upstreams.rs`) | upstream credentials |
+
+A service asks for the services it reads: `ProjectService` for the tokens, `CoordinationService` for
+the projects and the tokens. `Services` in `platform/runtime.rs` is the wiring. An operation of one
+domain takes that domain's service, so its test opens only that domain's data; only an operation
+that spans domains (changing a project, which the coordinators hear of, or importing a daemon's
+migration) is written on `Services`.
+
+A change that must be stored together is one database transaction in one store, also when it
+touches another domain's table: removing a token deletes the projects' mappings to it with it.
+
 ## The import check
 
 `scripts/checks/check-platform-imports.py` refuses a new import of a product domain from any

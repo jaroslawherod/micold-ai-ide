@@ -6,19 +6,26 @@
 //! A listener only: nothing here dials out (FR-008). Since #1726 it also relays: a client session
 //! ([`client`]) sends routed frames, which the [`hub`] carries to the owning daemon's link and back.
 
+use crate::access::audit_log::AuditLog;
+use crate::access::handovers_store::SqlHandoverStore;
+use crate::access::upstreams::UpstreamService;
 use crate::access::{
     auth_check, auth_cli, auth_http, authn, enroll_http, handovers, idp, user_ops,
 };
+use crate::coordination::service::CoordinationService;
 use crate::coordination::{
     area_backups, coordinator_hooks, messages, pr_watch, queue, task_book, unit_supervision,
     worker_pods,
 };
+use crate::fleet::daemon_migrations_store::SqlMigrationStore;
 use crate::fleet::{
     directory, edge_controller, edge_registry, facts, hub, link, link_listener, list, listener_api,
     provisioning,
 };
 use crate::platform::{config, ops, shutdown, store as db, ws};
+use crate::sessions::env_notices_store::SqlEnvNoticeStore;
 use crate::trackers::tokens;
+use crate::workspaces::service::ProjectService;
 use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
@@ -106,7 +113,7 @@ pub struct Shared {
     env_notices: Mutex<std::collections::BTreeMap<String, Vec<String>>>,
     /// The store the notices are kept in until the owner dismisses them (A-F1): a notice is
     /// acknowledged to its daemon only once it is here.
-    env_notice_store: std::sync::OnceLock<Arc<tokens::TokenService>>,
+    env_notice_store: std::sync::OnceLock<Arc<Services>>,
     /// The last memory state each daemon pushed (#2383, FR-012), by daemon id; a daemon that has
     /// no memory figures is absent. Held in memory only: a daemon pushes again when it links.
     memories:
@@ -210,8 +217,8 @@ impl Shared {
         &self.tasks
     }
 
-    /// The token service, once the orchestrator keeps its state in a store.
-    pub(crate) fn token_store(&self) -> Option<&Arc<tokens::TokenService>> {
+    /// The domain services, once the orchestrator keeps its state in a store.
+    pub(crate) fn services(&self) -> Option<&Arc<Services>> {
         self.env_notice_store.get()
     }
 
@@ -222,17 +229,17 @@ impl Shared {
         daemon: &str,
         summary: &micold_core::platform::protocol::messages::SessionSummary,
     ) -> unit_supervision::UnitAction {
-        let Some(tokens) = self.token_store() else {
+        let Some(services) = self.services() else {
             return unit_supervision::UnitAction::None;
         };
         let env = messages::MessageEnv {
-            messages: &*tokens.messages,
-            units: &*tokens.units,
-            now: tokens.now(),
+            messages: &*services.coordination.messages,
+            units: &*services.coordination.units,
+            now: services.coordination.now(),
         };
         let telling = unit_supervision::Telling {
-            outbox: &tokens.outbox,
-            about: &|unit| crate::coordination::queue::about(tokens, unit),
+            outbox: &services.coordination.outbox,
+            about: &|unit| crate::coordination::queue::about(&services.coordination, unit),
         };
         self.unit_supervision
             .observe(&env, &telling, daemon, summary)
@@ -240,8 +247,8 @@ impl Shared {
 
     /// Keep the notices in `tokens`' store from now on (#2175, FR-046). A second call changes
     /// nothing.
-    pub(crate) fn keep_env_notices_in(&self, tokens: Arc<tokens::TokenService>) {
-        let _ = self.env_notice_store.set(tokens);
+    pub(crate) fn keep_env_notices_in(&self, services: Arc<Services>) {
+        let _ = self.env_notice_store.set(services);
     }
 
     /// Keep the names `daemon` reported until its owner dismisses them (FR-046), in the store
@@ -253,7 +260,7 @@ impl Shared {
         names: Vec<String>,
     ) -> Result<(), micold_core::fleet::store::StoreError> {
         match self.env_notice_store.get() {
-            Some(tokens) => tokens.env_notices.put(daemon, &names),
+            Some(services) => services.env_notices.put(daemon, &names),
             None => {
                 self.env_notices
                     .lock()
@@ -268,7 +275,7 @@ impl Shared {
     /// that cannot be read is logged and shows none.
     pub(crate) fn env_notices(&self) -> std::collections::BTreeMap<String, Vec<String>> {
         match self.env_notice_store.get() {
-            Some(tokens) => tokens.env_notices.all().unwrap_or_else(|e| {
+            Some(services) => services.env_notices.all().unwrap_or_else(|e| {
                 tracing::warn!(error = %e, "the environment notices could not be read");
                 std::collections::BTreeMap::default()
             }),
@@ -340,7 +347,7 @@ impl Shared {
         daemon: &str,
     ) -> Result<(), micold_core::fleet::store::StoreError> {
         match self.env_notice_store.get() {
-            Some(tokens) => tokens.env_notices.dismiss(daemon),
+            Some(services) => services.env_notices.dismiss(daemon),
             None => {
                 self.env_notices
                     .lock()
@@ -526,7 +533,7 @@ pub async fn run(
         )
         .await?;
         // The board's defaults (#2814, FR-011), before anything reads a limit.
-        opened.tokens.queue.set_kanban(kanban);
+        opened.services.coordination.queue.set_kanban(kanban);
         Ok(opened)
     };
     if let Some(ops) = &ops {
@@ -650,7 +657,7 @@ async fn run_ops_first(
         opened.store,
         running,
         api,
-        Some(opened.tokens),
+        Some(opened.services),
         enrollment,
         provisioning,
         link,
@@ -1093,14 +1100,14 @@ async fn open_store(
         }
         crate::platform::import::import_registry_json(&handle, &data_dir, clock.wall_secs())
             .map_err(io::Error::other)?;
-        let tokens = tokens::TokenService::open(Arc::clone(&handle), &data_dir, clock)
+        let services = Services::open(Arc::clone(&handle), &data_dir, clock)
             .map_err(|e| io::Error::other(e.to_string()))?;
         Ok::<_, io::Error>(Opened {
             store: Arc::new(crate::fleet::registry_store::SqlRegistryStore::new(
                 Arc::clone(&handle),
             )),
             handle,
-            tokens: Arc::new(tokens),
+            services: Arc::new(services),
             _lock: lock,
         })
     })
@@ -1108,12 +1115,80 @@ async fn open_store(
     .map_err(io::Error::other)?
 }
 
-/// The opened store: the registry and the GitHub token store over it (#2126).
+/// Every domain's service over the orchestrator's one database. This is the wiring: an operation
+/// of one domain takes that domain's service, and only one that spans domains takes this.
+pub struct Services {
+    /// The GitHub tokens (#2126).
+    pub tokens: Arc<tokens::TokenService>,
+    /// The project registry.
+    pub projects: Arc<ProjectService>,
+    /// The coordinators and their work.
+    pub coordination: Arc<CoordinationService>,
+    /// The upstream credentials of the MCP relay (#2175 M16).
+    pub upstreams: Arc<UpstreamService>,
+    /// Each daemon's migration into the registry (#2126 M6, migration 0008).
+    pub(crate) migrations: SqlMigrationStore,
+    /// One import at a time: two daemons on one repository read and extend the same placements.
+    pub(crate) importing: std::sync::Mutex<()>,
+    /// Each daemon's pending upgrade notice (#2175, FR-046).
+    pub(crate) env_notices: SqlEnvNoticeStore,
+    /// The handover notes of running tasks (#2309, migration 0014).
+    pub(crate) handover_notes: Arc<SqlHandoverStore>,
+    pub(crate) log: Arc<AuditLog>,
+}
+
+impl Services {
+    /// The services over `db`, with token values under `data_dir`.
+    pub fn open(
+        db: Arc<db::StoreHandle>,
+        data_dir: &std::path::Path,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, tokens::TokenFailure> {
+        let tenant = TenantId::default();
+        let log = Arc::new(AuditLog::open(Arc::clone(&db), Arc::clone(&clock)));
+        let tokens = Arc::new(tokens::TokenService::logging_to(
+            Arc::clone(&db),
+            data_dir,
+            Arc::clone(&log),
+        )?);
+        let upstreams = Arc::new(UpstreamService::open(Arc::clone(&db), data_dir, clock)?);
+        let projects = Arc::new(ProjectService::open(
+            Arc::clone(&db),
+            data_dir,
+            Arc::clone(&tokens),
+            Arc::clone(&log),
+        ));
+        let coordination = Arc::new(CoordinationService::open(
+            Arc::clone(&db),
+            Arc::clone(&projects),
+            Arc::clone(&tokens),
+            Arc::clone(&log),
+        )?);
+        Ok(Self {
+            tokens,
+            projects,
+            coordination,
+            upstreams,
+            migrations: SqlMigrationStore::new(Arc::clone(&db), tenant.clone()),
+            importing: std::sync::Mutex::new(()),
+            env_notices: SqlEnvNoticeStore::new(Arc::clone(&db), tenant.clone()),
+            handover_notes: Arc::new(SqlHandoverStore::new(db, tenant)),
+            log,
+        })
+    }
+
+    /// Append one audit row ([`AuditLog::record`]).
+    pub(crate) fn audit(&self, actor: &str, action: &str, target: &str, detail: &str) {
+        self.log.record(actor, action, target, detail);
+    }
+}
+
+/// The opened store: the registry and the services over it (#2126).
 struct Opened {
     store: Arc<dyn RegistryStore>,
     /// The open database, for the enrollment endpoint's stores (#1729).
     handle: Arc<db::StoreHandle>,
-    tokens: Arc<tokens::TokenService>,
+    services: Arc<Services>,
     /// Held for the orchestrator's life (#2309, FR-015).
     _lock: Option<StateLock>,
 }
@@ -1141,7 +1216,7 @@ pub async fn run_configured_with_provisioning(
         opened.store,
         None,
         Some(api),
-        Some(opened.tokens),
+        Some(opened.services),
         None,
         Some(service),
         None,
@@ -1180,7 +1255,7 @@ pub async fn run_configured_with_api(
         opened.store,
         None,
         Some(api),
-        Some(opened.tokens),
+        Some(opened.services),
         None,
     )
     .await
@@ -1439,7 +1514,7 @@ async fn serve(
     store: Arc<dyn RegistryStore>,
     ops: Option<RunningOps>,
     api: Option<ApiListener>,
-    tokens: Option<Arc<tokens::TokenService>>,
+    services: Option<Arc<Services>>,
     enrollment: Option<Arc<EnrollmentService>>,
 ) -> io::Result<()> {
     let shutdown = api
@@ -1452,7 +1527,7 @@ async fn serve(
         store,
         ops,
         api,
-        tokens,
+        services,
         enrollment,
         None,
         None,
@@ -1472,7 +1547,7 @@ async fn serve_all(
     store: Arc<dyn RegistryStore>,
     ops: Option<RunningOps>,
     api: Option<ApiListener>,
-    tokens: Option<Arc<tokens::TokenService>>,
+    services: Option<Arc<Services>>,
     enrollment: Option<Arc<EnrollmentService>>,
     provisioning: Option<Arc<provisioning::ProvisioningService>>,
     link: Option<link_listener::LinkListener>,
@@ -1540,13 +1615,14 @@ async fn serve_all(
             .map_err(io::Error::other)?;
     }
     let mut _exits = None;
-    if let Some(tokens) = &tokens {
-        shared.keep_env_notices_in(Arc::clone(tokens));
+    if let Some(services) = &services {
+        shared.keep_env_notices_in(Arc::clone(services));
+        let coordination = &services.coordination;
         // A worker whose process exits by itself settles its unit and questions (#2778 FR-036).
         // The queue's boot (#2778 M5): a task left `running` without a unit is linked or requeued;
         // nothing starts.
-        let queue_tokens = Arc::clone(tokens);
-        let booted = tokio::task::spawn_blocking(move || queue::boot(&queue_tokens.queue_env()))
+        let booting = Arc::clone(coordination);
+        let booted = tokio::task::spawn_blocking(move || queue::boot(&booting.queue_env()))
             .await
             .map_err(io::Error::other)?;
         if let Err(error) = booted {
@@ -1560,14 +1636,14 @@ async fn serve_all(
         });
         _exits = Some(AbortOnDrop(messages::watch_worker_exits(
             Arc::downgrade(&shared),
-            Arc::clone(tokens),
+            Arc::clone(coordination),
             keeping.map(Arc::downgrade),
         )));
         // The shared PR poller (#2778 M6): its first cycle reconciles every open monitor once.
-        pr_watch::watch(Arc::downgrade(&shared), Arc::clone(tokens));
+        pr_watch::watch(Arc::downgrade(&shared), Arc::clone(coordination));
         // The task book is read back before any link is served (#2309, FR-006); the store blocks
         // on its own runtime, so on a blocking thread. A store that cannot be read starts empty.
-        let store = Arc::clone(&tokens.task_book);
+        let store = Arc::clone(&coordination.task_book);
         let saved = tokio::task::spawn_blocking({
             let store = Arc::clone(&store);
             move || store.load()
@@ -1580,7 +1656,7 @@ async fn serve_all(
         });
         shared.tasks().attach(store, saved);
         // The handover notes of running tasks, likewise (FR-010).
-        let store = Arc::clone(&tokens.handover_notes);
+        let store = Arc::clone(&services.handover_notes);
         let saved = tokio::task::spawn_blocking({
             let store = Arc::clone(&store);
             move || store.load()
@@ -1595,36 +1671,36 @@ async fn serve_all(
     }
     // When this future ends (a stop), what the task book and the notes still have queued is
     // written first, whoever else still holds `shared` (A-F3): dropped after the serving tasks.
-    let _flush_on_stop = tokens.as_ref().map(|_| FlushOnStop(Arc::clone(&shared)));
+    let _flush_on_stop = services.as_ref().map(|_| FlushOnStop(Arc::clone(&shared)));
     // Served until this future ends.
     let mut _api = api.map(|api| {
-        let has_tokens = tokens.is_some();
-        let (hooked, pod_poll) = (tokens.clone(), api.options.pod_poll);
-        let directory =
-            Arc::new(
-                directory::InProcess::new(Arc::clone(&shared))
-                    .with_units(tokens.as_ref().map(|t| {
-                        Arc::clone(&t.units) as Arc<dyn micold_core::fleet::store::UnitStore>
-                    }))
-                    .with_tokens(tokens)
-                    .with_github_api(api.options.github_api.clone())
-                    .with_jira(api.options.jira.clone()),
-            );
+        let has_tokens = services.is_some();
+        let (hooked, pod_poll) = (services.clone(), api.options.pod_poll);
+        let directory = Arc::new(
+            directory::InProcess::new(Arc::clone(&shared))
+                .with_units(services.as_ref().map(|s| {
+                    Arc::clone(&s.coordination.units)
+                        as Arc<dyn micold_core::fleet::store::UnitStore>
+                }))
+                .with_services(services)
+                .with_github_api(api.options.github_api.clone())
+                .with_jira(api.options.jira.clone()),
+        );
         // #2460 M2: a created coordinator starts its own daemon where the backend makes them.
-        let driving = if let (Some(tokens), Some(service)) = (&hooked, &pods) {
+        let driving = if let (Some(services), Some(service)) = (&hooked, &pods) {
             let weak: std::sync::Weak<directory::InProcess> = Arc::downgrade(&directory);
             let enrollment = shared.enrollment().cloned();
             // #2915: and each of its workers, where the queue's boot left the rows' tasks alone.
             let workers = worker_pods::WorkerPods::install(
                 &shared,
-                tokens,
+                &services.coordination,
                 weak.clone(),
                 service,
                 enrollment.as_ref(),
                 pod_poll,
             );
             let coordinators = coordinator_hooks::DedicatedPods::install(
-                tokens,
+                &services.coordination,
                 weak,
                 service,
                 enrollment.as_ref(),
