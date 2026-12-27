@@ -10,13 +10,14 @@ use std::sync::{Arc, Mutex};
 use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::placement::PlacedRepository;
 use micold_core::coordination::work_order::WorkspaceAccess;
-use micold_core::platform::client_api::messages::{BranchSource, NewSessionKind, Project};
+use micold_core::platform::client_api::messages::{NewSessionKind, Project};
 use micold_core::platform::protocol::messages::{ClientMsg, OperationResult};
 use micold_core::workspaces::multi_repository::WorkspacePlan;
 use micold_core::workspaces::project_identity::ProjectIdentity;
 use tokio::runtime::Handle;
 
-use super::directory::{CreateOptions, LinkDirectory};
+use super::directory::CreateOptions;
+use crate::coordination::daemons::StartHost;
 use crate::coordination::start_flow::StartOps;
 
 /// The project of `repository` on `daemon`, from the directory's projects: the one whose identity
@@ -116,7 +117,7 @@ struct PendingWorkspace {
 /// The link side of a start.
 pub struct LinkStartOps {
     workspace: Mutex<PendingWorkspace>,
-    directory: Arc<dyn LinkDirectory>,
+    directory: Arc<dyn StartHost>,
     handle: Handle,
     projects: Vec<Project>,
     provider: String,
@@ -129,7 +130,7 @@ pub struct LinkStartOps {
 impl LinkStartOps {
     /// `projects` is the directory's snapshot taken for this start.
     pub fn new(
-        directory: Arc<dyn LinkDirectory>,
+        directory: Arc<dyn StartHost>,
         handle: Handle,
         projects: Vec<Project>,
         provider: impl Into<String>,
@@ -242,12 +243,7 @@ impl StartOps for LinkStartOps {
             .ok_or_else(|| format!("repository {} is not on this host", repository.label))?;
         let location = self
             .handle
-            .block_on(self.directory.create_worktree(
-                daemon,
-                &project.id,
-                branch,
-                &BranchSource::New,
-            ))
+            .block_on(self.directory.create_worktree(daemon, &project.id, branch))
             .map_err(|e| e.message)?;
         self.made
             .lock()

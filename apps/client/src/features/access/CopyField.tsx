@@ -3,9 +3,10 @@
 // selected-able, so the user can copy it by hand. The value is shown only while this is mounted.
 import React from "react";
 import { View } from "react-native";
-import { AppButton, AppText } from "../../ui";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { AppButton } from "../../ui/AppButton";
+import { AppText } from "../../ui/AppText";
 import { useCopyOutcome } from "../../ui/useCopyOutcome";
 
 export function CopyField({ label, value, testID }: { label: string; value: string; testID?: string }) {
@@ -13,23 +14,19 @@ export function CopyField({ label, value, testID }: { label: string; value: stri
   const { outcome, copy } = useCopyOutcome(value);
   return (
     <View testID={testID} style={{ gap: spacing.xs }}>
-      <AppText role="bodyStrong">{label}</AppText>
+      <AppText role="labelMedium">{label}</AppText>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm }}>
+        {/* `minWidth: 0`: a long command wraps beside the button instead of pushing past it. */}
         <View style={{ flex: 1, minWidth: 0 }}>
           <AppText role="code" selectable testID={testID ? `${testID}-value` : undefined}>
             {value}
           </AppText>
         </View>
-        <AppButton label={t("copy.action")} emphasis="tonal" onPress={copy} accessibilityLabel={t("copy.label", { label })} />
+        <AppButton emphasis="tonal" onPress={copy} label={t("copy.action")} accessibilityLabel={t("copy.label", { label })} />
       </View>
-      {outcome === "copied" ? (
-        <AppText role="caption" tone="muted" accessibilityRole="alert" testID={testID ? `${testID}-status` : undefined}>
-          {t("copy.copied")}
-        </AppText>
-      ) : null}
-      {outcome === "failed" ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert" testID={testID ? `${testID}-status` : undefined}>
-          {t("copy.failed")}
+      {outcome === "copied" || outcome === "failed" ? (
+        <AppText role="caption" tone={outcome === "failed" ? "danger" : "default"} accessibilityRole="alert" testID={testID ? `${testID}-status` : undefined}>
+          {t(outcome === "copied" ? "copy.copied" : "copy.failed")}
         </AppText>
       ) : null}
     </View>

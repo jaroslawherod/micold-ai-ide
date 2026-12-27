@@ -2,6 +2,7 @@ import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { localeStore } from "../../src/i18n/localeStore";
+import { colors, shape } from "../../src/theme/tokens.generated";
 import { renderWithApi, sessionProbe } from "../support/renderWithApi";
 
 const mockReplace = jest.fn();
@@ -120,6 +121,34 @@ describe("sign-in page", () => {
     expect(card).toHaveStyle({ maxWidth: 400, width: "100%", alignSelf: "center" });
     expect(within(card).getByRole("header", { name: "Sign in to Micold" })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "Sign in with GitHub" })).toBeTruthy();
+  });
+
+  // #2381 M5.7: the kit's flat card (R-CARD-1, R-ELEV-1) and one primary per view (R-BTN-1).
+  it("draws the card flat, with a border and no shadow", async () => {
+    await show();
+    const card = within(screen.getByTestId("sign-in-card")).getByTestId("sign-in-surface");
+    expect(card).toHaveStyle({ borderWidth: 1, borderRadius: shape.medium, borderColor: colors.light.outlineVariant });
+    expect(card).not.toHaveStyle({ elevation: 1 });
+  });
+
+  it("makes the only provider's button primary", async () => {
+    const mock = createMockApi();
+    mock.control.setProviders([{ id: "github", name: "GitHub", configured: true }]);
+    await show(mock);
+    expect(screen.getByRole("button", { name: "Sign in with GitHub" })).toHaveStyle({ backgroundColor: colors.light.primary });
+  });
+
+  it("makes several providers' buttons all tonal, so none is favoured", async () => {
+    await show();
+    for (const button of screen.getAllByRole("button")) expect(button).toHaveStyle({ backgroundColor: colors.light.secondaryContainer });
+  });
+
+  it("shows a failed load and a failed sign-in as error banners holding the retry", async () => {
+    const mock = createMockApi();
+    mock.control.setSignInOutcome("uninvited");
+    await show(mock);
+    await fireEvent.press(screen.getByRole("button", { name: "Sign in with GitHub" }));
+    expect(within(screen.getByTestId("sign-in-failure")).getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it("shows no language picker", async () => {

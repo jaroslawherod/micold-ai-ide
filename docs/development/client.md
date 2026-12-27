@@ -153,3 +153,11 @@ beside the list or the session) when the content pane passes `fitsBeside`, else 
 the session behind it (`?session=…&changes=…`, `features/platform/navigation/history.ts`). In the panel
 `ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
 `AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.
+
+### Setup and onboarding
+
+`app/sign-in.tsx` is one flat `AppCard`, centred, at most 400 px wide. With one configured provider its button is
+`primary`; with several they are all `tonal`, so that none is favoured. A failed load or sign-in is an error
+`AppBanner` holding the retry. The enrollment token section (`features/access/EnrollmentTokens.tsx`, inside
+Settings › Daemons) creates a token in an `AppDialog` whose values (`CopyField`, mono, wrapping) scroll in an
+`AppDialogScroll`. A build without a client shows an error `AppBanner` (`platform/api/ApiProvider.tsx`).

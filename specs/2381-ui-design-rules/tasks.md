@@ -113,10 +113,10 @@ Each area PR: tests first (geometry or e2e and spec 019 assertions for the L1 st
 
 ### M5.7 setup and onboarding (US5)
 
-- [ ] T060 [US5] Write failing visual and geometry assertions for the setup and onboarding screens (empty, loading, error states per the rules doc).
-- [ ] T061 [US5] Convert `apps/client/src/features/setup/`, `features/projects/` and `app/sign-in.tsx` to primitives and theme A.
-- [ ] T062 [US5] Prune suppressions; update the e2e specs these screens own (`projects.spec.ts`, `enrollment.spec.ts`) without weakening them.
-- [ ] T063 [US5] Document in `docs/development/client.md`; user guide setup pages or `docs-not-needed`.
+- [x] T060 [US5] Write failing visual and geometry assertions for the setup and onboarding screens (empty, loading, error states per the rules doc).
+- [x] T061 [US5] Convert `apps/client/src/features/setup/`, `features/projects/` and `app/sign-in.tsx` to primitives and theme A.
+- [x] T062 [US5] Prune suppressions; update the e2e specs these screens own (`projects.spec.ts`, `enrollment.spec.ts`) without weakening them.
+- [x] T063 [US5] Document in `docs/development/client.md`; user guide setup pages or `docs-not-needed`.
 
 ### M5.8 overview (US5)
 

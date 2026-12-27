@@ -34,11 +34,12 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
 use super::coordinator_runtime;
 use super::coordinator_runtime_store::{BackupRow, RuntimeRow};
+use super::daemons::{PodHost, StateAreas};
 use super::pod_ports::{NewInstance, PodHands};
 use super::worker_loss::Accept;
 use super::worker_pods::scrubbed;
 use crate::coordination::service::CoordinationService;
-use crate::fleet::directory::{ApiError, LinkDirectory};
+use crate::fleet::directory::ApiError;
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
 use crate::fleet::provisioning::{CoordinatorOwners, ProvisioningService, PROVISIONED_ID_PREFIX};
@@ -100,7 +101,7 @@ impl DedicatedPods {
     /// coordinators' tasks end when the guard returned is dropped.
     pub fn install(
         coordination: &Arc<CoordinationService>,
-        directory: Weak<dyn LinkDirectory>,
+        directory: Weak<dyn PodHost>,
         provisioning: &Arc<ProvisioningService>,
         enrollment: Option<&Arc<EnrollmentService>>,
         poll: Duration,
@@ -578,7 +579,7 @@ impl Ports {
     /// that could not be read is an error.
     async fn restore(
         &self,
-        directory: &dyn LinkDirectory,
+        directory: &dyn StateAreas,
         coordination: &Arc<CoordinationService>,
         record: &CoordinatorRecord,
         daemon: &str,

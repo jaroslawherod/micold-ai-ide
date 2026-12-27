@@ -39,16 +39,13 @@ use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use crate::access::authz;
 use crate::access::enroll_api;
 use crate::access::user_ops::wire_role;
-use crate::coordination::coordinator_runtime;
-use crate::coordination::coordinator_runtime::Removal;
-use crate::coordination::worker_loss::Accept;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
     ReviewedFile,
 };
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
-use crate::platform::runtime;
 use crate::platform::runtime::Services;
+use crate::platform::runtime::{self, Coordinating};
 use crate::sessions::lifecycle::{
     self, record, LifecycleAudit, LifecycleCommand, Outcome, Refusal,
 };
@@ -979,24 +976,12 @@ impl Connection {
                 }
             }
         }
-        crate::coordination::worker_loss::refuse_on_hold(
-            self.directory
-                .services()
-                .map(|s| Arc::clone(&s.coordination)),
-            &*self.directory,
-            &request.body,
-        )
-        .await
-        .map_err(|e| Box::new(e.to_message(id)))?;
-        crate::coordination::worker_loss::refuse_on_worker(
-            self.directory
-                .services()
-                .map(|s| Arc::clone(&s.coordination)),
-            &*self.directory,
-            &request.body,
-        )
-        .await
-        .map_err(|e| Box::new(e.to_message(id)))?;
+        if let Some(coordinating) = Arc::clone(&self.directory).coordinating() {
+            coordinating
+                .admit(&request.body)
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?;
+        }
         let body = match request.body {
             RequestBody::Ping => ServerBody::Pong,
             RequestBody::ListDaemons => {
@@ -1169,18 +1154,10 @@ impl Connection {
                     self.directory.unplace(&daemon).await;
                 }
                 match removes {
-                    Some(daemon) => {
-                        let coordination = self
-                            .directory
-                            .services()
-                            .map(|s| Arc::clone(&s.coordination));
-                        crate::coordination::worker_loss::removed_orphan(
-                            coordination,
-                            &daemon,
-                            answer,
-                        )
-                        .await
-                    }
+                    Some(daemon) => match Arc::clone(&self.directory).coordinating() {
+                        Some(coordinating) => coordinating.removed(&daemon, answer).await,
+                        None => answer,
+                    },
                     None => answer,
                 }
             }
@@ -1919,7 +1896,7 @@ impl Connection {
                 self.messages(id, move |s| {
                     s.coordination
                         .question_views(coordinator.as_deref(), status)
-                        .map(|questions| (ServerBody::Questions { questions }, None))
+                        .map(|questions| ServerBody::Questions { questions })
                 })
                 .await?
             }
@@ -1945,16 +1922,7 @@ impl Connection {
                     })
                     .unwrap_or_default();
                 self.messages(id, move |s| {
-                    s.coordination
-                        .child_views(Some(&coordinator))
-                        .map(|mut rows| {
-                            crate::coordination::messages::mark_prompting(&mut rows, |s| {
-                                prompting.contains(s)
-                            });
-                            let (children, next) =
-                                crate::coordination::messages::child_page(rows, cursor.as_deref());
-                            (ServerBody::Children { children, next }, None)
-                        })
+                    s.children(&coordinator, &prompting, cursor.as_deref())
                 })
                 .await?
             }
@@ -1962,7 +1930,7 @@ impl Connection {
                 self.messages(id, move |s| {
                     s.coordination
                         .task_views(Some(&coordinator))
-                        .map(|tasks| (ServerBody::Queue { tasks }, None))
+                        .map(|tasks| ServerBody::Queue { tasks })
                 })
                 .await?
             }
@@ -1970,21 +1938,18 @@ impl Connection {
                 self.messages(id, move |s| {
                     s.coordination
                         .pr_views(Some(&coordinator))
-                        .map(|prs| (ServerBody::Prs { prs }, None))
+                        .map(|prs| ServerBody::Prs { prs })
                 })
                 .await?
             }
             RequestBody::GetTaskPlan { task } => {
                 self.messages(id, move |s| {
                     s.coordination.task_plan(&task).map(|(body, recorded_at)| {
-                        (
-                            ServerBody::TaskPlan {
-                                task,
-                                body,
-                                recorded_at,
-                            },
-                            None,
-                        )
+                        ServerBody::TaskPlan {
+                            task,
+                            body,
+                            recorded_at,
+                        }
                     })
                 })
                 .await?
@@ -1993,42 +1958,38 @@ impl Connection {
                 self.messages(id, move |s| {
                     s.coordination
                         .reorder_as_user(&task, position)
-                        .map(|task| (ServerBody::Task { task }, None))
+                        .map(|task| ServerBody::Task { task })
                 })
                 .await?
             }
             RequestBody::CancelQueueTask { task } => {
-                self.messages(id, move |s| {
-                    s.coordination
-                        .cancel_as_user(&task)
-                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                self.messages(id, move |c| {
+                    c.told(|s| s.cancel_as_user(&task))
+                        .map(|task| ServerBody::Task { task })
                 })
                 .await?
             }
             RequestBody::HoldTask { task } => {
                 let by = self.decider();
-                self.messages(id, move |s| {
-                    s.coordination
-                        .hold_as_user(by, &task)
-                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                self.messages(id, move |c| {
+                    c.told(|s| s.hold_as_user(by, &task))
+                        .map(|task| ServerBody::Task { task })
                 })
                 .await?
             }
             RequestBody::RunTaskFirst { task, hold } => {
                 let by = self.decider();
-                self.messages(id, move |s| {
-                    s.coordination
-                        .run_first_as_user(by, &task, &hold)
-                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                self.messages(id, move |c| {
+                    c.told(|s| s.run_first_as_user(by, &task, &hold))
+                        .map(|task| ServerBody::Task { task })
                 })
                 .await?
             }
             RequestBody::ClearTaskFirst { task } => {
                 let by = self.decider();
-                self.messages(id, move |s| {
-                    s.coordination
-                        .clear_first_as_user(by, &task)
-                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                self.messages(id, move |c| {
+                    c.told(|s| s.clear_first_as_user(by, &task))
+                        .map(|task| ServerBody::Task { task })
                 })
                 .await?
             }
@@ -2036,24 +1997,22 @@ impl Connection {
                 self.messages(id, move |s| {
                     s.coordination
                         .first_room_view(&task)
-                        .map(|room| (ServerBody::FirstRoom { room }, None))
+                        .map(|room| ServerBody::FirstRoom { room })
                 })
                 .await?
             }
             RequestBody::ResumeTask { task } => {
                 let by = self.decider();
-                self.messages(id, move |s| {
-                    s.coordination
-                        .resume_as_user(by, &task)
-                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                self.messages(id, move |c| {
+                    c.told(|s| s.resume_as_user(by, &task))
+                        .map(|task| ServerBody::Task { task })
                 })
                 .await?
             }
             RequestBody::RemoveTaskDependency { task } => {
-                self.messages(id, move |s| {
-                    s.coordination
-                        .remove_dependency_as_user(&task)
-                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                self.messages(id, move |c| {
+                    c.told(|s| s.remove_dependency_as_user(&task))
+                        .map(|task| ServerBody::Task { task })
                 })
                 .await?
             }
@@ -2068,10 +2027,9 @@ impl Connection {
                 }
                 let by = self.decider();
                 let body = self
-                    .messages(id, move |s| {
-                        s.coordination
-                            .decide_as_user(by, &task, decision, heads, note)
-                            .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                    .messages(id, move |c| {
+                        c.told(|s| s.decide_as_user(by, &task, decision, heads, note))
+                            .map(|task| ServerBody::Task { task })
                     })
                     .await?;
                 self.run_merge_gate(id);
@@ -2079,10 +2037,9 @@ impl Connection {
             }
             RequestBody::RetryMerge { task } => {
                 let body = self
-                    .messages(id, move |s| {
-                        s.coordination
-                            .retry_as_user(&task)
-                            .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                    .messages(id, move |c| {
+                        c.told(|s| s.retry_as_user(&task))
+                            .map(|task| ServerBody::Task { task })
                     })
                     .await?;
                 self.run_merge_gate(id);
@@ -2095,10 +2052,17 @@ impl Connection {
             } => {
                 let user = self.role().as_str().to_owned();
                 let now = unix_now();
-                self.messages(id, move |s| {
-                    s.coordination
-                        .answer_as_user(&user, &request_id, text.as_deref(), option.as_deref(), now)
-                        .map(|(question, pointer)| (ServerBody::Question { question }, pointer))
+                self.messages(id, move |c| {
+                    c.told(|s| {
+                        s.answer_as_user(
+                            &user,
+                            &request_id,
+                            text.as_deref(),
+                            option.as_deref(),
+                            now,
+                        )
+                    })
+                    .map(|question| ServerBody::Question { question })
                 })
                 .await?
             }
@@ -2126,17 +2090,16 @@ impl Connection {
                     }
                 };
                 self.messages(id, move |s| {
-                    let answered = match confirmed {
-                        Some(came) => s.coordination.answered(&proposal, came?),
-                        None => s
-                            .coordination
-                            .decline_proposal(&user, &proposal, note.as_deref()),
-                    };
-                    answered.map(|(outcome, question, pointer)| {
-                        (
-                            ServerBody::WorkerProposalAnswered { outcome, question },
-                            pointer,
-                        )
+                    let answered = s.told(|s| {
+                        let answered = match confirmed {
+                            Some(came) => s.answered(&proposal, came?),
+                            None => s.decline_proposal(&user, &proposal, note.as_deref()),
+                        };
+                        answered.map(|(outcome, question, pointer)| ((outcome, question), pointer))
+                    });
+                    answered.map(|(outcome, question)| ServerBody::WorkerProposalAnswered {
+                        outcome,
+                        question,
                     })
                 })
                 .await?
@@ -2161,7 +2124,7 @@ impl Connection {
                 self.messages(id, move |s| {
                     s.coordination
                         .dismiss_question(&request_id, now)
-                        .map(|question| (ServerBody::Question { question }, None))
+                        .map(|question| ServerBody::Question { question })
                 })
                 .await?
             }
@@ -2263,63 +2226,34 @@ impl Connection {
                 coordinator,
                 daemon,
             } => {
-                let coordination = Arc::clone(&self.services(id)?.coordination);
-                let started = coordinator_runtime::start_session(
-                    &*self.directory,
-                    coordination,
-                    self.actor(),
-                    coordinator,
-                    daemon,
-                )
-                .await;
-                runtime_answer(id, started)?
+                let started = self.coordinating(id)?;
+                let started = started.start_session(self.actor(), coordinator, daemon);
+                runtime_answer(id, started.await)?
             }
             RequestBody::StartCoordinator { coordinator } => {
-                let coordination = Arc::clone(&self.services(id)?.coordination);
-                let restarted =
-                    coordinator_runtime::restart(coordination, self.actor(), coordinator).await;
-                runtime_answer(id, restarted)?
+                let restarted = self.coordinating(id)?.restart(self.actor(), coordinator);
+                runtime_answer(id, restarted.await)?
             }
             RequestBody::RemoveCoordinator {
                 coordinator,
                 accept_loss,
-            } => {
-                let coordination = Arc::clone(&self.services(id)?.coordination);
-                let removed = coordinator_runtime::remove(
-                    &*self.directory,
-                    coordination,
-                    self.actor(),
-                    coordinator,
-                    &Accept::Shown(accept_loss),
-                )
-                .await;
-                match removed.map_err(|e| Box::new(e.to_message(id)))? {
-                    Removal::Done(runtime) => ServerBody::CoordinatorRuntime { runtime: *runtime },
-                    Removal::Losing(workers) => ServerBody::LossConfirmation { workers },
-                }
-            }
-            RequestBody::DiscardWorkerPod { unit, seen } => {
-                let coordination = Arc::clone(&self.services(id)?.coordination);
-                crate::coordination::worker_loss::discard(coordination, self.actor(), unit, seen)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?
-            }
-            RequestBody::StartWorkerSession { unit } => {
-                let coordination = Arc::clone(&self.services(id)?.coordination);
-                crate::coordination::worker_loss::start_session(
-                    &*self.directory,
-                    coordination,
-                    unit,
-                )
+            } => self
+                .coordinating(id)?
+                .remove(self.actor(), coordinator, accept_loss)
                 .await
-                .map_err(|e| Box::new(e.to_message(id)))?
-            }
+                .map_err(|e| Box::new(e.to_message(id)))?,
+            RequestBody::DiscardWorkerPod { unit, seen } => self
+                .coordinating(id)?
+                .discard(self.actor(), unit, seen)
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?,
+            RequestBody::StartWorkerSession { unit } => self
+                .coordinating(id)?
+                .start_worker(unit)
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?,
             RequestBody::GetCoordinatorRuntime { coordinator } => {
-                let coordination = Arc::clone(&self.services(id)?.coordination);
-                runtime_answer(
-                    id,
-                    coordinator_runtime::get(coordination, coordinator).await,
-                )?
+                runtime_answer(id, self.coordinating(id)?.runtime(coordinator).await)?
             }
             RequestBody::DismissTrackerNotice { project } => {
                 self.token_store(id, move |s| {
@@ -2805,10 +2739,8 @@ impl Connection {
 
     /// Carries a decision out now rather than at the next tick; the answer does not wait for GitHub.
     fn run_merge_gate(&self, id: u64) {
-        if let Ok(services) = self.services(id) {
-            tokio::task::spawn_blocking(move || {
-                crate::coordination::merge_gate::run_tokens(&services.coordination)
-            });
+        if let Ok(coordinating) = self.coordinating(id) {
+            coordinating.run_merge_gate();
         }
     }
 
@@ -2900,13 +2832,7 @@ impl Connection {
 
     /// The store the coordinator runtime lives on (#2460), or the refusal where there is none.
     fn services(&self, id: u64) -> Result<Arc<Services>, Box<ServerMessage>> {
-        self.directory.services().ok_or_else(|| {
-            Box::new(ServerMessage::refused(
-                id,
-                "unsupported",
-                "this orchestrator keeps no coordinators",
-            ))
-        })
+        self.directory.services().ok_or_else(|| no_coordinators(id))
     }
 
     /// `call` on the token store off the runtime's thread; a refusal is its typed error.
@@ -2940,36 +2866,28 @@ impl Connection {
         }
     }
 
-    /// A question request (#2778 M3) on the message store off the runtime's thread; a pointer it
-    /// returns is typed into its reader's session. A refusal answers its code.
+    /// The coordinators' operations, or the refusal where there are none.
+    fn coordinating(&self, id: u64) -> Result<Coordinating, Box<ServerMessage>> {
+        let coordinating = Arc::clone(&self.directory).coordinating();
+        coordinating.ok_or_else(|| no_coordinators(id))
+    }
+
+    /// A request about the coordinators or their work, off the runtime's thread. A refusal answers
+    /// its code.
     async fn messages(
         &self,
         id: u64,
         call: impl FnOnce(
-                &Services,
+                &Coordinating,
             ) -> Result<
-                (ServerBody, Option<crate::coordination::messages::Pointer>),
+                ServerBody,
                 micold_core::platform::protocol::messages::CoordinatorCallError,
             > + Send
             + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        let store = self.services(id)?;
-        let directory = Arc::clone(&self.directory);
-        let handle = tokio::runtime::Handle::current();
-        let done = tokio::task::spawn_blocking(move || {
-            let (body, pointer) = call(&store)?;
-            if let Some(pointer) = pointer {
-                crate::coordination::coordinator_calls::deliver_or_park(
-                    &store.coordination,
-                    &*directory,
-                    &handle,
-                    &[pointer],
-                );
-            }
-            Ok(body)
-        })
-        .await
-        .map_err(|_| {
+        let coordinating = self.coordinating(id)?;
+        let done = tokio::task::spawn_blocking(move || call(&coordinating));
+        let done = done.await.map_err(|_| {
             Box::new(ServerMessage::error(
                 Some(id),
                 ErrorCode::Internal,
@@ -3048,6 +2966,15 @@ fn refused_call(
 }
 
 /// The terminal key of a session named on the wire; `None` for a string that is no session id.
+/// The refusal of an orchestrator that keeps no coordinators.
+fn no_coordinators(id: u64) -> Box<ServerMessage> {
+    Box::new(ServerMessage::refused(
+        id,
+        "unsupported",
+        "this orchestrator keeps no coordinators",
+    ))
+}
+
 /// A coordinator runtime answer to request `id`, or its typed error (#2460).
 fn runtime_answer(
     id: u64,

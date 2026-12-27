@@ -1,9 +1,4 @@
 {
-  "app/sign-in.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
   "src/features/coordination/BoardColumn.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -125,11 +120,6 @@
     }
   },
   "src/features/sessions/terminal/paste.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/platform/api/ApiProvider.tsx": {
     "no-restricted-imports": {
       "count": 1
     }

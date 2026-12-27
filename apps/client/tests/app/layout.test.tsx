@@ -86,7 +86,7 @@ describe("root layout and index", () => {
     });
     await render(<RootLayout />);
     expect(screen.queryByTestId("slot")).toBeNull();
-    expect(screen.getByRole("alert")).toHaveTextContent("The orchestrator connection is not available in this build.");
+    expect(screen.getByRole("alert")).toHaveTextContent(/The orchestrator connection is not available in this build\./); // the banner's icon glyph precedes it
   });
 
   it("shows the title from the catalog and no language picker (2174 FR-014)", async () => {

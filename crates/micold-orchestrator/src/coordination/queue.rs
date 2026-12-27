@@ -7,14 +7,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::coordination::board::{
-    kept_pools, start_check, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState,
-    MoveCause, Occupancy, Phase, Pool, Ready, Slot, WaitCause,
+    kept_pools, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState, Occupancy,
+    Phase, Pool, Ready, Slot, WaitCause,
 };
 use micold_core::coordination::message::{pointer_text, MessageStore};
 use micold_core::coordination::queue::{
-    auto_start_pick, capacity_free_for, edge_check, first_start_pick, reorder, start_phase,
-    state_refusal, AutoStart, Candidate, Enqueue, StartRefusal, Task, TaskState,
-    CAPACITY_FREE_EVENT,
+    capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
 };
 use micold_core::coordination::unit::UnitState;
 use micold_core::coordination::worker_pod::WorkerRecord;
@@ -25,7 +23,14 @@ use serde_json::{json, Value};
 
 use super::beside_store::LastStart;
 use super::board::{advance, advance_seen, change, judged, Projects};
+use super::holds::OrderedBy;
 use super::messages::{store_event, MessageEnv, Pointer};
+use super::operations::enqueue_task::{self, NewTask};
+use super::operations::start_task::unclaim;
+use super::operations::{
+    cancel_task, clear_task_first, hold_task, list_queue, remove_dependency, reorder_task,
+    resume_task, run_task_first, set_task_after, Asker,
+};
 use crate::coordination::board_store::{Capacity, Loaded};
 use crate::coordination::decisions_store::StoredDecision;
 use crate::coordination::queue_store::{SqlQueueStore, StoredTask};
@@ -106,7 +111,7 @@ pub(crate) fn kept_for_first(first: &str) -> String {
 }
 
 /// [`start_refusal`] of a start judged on `board`, which knows the titles.
-fn refused_start(refused: StartRefusal, board: &Loaded) -> CoordinatorCallError {
+pub(super) fn refused_start(refused: StartRefusal, board: &Loaded) -> CoordinatorCallError {
     let named = match refused {
         StartRefusal::KeptForFirst { first } => StartRefusal::KeptForFirst {
             first: board
@@ -242,7 +247,7 @@ fn holds_slot(t: &StoredTask) -> bool {
 
 /// The board of `project` as `list_queue` returns it: the slots held, the limit and the paused
 /// items of every phase, of every coordinator's items; the rules and the global cap.
-fn board_value(project: &str, loaded: &Loaded) -> Value {
+pub(super) fn board_value(project: &str, loaded: &Loaded) -> Value {
     let held = Occupancy::of(&loaded.board);
     let with = |phase: Phase, slot: Slot| {
         loaded
@@ -326,55 +331,8 @@ pub(crate) fn about(
     })
 }
 
-fn tasks_of(stored: &[StoredTask]) -> Vec<Task> {
+pub(super) fn tasks_of(stored: &[StoredTask]) -> Vec<Task> {
     stored.iter().map(|t| t.task.clone()).collect()
-}
-
-fn find<'a>(stored: &'a [StoredTask], id: &str) -> Result<&'a StoredTask, CoordinatorCallError> {
-    stored
-        .iter()
-        .find(|t| t.task.id == id)
-        .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))
-}
-
-/// Cancel `task` of `coordinator`'s queue (FR-065): in TODO only.
-pub fn cancel(
-    env: &QueueEnv<'_>,
-    coordinator: &str,
-    task: &str,
-) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let (cancelled, pointers, _) = change(env, &Projects::default(), None, |board| {
-        let t = board
-            .task(task)
-            .filter(|t| t.task.coordinator == coordinator)
-            .ok_or(StartRefusal::UnknownTask)?;
-        if let Some(refused) = state_refusal(t.task.state) {
-            return Err(refused);
-        }
-        board.end(task, Ending::Cancelled, MoveCause::Cancelled);
-        Ok(())
-    })?;
-    judged(env, cancelled, pointers)
-        .map(|(_, pointers)| pointers)
-        .map_err(|refused| start_refusal(&refused))
-}
-
-/// Move `task` to `position` in `coordinator`'s queue (FR-065): starts nothing.
-pub fn move_task(
-    env: &QueueEnv<'_>,
-    coordinator: &str,
-    task: &str,
-    position: usize,
-) -> Result<(), CoordinatorCallError> {
-    let stored = env.queue.list(Some(coordinator)).map_err(internal)?;
-    let t = find(&stored, task)?;
-    if let Some(refused) = state_refusal(t.task.state) {
-        return Err(start_refusal(&refused));
-    }
-    let moves = reorder(&tasks_of(&stored), task, position)
-        .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))?;
-    env.queue.set_held(task, false).map_err(internal)?;
-    env.queue.set_positions(&moves).map_err(internal)
 }
 
 /// Serve a queue tool other than `start_task` for `coordinator`, whose selection (identities) is
@@ -392,179 +350,62 @@ pub fn serve(
 ) -> Result<(Value, Vec<Pointer>), CoordinatorCallError> {
     let args: Value =
         serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))?;
+    let asker = Asker::Coordinator(coordinator);
+    let by = || OrderedBy::Coordinator {
+        coordinator: coordinator.to_owned(),
+    };
+    let after = || str_arg(&args, "after").filter(|a| !a.is_empty());
+    let task = || required(&args, "task");
     match tool {
         "enqueue_task" => {
             let named = required(&args, "project")?;
             let project = identity_of(named).unwrap_or_else(|| named.to_owned());
-            let new = Enqueue {
+            let issue = issue_arg(&args, &repositories_of(&project))?;
+            let new = NewTask {
+                named,
                 project: &project,
                 title: required(&args, "title")?,
                 brief: str_arg(&args, "brief").unwrap_or_default(),
-                after: str_arg(&args, "after").filter(|a| !a.is_empty()),
+                after: after(),
+                issue: issue.as_ref().map(|(label, number)| (&**label, *number)),
             };
-            let issue = issue_arg(&args, &repositories_of(&project))?;
-            let issue = issue
-                .as_ref()
-                .map(|(label, number)| (label.as_str(), *number));
-            match env
-                .queue
-                .enqueue_for_issue(coordinator, new, issue, selection, env.now)
-                .map_err(internal)?
-            {
-                // Not a capacity transition: the coordinator decides when to start it. A task
-                // after one that ended without being done is BLOCKED at once (FR-061).
-                Ok(t) => {
-                    let pointers = advance(env, &Projects::of(coordinator, selection))?;
-                    Ok((one_value(env, &t.task.id)?, pointers))
-                }
-                Err(refused) => {
-                    let message = match &refused {
-                        micold_core::coordination::queue::EnqueueRefusal::ProjectNotAssigned(p) => {
-                            format!("project {named} ({p}) is not in your selection; ask the user to add it")
-                        }
-                        micold_core::coordination::queue::EnqueueRefusal::EmptyBrief => {
-                            "brief must not be blank".to_owned()
-                        }
-                        micold_core::coordination::queue::EnqueueRefusal::TooLarge => {
-                            "the brief is over 16 KiB or the title over 200 bytes".to_owned()
-                        }
-                        micold_core::coordination::queue::EnqueueRefusal::QueueFull => {
-                            "the queue holds 200 unfinished tasks".to_owned()
-                        }
-                        micold_core::coordination::queue::EnqueueRefusal::Edge(_) => {
-                            "after must name a task of your queue that does not wait for this one"
-                                .to_owned()
-                        }
-                    };
-                    Err(refusal(refused.code(), message))
-                }
-            }
+            enqueue_task::run(env, coordinator, selection, &new)
         }
-        "list_queue" => {
-            let loaded = loaded(env)?;
-            let mine = loaded
-                .tasks
-                .iter()
-                .filter(|t| t.task.coordinator == coordinator);
-            let rows: Vec<Value> = mine.map(|t| task_value(t, &loaded)).collect();
-            let boards: Vec<Value> = selection
-                .iter()
-                .map(|project| board_value(project, &loaded))
-                .collect();
-            Ok((json!({ "tasks": rows, "boards": boards }), vec![]))
-        }
+        "list_queue" => Ok((list_queue::run(env, coordinator, selection)?, vec![])),
         "reorder_task" => {
-            let task = required(&args, "task")?;
-            let position = args
-                .get("position")
-                .and_then(Value::as_u64)
+            let (task, position) = (task()?, args.get("position").and_then(Value::as_u64));
+            let position = position
                 .ok_or_else(|| refusal("invalid_argument", "position must be 0 or more"))?;
-            move_task(
-                env,
-                coordinator,
-                task,
-                usize::try_from(position).unwrap_or(usize::MAX),
-            )?;
+            let at = usize::try_from(position).unwrap_or(usize::MAX);
+            reorder_task::run(env, asker, task, at)?;
             Ok((json!({ "task": task, "position": position }), vec![]))
         }
         "cancel_task" => {
-            let task = required(&args, "task")?;
-            let pointers = cancel(env, coordinator, task)?;
+            let task = task()?;
+            let pointers = cancel_task::run(env, asker, task)?;
             Ok((json!({ "task": task, "phase": "cancelled" }), pointers))
         }
         "hold_task" | "resume_task" | "clear_task_first" => {
-            let task = required(&args, "task")?;
-            own(env, coordinator, task)?;
-            let by = super::holds::OrderedBy::Coordinator {
-                coordinator: coordinator.to_owned(),
-            };
+            let task = task()?;
             let pointers = match tool {
-                "hold_task" => super::holds::hold(env, &by, task)?,
-                "resume_task" => super::holds::resume(env, &by, task)?,
-                _ => super::holds::clear_first(env, &by, task)?,
+                "hold_task" => hold_task::run(env, &by(), task)?,
+                "resume_task" => resume_task::run(env, &by(), task)?,
+                _ => clear_task_first::run(env, &by(), task)?,
             };
             Ok((one_value(env, task)?, pointers))
         }
         "run_task_first" => {
-            let task = required(&args, "task")?;
-            own(env, coordinator, task)?;
-            let hold: Option<Vec<String>> =
-                match args.get("hold").filter(|h| !h.is_null()) {
-                    None => None,
-                    Some(hold) => Some(serde_json::from_value(hold.clone()).map_err(|_| {
-                        refusal("invalid_argument", "hold must be a list of task ids")
-                    })?),
-                };
-            for held in hold.iter().flatten() {
-                env.queue
-                    .get(held)
-                    .map_err(internal)?
-                    .filter(|t| t.task.coordinator == coordinator)
-                    .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))?;
-            }
-            super::holds::run_first_for(env, coordinator, task, hold.as_deref())
+            let task = task()?;
+            let hold = args.get("hold").filter(|h| !h.is_null()).cloned();
+            let hold: Option<Vec<String>> = hold
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| refusal("invalid_argument", "hold must be a list of task ids"))?;
+            run_task_first::with_room(env, coordinator, task, hold.as_deref())
         }
-        "set_task_after" => {
-            let task = required(&args, "task")?;
-            let after = str_arg(&args, "after").filter(|a| !a.is_empty());
-            let projects = Projects::of(coordinator, selection);
-            // Judged under the lock of the board: two edges set at once could make a cycle.
-            let (set, pointers, _) = change(env, &projects, None, |b| {
-                let mine = b.tasks.iter().filter(|t| t.task.coordinator == coordinator);
-                let mine: Vec<StoredTask> = mine.cloned().collect();
-                if !find(&mine, task)?.is_open() {
-                    return Err(start_refusal(&StartRefusal::TaskFinished));
-                }
-                if let Some(a) = after {
-                    edge_check(&tasks_of(&mine), Some(task), a).map_err(|e| {
-                        refusal(
-                            e.code(),
-                            "after must name a task of your queue that does not wait for this one",
-                        )
-                    })?;
-                }
-                b.set_after(task, after);
-                Ok(())
-            })?;
-            let ((), pointers) = judged(env, set, pointers)?;
-            Ok((one_value(env, task)?, pointers))
-        }
+        "set_task_after" => set_task_after::run(env, coordinator, selection, task()?, after()),
         _ => Err(refusal("not_found", "no such tool")),
     }
-}
-
-/// The user removes what the BLOCKED `task` comes after (`remove_task_dependency`, FR-017).
-pub fn remove_dependency(
-    env: &QueueEnv<'_>,
-    task: &str,
-) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    // The edge and the mark it made go in one transaction: a reader never sees one without the other.
-    let (removed, pointers, _) = change(env, &Projects::default(), None, |b| {
-        let t = b
-            .task(task)
-            .ok_or_else(|| refusal("not_found", "no such task"))?;
-        if !t.blocks().contains(&BlockCause::Dependency) {
-            return Err(refusal(
-                "not_blocked",
-                "the task is not blocked by the task it comes after",
-            ));
-        }
-        b.set_after(task, None);
-        Ok(())
-    })?;
-    let ((), pointers) = judged(env, removed, pointers)?;
-    Ok(pointers)
-}
-
-/// Refuses a task that is not one of `coordinator`'s, or is over.
-fn own(env: &QueueEnv<'_>, coordinator: &str, task: &str) -> Result<(), CoordinatorCallError> {
-    let t = env.queue.get(task).map_err(internal)?;
-    let refused = match t.filter(|t| t.task.coordinator == coordinator) {
-        None => StartRefusal::UnknownTask,
-        Some(t) if !t.is_open() => StartRefusal::TaskFinished,
-        Some(_) => return Ok(()),
-    };
-    Err(start_refusal(&refused))
 }
 
 pub(super) fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {
@@ -590,157 +431,6 @@ fn issue_arg(
         .ok_or_else(|| refusal("invalid_argument", "issue.number must be 1 or more"))?;
     let label = super::pr_watch::repository_of(labels, str_arg(issue, "repository"))?;
     Ok(Some((label, number)))
-}
-
-/// `start_task`'s first half (FR-062, #2814 FR-004): the rules and the free place are judged and
-/// the place is taken in one transaction, into PLAN, or into IMPLEMENT for a `fast_path` task. A
-/// task whose project left the selection is BLOCKED for it. Whether it skips PLAN is kept when it is
-/// refused: `capacity_free` then names the phase it waits for (FR-016). What other items' moves are
-/// to tell is parked.
-pub fn claim(
-    env: &QueueEnv<'_>,
-    coordinator: &str,
-    selection: &[String],
-    task: &str,
-    fast_path: bool,
-) -> Result<StoredTask, CoordinatorCallError> {
-    let projects = Projects::of(coordinator, selection);
-    let (claimed, pointers, done) = change(env, &projects, None, |board| {
-        let target = start_phase(fast_path);
-        board.reselected(task, selection);
-        if board
-            .task(task)
-            .is_some_and(|t| t.task.coordinator == coordinator && t.place_in(Phase::Todo))
-        {
-            board.set_fast_path(task, fast_path);
-        }
-        start_check(&board.board, coordinator, task, selection, target)?;
-        let cause = if fast_path {
-            MoveCause::FastPath
-        } else {
-            MoveCause::Started
-        };
-        board.enter(task, target, cause, env.now);
-        Ok(())
-    })?;
-    env.outbox.park(env.now, pointers);
-    // Only a refusal for capacity is remembered (#2883): a start that fails for another cause
-    // must not be woken by `capacity_free`, or two coordinators wake each other without end.
-    match &claimed {
-        Err(StartRefusal::NoCapacity { .. } | StartRefusal::KeptForFirst { .. }) => env
-            .queue
-            .mark_capacity_refused(coordinator, env.now)
-            .map_err(internal)?,
-        Ok(()) => env
-            .queue
-            .clear_capacity_refused(coordinator)
-            .map_err(internal)?,
-        Err(_) => {}
-    }
-    claimed.map_err(|refused| refused_start(refused, &done.after))?;
-    done.after
-        .task(task)
-        .cloned()
-        .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))
-}
-
-/// `start_task`'s way in (#2816, FR-008, FR-010): the queue's rules, then `judge` on the task's
-/// project, then [`claim`]. `judge` may take as long as GitHub does, so no place is held meanwhile
-/// and `claim` judges the rules again. What the project misses is kept on the task until its next
-/// start; only a refusal for a full board comes after it.
-pub fn admit(
-    env: &QueueEnv<'_>,
-    coordinator: &str,
-    selection: &[String],
-    task: &str,
-    fast_path: bool,
-    judge: &mut dyn FnMut(&str) -> Result<(), CoordinatorCallError>,
-) -> Result<StoredTask, CoordinatorCallError> {
-    let mut board = loaded(env)?;
-    board.reselected(task, selection);
-    let target = start_phase(fast_path);
-    let project = match start_check(&board.board, coordinator, task, selection, target) {
-        Ok(_) | Err(StartRefusal::NoCapacity { .. } | StartRefusal::KeptForFirst { .. }) => {
-            board.task(task).map(|t| t.task.project.clone())
-        }
-        Err(_) => None,
-    };
-    let mine = |t: &StoredTask| t.task.coordinator == coordinator;
-    // The coordinator acts on its task: auto-start may try it again (#2910).
-    if board.task(task).is_some_and(mine) {
-        env.queue.set_held(task, false).map_err(internal)?;
-    }
-    let record = |refused: Option<&CoordinatorCallError>| {
-        if board.task(task).is_some_and(mine) {
-            let access = refused.and_then(|r| r.access.as_ref());
-            env.queue.set_start_refusal(task, access).map_err(internal)
-        } else {
-            Ok(())
-        }
-    };
-    if let Some(project) = &project {
-        let judged = judge(project);
-        record(judged.as_ref().err())?;
-        judged?;
-        return claim(env, coordinator, selection, task, fast_path);
-    }
-    // The rules refuse it as the board stands: `claim` says why, and blocks what is to be blocked.
-    record(None)?;
-    let claimed = claim(env, coordinator, selection, task, fast_path)?;
-    // The board moved in between. It is judged now, and put back when its project misses something.
-    if let Err(refused) = judge(&claimed.task.project) {
-        unclaim(env, task)?;
-        record(Some(&refused))?;
-        return Err(refused);
-    }
-    Ok(claimed)
-}
-
-/// Puts a started task without a unit back into TODO: its start failed.
-fn unclaim(env: &QueueEnv<'_>, task: &str) -> Result<(), CoordinatorCallError> {
-    let ((), pointers, _) = change(env, &Projects::default(), None, |board| {
-        if board
-            .task(task)
-            .is_some_and(|t| t.is_open() && t.unit.is_none() && !t.place_in(Phase::Todo))
-        {
-            board.enter(task, Phase::Todo, MoveCause::StartFailed, env.now);
-        }
-    })?;
-    env.outbox.park(env.now, pointers);
-    Ok(())
-}
-
-/// `start_task`'s second half (FR-062): link the unit the start answered with (`started`, its id).
-/// A refused start, or one whose unit cannot be linked, puts the task back into TODO, so a task is
-/// never left started with no unit. The linked unit's id.
-pub fn link_start(
-    env: &QueueEnv<'_>,
-    task: &str,
-    started: Result<String, CoordinatorCallError>,
-) -> Result<String, CoordinatorCallError> {
-    // Refused for want of host room after the claim: its coordinator hears when there is some
-    // (#2937).
-    let no_room = started
-        .as_ref()
-        .is_err_and(|r| matches!(&*r.code, "no_capacity" | "kept_for_first"));
-    let linked = started.and_then(|unit| match env.queue.link_unit(task, &unit) {
-        Ok(true) => Ok(unit),
-        Ok(false) => Err(internal("the started unit could not be linked to its task")),
-        Err(error) => Err(internal(error)),
-    });
-    if linked.is_err() {
-        if no_room {
-            if let Some(refused) = env.queue.get(task).map_err(internal)? {
-                env.queue
-                    .mark_capacity_refused(&refused.task.coordinator, env.now)
-                    .map_err(internal)?;
-            }
-        }
-        if let Err(error) = unclaim(env, task) {
-            tracing::warn!(error = %error.message, task, "queue: a failed start not undone");
-        }
-    }
-    linked
 }
 
 /// The branch a task's worker starts on; with the project, the unit key a boot step finds.
@@ -833,11 +523,6 @@ pub fn emit_capacity_free(
     Ok(pointers)
 }
 
-/// The event type of a task auto-start started (#2910, FR-008).
-pub const AUTO_STARTED_EVENT: &str = "auto_started";
-/// The event type of a start auto-start tried and failed (#2910, edge case).
-pub const AUTO_START_FAILED_EVENT: &str = "auto_start_failed";
-
 /// `t` as the auto-start selector reads it.
 pub(super) fn candidate(t: &StoredTask) -> Candidate<'_> {
     Candidate {
@@ -846,29 +531,6 @@ pub(super) fn candidate(t: &StoredTask) -> Candidate<'_> {
         created_at: t.created_at,
         passed_over: t.held,
     }
-}
-
-/// The task auto-start starts next among the queues of `running` coordinators, or `None` (#2910).
-pub fn auto_start_next(
-    env: &QueueEnv<'_>,
-    running: &[String],
-) -> Result<Option<AutoStart>, CoordinatorCallError> {
-    let loaded = loaded(env)?;
-    let candidates: Vec<Candidate<'_>> = loaded
-        .tasks
-        .iter()
-        .filter(|t| t.task.state == TaskState::Queued)
-        .map(candidate)
-        .collect();
-    Ok(auto_start_pick(running, &loaded.board, &candidates))
-}
-
-/// The first task that the runtime starts next (#2956 FR-016), with auto-start on or off.
-pub fn first_start_next(
-    env: &QueueEnv<'_>,
-    running: &[String],
-) -> Result<Option<AutoStart>, CoordinatorCallError> {
-    Ok(first_start_pick(running, &loaded(env)?.board))
 }
 
 /// The pools of host room whose next place a first task keeps from `task`, or from a worker without a
@@ -898,51 +560,6 @@ pub(super) fn kept_refusal(title: &str, of_task: bool) -> CoordinatorCallError {
         format!("this room is kept for \"{title}\", which runs first: try again later")
     };
     refusal("kept_for_first", message)
-}
-
-/// Tell the coordinator once per start of `task` that the runtime started it (`started` has the unit),
-/// by auto-start or as a first task, or could not (`started` has the cause), and pass over a failed one
-/// until the coordinator starts it, or a person marks it first again (#2910 FR-008, #2956 FR-016). The
-/// pointers to deliver.
-pub fn tell_auto_start(
-    env: &QueueEnv<'_>,
-    task: &StoredTask,
-    started: Result<&str, &CoordinatorCallError>,
-) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let (kind, subject, mut body) = match started {
-        Ok(unit) => (
-            AUTO_STARTED_EVENT,
-            format!("auto-started: {}", task.task.title),
-            json!({ "task": task.task.id, "title": task.task.title,
-                    "project": task.task.project, "unit": unit }),
-        ),
-        Err(refused) => {
-            env.queue.set_held(&task.task.id, true).map_err(internal)?;
-            (
-                AUTO_START_FAILED_EVENT,
-                format!("auto-start failed: {}", task.task.title),
-                json!({ "task": task.task.id, "title": task.task.title,
-                        "project": task.task.project, "code": refused.code,
-                        "cause": refused.message }),
-            )
-        }
-    };
-    let mut key = format!("{kind}:{}:a{}", task.task.id, task.attempt);
-    if task.first.is_some() {
-        body["first"] = json!(true);
-        // Marked again it is tried again, in the same attempt.
-        key.push_str(&format!(":{}", task.orders));
-    }
-    Ok(store_event(
-        &env.message_env(),
-        &task.task.coordinator,
-        &key,
-        kind,
-        &subject,
-        &body.to_string(),
-    )?
-    .into_iter()
-    .collect())
 }
 
 /// Boot (data-model.md, *Boot*): each started task with no unit is linked to the live unit of its
@@ -1059,7 +676,7 @@ fn own_pods(coordination: &crate::coordination::service::CoordinationService) ->
 /// one). Errors are logged: the next transition retries. **Blocking.**
 pub(crate) fn capacity_changed(
     coordination: &crate::coordination::service::CoordinationService,
-    directory: &dyn crate::fleet::directory::LinkDirectory,
+    directory: &dyn super::daemons::SendPrompt,
     handle: &tokio::runtime::Handle,
     bump: bool,
     slot_free: bool,
@@ -1093,7 +710,7 @@ pub(crate) fn capacity_changed(
 /// were looked at just before, so room on them is given. Errors are logged: the next run retries. **Blocking.**
 pub(crate) fn board_changed(
     coordination: &crate::coordination::service::CoordinationService,
-    directory: &dyn crate::fleet::directory::LinkDirectory,
+    directory: &dyn super::daemons::SendPrompt,
     handle: &tokio::runtime::Handle,
     fresh: bool,
 ) {
@@ -1121,7 +738,7 @@ pub(crate) fn board_changed(
 /// logged: the next tick looks again. **Blocking.**
 fn sessions_looked_at(
     coordination: &crate::coordination::service::CoordinationService,
-    directory: &dyn crate::fleet::directory::LinkDirectory,
+    directory: &dyn super::daemons::BoardHost,
     handle: &tokio::runtime::Handle,
     room: &dyn Fn(&str) -> bool,
     came_up: &dyn Fn(&str),
@@ -1152,7 +769,7 @@ fn sessions_looked_at(
 /// **Blocking.**
 fn deliver_parked(
     coordination: &crate::coordination::service::CoordinationService,
-    directory: &dyn crate::fleet::directory::LinkDirectory,
+    directory: &dyn super::daemons::SendPrompt,
     handle: &tokio::runtime::Handle,
 ) {
     // A removed coordinator reads nothing any more, and its pointers do not expire. Rows that cannot be
@@ -1184,7 +801,7 @@ fn deliver_parked(
 /// capacity version is not `seen`. The version to pass next. **Blocking.**
 pub(crate) fn board_tick(
     coordination: &std::sync::Arc<crate::coordination::service::CoordinationService>,
-    directory: &dyn crate::fleet::directory::LinkDirectory,
+    directory: &dyn super::daemons::BoardHost,
     handle: &tokio::runtime::Handle,
     seen: Option<Capacity>,
     slot_free: bool,
@@ -1410,18 +1027,6 @@ fn with_pod(
     row
 }
 
-/// A user's request names a task by id alone: `not_found` when no queue holds it.
-fn users_task(
-    coordination: &crate::coordination::service::CoordinationService,
-    task: &str,
-) -> Result<StoredTask, CoordinatorCallError> {
-    coordination
-        .queue
-        .get(task)
-        .map_err(internal)?
-        .ok_or_else(|| refusal("not_found", "no such task"))
-}
-
 impl crate::coordination::service::CoordinationService {
     pub(crate) fn queue_env(&self) -> QueueEnv<'_> {
         QueueEnv {
@@ -1562,13 +1167,8 @@ impl crate::coordination::service::CoordinationService {
         task: &str,
         position: u32,
     ) -> Result<micold_core::platform::client_api::messages::TaskRow, CoordinatorCallError> {
-        let t = users_task(self, task)?;
-        let moved = move_task(
-            &self.queue_env(),
-            &t.task.coordinator,
-            task,
-            usize::try_from(position).unwrap_or(usize::MAX),
-        );
+        let at = usize::try_from(position).unwrap_or(usize::MAX);
+        let moved = reorder_task::run(&self.queue_env(), Asker::User, task, at);
         self.messages_changed();
         moved?;
         self.task_view(task)
@@ -1586,10 +1186,9 @@ impl crate::coordination::service::CoordinationService {
         ),
         CoordinatorCallError,
     > {
-        let t = users_task(self, task)?;
         let cancelled = match self.worker_pods.starting(task).map_err(internal)? {
             Some(worker) => super::worker_calls::cancel(self, worker, Ended::Closed, true),
-            None => cancel(&self.queue_env(), &t.task.coordinator, task),
+            None => cancel_task::run(&self.queue_env(), Asker::User, task),
         };
         self.changed_by_user(task, cancelled)
     }
@@ -1606,7 +1205,7 @@ impl crate::coordination::service::CoordinationService {
         ),
         CoordinatorCallError,
     > {
-        self.changed_by_user(task, remove_dependency(&self.queue_env(), task))
+        self.changed_by_user(task, remove_dependency::run(&self.queue_env(), task))
     }
 
     /// A user's decision about `task` (`DecideTask`, #2814 FR-041); `by` is the user's id and name.
@@ -1694,13 +1293,17 @@ mod tests {
     use micold_core::coordination::unit::{CoordinatorId, NewUnit};
     use micold_core::fleet::store::CoordinatorStore as _;
     use micold_core::platform::client_api::messages::{
-        ContentEntry, CoordinatorChoicesWire, DefaultModelRole, NewSessionKind, Snapshot,
+        CoordinatorChoicesWire, DefaultModelRole, NewSessionKind, Snapshot,
     };
 
     use super::*;
+    use crate::coordination::daemons::{
+        Answer, ListSessions, OpenSession, RestartSession, SendPrompt, StopSession,
+    };
+    use crate::coordination::operations::start_task::claim;
     use crate::coordination::service::alone;
     use crate::coordination::service::CoordinationService;
-    use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
+    use crate::fleet::directory::{ApiError, CreateOptions};
 
     fn enqueue(coordination: &CoordinationService, title: &str) -> String {
         enqueue_for(coordination, "c1", title)
@@ -1785,7 +1388,7 @@ mod tests {
         on: std::sync::Mutex<Vec<Option<String>>>,
     }
 
-    impl LinkDirectory for OneWorkspace {
+    impl ListSessions for OneWorkspace {
         fn list(&self) -> BoxFuture<'_, Snapshot> {
             let rows = json!({"epoch": 1, "seq": 1, "sessions": [],
                 "daemons": [{"id": "d1", "name": "one", "status": "online"}],
@@ -1794,18 +1397,27 @@ mod tests {
                     "branch": self.worktree, "is_default": false, "status": "clean"}]});
             async move { serde_json::from_value(rows).unwrap() }.boxed()
         }
-        fn read_session<'a>(
-            &'a self,
-            _: &'a str,
-            _: &'a str,
-            _: &'a str,
-            _: bool,
-        ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
-            async { Ok(Vec::new()) }.boxed()
+    }
+
+    impl SendPrompt for OneWorkspace {
+        fn send_prompt<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> Answer<'a, ()> {
+            async { Ok(()) }.boxed()
         }
-        fn changed(&self) -> BoxFuture<'_, ()> {
-            futures_util::future::pending().boxed()
+    }
+
+    impl StopSession for OneWorkspace {
+        fn stop_session<'a>(&'a self, _: &'a str, _: &'a str) -> Answer<'a, ()> {
+            unreachable!("there is no session")
         }
+    }
+
+    impl RestartSession for OneWorkspace {
+        fn restart_session<'a>(&'a self, _: &'a str, _: &'a str) -> Answer<'a, ()> {
+            unreachable!("there is no session")
+        }
+    }
+
+    impl OpenSession for OneWorkspace {
         fn create_session<'a>(
             &'a self,
             _: &'a str,

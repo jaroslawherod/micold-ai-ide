@@ -15,18 +15,23 @@ use micold_core::fleet::store::{
     CoordinatorStore, MemoryCoordinatorStore, MemoryUnitStore, UnitStore,
 };
 use micold_core::platform::client_api::messages::{
-    BranchSource, ContentEntry, CoordinatorChoicesWire, ErrorCode, Location, NewSessionKind,
-    Project, Snapshot,
+    ContentEntry, CoordinatorChoicesWire, ErrorCode, Location, NewSessionKind, Project, Snapshot,
 };
 use micold_core::platform::protocol::messages::{ClientMsg, CoordinatorCallError, OperationResult};
 use micold_core::sessions::structured::model::ModelChoice;
 use micold_core::workspaces::multi_repository::{Warning, WorkspacePlan};
 use micold_orchestrator::coordination::coordinator_calls::{
-    apply_room, create_worktree, serve_tool, CallEnv, CallerRole, ProjectFacts, ProjectKey, ToolEnv,
+    serve_tool, CallerRole, ProjectKey, ToolEnv,
 };
+use micold_orchestrator::coordination::daemons::*;
+use micold_orchestrator::coordination::operations::create_worktree::{
+    run as create_worktree, CallEnv,
+};
+use micold_orchestrator::coordination::operations::workers::ProjectFacts;
+use micold_orchestrator::coordination::placing::apply_room;
 use micold_orchestrator::coordination::reservations_store::{Reserve, SqlReservationStore};
 use micold_orchestrator::coordination::start_flow::{StartOps, INTERNAL_CAUSE};
-use micold_orchestrator::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
+use micold_orchestrator::fleet::directory::{ApiError, CreateOptions};
 use micold_orchestrator::fleet::link_start::{
     project_holding, root_name, LinkStartOps, WorkspaceAsk,
 };
@@ -77,18 +82,19 @@ impl Fake {
     }
 }
 
-impl LinkDirectory for Fake {
+impl ListSessions for Fake {
     fn list(&self) -> BoxFuture<'_, Snapshot> {
         let snapshot = self.snapshot.lock().unwrap().clone();
         async move { snapshot }.boxed()
     }
+}
 
+impl ReadSession for Fake {
     fn read_session<'a>(
         &'a self,
         daemon: &'a str,
         project: &'a str,
         session: &'a str,
-        _raw: bool,
     ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
         self.note(format!("read_session {daemon} {project} {session}"));
         let out = self
@@ -96,26 +102,24 @@ impl LinkDirectory for Fake {
             .map(|()| self.output.lock().unwrap().clone());
         async move { out }.boxed()
     }
+}
 
-    fn changed(&self) -> BoxFuture<'_, ()> {
-        std::future::pending().boxed()
-    }
-
+impl MakeWorktree for Fake {
     fn create_worktree<'a>(
         &'a self,
         daemon: &'a str,
         project: &'a str,
         branch: &'a str,
-        from: &'a BranchSource,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
-        assert_eq!(*from, BranchSource::New);
         self.note(format!("create_worktree {daemon} {project} {branch}"));
         let out = self
             .check("create_worktree")
             .map(|()| format!("loc:{project}:{branch}"));
         async move { out }.boxed()
     }
+}
 
+impl RemoveWorktree for Fake {
     fn remove_worktree<'a>(
         &'a self,
         daemon: &'a str,
@@ -126,7 +130,9 @@ impl LinkDirectory for Fake {
         let out = self.check("remove_worktree");
         async move { out }.boxed()
     }
+}
 
+impl OpenSession for Fake {
     fn create_session<'a>(
         &'a self,
         daemon: &'a str,
@@ -142,7 +148,9 @@ impl LinkDirectory for Fake {
         let out = self.check("create_session").map(|()| "sess-1".to_owned());
         async move { out }.boxed()
     }
+}
 
+impl StartSession for Fake {
     fn start_session<'a>(
         &'a self,
         daemon: &'a str,
@@ -154,7 +162,9 @@ impl LinkDirectory for Fake {
             .map(|()| *self.lifecycle.lock().unwrap());
         async move { out }.boxed()
     }
+}
 
+impl EndSession for Fake {
     fn end_session<'a>(
         &'a self,
         daemon: &'a str,
@@ -165,7 +175,9 @@ impl LinkDirectory for Fake {
         let out = refused.map_or_else(|| self.check("end_session"), Err);
         async move { out }.boxed()
     }
+}
 
+impl PickModel for Fake {
     fn set_effort<'a>(
         &'a self,
         daemon: &'a str,
@@ -186,20 +198,22 @@ impl LinkDirectory for Fake {
         let out = self.check("set_model");
         async move { out }.boxed()
     }
+}
 
+impl SendPrompt for Fake {
     fn send_prompt<'a>(
         &'a self,
         daemon: &'a str,
         session: &'a str,
         text: &'a str,
-        images: Vec<micold_core::sessions::structured::attachment::ImageAttachment>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
-        assert!(images.is_empty());
         self.note(format!("send_prompt {daemon} {session} {text}"));
         let out = self.check("send_prompt");
         async move { out }.boxed()
     }
+}
 
+impl LayOutWorkspace for Fake {
     fn provision_workspace<'a>(
         &'a self,
         daemon: &'a str,
