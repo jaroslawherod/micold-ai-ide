@@ -178,6 +178,7 @@ reviews:
     head: 7e4553d6a93db091f4cd091ab0deed306695bdc7
     verdict: MINOR-ONLY one wording fix applied
 declined: []
-handover: None.
+handover: "M1 is implemented and pushed; no PR yet. REVIEW-NEEDED, round 1, all three on the pushed head: /tmp/scratch-2968/review-a-prompt.txt (code-review high, opus), /tmp/scratch-2968/review-b-prompt.txt (conformance, sonnet), /tmp/scratch-2968/ui-review-prompt.txt (sonnet). PR title and body: /tmp/scratch-2968/pr-title.txt and pr-body.md; put the verdicts into the body. Next: fix the findings on this branch, record the verdicts, open the PR."
 escalation: None.
-followups: []
+followups:
+  - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"
