@@ -1,6 +1,6 @@
 # M5.6 Settings: handover notes (task c56538d3)
 
-Branch task-c56538d3. No PR yet. Plan recorded; user chose 1B, ChoiceGroup primaryContainer, headings per R-CARD-1.
+Branch task-c56538d3. PR opened (see gh pr view). Plan recorded; user chose 1B, ChoiceGroup primaryContainer, headings per R-CARD-1.
 
 ## Done
 - Restyle of all Settings screens on the kit, suppressions pruned, docs (client.md, web-client.md), T056-T059 ticked.
@@ -8,7 +8,7 @@ Branch task-c56538d3. No PR yet. Plan recorded; user chose 1B, ChoiceGroup prima
 - ui-review CLEAN (4 minors) and diff review done; fixed: git-author row wraps, Users name min width,
   ProjectKanbanGroup + ClaudeStateLine on the kit, columns bottom margin.
 
-## Left
+## Left (PR #3051 open; after it: report_pr, CI, screenshots, handoff)
 1. After the last fix commit: tsc, `eslint . --prune-suppressions` then `eslint .`, Jest (one shard at a time, `-i --shard=N/8`,
    `timeout 280` each, memory cgroup is 2 GiB; shard 7 does not exit by itself).
 2. Push, open PR (label visual-update; say "Part of #2381"; no closing keyword). Body: rules cited, ui-review result,
