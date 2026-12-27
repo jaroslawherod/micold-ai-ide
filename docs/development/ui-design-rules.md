@@ -15,8 +15,8 @@ can cite it.
 ## Principles
 
 - **R-PRIN-1 Calm.** Few colours, flat surfaces, one accent. Nothing moves or glows without a reason.
-- **R-PRIN-2 Focus on the conversation and the work.** The conversation is centred at a readable
-  width; details (changes, files) open in a drawer on demand; chrome stays slim: one top bar per screen, no header rows under it.
+- **R-PRIN-2 Focus on the conversation and the work.** Prose keeps a readable width;
+  wide content, boards, tables and card grids use the whole pane; details (changes, files) open in a drawer on demand; chrome stays slim: one top bar per screen, no header rows under it.
 - **R-PRIN-3 Clear hierarchy.** One title per region, secondary text visibly quieter, one primary
   action per view.
 - **R-PRIN-4 Generous, even spacing.** Gaps come from the scale; equal things have equal gaps.
@@ -168,7 +168,15 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ### Cards
 - **R-CARD-1** `surfaceContainerLow` fill, 1 px `outlineVariant` border, `shape.medium`, `spacing.md`
-  padding, no shadow. A card has one `titleMedium` heading at most. Cards do not nest.
+  padding, no shadow. A card has one `titleMedium` heading at most. Cards do not nest. In a grid a card is as tall
+  as its content and the next one follows under the shortest column (All sessions). A board's columns share the
+  width, down to `BOARD_COLUMN_MIN_WIDTH`, below which the board scrolls sideways; a board card has its actions in
+  one menu at its title and its states, refusals and errors on the card.
+
+### Tables
+- **R-TABLE-1** `AppTable`: a muted `caption` header, rows divided by a 1 px `outlineVariant` line, columns that
+  share the width. Under `BREAKPOINT` of its own width the rows stack, and a value that would not say what it is
+  (a time) is named.
 
 ### Menus
 - **R-MENU-1** `shape.medium`, level 2 shadow, `bodyMedium` items at least 36 px, icons 20, a divider
@@ -221,7 +229,8 @@ The main screen (#2989) has the one persistent right column of the app. Its widt
 - **The item area** of phone and compact holds the first thing that needs the user. It scrolls inside, takes at most
   35 % of the window's height, and gives height up before the chat does (`DESK_CHAT_HEIGHT`), so that the composer is
   always whole in view. Its position mark is outside the scrolled part.
-- **The status** (connection, daemons, plan usage) is one line under the coordinator list, not under the page:
+- **The status** (connection, daemons, plan usage) is one line at the foot of the sidebar (the coordinator list, and
+  All sessions' tree), never a bar under the page:
   `caption`, the state in words, one plan percentage. A press opens a popover with the connection, the daemons and
   each plan reading once. The collapsed rail has one icon for it above the expand control, which opens the same
   popover.
@@ -258,6 +267,7 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 | `EmptyState` | what is so, one line on what it means, at most one action | R-STATE-1 |
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
 | `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`, `size` `small`/`large`/`wide` (900 px, for long text); `AppDialogScroll` is its scrolling part; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+| `AppTable` | a header row and rows of cells that share the width; stacked rows where narrow | R-TABLE-1 |
 | `AppPopover` | free content in a panel beside its anchor, a labelled dialog; Escape or an outside press closes it and returns the keyboard to the anchor | R-MENU-1 |
 | `OverflowMenu`, `SelectField` | the two menus: actions behind a button, and a labelled dropdown field; both draw `AppMenu` | R-MENU-1 |
 

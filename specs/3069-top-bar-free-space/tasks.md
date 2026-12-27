@@ -76,7 +76,7 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 - [x] T035 [US9] Tests (columns, project name without a task, every old action, phone rows) in `tests/ui/AppTable.test.tsx`, `tests/features/coordination/` and `e2e/coordinator-workers.spec.ts`
 - [x] T036 [US9] `src/ui/AppTable.tsx`; use it in `src/features/coordination/ChildrenPane.tsx`
-- [ ] T037 [US4] [US5] [US6] [US7] [US8] [US9] Docs and design rules for Part 2 (R-TCARD-1, R-PRIN-2 width, right column, cards, kit), strings in `en`/`pl`
+- [x] T037 [US4] [US5] [US6] [US7] [US8] [US9] Docs and design rules for Part 2 (R-TCARD-1, R-PRIN-2 width, right column, cards, kit), strings in `en`/`pl`
 - [ ] T038 M2 checks: as T024, and extend `scripts/e2e/e2e-desk-browser.mjs` (real stack): hide the side column and reload, the Workers table, All sessions' sidebar status and no foot bar
 
 ## Dependencies and parallel work

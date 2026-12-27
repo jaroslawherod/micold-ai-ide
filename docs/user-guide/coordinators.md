@@ -270,14 +270,15 @@ needs you and the workers' row are above the chat, and the **⋮** menu opens **
 
 ### Workers
 
-The **Workers** tab lists the workers the coordinator started, one row each: the project
-(one chip with its repository count), the state, the last activity and its pull requests, each as
-`project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
+The **Workers** tab lists the workers the coordinator started in a table across the pane, one row each:
+**Task** (its name, or the project's where it has no task), **State**, **Project** (with its repository count),
+**Model and effort**, **Last activity** and **Pull requests**, each as `project/repository #number`. On a phone
+each worker is a stacked row. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
 (its task is done, or the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
 is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept and unreachable ones come first, then rows that need you, then the most
-recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
-worker's own transcript, with **Back to** the coordinator. With no workers yet, the list tells you
+recently active; finished rows are greyed and collapsed under **Show finished**. A worker's name opens its
+own transcript, with **Back to** the coordinator. With no workers yet, the list tells you
 to give the coordinator a goal. The right column has the same workers in short: the task's title, the state and
 the pull requests.
 
@@ -285,6 +286,9 @@ the pull requests.
 
 **Board** shows the work of each project the coordinator has selected as a kanban board. A task goes
 through the columns from left to right:
+
+The columns share the width, and the board scrolls sideways where they would get too narrow. A task's actions
+are in the **⋮** menu of its card; what it waits for, a block, a refusal and an error show on the card itself.
 
 | Column | What happens there | Limit at first |
 |---|---|---|
@@ -330,7 +334,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   | its worker waits for an answer | Answer the question. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Needs you**. Green checks of a new report clear it too. |
-  | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
+  | its worker failed, or stopped | Choose **Open worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
   | its worker cannot be reached for now | Nothing at first: its work is on its volume, and the worker goes on when its pod is back. See [A pod for each worker](#a-pod-for-each-worker) for one that stays away. |
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
   | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
@@ -341,13 +345,13 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   a link to the project's settings ([What a worker needs](#what-a-worker-needs)). The text goes
   away with the next start, not when you save the setting: ask the coordinator to start it again.
 - A task whose GitHub issue has the label `fast-path` skips **Plan** and is marked **Fast path**.
-- **Plan** on a task opens the recorded plan. For a task with an issue, the plan is also one comment
+- **Show plan** in a task's menu opens the recorded plan. For a task with an issue, the plan is also one comment
   on that issue; a new plan edits the comment.
-- **Worker** opens the transcript of the task's worker.
+- **Open worker** opens the transcript of the task's worker.
 
-The order in **To do** is a priority hint: **Up** and **Down** move a task, and **Cancel task**
+The order in **To do** is a priority hint: **Move up** and **Move down** move a task, and **Cancel task**
 cancels it. Moving a task starts nothing. A task that comes after one you cancel is blocked, and the
-coordinator is told. A viewer sees the board without these buttons
+coordinator is told. A viewer sees the board without these actions
 and without **Remove dependency**. On a phone the board opens from the **⋮** menu
 and shows one column at a time; the buttons above it name each column with its count.
 
@@ -438,13 +442,13 @@ The runtime merges by squash when the repository allows it, else with a merge co
 The project's GitHub token needs write access to pull requests and contents.
 Every decision, merge and change of the setting is in the audit log.
 
-**In the web client.** A task in **Review and ship** has the buttons **Approve**, **Ask for changes** and
+**In the web client.** The menu of a task in **Review and ship** has **Approve**, **Ask for changes** and
 **Reject**. Each opens a dialog with the pull requests and the commits the decision is about. When a
 commit is pushed while the dialog is open, it says so and sends nothing until you choose **Show the new
-commits**. An operator sees **Approve** switched off with the reason; a viewer sees no buttons, and
+commits**. An operator sees **Approve** switched off with the reason; a viewer sees none of them, and
 neither does a task of another coordinator: decide about that on its own coordinator's board. When
 **Implement** has no place for a task you asked changes for, it stays in **Review and ship**, marked and
-without the buttons, until it can go back.
+without these actions, until it can go back.
 
 The task then shows who decided, **Merging now** while the merge is under way, and GitHub's reason when
 a request failed, with **Try the merge again**. A finished task says **Merged automatically, without an
@@ -517,8 +521,7 @@ first answer wins: if someone answered before you, the card says who and what, a
 question** puts the card away. A viewer
 reads the list but cannot answer.
 
-The badge on the coordinator's row counts the questions and the tasks. The **Questions: N** in the status bar of **All sessions** and the
-Overview's **Questions for you** count the questions of all coordinators. A browser notification fires once per
+The badge on the coordinator's row counts the questions and the tasks. The Overview's **Questions for you** (under **All** and **Needs you**) counts the questions of all coordinators. A browser notification fires once per
 newly waiting question when the page is hidden or another coordinator or page is open, and pressing it opens that
 coordinator. While the browser has not been asked, **Allow notifications** is at the end of "Needs you". An answer clears the badge in every open window of yours.
 
