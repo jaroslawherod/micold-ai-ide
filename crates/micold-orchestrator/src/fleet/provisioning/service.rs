@@ -145,6 +145,7 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
             MadeFor::Coordinator => Some(ProvisionedRole::Coordinator),
             MadeFor::Worker { .. } => Some(ProvisionedRole::Worker),
         },
+        lost: false,
     }
 }
 

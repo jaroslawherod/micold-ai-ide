@@ -4361,6 +4361,10 @@ pub struct ProvisionedSummary {
     /// its workers. Absent for a daemon that an owner added.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<ProvisionedRole>,
+    /// This user's daemon can never link again (#3074): its access was revoked or its volume is gone,
+    /// so it does not count as one that exists. Left out when `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lost: bool,
 }
 
 /// For whom a daemon was made (#2915).
