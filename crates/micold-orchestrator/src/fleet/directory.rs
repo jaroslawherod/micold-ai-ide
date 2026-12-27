@@ -374,7 +374,7 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session, turn);
         async { Err(unsupported()) }.boxed()
     }
-    /// [`Self::stop_session`] for a structured session only: a terminal one is `not_structured`,
+    /// `StopSession` for a structured session only: a terminal one is `not_structured`,
     /// and a coordinator's is `coordinator_session` (#3001).
     fn halt_session<'a>(
         &'a self,
@@ -1982,7 +1982,7 @@ impl InProcess {
         self.shared.handovers().forget_task(daemon, task);
     }
 
-    /// [`LinkDirectory::start_session`]. The start is fire-and-forget on the wire, so the outcome
+    /// `StartSession`. The start is fire-and-forget on the wire, so the outcome
     /// is read from the daemon's catalogue, where a start in flight shows `Starting`.
     async fn start_again(&self, daemon: &str, session: &str) -> Result<&'static str, ApiError> {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
@@ -3755,7 +3755,7 @@ impl InProcess {
         .await
     }
 
-    /// [`LinkDirectory::provision_workspace`]: refused before any conversation when the daemon
+    /// `LayOutWorkspace`: refused before any conversation when the daemon
     /// would not decode the request; the daemon's `Refused` reasons (`harness_missing`,
     /// `provision_failed`) and `Busy` (`occupied`) come back as their own codes.
     async fn provision_workspace_of(
@@ -3827,7 +3827,7 @@ impl InProcess {
         answer.map(Some)
     }
 
-    /// [`LinkDirectory::check_unsaved_work`], without its bound.
+    /// `WorkerDaemon::check_unsaved_work`, without its bound.
     async fn check_unsaved_work_of(
         &self,
         daemon: &str,
@@ -4013,7 +4013,7 @@ impl InProcess {
         held.map(drop)
     }
 
-    /// [`LinkDirectory::restore_coordinator_area`]: each part is a request of its own on one
+    /// `StateAreas::restore_coordinator_area`: each part is a request of its own on one
     /// conversation, so no frame holds the link past its deadline (review A M4 F1); an answer other
     /// than the part's acknowledgement ends it.
     async fn restore_area_of(

@@ -56,8 +56,8 @@ pub fn run(
     })
 }
 
-/// `run_task_first` of `coordinator` for `task`, and for tasks of its own alone: without `hold` and without room nothing
-/// changes, and the answer asks for the choice, which is the user's. **Blocking.**
+/// As [`run`], for a `task` and a `hold` of `coordinator`'s own. Without `hold` and without room
+/// nothing changes, and the answer asks for the choice, which is the user's. **Blocking.**
 pub fn with_room(
     env: &QueueEnv<'_>,
     coordinator: &str,
