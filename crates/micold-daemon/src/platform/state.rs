@@ -52,6 +52,7 @@ use crate::platform::idle::Presence;
 use crate::sessions::attention::Views;
 use crate::sessions::framer::Framer;
 use crate::sessions::history::{self, Seed};
+use crate::sessions::input_queues::{InputQueues, Queues};
 use crate::sessions::permission::{self, Prompts};
 use crate::sessions::structured::StructuredSession;
 use crate::sessions::supervision::{ExitOutcome, SupervisionAction};
@@ -95,9 +96,6 @@ type GithubSourceFactory = Arc<
     dyn Fn(&Path) -> Option<Arc<dyn crate::trackers::github_reads::GithubSource>> + Send + Sync,
 >;
 
-/// One input batch held while its session starts: serial, bytes and the targeted process.
-type HeldInput = (u64, Vec<u8>, Option<SessionProcess>);
-
 /// How long a `location` order waits for the `SessionCreate` it comes before (#2126 M6): past it,
 /// a location with no session may end its task.
 const LOCATION_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
@@ -111,15 +109,6 @@ pub const AGENT_CLIENT: ClientId = 0;
 /// lost guard from keeping a location forever.
 const AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
-/// A number above every input id an earlier run of this daemon gave (#3001 R5): the start time in
-/// milliseconds times 1000. Below 2^53 until the year 2255, so a JSON number carries it exactly.
-fn first_input_id() -> u64 {
-    let started = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    (started.as_millis() as u64).saturating_mul(1000)
-}
-
 /// The daemon's shared, mutable runtime state.
 pub struct DaemonState {
     inner: Mutex<Inner>,
@@ -127,6 +116,8 @@ pub struct DaemonState {
     worktrees: Arc<Worktrees>,
     /// Pending permission requests (#3006); `Inner` holds it too.
     prompts: Prompts,
+    /// Held and queued input (#3006); `Inner` holds it too.
+    queues: Arc<InputQueues>,
     next_id: AtomicU64,
     /// Respawns that wait out the unit ladder's backoff (#2286 M9): the crash was counted when it
     /// was seen, so the dead process is left alone until its turn instead of counted again.
@@ -160,7 +151,7 @@ pub struct DaemonState {
     claude_state: Arc<crate::sessions::claude_state::ClaudeStateHub>,
     /// What the resume sweeps of this run share (#2479).
     sweeps: crate::sessions::resume::Sweeps,
-    /// Told when [`Inner::turns_held`] ends (#2996).
+    /// Told when the hold of [`Self::turns_held`] ends (#2996).
     turns_released: tokio::sync::Notify,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
@@ -347,21 +338,9 @@ struct Inner {
     /// apart from the process so a restart continues it and an exit keeps it (FR-009); dropped
     /// with the session's record (`remove_live_by_ids`).
     event_streams: HashMap<SessionId, Arc<crate::sessions::structured::EventStream>>,
-    /// Each structured session's input: its queue, the queue's hold and its turn counter (#941
-    /// research R1). Made by the session's first process start, kept across its processes, and
-    /// dropped with its event stream.
-    structured_inputs: HashMap<SessionId, SessionInput>,
-    /// The first turn and entry id of this run's inputs (#3001 R5): its start time, so none repeats
-    /// after a restart.
-    first_input_id: u64,
-    /// Where a queue's snapshots go to be saved (#941 research R9): the queue writer's channel,
-    /// made with the history store; `None` without one.
-    queue_saves: Option<std::sync::mpsc::Sender<QueueSnapshot>>,
-    /// The generation the next queue snapshot gets: one counter for every session, so the writer
-    /// tells a snapshot older than one it wrote.
-    queue_generation: u64,
-    /// The [`SessionInput::revision`] each session's last snapshot was taken at.
-    queue_saved: HashMap<SessionId, u64>,
+    /// Held and queued input, with its own lock (#3006). Sections that must agree with the
+    /// catalog or the live sessions take it under the core lock.
+    queues: Arc<InputQueues>,
     /// The bounds a new entry of `event_streams` gets (feature 938); lowered only by tests.
     event_bounds: crate::sessions::structured::StreamBounds,
     /// The final activity signal of a session whose process has exited, kept until it runs again
@@ -402,11 +381,6 @@ struct Inner {
     /// filled cell whose attempt failed is reported, for as long as the cell is here. Projected
     /// into what is sent to clients only, never into the catalog file, like `start_failures`.
     env_include_cache: HashMap<PathBuf, EnvIncludeCell>,
-    /// Sessions whose start is in flight, each holding the input typed while it runs, in arrival
-    /// order (BUG-009, T125). Present only for the duration of a start — see
-    /// [`DaemonState::session_input`] for why the input is held rather than dropped, and
-    /// [`DaemonState::finish_start`] for how the buffer is closed without a gap.
-    starting: HashMap<SessionId, Vec<HeldInput>>,
     /// One mutual-exclusion gate per session for starts (T125), for the same reason
     /// the per-project worktree gate exists: spawning the work removed the serialization the connection
     /// loop provided incidentally, and two concurrent starts would spawn two processes.
@@ -440,13 +414,6 @@ struct Inner {
     model_picks: HashMap<SessionId, ModelPicks>,
     /// Each Claude Code session's effort picks while this daemon runs (#1554 R5, Edge Cases).
     effort_picks: HashMap<SessionId, EffortPicks>,
-    /// No session may start or begin a turn (#2996). Under this lock, so that a turn begins either
-    /// before a hold, which then answers busy, or not at all.
-    turns_held: bool,
-    /// The hold ends: what was typed meanwhile is being written.
-    turns_releasing: bool,
-    /// What was typed for a terminal's AI process while they are held, in the order it came.
-    typed_while_held: Vec<(SessionId, HeldInput)>,
     /// What each connected window has in view (feature 039, W1.2). Under this lock because
     /// [`DaemonState::note_activity`] reads it in the same step as the change it judges.
     views: Views,
@@ -589,47 +556,6 @@ pub struct Delivery {
     message: Message,
     /// The queue entry it was, and who queued it: put back at the head should the write fail.
     queued: Option<(QueueEntryId, u64)>,
-}
-
-/// A structured session's queue as it was at one change, on its way to the queue writer (#941
-/// research R9). Its pictures are never logged.
-pub struct QueueSnapshot {
-    session: SessionId,
-    /// Rises with every snapshot of any session: the writer drops one older than one it wrote.
-    generation: u64,
-    entries: Vec<Message>,
-}
-
-/// Start the one thread that writes queue snapshots to `store`, in generation order (research
-/// R9): a snapshot older than one already written for its session is dropped, so two quick
-/// changes never land out of order. Saving off, the store writes nothing; a removed session's
-/// snapshot writes nothing either (`HistoryStore::forget`). The thread ends with the state.
-fn spawn_queue_writer(
-    store: Arc<micold_core::sessions::terminal_history::HistoryStore>,
-) -> Option<std::sync::mpsc::Sender<QueueSnapshot>> {
-    let (sender, snapshots) = std::sync::mpsc::channel::<QueueSnapshot>();
-    let spawned = std::thread::Builder::new()
-        .name("queue-writer".into())
-        .spawn(move || {
-            let mut written: HashMap<SessionId, u64> = HashMap::new();
-            for snapshot in snapshots {
-                let last = written.entry(snapshot.session).or_insert(0);
-                if snapshot.generation <= *last {
-                    continue;
-                }
-                *last = snapshot.generation;
-                if let Err(err) = store.save_queue(snapshot.session, &snapshot.entries) {
-                    tracing::warn!(session = %snapshot.session.0, %err, "the queue was not saved");
-                }
-            }
-        });
-    match spawned {
-        Ok(_) => Some(sender),
-        Err(err) => {
-            tracing::warn!(%err, "no queue writer: queues are kept in memory only");
-            None
-        }
-    }
 }
 
 /// An interrupt the daemon wrote, for its overdue timer (#941 FR-015).
@@ -1357,6 +1283,7 @@ impl DaemonState {
         });
         let worktrees = Arc::new(Worktrees::default());
         let prompts = permission::prompts();
+        let queues = Arc::new(InputQueues::default());
         Self {
             inner: Mutex::new(Inner {
                 catalog,
@@ -1376,15 +1303,10 @@ impl DaemonState {
                 mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
-                structured_inputs: HashMap::new(),
-                first_input_id: first_input_id(),
-                queue_saves: None,
-                queue_generation: 0,
-                queue_saved: HashMap::new(),
+                queues: Arc::clone(&queues),
                 event_bounds: crate::sessions::structured::StreamBounds::default(),
                 ended: HashMap::new(),
                 env_include_cache: HashMap::new(),
-                starting: HashMap::new(),
                 session_gates: HashMap::new(),
                 sizes: HashMap::new(),
                 carried: HashMap::new(),
@@ -1392,9 +1314,6 @@ impl DaemonState {
                 prompts: Arc::clone(&prompts),
                 model_picks: HashMap::new(),
                 effort_picks: HashMap::new(),
-                turns_held: false,
-                turns_releasing: false,
-                typed_while_held: Vec::new(),
                 views: Views::default(),
                 scrollback: DEFAULT_SCROLLBACK_LINES,
                 attention_unsaved: false,
@@ -1412,6 +1331,7 @@ impl DaemonState {
             dirty_areas: Arc::default(),
             worktrees: Arc::clone(&worktrees),
             prompts: Arc::clone(&prompts),
+            queues,
             credentials: TaskCredentials::new(crate::access::task_tokens::TaskTokens::in_base(
                 &crate::access::task_tokens::TaskTokens::base_dir(),
             )),
@@ -2034,7 +1954,7 @@ impl DaemonState {
         }
         let store = Arc::new(store);
         if self.history_store.set(Arc::clone(&store)).is_ok() {
-            self.lock().queue_saves = spawn_queue_writer(store);
+            self.queues.lock().start_writer(store);
         }
     }
 
@@ -4420,7 +4340,7 @@ impl DaemonState {
             // once the process exists, and a previous failure is no longer the latest news
             // (feature 034, US3 s1). Projected here rather than written to the record, because the
             // start reads the record's `InterruptedResumable` to decide how to resume.
-            if inner.starting.contains_key(&summary.id)
+            if inner.queues.lock().is_starting(summary.id)
                 && !inner.sessions.contains_key(&summary.id)
                 && matches!(
                     summary.lifecycle,
@@ -4452,8 +4372,9 @@ impl DaemonState {
                 let _ = tx.send(Frame::Control(request));
             }
             // And each structured session's input, by the same rule (#941 FR-009, FR-021).
-            for session in inner.structured_inputs.keys() {
-                if let Some(input) = Self::input_message(&inner, *session) {
+            let with_input = inner.queues.lock().sessions_with_input();
+            for session in with_input {
+                if let Some(input) = Self::input_message(&inner, session) {
                     let _ = tx.send(Frame::Control(input));
                 }
             }
@@ -4671,8 +4592,11 @@ impl DaemonState {
                     .mark_all_due();
                 // Every queue is saved from now on, also those that have not changed since.
                 let mut inner = self.lock();
-                inner.queue_saved.clear();
-                let sessions: Vec<_> = inner.structured_inputs.keys().copied().collect();
+                let sessions = {
+                    let mut queues = inner.queues.lock();
+                    queues.forget_saved();
+                    queues.sessions_with_input()
+                };
                 for session in sessions {
                     Self::save_queue_locked(&mut inner, session);
                 }
@@ -4915,24 +4839,26 @@ impl DaemonState {
 
     /// Whether the sessions are kept from working (#2996).
     pub fn turns_held(&self) -> bool {
-        self.lock().turns_held
+        self.queues.lock().held()
     }
 
     /// Hold the resume of what ran before this start of the daemon, until the orchestrator answers.
     /// Called before anything starts.
     pub fn hold_resume(&self) {
-        self.lock().turns_held = true;
+        self.queues.lock().hold();
         self.memory.set_resume_held(true);
     }
 
     /// Keep every session from starting and from beginning a turn, unless one does either now.
     pub fn hold_turns(&self) -> HoldAnswer {
         {
-            let mut inner = self.lock();
-            if inner.turns_releasing || !inner.turns_held && Self::works(&inner) {
+            let inner = self.lock();
+            // Held over the check and the hold: a start marked meanwhile comes after it.
+            let mut queues = inner.queues.lock();
+            if queues.releasing() || !queues.held() && Self::works(&inner, &queues) {
                 return HoldAnswer::Busy;
             }
-            inner.turns_held = true;
+            queues.hold();
             self.memory.set_resume_held(true);
         }
         HoldAnswer::Held
@@ -4940,9 +4866,9 @@ impl DaemonState {
 
     /// Whether a session starts or is in a turn. A terminal's turn is known only once its CLI
     /// reports it, so what was typed a moment ago counts as one.
-    fn works(inner: &Inner) -> bool {
+    fn works(inner: &Inner, queues: &Queues) -> bool {
         let now = micold_core::platform::clock::now();
-        !inner.starting.is_empty()
+        queues.any_starting()
             || inner.sessions.iter().any(|(id, live)| {
                 let in_turn = match Self::structured_primary(inner, *id) {
                     Some(child) => child.is_running() && !child.turn().is_idle(),
@@ -4957,8 +4883,7 @@ impl DaemonState {
     /// [`Self::finish_start`]; the hold ends in the lock section that finds nothing left.
     pub fn release_turns(&self) {
         {
-            let mut inner = self.lock();
-            if !inner.turns_held || std::mem::replace(&mut inner.turns_releasing, true) {
+            if !self.queues.lock().start_release() {
                 return;
             }
         }
@@ -4966,10 +4891,9 @@ impl DaemonState {
             let typed = {
                 let mut guard = self.lock();
                 let inner = &mut *guard;
-                if inner.typed_while_held.is_empty() {
+                let Some(typed) = inner.queues.lock().take_typed_or_end_hold() else {
                     break self.end_hold(inner);
-                }
-                let typed = std::mem::take(&mut inner.typed_while_held);
+                };
                 // It reaches the CLI now, so its turn may begin now.
                 for (session, _) in &typed {
                     if let Some(live) = inner.sessions.get_mut(session) {
@@ -4992,8 +4916,6 @@ impl DaemonState {
     /// End the hold, and open the turn of each queue that waited: the messages to deliver off the
     /// lock, each with whether the catalog changed.
     fn end_hold(&self, inner: &mut Inner) -> Vec<(Delivery, bool)> {
-        inner.turns_held = false;
-        inner.turns_releasing = false;
         self.memory.set_resume_held(false);
         let sessions: Vec<SessionId> = inner.sessions.keys().copied().collect();
         let mut deliveries = Vec::new();
@@ -5011,7 +4933,7 @@ impl DaemonState {
     /// counts as typed in the same lock section, so that a hold after it is answered busy.
     pub fn may_submit(&self, session: SessionId) -> bool {
         let mut inner = self.lock();
-        if inner.turns_held {
+        if inner.queues.lock().held() {
             return false;
         }
         if let Some(live) = inner.sessions.get_mut(&session) {
@@ -5513,11 +5435,12 @@ impl DaemonState {
         worktree_dir: &str,
     ) -> Vec<(SessionId, micold_core::platform::clock::Uptime)> {
         let workspace = inner.catalog.workspace();
+        let starting = inner.queues.lock().starting_sessions();
         inner
             .sessions
             .iter()
             .filter(|(id, live)| {
-                !inner.starting.contains_key(id)
+                !starting.contains(id)
                     && live
                         .procs
                         .get(&SessionProcess::Primary)
@@ -5545,8 +5468,8 @@ impl DaemonState {
         let workspace = inner.catalog.workspace();
         let (mut workers, mut coordinators) = (0, 0);
         // A session still starting counts too, even before it has an entry in `sessions`.
-        let mut ids: std::collections::BTreeSet<SessionId> =
-            inner.starting.keys().copied().collect();
+        let starting = inner.queues.lock().starting_sessions();
+        let mut ids: std::collections::BTreeSet<SessionId> = starting.iter().copied().collect();
         ids.extend(inner.sessions.iter().filter_map(|(id, live)| {
             live.procs
                 .get(&SessionProcess::Primary)
@@ -5563,7 +5486,7 @@ impl DaemonState {
             }
             // A start in flight counts whatever the disk says: it is refused on its own.
             let worktree = (matches!(session.location, SessionLocation::Worktree(_))
-                && !inner.starting.contains_key(id))
+                && !starting.contains(id))
             .then(|| session.location.cwd(project));
             counted.push((session.standing.map(|s| s.role()), worktree));
         }
@@ -7862,8 +7785,7 @@ impl DaemonState {
             inner.carried.remove(&id);
             // And a structured session's events (feature 938), and its input (#941).
             inner.event_streams.remove(&id);
-            inner.structured_inputs.remove(&id);
-            inner.queue_saved.remove(&id);
+            inner.queues.lock().forget(id);
         }
         removed
     }
@@ -8291,12 +8213,8 @@ impl DaemonState {
             return None;
         }
         let inner = self.lock();
-        let hosted: std::collections::HashSet<SessionId> = inner
-            .sessions
-            .keys()
-            .chain(inner.starting.keys())
-            .copied()
-            .collect();
+        let mut hosted = inner.queues.lock().starting_sessions();
+        hosted.extend(inner.sessions.keys().copied());
         inner
             .catalog
             .workspace()
@@ -8325,7 +8243,7 @@ impl DaemonState {
             if inner.sessions.contains_key(&id) {
                 return Ok(()); // already running — Start is idempotent
             }
-            if inner.turns_held {
+            if inner.queues.lock().held() {
                 let held = "it starts once the orchestrator decided about this worker's workspace";
                 return Err(io::Error::new(io::ErrorKind::WouldBlock, held));
             }
@@ -8945,19 +8863,12 @@ impl DaemonState {
                         .events_restored(id, count);
                 }
                 let stream = Arc::clone(entry.insert(Arc::new(loaded)));
-                if !queue.is_empty() && !inner.structured_inputs.contains_key(&id) {
-                    let restored = SessionInput::restored(queue, inner.first_input_id);
-                    // What the file holds already: saved again only after a change.
-                    inner.queue_saved.insert(id, restored.revision());
-                    inner.structured_inputs.insert(id, restored);
+                let restored = !queue.is_empty() && inner.queues.lock().restore(id, queue);
+                if restored {
                     Self::broadcast_input(&inner, id);
                 } else if queue_damaged {
                     // Its file is replaced by the empty queue's: removed.
-                    let first = inner.first_input_id;
-                    inner
-                        .structured_inputs
-                        .entry(id)
-                        .or_insert_with(|| SessionInput::starting_at(first));
+                    inner.queues.lock().entry(id);
                     Self::save_queue_locked(&mut inner, id);
                 }
                 stream
@@ -10574,10 +10485,9 @@ impl DaemonState {
     /// What every window is shown of `session`'s input (#941 contracts/wire.md
     /// *StructuredInput*), when the daemon holds input state for it.
     fn input_message(inner: &Inner, session: SessionId) -> Option<DaemonMsg> {
-        let input = inner.structured_inputs.get(&session)?;
         let phase = Self::structured_primary(inner, session)
             .map_or(TurnPhase::NotRunning, |child| child.phase());
-        let (queue, hold) = input.snapshot();
+        let (queue, hold) = inner.queues.lock().get(session)?.snapshot();
         Some(DaemonMsg::StructuredInput {
             session,
             phase,
@@ -10597,12 +10507,7 @@ impl DaemonState {
     /// A structured process of `session` was registered: its input is made on the first start,
     /// a non-empty queue stays on hold (Q1), and every window is told.
     fn structured_process_started(inner: &mut Inner, session: SessionId) {
-        let first = inner.first_input_id;
-        inner
-            .structured_inputs
-            .entry(session)
-            .or_insert_with(|| SessionInput::starting_at(first))
-            .on_process_start();
+        inner.queues.lock().entry(session).on_process_start();
         Self::broadcast_input(inner, session);
     }
 
@@ -10610,14 +10515,15 @@ impl DaemonState {
     /// process runs and the queue is not on hold (#941 R2: called at the end of every lock section
     /// that changes the queue, the hold or the turn). The caller writes it off the lock.
     fn pump_locked(inner: &mut Inner, session: SessionId) -> Option<Delivery> {
-        if inner.turns_held {
+        let mut queues = inner.queues.lock();
+        if queues.held() {
             return None;
         }
         let child = Arc::clone(Self::structured_primary(inner, session)?);
         if !child.is_running() {
             return None;
         }
-        let input = inner.structured_inputs.get_mut(&session)?;
+        let input = queues.get_mut(session)?;
         let mut turn = child.turn();
         let (id, queued) = input.pump(&turn)?;
         if turn.accept(id, true).is_err() {
@@ -10690,13 +10596,10 @@ impl DaemonState {
             None => return Err(UserMessageRefusal::NotRunning),
         };
         let running = child.is_running();
-        let held = inner.turns_held;
-        let first = inner.first_input_id;
-        let input = inner
-            .structured_inputs
-            .entry(session)
-            .or_insert_with(|| SessionInput::starting_at(first));
         let mut delivery = {
+            let mut queues = inner.queues.lock();
+            let held = queues.held();
+            let input = queues.entry(session);
             let mut turn = child.turn();
             match input.submit(message, client, held || !turn.is_idle(), running)? {
                 Submit::Deliver(id, message) => {
@@ -10790,7 +10693,7 @@ impl DaemonState {
         let mut guard = self.lock();
         let inner = &mut *guard;
         if let (Some((id, queued_by)), Some(input)) =
-            (delivery.queued, inner.structured_inputs.get_mut(&session))
+            (delivery.queued, inner.queues.lock().get_mut(session))
         {
             input.put_back(QueuedMessage {
                 id,
@@ -10821,11 +10724,7 @@ impl DaemonState {
                 // A late end of an earlier process leaves a running later one's queue alone.
                 let current = Self::structured_primary(inner, session)
                     .is_none_or(|child| child.serial() == closed.process || !child.is_running());
-                if let Some(input) = inner
-                    .structured_inputs
-                    .get_mut(&session)
-                    .filter(|_| current)
-                {
+                if let Some(input) = inner.queues.lock().get_mut(session).filter(|_| current) {
                     input.on_process_end();
                 }
             }
@@ -10893,17 +10792,20 @@ impl DaemonState {
         let inner = &mut *guard;
         if let Some((entry, text)) = edited {
             inner
-                .structured_inputs
-                .get(&session)
+                .queues
+                .lock()
+                .get(session)
                 .ok_or(QueueRefusal::Gone)?
                 .check(entry)?;
             Self::refuse_app_handled(inner, session, text).map_err(QueueRefusal::Refused)?;
         }
-        let input = inner
-            .structured_inputs
-            .get_mut(&session)
-            .ok_or(QueueRefusal::Gone)?;
-        let changed = change(input)?;
+        let changed = change(
+            inner
+                .queues
+                .lock()
+                .get_mut(session)
+                .ok_or(QueueRefusal::Gone)?,
+        )?;
         let delivery = Self::pump_locked(inner, session);
         let activity = Self::follow_turn(inner, session, delivery.is_some(), false);
         Self::save_queue_locked(inner, session);
@@ -10928,26 +10830,8 @@ impl DaemonState {
     /// and **Save terminal history** is on (#941 research R9). Under the lock that changed it, so
     /// snapshots are numbered in the order of the changes.
     fn save_queue_locked(inner: &mut Inner, session: SessionId) {
-        if !inner.catalog.save_terminal_history() {
-            return;
-        }
-        let (Some(saves), Some(input)) =
-            (&inner.queue_saves, inner.structured_inputs.get(&session))
-        else {
-            return;
-        };
-        let revision = input.revision();
-        if inner.queue_saved.get(&session) == Some(&revision) {
-            return;
-        }
-        inner.queue_generation += 1;
-        let snapshot = QueueSnapshot {
-            session,
-            generation: inner.queue_generation,
-            entries: input.queued().map(|q| q.message.clone()).collect(),
-        };
-        if saves.send(snapshot).is_ok() {
-            inner.queue_saved.insert(session, revision);
+        if inner.catalog.save_terminal_history() {
+            inner.queues.lock().save(session);
         }
     }
 
@@ -10970,11 +10854,8 @@ impl DaemonState {
             if !child.is_running() {
                 return None;
             }
-            let first = inner.first_input_id;
-            let input = inner
-                .structured_inputs
-                .entry(session)
-                .or_insert_with(|| SessionInput::starting_at(first));
+            let mut queues = inner.queues.lock();
+            let input = queues.entry(session);
             let mut state = child.turn();
             let ask = match state.ask_interrupt(turn) {
                 InterruptOutcome::Write { ask } => Some(ask),
@@ -10984,6 +10865,7 @@ impl DaemonState {
             };
             drop(state);
             input.on_interrupt();
+            drop(queues);
             Self::broadcast_input(inner, session);
             (child, ask?)
         };
@@ -11302,15 +11184,16 @@ impl DaemonState {
             if let Some(live) = inner.sessions.get_mut(&session) {
                 live.last_active = micold_core::platform::clock::now();
             }
-            if let Some(held) = inner.starting.get_mut(&session) {
-                held.push((serial, bytes.to_vec(), process));
+            let to_ai = process.unwrap_or(SessionProcess::Primary) == SessionProcess::Primary;
+            let has_ai = to_ai && inner.sessions.contains_key(&session);
+            // One section: a start that ends or a hold that is released meanwhile sees this
+            // input or comes before it.
+            let mut queues = inner.queues.lock();
+            if queues.hold_for_start(session, || (serial, bytes.to_vec(), process)) {
                 return;
             }
-            let to_ai = process.unwrap_or(SessionProcess::Primary) == SessionProcess::Primary;
-            if inner.turns_held && to_ai && inner.sessions.contains_key(&session) {
-                let typed = (serial, bytes.to_vec(), process);
-                inner.typed_while_held.push((session, typed));
-                let waiting = inner.typed_while_held.len();
+            if queues.held() && has_ai {
+                let waiting = queues.type_while_held(session, (serial, bytes.to_vec(), process));
                 // The process gets no word before its pod goes, so the loss is told ahead of it;
                 // at each doubling, not at each key.
                 if waiting.is_power_of_two() {
@@ -11330,7 +11213,7 @@ impl DaemonState {
     /// Mark a start as in flight, so input for `session` is held rather than dropped (T125).
     /// Idempotent — a redundant `SessionStart` must not discard input already held.
     pub fn begin_start(&self, session: SessionId) {
-        self.lock().starting.entry(session).or_default();
+        self.queues.lock().begin_start(session);
     }
 
     /// End the in-flight start and replay whatever was typed while it ran, in arrival order (T125).
@@ -11342,16 +11225,8 @@ impl DaemonState {
     /// Writes happen outside the lock, as everywhere else.
     pub fn finish_start(&self, session: SessionId) {
         loop {
-            let batch = {
-                let mut inner = self.lock();
-                match inner.starting.get_mut(&session) {
-                    Some(held) if held.is_empty() => {
-                        inner.starting.remove(&session);
-                        return;
-                    }
-                    Some(held) => std::mem::take(held),
-                    None => return, // never begun, or already finished
-                }
+            let Some(batch) = self.queues.lock().take_held_for_start(session) else {
+                return; // ended now, never begun, or already finished
             };
             for (serial, bytes, process) in batch {
                 self.apply_input(session, serial, &bytes, process);

@@ -10,6 +10,7 @@ pub mod framer;
 pub mod history;
 pub mod hooks;
 pub mod input_driver;
+pub mod input_queues;
 pub mod output_log;
 pub mod permission;
 pub mod plan_usage;

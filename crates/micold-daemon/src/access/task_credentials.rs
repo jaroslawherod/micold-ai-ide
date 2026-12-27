@@ -53,6 +53,9 @@ struct Held {
     identities: HashMap<PathBuf, GitIdentity>,
 }
 
+/// The ssh rewrites and the environment variables of a task.
+pub type CreateExtras = (Vec<String>, Vec<(String, String)>);
+
 /// See the module documentation.
 pub struct TaskCredentials {
     /// Its own lock inside: a git helper's answer waits on nothing here.
@@ -79,7 +82,7 @@ impl TaskCredentials {
     }
 
     /// The ssh rewrites and the environment a create in `cwd` runs with, while a task is held.
-    pub fn create_extras(&self, cwd: &Path) -> Option<(Vec<String>, Vec<(String, String)>)> {
+    pub fn create_extras(&self, cwd: &Path) -> Option<CreateExtras> {
         let held = self.held.lock();
         held.sessions
             .get(cwd)
