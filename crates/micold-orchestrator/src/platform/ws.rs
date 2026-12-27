@@ -42,13 +42,12 @@ use crate::access::user_ops::wire_role;
 use crate::coordination::coordinator_runtime;
 use crate::coordination::coordinator_runtime::Removal;
 use crate::coordination::worker_loss::Accept;
-use crate::coordination::worker_proposals::confirm;
-use crate::coordination::worker_settings;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
     ReviewedFile,
 };
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
+use crate::platform::runtime;
 use crate::sessions::lifecycle::{
     self, record, LifecycleAudit, LifecycleCommand, Outcome, Refusal,
 };
@@ -2072,7 +2071,10 @@ impl Connection {
                     ProposalAnswer::Decline => None,
                     ProposalAnswer::Confirm => {
                         let (tokens, id) = (self.coordinator_tokens(id)?, proposal.clone());
-                        Some(confirm(tokens, user.clone(), id, note.as_deref()).await)
+                        Some(
+                            runtime::confirm_proposal(tokens, user.clone(), id, note.as_deref())
+                                .await,
+                        )
                     }
                 };
                 self.messages(id, move |s| {
@@ -2091,7 +2093,7 @@ impl Connection {
             }
             RequestBody::WorkerSettings { project, before } => {
                 let tokens = self.coordinator_tokens(id)?;
-                let shown = worker_settings::view(&tokens, project, before).await;
+                let shown = runtime::worker_settings(&tokens, project, before).await;
                 let body = shown.map(|settings| ServerBody::WorkerSettings {
                     settings: Box::new(settings),
                 });
@@ -2099,7 +2101,7 @@ impl Connection {
             }
             RequestBody::RevertWorkerChange { change } => {
                 let tokens = self.coordinator_tokens(id)?;
-                let came = worker_settings::revert(tokens, self.named_user(), change).await;
+                let came = runtime::revert_worker_change(tokens, self.named_user(), change).await;
                 let body = came.map(|outcome| ServerBody::WorkerChangeReverted { outcome });
                 body.map_err(|error| refused_call(id, error))?
             }

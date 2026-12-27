@@ -4,12 +4,11 @@
 
 use std::cmp::Ordering;
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+pub use crate::platform::client_api::worker_tuning::{Cited, ProposalState};
+
 use super::{EvidenceKind, EvidenceRecord};
-use crate::coordination::coordinator_pod::text_enum;
 use crate::coordination::worker_settings_view::{Setting, CLI_DEFAULT};
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::worker_settings::{
@@ -26,62 +25,6 @@ pub const MAX_REASON_CHARS: usize = 2_000;
 pub const MAX_NOTE_CHARS: usize = 2_000;
 /// The most that the values of one project may take in the cluster, in bytes (FR-039).
 pub const MAX_VALUES_BYTES: usize = 512 * 1024;
-
-/// How far a proposal is. Only an open one takes an answer, a withdrawal or a replacement; all but
-/// `Open` and `Applying` are final.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ProposalState {
-    /// It waits for a user.
-    Open,
-    /// A user confirmed it and its value is being written to the cluster.
-    Applying,
-    /// Its value is in the cluster.
-    Confirmed,
-    /// A user declined it.
-    Declined,
-    /// Its coordinator took it back, was removed, or lost the project.
-    Withdrawn,
-    /// What it was made for no longer holds.
-    Outdated,
-    /// A newer one for the same setting took its place.
-    Replaced,
-}
-
-text_enum!(ProposalState {
-    Open => "open",
-    Applying => "applying",
-    Confirmed => "confirmed",
-    Declined => "declined",
-    Withdrawn => "withdrawn",
-    Outdated => "outdated",
-    Replaced => "replaced",
-});
-
-/// A record of evidence as a proposal keeps it: a copy, which outlives the record.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct Cited {
-    /// The record's id.
-    pub id: String,
-    /// What it is evidence of.
-    pub kind: EvidenceKind,
-    /// What was measured last.
-    pub measured: String,
-    /// The limit that the worker had; empty when nobody said.
-    pub value_in_force: String,
-    /// The exit code, when there is one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_code: Option<i32>,
-    /// The queue task of the worker, when there was one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task: Option<String>,
-    /// How often it was seen.
-    pub count: u32,
-    /// When it was seen first, in Unix seconds.
-    pub first_at: i64,
-    /// When it was seen last, in Unix seconds.
-    pub last_at: i64,
-}
 
 impl From<&EvidenceRecord> for Cited {
     fn from(record: &EvidenceRecord) -> Self {

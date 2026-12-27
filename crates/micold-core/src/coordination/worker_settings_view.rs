@@ -2,8 +2,7 @@
 //! force, where it comes from, the one that waits for the next pod, and how the project's value
 //! stands to the limits. Pure.
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+pub use crate::platform::client_api::worker_tuning::{Mark, SettingView, Source};
 
 use super::coordinator_pod::text_enum;
 use super::worker_tuning::{cpu_of, cpu_value, memory_of, memory_value};
@@ -69,35 +68,6 @@ impl Setting {
     }
 }
 
-/// Where the value in force comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Source {
-    /// The administrator's template.
-    Template,
-    /// The CLI's own.
-    Default,
-    /// Named when the worker was started: by the call, or as the workers' default of its
-    /// coordinator (#2811) or of Settings (#2992).
-    ChosenAtStart,
-    /// Confirmed by a user for the project.
-    Project,
-    /// Written, changed or removed in the cluster, past the runtime.
-    Cluster,
-}
-
-/// How the project's value stands to what is allowed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Mark {
-    /// Outside the limits: the nearest one is used.
-    CutToLimit,
-    /// Above the largest limit, as the user confirmed it.
-    AboveLimit,
-    /// Not used, because of something that is said beside it.
-    NotInEffect,
-}
-
 /// The newest change of one setting that a user confirmed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LastChange {
@@ -109,30 +79,6 @@ pub struct LastChange {
     pub above_limit: Option<String>,
     /// Every value that a confirmed change of the setting wrote, this one too.
     pub wrote: Vec<String>,
-}
-
-/// One setting as a coordinator reads it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct SettingView {
-    /// Which.
-    pub setting: &'static str,
-    /// The value in force.
-    pub value: String,
-    /// Where it comes from; `None` when that could not be read or is not known any more.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<Source>,
-    /// The value that waits for the worker's next pod.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub waiting_value: Option<String>,
-    /// How the project's value stands to what is allowed: that is `waiting_value` when there is one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mark: Option<Mark>,
-    /// Why it is not in effect.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub because: Option<&'static str>,
-    /// The range the administrator allows.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub allowed: Option<SizeRange>,
 }
 
 /// The project's values as they were read: the object, and the newest confirmed change of the
