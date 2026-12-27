@@ -17,8 +17,8 @@ item is stored, not delivered", which this feature settles.
   Done.
 - **Action**: one of 13 named moments in the flow (FR-001).
 - **Step**: one piece of work that runs at an action. It is a command, a prompt, a skill or a review.
-- **Harness of a step**: the model, effort, tools, skills, MCP servers, instructions and time limit the
-  step runs with.
+- **Harness of a step**: the model, effort, tools, skills, MCP servers and time limit the step runs with.
+- **Fresh agent**: an agent that starts for one step, without the worker's conversation.
 - **Preset**: a complete set of default steps. This feature ships one, **light**.
 - **Project's flow files**: the flow file and the step folders in the project's repository.
 - **Combined flow**: what results from the framework's, the preset's and the project's steps, with every
@@ -49,11 +49,14 @@ orchestrator and daemon to a merged pull request, and read which actions the wor
    pull request.
 2. **Given** the same project, **When** its issue lacks a goal, scope or acceptance lines, **Then** no
    plan is written, the task is back in To do, and the card and the coordinator are told what is missing.
-3. **Given** the same project, which names no check command, **When** the worker reaches the check,
+3. **Given** scenario 2 in a project with auto-start on and room on its board, **When** the task is back in
+   To do, **Then** the runtime does not start it again by itself, its worker's unit is closed, the next
+   task of the queue can start, and the task starts again when its coordinator starts it.
+4. **Given** the same project, which names no check command, **When** the worker reaches the check,
    **Then** the flow goes on to the review, and the worker's report says that no check was named.
-4. **Given** the light preset's review finds a fault, **When** the worker has fixed it, **Then** a fresh
+5. **Given** the light preset's review finds a fault, **When** the worker has fixed it, **Then** a fresh
    reviewer reads the new commit before the pull request is opened.
-5. **Given** the pull request is open, **When** its checks fail, a reviewer asks for changes, or it
+6. **Given** the pull request is open, **When** its checks fail, a reviewer asks for changes, or it
    conflicts with its base, **Then** the worker runs `on-red`, `on-changes` or `on-conflict` when the task
    comes back to Implement, and reports the pull request again.
 
@@ -77,8 +80,8 @@ compare the order of the steps, and the setup of the reviewer, with what the fil
    and puts a step after the review, **When** a task runs, **Then** its command runs, then its reviewer,
    then the step after it, then the pull request is opened; the default review does not run.
 2. **Given** the review step names a model, an effort, a list of tools and instructions, **When** it runs,
-   **Then** it runs as a fresh agent with exactly that model, effort, tools and instructions, and it
-   cannot change a file.
+   **Then** it runs as a fresh agent with exactly that model, effort, tools and instructions, and it has
+   no tool that edits files.
 3. **Given** a command step that exits with 1, **When** the worker has fixed the cause, **Then** the step
    runs again and the flow goes on once it exits with 0.
 4. **Given** a command step that exits with 2 or passes its time limit, **When** it ends, **Then** the
@@ -88,6 +91,22 @@ compare the order of the steps, and the setup of the reviewer, with what the fil
    conditions given, **Then** the step does not run and the worker's report says that it did not apply.
 6. **Given** the project skips `review` with a reason, **When** a task runs, **Then** no review runs, and
    steps the project put before or after `review` still do.
+7. **Given** a review step that states only a rubric, **When** it runs, **Then** it runs as a fresh agent
+   with the documented defaults, not in the worker's conversation.
+8. **Given** a review that has a shell tool, **When** a file of the worktree or the commit is different
+   after it, **Then** its verdict does not count and the attempt has failed.
+9. **Given** a prompt step without a harness and one that states a model, **When** they run, **Then** the
+   first runs in the worker's conversation and the second as a fresh agent with that model.
+10. **Given** a project whose default branch has an addition to the worker's instructions
+    (`.micold/prompts/worker.md`), with or without flow files, **When** a task starts, **Then** its worker
+    gets the actions of the combined flow and the addition, and an edit of the addition on the worker's
+    branch changes nothing in its run.
+11. **Given** a project without a flow file whose `.micold/prompts/worker.md` replaces the worker's
+    instructions, **When** a task runs, **Then** its worker gets that text and no action before the merge,
+    and after the merge the light preset's `hand-off`.
+12. **Given** a worker of a project with the light preset, **When** its first message and its instructions
+    are read together, **Then** each action is described once and nothing in them contradicts the combined
+    flow.
 
 ---
 
@@ -140,6 +159,9 @@ and the coordinator's answer.
    only the first.
 5. **Given** a default branch that cannot be read at the start, **When** a start is asked for, **Then**
    it is refused with that reason; the worker never gets the light preset instead.
+6. **Given** a command that states a model, a review that names an editing tool, or a skip of `hand-off`,
+   **When** a start is asked for, **Then** it is refused and the card names the step or action and the
+   reason.
 
 ---
 
@@ -202,7 +224,16 @@ is closed with a comment on each acceptance line. Then send the worker a message
 7. **Given** a worker whose hand-off has ended, **When** the coordinator sends it a message, **Then** the
    message is never silently stored; FR-034 says what happens.
 8. **Given** a finished task whose session a person started again by hand, **When** the runtime looks at
-   finished tasks, **Then** it does not stop that session.
+   finished tasks, **Then** it does not stop that session, also when its hand-off has ended and all its work
+   is saved, and the session is not marked as parked.
+9. **Given** a pod that was kept for unsaved work and whose session a person started by hand, **When** the
+   work is saved, **Then** the pod stays while that session runs, and it is removed once the person has
+   ended the session.
+10. **Given** a task without a pull request, **When** its worker reports success, **Then** the task is in
+    Done and takes no place, a task that comes after it can start, and the worker then gets its hand-off
+    turn; **When** that hand-off is given up, **Then** the task stays Done and the coordinator is told.
+11. **Given** a project that replaces `hand-off` with a step that leaves the issue open, **When** the
+    hand-off ends, **Then** the coordinator is told that the issue is open.
 
 ---
 
@@ -224,6 +255,8 @@ run.
    applies.
 3. **Given** the owner picks another harness repository while a task runs, **When** the task goes on,
    **Then** it keeps its rules; the next task that starts gets those of the new one.
+4. **Given** the harness repository has an addition to the worker's instructions, **When** a task starts,
+   **Then** its worker gets the addition, which it does not today.
 
 ### Edge Cases
 
@@ -249,8 +282,9 @@ run.
 - **Files that reach outside**: a step that names instructions or a script outside its own folder, by a
   path or a link, is a mistake.
 - **Very large files**: files over a stated size are refused at the start like any other mistake.
-- **Retries**: a start that was refused for the files is not tried again and again by auto-start; the
-  coordinator is told once for each reason. Other projects' tasks start as before.
+- **Retries**: a start that was refused for the files, or a task that `ready` sent back (FR-013), is not
+  tried again and again by the runtime; the coordinator is told once for each reason. Other tasks start as
+  before.
 - **Hand-off without an issue**: the worker checks the brief instead and closes nothing.
 - **Hand-off with work left in the issue**: an issue that has more tasks stays open; the comment says what
   is done.
@@ -294,22 +328,35 @@ read and write. Their form is therefore part of this specification.
 
   | Kind | Passes when |
   |---|---|
-  | command | it exits with 0. 1: the worker fixes the cause and the step runs again. 2, any other code, or its time limit: it could not run, and the coordinator is asked. |
+  | command | it exits with 0. 1: the worker fixes the cause and the step runs again. 2 or any other code: it could not run, and the coordinator is asked. |
   | prompt | the worker reports it done |
   | skill, by name | the worker reports it done |
-  | review, by a rubric | a fresh reviewer that did not write the change and cannot edit gives the verdict *clean* for the current commit |
+  | review, by a rubric | a fresh reviewer that did not write the change and has no editing tool (FR-006) gives the verdict *clean* for the current commit |
 
+  A step of any kind that passes its time limit could not run, and the coordinator is asked.
 - **FR-004**: A before, after or replace entry MUST name a step, and MAY carry conditions on changed
   paths, issue labels and the chosen flow. The step MUST run only when all conditions given match. Paths
   are matched against what the task has changed when the step is reached. A command of one line MUST be
   possible without a step folder. A replacing step whose conditions do not match leaves the action as it
   was.
-- **FR-005**: `write-plan`, `build`, `open-pr`, `on-red`, `on-changes` and `on-conflict` MUST NOT be
-  skippable. Every skip MUST have a reason. An owner's fast-path label keeps its meaning (Edge Cases).
-- **FR-006**: A step folder MUST be able to state the step's kind, instructions or rubric, scripts and
-  harness: model, effort, tools, skills, MCP servers and time limit. A step that states a harness MUST run
-  as a fresh agent with exactly that harness; what it leaves out has a documented default. A step without
-  one runs in the worker's own conversation.
+- **FR-005**: `write-plan`, `build`, `open-pr`, `on-red`, `on-changes`, `on-conflict` and `hand-off` MUST
+  NOT be skippable. They can be replaced. Every skip MUST have a reason. An owner's fast-path label
+  keeps its meaning (Edge Cases).
+- **FR-006**: A step folder MUST be able to state the step's kind, its instructions, rubric or command, its
+  scripts, the names of the variables it needs, and its harness. The kind MUST decide where a step runs and
+  which harness it may state:
+
+  | Kind | Runs | Harness it may state |
+  |---|---|---|
+  | command | as a process the worker starts, never as an agent | time limit only |
+  | prompt, skill | in the worker's own conversation when it states no harness; as a fresh agent when it states any part of one | all of it |
+  | review | always as a fresh agent | all of it |
+
+  A fresh agent MUST run with exactly what the step states; what it leaves out has a documented default.
+  An **editing tool** is one that writes files, or starts another agent. A review MUST NOT name one, and
+  its default tools hold none. A shell tool is not an editing tool, because a reviewer reads the diff and
+  runs tests with it. A review after which the commit, or a file that Git does not ignore, is different
+  MUST count as a failed attempt, whatever its verdict.
 - **FR-007**: A command step MUST get the task, the issue, the column, and the base and head commit as
   environment variables whose names start with `MICOLD_FLOW_`.
 - **FR-008**: The pull request MUST be opened only after `check` and `review`, where they are not skipped,
@@ -344,7 +391,10 @@ read and write. Their form is therefore part of this specification.
 - **FR-012**: The default steps MUST have the same form as a project's steps, and nothing in the preset may
   assume a programming language or a tool other than Git, GitHub and Claude Code.
 - **FR-013**: When `ready` does not pass, the task MUST go back to To do with the reason on the card, and
-  its coordinator MUST be told; no plan is recorded and no attempt is held against the task.
+  its coordinator MUST be told; no plan is recorded and no attempt is held against the task. The worker's
+  unit MUST be closed and its pod be free to go. The runtime MUST NOT start the task by itself again,
+  through auto-start or as **First**, until its coordinator starts or moves it or the owner presses **Run
+  first** again, as for a start that failed today. Other tasks start as before.
 
 **Where the rules come from**
 
@@ -359,20 +409,29 @@ read and write. Their form is therefore part of this specification.
   of the framework MUST NOT change it. A new start of a task that went back to To do reads the files again.
 - **FR-017**: A project's own additions to the worker's instructions (`.micold/prompts/worker.md`), which
   are read from the worker's own worktree today and are not found in a workspace of several repositories,
-  MUST follow FR-014 to FR-016 as well. An addition a project has today MUST keep working.
-- **FR-018**: The text the runtime itself adds to a worker's first message MUST NOT contradict the
-  combined flow, and MUST NOT repeat what an action already says.
-- **FR-019**: What a project that already gives its workers a flow of its own gets once this feature is
-  installed, this repository first (its workers are told to run today's autopilot, which moves only in
-  M3), MUST be defined: [NEEDS CLARIFICATION: Must such a project add a flow file that puts its existing
-  skill in place of the actions, or is there a way to leave it on today's worker instructions until M3?]
+  MUST follow FR-014 to FR-016 as well. The file has two forms today, and both MUST keep working:
+  - An **addition** MUST reach the worker together with the combined flow.
+  - A file that **replaces** the worker's instructions (its first line is `<!-- micold: replace -->`) MUST,
+    in a project without a flow file, take the place of every action but `hand-off`, which then runs as in
+    the light preset. FR-005 and FR-008 do not hold for such a project. Beside a flow file it is a mistake
+    (FR-020). The show command MUST say that such a file is in force.
+- **FR-018**: The text the runtime itself gives a worker, in its instructions and its first message, MUST
+  NOT contradict the combined flow, and MUST NOT repeat what an action already says.
+- **FR-019**: What this repository's own workers do until M3 MUST be defined; today they are told to run
+  today's autopilot, which moves into the framework only in M3. [NEEDS CLARIFICATION: Does this repository
+  keep today's worker instructions until M3, by a file that replaces them (FR-017; recommended: nothing in a
+  running way of work changes twice), or does it add a flow file now that puts its autopilot skill in place
+  of the actions?]
 
 **Mistakes**
 
 - **FR-020**: A start MUST be refused when the files have a mistake: a syntax error; an unknown action,
-  operation, key, kind, preset or condition; a named step, file or skill that does not exist; a file
-  outside the step's folder; a forbidden or unreasoned skip; a contradiction; a framework version the
-  install does not have; or a missing MCP server or variable (FR-021).
+  operation, key, kind, preset or condition; a part of the harness that the step's kind may not state, or a
+  review that names an editing tool (FR-006); a named step, file or skill that does not exist; a file
+  outside the step's folder; a forbidden or unreasoned skip; a contradiction, a flow file beside a file
+  that replaces the worker's instructions included (FR-017); an addition to those instructions with an
+  unknown placeholder; a framework version the install does not have; or a missing MCP server or variable
+  (FR-021).
 - **FR-021**: A start MUST be refused when a step names an MCP server that the harness repository's
   default branch does not set up, or a variable that a worker of the project would not have. A step's
   files MUST NOT hold secrets; the documentation says to name a variable instead.
@@ -388,15 +447,19 @@ read and write. Their form is therefore part of this specification.
 
 - **FR-024**: There MUST be a command that **checks** a project's files. It MUST apply the same rules and
   give the same text as a start, exit with a failure on a mistake, and work in a checkout and in CI without
-  a running Micold. What only Micold can know (whether a variable is set for the project's workers) it MUST
-  list as not verified, not as passed.
+  a running Micold. A developer of any project, and its CI, MUST be able to get this command and those of
+  FR-025 and FR-026 without access to a private repository. What only Micold can know (whether a variable is
+  set for the project's workers) the check MUST list as not verified, not as passed.
 - **FR-025**: There MUST be a command that **shows** the combined flow of a checkout: each action, its
   steps in order, their conditions, the layer of each step and the reason of each skip.
 - **FR-026**: There MUST be a command that **copies** a default step into the project's step folders. It
   MUST NOT overwrite, and MUST say how to put the copy in use.
 - **FR-027**: The framework MUST live in a repository of its own, `micold-flow`, which this feature
   creates, and MUST be part of the worker's image at a fixed version. A worker MUST NOT fetch it at its
-  start.
+  start. [NEEDS CLARIFICATION: The epic plans `micold-flow` as a private repository. Is it public instead
+  (recommended: this repository is public, its contributors build the images that contain the framework, and
+  every project's CI needs the commands of FR-024), or does it stay private, with the commands published
+  with Micold's public releases?]
 
 **After the merge**
 
@@ -405,28 +468,37 @@ read and write. Their form is therefore part of this specification.
   the steps before and after it.
 - **FR-029**: The hand-off MUST check each acceptance line of the issue against the default branch, comment
   the result on the issue, and close the issue when all lines hold and no other work of it is left.
-  Otherwise the issue MUST be open at the end and what is left MUST exist as an issue.
+  Otherwise the issue MUST be open at the end and what is left MUST exist as an issue. A step that replaces
+  `hand-off` takes over this work. Whichever step ran, when the issue is open after the hand-off, the
+  coordinator MUST be told.
 - **FR-030**: During the hand-off the task MUST be in Done, take no place in a column and hold up no other
-  task. The unit MUST be closed, and its pod be free to go, when the hand-off ended or was given up.
+  task. The unit MUST be closed, and its pod be free to go, when the hand-off ended or was given up, unless
+  a person's session runs in it (FR-035).
 - **FR-031**: A hand-off MUST have a time limit. One that fails or passes it MUST be tried once more, and
   then be given up: the task stays Done, and the coordinator is told that it is not finished.
-- **FR-032**: A task that ends as done without a pull request MUST run the hand-off before its worker's
-  report counts as the end. A rejected, cancelled or failed task MUST get none.
+- **FR-032**: When the worker of a task without a pull request reports success, the task MUST move to Done
+  at once, as today, and the hand-off MUST then run as after a merge: FR-028 to FR-031 and FR-033 hold for
+  it unchanged. A rejected, cancelled or failed task MUST get none.
 - **FR-033**: A message to the worker of a finished task MUST be delivered while its hand-off has not
   ended.
 - **FR-034**: After the hand-off, a message to that worker MUST NOT be stored in silence:
   [NEEDS CLARIFICATION: Is it refused at once with a reason (the recommendation of #2947), or does it
   reopen the task?]
 - **FR-035**: The runtime MUST NOT stop a session of a finished task that a person started by hand, and
-  that session MUST NOT stay marked as parked.
+  that session MUST NOT stay marked as parked. A pod in which such a session runs MUST be kept, and holds
+  its place as every kept pod does, until the person ends the session or discards the pod. After that
+  today's rule applies: the pod is removed once everything in it is saved. This changes today's rule, by
+  which saving alone removes it.
 
 **Tests and documentation**
 
 - **FR-036**: End-to-end tests through the real orchestrator and daemon MUST cover: the non-Rust project of
   story 2, the edit on the worker's branch of story 3, the project without files of story 1, a refused
-  start with its card, and the hand-off.
+  start with its card, the hand-off, a message to a worker after its hand-off, and a session of a finished
+  task that a person started by hand and that keeps running.
 - **FR-037**: The user guide MUST describe the actions, the form of the files with an example, the commands
-  with a CI example, what a worker's branch can and cannot change, and the hand-off.
+  with a CI example, what a worker's branch can and cannot change, the hand-off, and when the pod of a
+  finished task is removed.
 
 ### Key Entities
 
@@ -490,11 +562,11 @@ read and write. Their form is therefore part of this specification.
 
 Known at specification time, and not requirements:
 
-1. **The framework repository.** `micold-flow` is private and does not exist. Creating it, and giving this
-   repository's CI and image builds read access to it, are outward actions that need the owner. This
-   project is open source and its images are built from this repository (constitution, *Distribution*): the
-   plan must say how a contributor without access builds and tests, and how another project's CI and
-   developers get the check command (FR-024).
+1. **The framework repository.** `micold-flow` does not exist; whether it is private is open (FR-027).
+   Creating it is an outward action that needs the owner, and so is giving this repository's CI and image
+   builds read access when it is private. This project is open source and its images are built from this
+   repository (constitution, *Distribution*): the plan must say how a contributor builds and tests, without
+   access when it is private, and by which way another project gets the commands (FR-024).
 2. **Loading from the image.** That a framework packed into the worker's image is loaded into a worker's
    session, at the fixed version, is not proven. Prove it with the real Claude Code before anything is
    built on it. Settings in a repository alone do not install a plugin.
