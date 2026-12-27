@@ -22,3 +22,4 @@ One row for each file that `scripts/autopilot/plan-drift.sh <feature-dir> M10 <b
 | `scripts/ci/ci-kind-checks.txt`, `scripts/e2e/e2e-kind-workers.sh` | T076, T077 | the shard `workers2` runs the second part of the suite and is one of the kind checks (D87) |
 | `quickstart.md` | T077 | named as what is run: its steps are the tests `tuning::t3` to `t6`; only the time of step 9 is corrected |
 | `crates/micold-orchestrator/tests/orchestrator/worker_tuning_secrecy.rs` | T078 | the test (see `secrecy.rs` above) |
+| `crates/micold-orchestrator/src/coordination/messages.rs`, `crates/micold-orchestrator/src/platform/runtime.rs` | T074 | hand over how often the daemon started in its pod (review A, A1) |
