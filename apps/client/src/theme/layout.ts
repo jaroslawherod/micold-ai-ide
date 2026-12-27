@@ -70,10 +70,6 @@ export const TRANSCRIPT_LOW_HEIGHT = 320;
  * that row (64), the chat's padding (16), the box (120), the gaps (10) and COMPOSER_NOTICE_MIN. */
 export const DESK_WORKERS_MIN_HEIGHT = 276;
 
-/** The plan usage under the coordinator list (#3030): its most height, and its most share of the window's, before
- * it scrolls. */
-export const DESK_PLAN_MAX_HEIGHT = 96;
-export const DESK_PLAN_MAX_SHARE = 0.15;
 /** The most the list of a session's waiting messages takes above its composer; the second under other
  * content (the phone's desk). A longer one scrolls. */
 export const QUEUE_MAX_HEIGHT = 200;
