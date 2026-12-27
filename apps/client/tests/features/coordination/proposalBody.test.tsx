@@ -67,6 +67,68 @@ it.each([
   expect(card().getByTestId("proposal-new-p1")).toHaveTextContent(next);
 });
 
+const lines = (n: number, of = "echo") => Array.from({ length: n }, (_, i) => `${of} ${i + 1}\n`).join("");
+const diffOf = (n: number): WorkerProposal["diff"] => ({
+  kind: "text",
+  hunks: [{ old_start: 1, old_len: 1, new_start: 1, new_len: n, section: "", old_no_newline: false, new_no_newline: false, lines: [{ kind: "removed", text: "echo 0", old: 1 }, ...Array.from({ length: n }, (_, i) => ({ kind: "added" as const, text: `echo ${i + 1}`, new: i + 1 }))] }],
+});
+const fold = (label: string | RegExp) => card().getByLabelText(label);
+
+it("shows a short text whole and as a difference", async () => {
+  const { propose } = await desk();
+  await propose("p1", { setting: "startup_script", old_value: "echo 0\n", new_value: lines(2), diff: diffOf(2) });
+  expect(card().getByText(`Change the start-up script of the workers of ${PROJECT}?`)).toBeTruthy();
+  expect(card().getByTestId("proposal-old-p1")).toHaveTextContent("1 line");
+  expect(card().getByTestId("proposal-new-p1")).toHaveTextContent("2 lines");
+  expect(within(card().getByTestId("proposal-diff-p1")).getByText("- echo 0")).toBeTruthy();
+  expect(within(card().getByTestId("proposal-diff-p1")).getByText("+ echo 2")).toBeTruthy();
+  expect(card().getByTestId("proposal-text-p1")).toHaveTextContent(/echo 1.echo 2/s);
+  expect(card().getByLabelText("Confirm: Start-up script: 2 lines")).toBeTruthy();
+  expect(card().getByTestId("proposal-affects-p1")).toHaveTextContent(/get it with their next pod/);
+});
+
+it("folds a long text and its difference, says how long it is, and opens each in place", async () => {
+  const { propose } = await desk();
+  await propose("p1", { setting: "skill:tests", old_value: "echo 0\n", new_value: lines(40), diff: diffOf(40) });
+  expect(card().getByText(`Change the skill tests of the workers of ${PROJECT}?`)).toBeTruthy();
+  for (const absent of ["proposal-diff-p1", "proposal-text-p1"]) expect(card().queryByTestId(absent)).toBeNull();
+  expect(fold("The change")).toBeCollapsed();
+  await act(async () => void fireEvent.press(fold("The change")));
+  expect(fold("The change")).toBeExpanded();
+  expect(card().getByTestId("proposal-diff-p1")).toHaveTextContent(/@@ -1,1 \+1,40 @@/);
+  await act(async () => void fireEvent.press(fold("The whole new text (40 lines)")));
+  expect(card().getByTestId("proposal-text-p1")).toHaveTextContent(/echo 40/);
+});
+
+it("folds one line that is very long", async () => {
+  const { propose } = await desk();
+  await propose("p1", { setting: "instructions", old_value: null, new_value: "word ".repeat(400), diff: diffOf(1) });
+  expect(card().queryByTestId("proposal-text-p1")).toBeNull();
+  expect(fold("The whole new text (1 line)")).toBeTruthy();
+});
+
+it("shows a new text once, and of a removed one what goes", async () => {
+  const { propose } = await desk();
+  await propose("p1", { setting: "hook:fmt", old_value: null, new_value: "{}\n", diff: diffOf(1) });
+  expect(card().getByTestId("proposal-old-p1")).toHaveTextContent("none");
+  expect(card().getByTestId("proposal-text-p1")).toHaveTextContent("{}");
+  expect(card().queryByTestId("proposal-diff-p1")).toBeNull();
+  await propose("p1", { setting: "hook:fmt", old_value: "{}\n", new_value: null, diff: diffOf(1) });
+  expect(card().getByTestId("proposal-new-p1")).toHaveTextContent("none");
+  expect(fold("The text that is removed (1 line)")).toBeTruthy();
+  expect(card().getByTestId("proposal-text-p1")).toHaveTextContent("{}");
+});
+
+it("shows a variable by its value, and a long one whole below", async () => {
+  const { propose } = await desk();
+  await propose("p1", { setting: "env:CARGO_HOME", old_value: null, new_value: "/cache/cargo", replaces_value: "default" });
+  expect(card().getByText(`Change the variable CARGO_HOME of the workers of ${PROJECT}?`)).toBeTruthy();
+  expect(card().getByTestId("proposal-new-p1")).toHaveTextContent("/cache/cargo");
+  expect(card().queryByTestId("proposal-text-p1")).toBeNull();
+  await propose("p1", { setting: "env:LIST", old_value: null, new_value: "abc,".repeat(50) });
+  expect(card().getByTestId("proposal-text-p1")).toHaveTextContent("abc,".repeat(50));
+});
+
 it("folds a long reason, and opens it in place", async () => {
   const { propose } = await desk();
   await propose("p1", { reason: "word ".repeat(120) });

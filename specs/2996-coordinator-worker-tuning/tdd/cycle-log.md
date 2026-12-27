@@ -594,3 +594,9 @@ These tests were written with or after their code, so what follows proves that e
 
 - red: `a_text_is_refused_for_what_it_holds_and_not_for_what_it_refers_to`, with the check only printed so that each text ran. Passed, though it holds a credential: `$HOME/${X-hunter22}`, `ApiKey`, `SSWS` and `Splunk` with `a1b2c3d4e5`. Refused, though it holds none: `Bearer <yourApiToken2>`, `Bearer {apiToken2}`, `Basic {{apiToken2}}`, the same in a sentence, `$HOME/${PROFILE}/id_ed25519`. The other new texts guard the change: a mark with a key in it, or with more written on after it, is no placeholder
 - green: `credential_shape` 5, `sessions::additions` 8
+
+### Cycle 74: a text is shown whole and as a difference, and the settings say what is in effect (T094; tests first)
+
+- `ui-design` before the code, by its rules (this unit cannot fork a skill): the plan's anchors (plan.md, *7. Client*) hold. New: `FoldToggle` for each long part, `PlainText` on `surfaceContainer` with `shape.small` and `spacing.sm` (R-SHAPE-1, R-SPACE-2, R-TYPE-3), the result of the script in words and in the `danger` tone (R-COLOR-4); no nested card (R-CARD-1), no new state
+- red, 14: `names the texts, …` (`startup_script` has its own name), `says why a text or a variable is not used, …` (the server's words), the five of `proposalBody` (no part `The change`), the six of `workerSettings` (`set -e` as the value), and of the mock `gives a project a text that it had none of, …` (`Cannot read properties of undefined (reading 'source')`)
+- green: client 3251, protocol 498. The type check then showed that a proposal's `diff` has the wire's keys (`old_start`), not those `DiffView` reads; the tests had used the others. They now have the wire's, and `diffFromWire` is shared

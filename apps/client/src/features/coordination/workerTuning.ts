@@ -1,22 +1,47 @@
 // A coordinator's proposal and the settings of a project's workers, in the user's words (#2996 M9, FR-009,
 // FR-031, FR-034): what a setting, a value, an outcome and a piece of evidence is called. The server's option
 // strings and subject are never shown.
-import type { Cited, ProposalOutcome, QuestionRow, RevertOutcome, WorkerProposal } from "@micold/protocol";
+import type { Cited, ProposalOutcome, QuestionRow, RevertOutcome, WorkerProposal, WorkerSettingRow } from "@micold/protocol";
 import type { Translator } from "../../i18n/translator";
 import type { MessageId } from "../../i18n/catalog";
 import { effortLabel, modelLabel } from "../sessions/transcript/sessionChoices";
 
 type T = Translator["t"];
+type ScriptRun = NonNullable<WorkerSettingRow["script"]>;
 
 const SETTINGS: Readonly<Record<string, MessageId>> = {
   memory: "workerTuning.setting.memory",
   cpu: "workerTuning.setting.cpu",
   model: "workerTuning.setting.model",
   effort: "workerTuning.setting.effort",
+  startup_script: "workerTuning.setting.script",
+  instructions: "workerTuning.setting.instructions",
+  env: "workerTuning.setting.env",
+  skill: "workerTuning.setting.skill",
+  hook: "workerTuning.setting.hook",
+  mcp_server: "workerTuning.setting.mcpServer",
 };
 
+/** The kind of `setting` and, of a variable or an addition, its own name; `undefined` for one that this client does not know. */
+function parts(setting: string): { kind: string; name: string } | undefined {
+  const [kind, name] = /^(env|skill|hook|mcp_server):(.+)$/s.exec(setting)?.slice(1) ?? [setting, ""];
+  return Object.hasOwn(SETTINGS, kind!) ? { kind: kind!, name: name! } : undefined;
+}
+
 /** The name of `setting`; one that this client does not know has its own. */
-export const settingName = (t: T, setting: string): string => (SETTINGS[setting] ? t(SETTINGS[setting]) : setting);
+export function settingName(t: T, setting: string): string {
+  const known = parts(setting);
+  return known ? t(SETTINGS[known.kind]!, { name: known.name }) : setting;
+}
+
+/** The settings that a project has or has not, whose value is taken as it is: no word of the server stands for it. */
+export const isText = (setting: string): boolean => !["memory", "cpu", "model", "effort", undefined].includes(parts(setting)?.kind);
+const ONE_LINE = 80;
+/** Whether `value` is named by its size, and shown whole below. */
+export const isLong = (setting: string, value: string | null | undefined): value is string =>
+  typeof value === "string" && isText(setting) && (parts(setting)!.kind !== "env" || value.length > ONE_LINE || value.includes("\n"));
+/** The lines of `text`; the last one may have no end. */
+export const linesOf = (text: string): number => text.replace(/\n$/, "").split("\n").length;
 
 const isSize = (setting: string) => setting === "memory" || setting === "cpu";
 
@@ -31,6 +56,12 @@ export function sizeText(t: T, quantity: string): string | undefined {
 
 /** `value` of `setting` in words; an absent one and `default` are what holds without a value of the project. */
 export function valueText(t: T, setting: string, value: string | null | undefined): string {
+  if (isText(setting)) {
+    if (value === null || value === undefined) return t("workerTuning.value.none");
+    if (!isLong(setting, value)) return value;
+    const lines = linesOf(value);
+    return parts(setting)!.kind === "env" && lines === 1 ? `${value.slice(0, ONE_LINE)}\u2026` : t("workerTuning.value.lines", { count: lines });
+  }
   if (value === null || value === undefined || value === "default") return t(isSize(setting) ? "workerTuning.value.template" : "workerTuning.value.cli");
   if (value === "unknown") return t("workerTuning.value.unknown");
   if (value === "unavailable") return t("workerTuning.value.unavailable");
@@ -52,13 +83,40 @@ export const REASONS: Readonly<Record<string, MessageId>> = {
   "the memory value is not a quantity like 8Gi": "workerTuning.reason.memoryForm",
   "the cpu value is not a quantity like 500m": "workerTuning.reason.cpuForm",
   "the value is no name that a CLI can have": "workerTuning.reason.nameForm",
+  "the start-up script is another one now": "workerTuning.reason.otherScript",
+  "the worker's CLI cannot take it": "workerTuning.reason.cliCannot",
+  "the worker does not use it": "workerTuning.reason.notUsed",
+  "the text is empty": "workerTuning.reason.empty",
+  "the value holds a NUL character": "workerTuning.reason.nul",
+  "a variable's name has letters, digits and underscores, and starts with no digit": "workerTuning.reason.variableName",
+  "a skill's, a hook's or a server's name has at most 64 letters, digits, hyphens and underscores, and starts with a letter or a digit": "workerTuning.reason.additionName",
+  "the name looks like that of a credential; a value that is stored and shown must hold none": "workerTuning.reason.secretName",
+  "it holds what looks like a credential; a value that is stored and shown must hold none": "workerTuning.reason.secret",
+  "it holds what looks like a credential": "workerTuning.reason.secret",
+  "the product sets this variable, or it changes sign-in, permissions or where the worker sends its requests": "workerTuning.reason.reserved",
+  "it names permission rules, and no addition changes what a worker may do": "workerTuning.reason.permission",
 };
+
+/** A value in a reason of the server, which names a text by its size. */
+function saidValue(t: T, setting: string, said: string): string {
+  if (!isText(setting)) return valueText(t, setting, said);
+  const [, lines] = /^a (?:script|text) of (\d+) lines?$/.exec(said) ?? [];
+  if (lines && parts(setting)!.kind !== "env") return t("workerTuning.value.lines", { count: Number(lines) });
+  return said === "none" ? t("workerTuning.value.none") : said;
+}
 
 /** The server's reason `why` in the user's language; one that this client does not know as it came. */
 export function reasonText(t: T, why: string): string {
   if (Object.hasOwn(REASONS, why)) return t(REASONS[why]!);
-  const [, setting, now, then] = /^(memory|cpu|model|effort) is (.+) now, no longer (.+)$/.exec(why) ?? [];
-  if (setting && now && then) return t("workerTuning.reason.valueChanged", { setting: settingName(t, setting), now: valueText(t, setting, now), then: valueText(t, setting, then) });
+  const [, setting, now, then] = /^(\S+) is (.+) now, no longer (.+)$/.exec(why) ?? [];
+  if (setting && now && then && parts(setting)) return t("workerTuning.reason.valueChanged", { setting: settingName(t, setting), now: saidValue(t, setting, now), then: saidValue(t, setting, then) });
+  const [, repository] = /^set by the repository (.+)$/.exec(why) ?? [];
+  if (repository) return t("workerTuning.reason.ofRepository", { repository });
+  const [, max, size] = /^one value has at most (\d+) bytes, and this one has (\d+)$/.exec(why) ?? [];
+  if (max && size) return t("workerTuning.reason.tooLarge", { max: Number(max), size: Number(size) });
+  // The form itself is told to the coordinator, which writes the text.
+  const [form] = /^(a skill is the text of|a hook is \{|an MCP server is \{)/.exec(why) ?? [];
+  if (form) return t("workerTuning.reason.form", { kind: form.startsWith("a skill") ? "skill" : form.startsWith("a hook") ? "hook" : "server" });
   const [, limit] = /^the largest limit was lowered to (.+), below the proposed value$/.exec(why) ?? [];
   if (limit) return t("workerTuning.reason.limitLowered", { limit: sizeText(t, limit) ?? limit });
   const [, detail] = /^the cluster refused it: (.+)$/s.exec(why) ?? [];
@@ -68,7 +126,9 @@ export function reasonText(t: T, why: string): string {
 /** The title of `question`: a proposal's in the user's language, else its subject. */
 export function questionTitle(t: T, question: QuestionRow, project: (identity: string) => string): string {
   const p = question.proposal;
-  return p ? t("proposal.title", { setting: p.setting, project: project(p.project) }) : question.subject;
+  if (!p) return question.subject;
+  const { kind, name } = parts(p.setting) ?? { kind: p.setting, name: "" };
+  return t("proposal.title", { setting: kind, name, project: project(p.project) });
 }
 
 const KINDS: Record<Cited["kind"], MessageId> = {
@@ -98,10 +158,18 @@ export function evidenceText(t: T, e: Cited, when: string, task: string | undefi
   ].join(" · ");
 }
 
-/** Whom the change reaches: a size comes with a worker's next pod, a model and an effort only with the next worker. */
+/** How a start-up script ran, and for how long. */
+export function runText(t: T, { result, exit_code: code, duration_ms: ms }: ScriptRun): string {
+  const time = t("workerSettings.script.time", { count: Math.round(ms / 100) / 10 });
+  if (result === "ok") return t("workerSettings.script.ok", { time });
+  if (result === "timed_out") return t("workerSettings.script.timedOut", { time });
+  return typeof code === "number" ? t("workerSettings.script.failedWith", { code: String(code), time }) : t("workerSettings.script.failed", { time });
+}
+
+/** Whom the change reaches: a size or a text comes with a worker's next pod, a model and an effort only with the next worker. */
 export function affectsText(t: T, { setting, affects }: WorkerProposal): string {
   if (affects.workers === 0) return t("proposal.affects.none");
-  const reach = t(isSize(setting) ? "proposal.affects" : "proposal.affects.choice", { count: affects.workers });
+  const reach = t(isSize(setting) || isText(setting) ? "proposal.affects" : "proposal.affects.choice", { count: affects.workers });
   return affects.restarts > 0 ? `${reach} ${t("proposal.restarts", { count: affects.restarts })}` : reach;
 }
 

@@ -1,6 +1,7 @@
 // The orchestrator's wire types (generated from the Rust types into ./generated/client-api.ts, #1732)
 // mapped onto this package's client types: snake_case fields and kinds become the camelCase the
 // client uses. Pure renames; no row is reordered, added or dropped (FR-012).
+import type { DiffLine, FileDiff } from "./api";
 import type * as Wire from "./generated/client-api";
 import {
   daemonId,
@@ -153,4 +154,27 @@ export function changeFromWire(c: Wire.Change): Change {
     case "default_models":
       return { seq: c.seq, kind: "default-models", defaultModels: c.default_models };
   }
+}
+
+/** The client's diff for the wire's: the same, with the hunks' keys in camel case. A proposal in the feed keeps the wire's (#2996). */
+export function diffFromWire(diff: Wire.FileDiff): FileDiff {
+  if (diff.kind !== "text") return diff;
+  return {
+    kind: "text",
+    hunks: diff.hunks.map((h) => ({
+      oldStart: h.old_start,
+      oldLen: h.old_len,
+      newStart: h.new_start,
+      newLen: h.new_len,
+      section: h.section,
+      lines: h.lines.map((l) => {
+        const line: DiffLine = { kind: l.kind, text: l.text };
+        if (l.old != null) line.old = l.old;
+        if (l.new != null) line.new = l.new;
+        return line;
+      }),
+      oldNoNewline: h.old_no_newline,
+      newNoNewline: h.new_no_newline,
+    })),
+  };
 }
