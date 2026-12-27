@@ -90,6 +90,24 @@ describe("session header", () => {
     return { onBack, onOpenChanges, location, project };
   }
 
+  // 3069 T008: inside the desk the desk names what is shown; the session adds its actions only.
+  it("publishes no path or title inside the desk", async () => {
+    const mock = createMockApi();
+    const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "terminal")!;
+    mock.api.orchestrator.readSession = async () => [];
+    await renderWithApi(
+      <SnapshotProvider>
+        <WithBar>
+          <SessionContent sessionId={s.id} inDesk onBack={() => {}} />
+        </WithBar>
+      </SnapshotProvider>,
+      mock,
+    ).view;
+    await act(async () => {});
+    expect(bar().getByTestId("session-menu")).toBeTruthy();
+    for (const id of ["session-title", "breadcrumb", "session-back"]) expect(screen.queryByTestId(id)).toBeNull();
+  });
+
   it("shows a back arrow in place of the Overview text button", async () => {
     const { onBack } = await withNav("structured");
     const header = bar();

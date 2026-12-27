@@ -51,6 +51,17 @@ describe("app shell", () => {
     expect(bar.getByRole("button", { name: "Account" })).toBeOnTheScreen();
   });
 
+  // 3069 FR-012: a phone's bar holds one filter control, which opens all five.
+  it("holds one filter control on a phone, which opens all of them", async () => {
+    sized(390);
+    await home();
+    expect(screen.queryByTestId("session-filters")).toBeNull();
+    expect(screen.getByTestId("session-filter")).toHaveTextContent(/^All \d+/);
+    await act(async () => fireEvent.press(screen.getByTestId("session-filter")));
+    for (const f of ["all", "needs-you", "errors", "working", "idle"]) expect(screen.getByTestId(`session-filter-${f}`)).toBeTruthy();
+    expect(screen.queryByTestId("settings-open")).toBeNull();
+  });
+
   it("shows no language picker", async () => {
     await home();
     expect(screen.queryByRole("radiogroup")).toBeNull();
