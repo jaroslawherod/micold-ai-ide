@@ -1,0 +1,48 @@
+# schema: ledger
+flow: feature
+issue: 3072
+slug: auto-fix-pr
+input: "Workers fix CI failures and merge conflicts automatically (coordinator setting, per-task override), #3072"
+labels:
+  - enhancement
+  - in-progress
+  - "flow:feature"
+  - "area:coordinator"
+effort: high
+model: sonnet
+supervised: false
+worktree_branch: task-d96d1dbc
+started: 2026-12-27
+phase: spec
+next_step: "clarify unit: resolve open points of spec.md. Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec 3072
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec-review
+        status: run
+        result: round 1 running
+decisions:
+  - id: D1
+    phase: spec
+    question: Where does the setting live and who sets it?
+    answer: Coordinator value plus per-task override, default ON, no project setting; only the user sets either, no MCP tool writes them
+    by: user
+    evidence: "issue #3072 Scope and Acceptance"
+  - id: D2
+    phase: spec
+    question: How do the PRs of the feature ship?
+    answer: One PR at the end; units commit on the branch and never open or merge a PR
+    by: supervisor
+    evidence: unit prompt, overrides of the run
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
