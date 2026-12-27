@@ -7,7 +7,7 @@ import type { MessageId } from "../i18n/catalog";
 import { isEmpty } from "./dialogStack";
 import { isMac } from "./keyboard";
 
-export type ShortcutId = "switcher" | "next" | "previous" | "newSession" | "sheet" | "send" | "newline" | "olderMessage" | "newerMessage" | "close";
+export type ShortcutId = "next" | "previous" | "newSession" | "sheet" | "send" | "newline" | "olderMessage" | "newerMessage" | "close";
 
 /** The part of a keyboard event a matcher reads. */
 export type KeyLike = Pick<KeyboardEvent, "key" | "code" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">;
@@ -29,9 +29,6 @@ export interface Shortcut {
 const only = (e: KeyLike, mods: { alt?: boolean; mod?: boolean; shift?: boolean }) =>
   e.altKey === !!mods.alt && (e.ctrlKey || e.metaKey) === !!mods.mod && (e.ctrlKey && e.metaKey) === false && (mods.shift === undefined || e.shiftKey === mods.shift);
 
-/** Ctrl+K / Cmd+K: the quick switcher. */
-export const isSwitcherKey = (e: KeyLike) => only(e, { mod: true, shift: false }) && e.key.toLowerCase() === "k";
-
 /** Alt+ArrowDown / Alt+ArrowUp with no other modifier (#2061 T089). */
 export function isSessionStepKey(e: KeyLike): boolean {
   return only(e, { alt: true, shift: false }) && (e.key === "ArrowDown" || e.key === "ArrowUp");
@@ -45,7 +42,6 @@ export const isSheetKey = (e: KeyLike) => e.key === "?" && only(e, {});
 
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: "sheet", label: "shortcuts.sheet", keys: { mac: "?", other: "?" }, match: isSheetKey, scope: "global", guarded: true },
-  { id: "switcher", label: "shortcuts.switcher", keys: { mac: "Cmd+K", other: "Ctrl+K" }, match: isSwitcherKey, scope: "global", guarded: false },
   { id: "newSession", label: "shortcuts.newSession", keys: { mac: "Option+N", other: "Alt+N" }, match: isNewSessionKey, scope: "global", guarded: true },
   { id: "next", label: "shortcuts.next", keys: { mac: "Option+Down", other: "Alt+Down" }, match: (e) => isSessionStepKey(e) && e.key === "ArrowDown", scope: "global", guarded: true },
   { id: "previous", label: "shortcuts.previous", keys: { mac: "Option+Up", other: "Alt+Up" }, match: (e) => isSessionStepKey(e) && e.key === "ArrowUp", scope: "global", guarded: true },

@@ -25,8 +25,13 @@ export function stateLabel(state: SessionState): MessageId {
   }
 }
 
+/** A state as a mark: its glyph, tone, pulse and the message naming it. */
+export function sessionMark(state: SessionState) {
+  return { glyph: GLYPH[state], label: stateLabel(state), tone: state === "error" ? ("error" as const) : state === "waiting" ? ("attention" as const) : ("muted" as const), pulse: state === "working" };
+}
+
 export function StateIndicator({ state }: { state: SessionState }) {
   const t = useT();
-  const tone = state === "error" ? "error" : state === "waiting" ? "attention" : "muted";
-  return <StateMark testID="state-indicator" glyph={GLYPH[state]} label={t(stateLabel(state))} tone={tone} pulse={state === "working"} />;
+  const mark = sessionMark(state);
+  return <StateMark testID="state-indicator" glyph={mark.glyph} label={t(mark.label)} tone={mark.tone} pulse={mark.pulse} />;
 }

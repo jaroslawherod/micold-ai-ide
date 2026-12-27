@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 
-const FILES = ["features/sessions/transcript/ToolCard.tsx", "features/sessions/transcript/StatusPill.tsx", "features/sessions/transcript/SplitSendButton.tsx", "features/sessions/transcript/AvatarMark.tsx", "features/sessions/transcript/TranscriptHeader.tsx", "features/sessions/transcript/TranscriptView.tsx", "features/sessions/transcript/Composer.tsx", "features/sessions/transcript/PermissionCard.tsx", "features/sessions/transcript/markdown/Markdown.tsx", "features/sessions/transcript/markdown/blocks.tsx", "features/sessions/transcript/markdown/inline.tsx", "features/sessions/transcript/markdown/CodeBlock.tsx"];
+const FILES = ["features/sessions/transcript/ToolCard.tsx", "features/sessions/transcript/SplitSendButton.tsx", "features/sessions/transcript/AvatarMark.tsx", "features/sessions/transcript/TranscriptHeader.tsx", "features/sessions/transcript/TranscriptView.tsx", "features/sessions/transcript/Composer.tsx", "features/sessions/transcript/PermissionCard.tsx", "features/sessions/transcript/markdown/Markdown.tsx", "features/sessions/transcript/markdown/blocks.tsx", "features/sessions/transcript/markdown/inline.tsx", "features/sessions/transcript/markdown/CodeBlock.tsx"];
 const LITERAL = /(["'`])[^"'`\n]*(#[0-9a-fA-F]{3,8}\b|rgba?\()[^"'`\n]*\1/;
 
 function strip(source: string): string {

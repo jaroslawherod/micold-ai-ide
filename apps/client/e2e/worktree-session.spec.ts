@@ -15,7 +15,7 @@ async function newWorktreeSession(page: Page, branch: string, scope = page.locat
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
   await page.getByTestId("new-session-start").click();
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("session-title")).toBeVisible();
 }
 
 test("a session started in a new worktree shows selected under it, expanded, beside a default worktree row", async ({ page }) => {
@@ -82,6 +82,6 @@ test("a ?session= id the first snapshot lacks is kept, then selected once listed
   await expect(page.getByTestId("overview-pane")).toBeVisible();
   expect(new URL(page.url()).searchParams.get("session")).toBe("d1-p1-l3-s9");
   await pushChange(page, { kind: "upsert", entity: { type: "session", value: { id: "d1-p1-l3-s9", locationId: "d1-p1-l3", name: "late session", kind: "terminal", state: "working" } } });
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("session-title")).toBeVisible();
   await expect(tree(page).locator('[data-testid="session-row"][aria-current="page"]')).toHaveCount(1);
 });
