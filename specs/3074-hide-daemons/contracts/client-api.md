@@ -17,21 +17,21 @@ The documentation has one complete example: signing in, opening `/api/ws` and se
 
 ## Changed meaning
 
-- `stop_provisioned_daemon`: holds for one hour for a user's daemon (FR-009). A `failed` daemon can be stopped too, which
-  ends its tries for that hour; it was refused before.
-- `remove_provisioned_daemon` of the only user's daemon: a new one is made (Edge Cases).
+- `remove_provisioned_daemon` of the only user's daemon: a new one is made (Edge Cases). `stop_provisioned_daemon` keeps its
+  meaning: the daemon stays stopped, and no other is made.
+- A `failed` user's daemon is tried again by itself. A stop during a try ends that; the row is then `failed` with the cause
+  `cancelled`.
 - `list_provisioned_daemons` and the snapshot: while the orchestrator tries again, a row in `starting` carries the
-  `failure` of the try before. A row can have the causes `identity_missing`, `away`, `version_mismatch`.
+  `failure` of the try before. A user's row that is `failed` turns `running` when its daemon links.
 
 ## Audit entries of the orchestrator (FR-014)
 
 | Action | Actor | Target | Detail |
 |---|---|---|---|
 | `provision.add` | `orchestrator` | the new id | `by itself: no user's daemon exists` |
-| `provision.start` | `orchestrator` | id | `by itself: stopped`, `by itself: away`, `by itself: failed: <cause>` |
-| `provision.replace` | `orchestrator` | id | `by itself: version <found> is not supported` |
+| `provision.start` | `orchestrator` | id | `by itself`, or `by itself: failed: <cause>` |
 
-A try with the reason last written for that daemon by this process writes none.
+A try with the detail last written for that daemon by this process writes none.
 
 ## Log
 

@@ -2,78 +2,59 @@
 
 ## Stored
 
-`provisioned_daemons` gets one column (`0042_user_daemon.sql`, both dialects):
+No column and no migration. What is written differently:
 
-| Column | Type | Meaning |
-|---|---|---|
-| `held_until` | `BIGINT NOT NULL DEFAULT 0` | Unix seconds until which the orchestrator does not start the daemon by itself |
-
-The migration sets it to `updated_at + 3600` for rows in the state `stopped`, so a stop shortly before the upgrade
-holds its hour too.
-
-| Written by | Value |
+| Where | What |
 |---|---|
-| a person's add, edit, confirmed stop | now + 3600 |
-| a person's start; a row the orchestrator makes | 0 |
+| `provisioned_daemons`, a row the orchestrator makes | made for the owner (no `role`), `created_by` `orchestrator`, name `daemon-<4 hex of its id>`, the install's settings |
+| `provisioned_daemons.desired` | stays `running` after a failed start by the orchestrator, unless a person cancelled it, so that a daemon whose certificate expired is let back in (`runtime.rs::returning`) |
+| `provisioned_daemons.failure` | kept while the orchestrator's next try runs |
+| `daemons.last_seen` | also set by a dial refused for its version, and at the first start after the upgrade where it is 0 |
 
-A row made by the orchestrator: `made_for` owner (no `role`), `created_by` `orchestrator`, name `daemon-<4 hex>`. A
-person's edit sets `created_by` to that person.
-
-New failure cause: `identity_missing` (`FailureCause::IdentityMissing`), beside the stored `volume_replaced`. `Restart`
-writes `version_mismatch` or `away`.
-
-`daemons.last_seen`: also set by a dial refused for its version, and at the first start after the upgrade where it is 0.
-
-Nothing is stored about tries: after a restart the first try is made at once.
+`failed` with the cause `volume_replaced`, which the listener's endpoint writes, stays when a start that was under way ends.
 
 ## Observation (`upkeep::Seen`)
 
 | Field | From |
 |---|---|
 | `now` | the orchestrator's clock |
-| `offered` | the kind's availability, and that the install's settings were given |
+| `offered` | the kind is available and the install's settings were given |
 | `listed` | registry records without edges: id, last seen, linked, self-run or `prov-`, revoked, kind supported |
-| `rows` | rows made for the owner: id, state, `held_until`, created, certificate's end, enrolled, revoked, target |
-| `in_use` | daemons in use by coordinators and workers; asked only when a record is stale; not known = forget none |
+| `rows` | rows made for the owner: id, state, cause, `attempt`, `created_by`, created, updated, revoked, emptied |
+| `owned` | the current daemons of the coordinators in `coordinator_runtime.live()`, and rows made for a worker of one of them; read only when a record is stale; not known = forget none |
+
+`emptied` is `Supervisor::target` = `Emptied`, asked only for a row that is `running` or `failed` and not linked.
 
 ## Terms the step computes
 
 | Term | Rule |
 |---|---|
-| stale | not linked, `now >= last_seen + 30 days`, and the loop has run for an hour. A time in the future is not stale. For a row recorded `running` or `version_mismatch`: also when it is not listed (it was forgotten) |
-| barred | research R6 |
-| exists | a row that is not barred; or a self-run record that is not barred and not stale |
-| online | linked; or `running`, or self-run, and less than 5 minutes since `max(last seen, start of the loop)` |
-| starting | the row's state is `starting` or `stopping` |
-| held | `now < held_until` |
-| away | `running`, not linked, and stale; or its pod is gone (target `Absent`) after the 5 minutes |
+| lost (the spec's *barred*) | a row that is revoked, `failed` with `volume_replaced`, or emptied |
+| stale | not linked, `now >= last_seen + 30 days`, and the loop has run for an hour. A time in the future is not stale |
+| exists | a row that is not lost, in any state; or a self-run record that is not stale, not revoked and of a supported kind |
+| to be started | not lost, and `failed` with a cause other than `cancelled`; or made by the orchestrator, `stopped` and never tried (`attempt` 0: a restart came between the two) |
+| up | linked, any user's daemon; or a row that is not lost and `running`, `version_mismatch`, `starting` or `stopping` |
 
 ## Rules, in this order
 
-1. **Version** (FR-013): each row in `version_mismatch` → `Restart(version_mismatch)`; each row `failed` at the step
-   `version_check`, or with the cause `version_mismatch`, → `Start`. Not when held, barred or in its pause. Another online daemon does not matter.
-2. **Start** (FR-009, FR-012): when no user's daemon is online or starting: of the rows that are `stopped`, `failed` or
-   away, not held and not barred, take the one last seen most recently (a forgotten one has no such time: the end of
-   its certificate decides among those), then the one created last. In its pause: nothing. Else `Start`, or
-   `Restart(away)` when it is away.
-3. **Make** (FR-007): when offered and no user's daemon exists → `Make`.
-4. **Forget** (FR-016 to FR-019): each listed daemon that is stale, not in use → `Forget`.
+1. **Make** (FR-007): offered and none exists.
+2. **Start** (FR-012): offered, none is up, and one is to be started. The one last seen most recently, then the one
+   created last. In its pause, or in the loop's first minute when it was tried before: nothing.
+3. **Forget** (FR-016 to FR-019): each listed daemon that is stale and not owned.
 
-Rules 1 and 2 need `offered`. At most one effect of 2 and 3 per look.
+At most one effect of rules 1 and 2 per look. A linked daemon is never acted on.
 
 ## Pauses
 
-Per daemon: 15 s after the first failed try, doubled, at most 15 minutes. A try that ended without a link, or was
-refused, is a failed one. The count goes when the daemon links, when it is held and when its row goes.
+Per daemon, from the row's `updated_at`: 15 s after the first failed try, doubled, at most 15 minutes. Kept in memory: after a
+restart the first try comes after the first minute. The count goes when the daemon runs and when its row goes.
 
-## States of a row (existing table; new are the arrows by the orchestrator)
+## States of a user's row (existing table; new are the marked arrows)
 
 ```text
-stopped --(rule 2)--> starting --> running
-failed  --(rules 1, 2)--> starting --> failed (volume kept if enrolled) --> pause --> starting ...
-running --(away)--> failed{away} --> starting
-version_mismatch --(rule 1)--> failed{version_mismatch} --> starting
-starting --(person's stop)--> failed{cancelled}, held for an hour --> starting
-failed --(person's stop, new)--> stopping --> stopped, held for an hour --> starting
-failed{identity_missing | volume_replaced} : barred, rule 3 makes another
+(none)  --rule 1--> stopped, attempt 0 --rule 2--> starting --> running
+starting --> failed --rule 2, after the pause--> starting ...
+failed  --the daemon links (new)--> running                 not when the cause is `cancelled`
+starting --person's stop--> failed{cancelled}               stays until a person starts it
+failed{volume_replaced}, emptied, revoked: lost             rule 1 makes another
 ```

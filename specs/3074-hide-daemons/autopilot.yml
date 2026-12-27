@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: plan
-next_step: "Dispatch plan review round 1 (opus, fresh context) with /tmp/scratch-daemons/plan-review-r1.md; act on it, then the tasks unit"
+next_step: "Dispatch plan review round 2 (sonnet, fresh context) with /tmp/scratch-daemons/plan-review-r2.md; act on it, then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -34,7 +34,7 @@ tasks:
     gates:
       - gate: plan-review
         status: run
-        result: "round 1 due: the unit has no Agent tool, the orchestrator dispatches it"
+        result: "round 1 CHANGES, all findings handled by a smaller design; round 2 due: the orchestrator dispatches it"
 decisions:
   - id: D1
     phase: spec
@@ -114,6 +114,36 @@ decisions:
     answer: "No: the user asked for exactly that removal"
     by: agent-resolved
     evidence: "issue #3074; docs/development/ui-design-rules.md layout-1.html#settings-light shows a Daemons card"
+  - id: D14
+    phase: plan
+    question: "Narrowed, replaces D9 and the hour in D7: is a daemon that a person stopped started again after an hour"
+    answer: "No: a person's stop holds until someone starts it, and it counts as existing, so no second one is made. Drops held_until, its migration and the hour. An upgraded install whose only daemon was stopped needs one API request"
+    by: agent-resolved
+    evidence: "the user wants a small change; issue #3074 acceptance asks only for the fresh install; spec.md#FR-009"
+  - id: D15
+    phase: plan
+    question: "Narrowed, replaces D11: does the orchestrator rebuild a daemon of an unsupported version"
+    answer: "No: on crd the listener rolls the image out by itself, and a daemon that links after a failed start turns running. On the pod backend an operator asks for Replace, as today"
+    by: agent-resolved
+    evidence: "plan review r1 F1, F3; crates/micold-core/src/fleet/daemon_instance/reconcile.rs roll_out; supervisor.rs linked; spec.md#FR-013"
+  - id: D16
+    phase: plan
+    question: "Narrowed, replaces D12: does the orchestrator start a daemon again that ran and is away"
+    answer: "No: Kubernetes keeps the crd daemon's pod, and an instance that is gone is made again at the orchestrator's start. The client says that it waits for it. On the pod backend an operator stops and starts it. Failed starts are not tried in the first minute after a restart"
+    by: agent-resolved
+    evidence: "plan review r1 F4; supervisor.rs reinstate; spec.md#Edge Cases"
+  - id: D17
+    phase: plan
+    question: "Narrowed, part of D2: is a user's daemon kept in the list because a coordinator's session or a unit runs on it"
+    answer: "No: after 30 days unseen it is forgotten and that work counts as lost, as with the Forget action. A coordinator's own daemon and its workers' are still kept while the coordinator exists"
+    by: agent-resolved
+    evidence: "drops a query over three tables; directory.rs forget_daemon; spec.md#FR-019"
+  - id: D18
+    phase: plan
+    question: How does a start by the orchestrator keep the volume of a daemon that enrolled
+    answer: "Its backends undo nothing; after the row is written and the token revoked, the daemon is removed from its target only when it never enrolled"
+    by: agent-resolved
+    evidence: "plan review r1 F2, F5; listener_api.rs standing mints only for a starting row; spec.md#FR-027"
 reviews:
   - review: Spec review
     round: 1

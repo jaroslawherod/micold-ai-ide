@@ -6,16 +6,16 @@
 
 ## Summary
 
-One new loop in the orchestrator, *upkeep*, looks at the daemons every 5 seconds and does by itself what
-people did in Settings > Daemons: it makes and starts the user's daemon, tries a failed start again, rebuilds a
-daemon of an unsupported version, and forgets a daemon that nobody saw for 30 days. What it decides is a pure
-step in `micold-core`; the loop only observes and carries out, through the existing `Supervisor` and the
-existing `forget_daemon`. A start that it makes never deletes the volume of a daemon that enrolled.
+One new loop in the orchestrator, *upkeep*, looks at the daemons every 5 seconds. It makes and starts the user's
+daemon when none exists, tries a failed start again, and forgets a daemon that nobody saw for 30 days. What it
+decides is a pure step in `micold-core`; the loop only observes and carries out, through the existing `Supervisor`
+and the existing `forget_daemon`. A start that it makes never deletes the volume of a daemon that enrolled. A daemon
+that ran is left to Kubernetes and the listener, which already keep it running.
 
 The web client loses the Daemons section and everything only it used, and gets one shared message for "no
-daemon is online": being prepared, start failed, or none connected.
+daemon is online": waited for, start failed, or none connected.
 
-No client API request, wire type or daemon protocol changes. One column is added to the database.
+No client API request, wire type, daemon protocol or database schema changes.
 
 Two milestones, two pull requests:
 
@@ -32,8 +32,7 @@ Two milestones, two pull requests:
 `fleet::provisioning`), `micold-orchestrator` (`fleet::provisioning`, `fleet::provisioned_store`,
 `fleet::directory`, `platform::runtime`, `platform::config`), `@micold/protocol`, the client's `src/ui` kit.
 
-**Storage**: the orchestrator's database (PostgreSQL or SQLite): migration `0042_user_daemon.sql` in both
-dialects adds one column to `provisioned_daemons`. The backoff is in memory.
+**Storage**: the orchestrator's database (PostgreSQL or SQLite), the existing tables. The backoff is in memory.
 
 **Testing**: `cargo test` (core step, stores, both backends over their fakes, orchestrator over real sockets),
 Jest, Playwright (Chromium, Firefox, WebKit), the kind suite for what only a cluster shows.
@@ -43,8 +42,8 @@ Jest, Playwright (Chromium, Firefox, WebKit), the kind suite for what only a clu
 **Project Type**: web service + web client.
 
 **Performance Goals**: a look costs one read of `provisioned_daemons`, one of `enrolled_daemons` and the
-registry in memory; a cluster read only for a daemon recorded running and away for 5 minutes; the coordinators'
-and units' tables only when a listed daemon is stale. SC-001 to SC-004 hold with a 5 s look.
+registry in memory; a cluster read only for a user's daemon that is recorded running or failed and is not linked; the
+coordinators' table only when a listed daemon is stale. SC-001 to SC-004 hold with a 5 s look.
 
 **Constraints**: a store or cluster that does not answer makes the loop do nothing in that look, never forget,
 make or start on a guess.
@@ -83,12 +82,12 @@ Decisions and what was rejected are in [research.md](research.md); fields, state
 ### 1. Upkeep: the step (`crates/micold-core/src/fleet/upkeep.rs`, new)
 
 `Upkeep::step(&mut self, seen: &Seen) -> Vec<Effect>`: observation in, effects out, no clock and no I/O. Its
-memory is when it started and, per daemon, the running backoff. Effects: `Make`, `Start { id }`,
-`Restart { id, why }`, `Forget { id }`. The rules (which daemon counts as existing, online, held, barred, which
-of several is tried, the pauses) are the tables in data-model.md. `fleet::backoff::Backoff` gets a constructor
-with its first delay and its cap, instead of a second backoff (15 s, doubled to 15 min).
+memory is when it started and, per daemon, the running backoff. Effects: `Make`, `Start { id }`, `Forget { id }`. The
+rules (which daemon counts as existing, up, lost, which of several is tried, the pauses) are the tables in
+data-model.md. `fleet::backoff::Backoff` gets a constructor with its first delay and its cap (15 s, 15 min), instead of
+a second backoff.
 
-Covers FR-007 to FR-010, FR-012, FR-013, FR-016 to FR-019 (the decision part of each).
+Covers FR-007 to FR-010, FR-012, FR-016 to FR-019 (the decision part of each).
 
 ### 2. Upkeep: the loop (`crates/micold-orchestrator/src/fleet/upkeep.rs`, new)
 
@@ -96,59 +95,56 @@ Spawned in `platform/runtime.rs::serve_all` beside `migrate_linked`, for every o
 client API. Each look: read, `step`, carry out one effect after the other.
 
 - **Reads**: the registry (`Shared::registry().list()`; a record with the capability `edge-mcp` is an edge, not
-  a daemon, and is left out), the rows with their `held_until`, `EnrollmentService` for revoked and enrolled,
-  `Supervisor::target` for a user's daemon recorded running but away for 5 minutes (`Emptied` bars it, `Absent`
-  means its pod is gone), and, when a record is stale, the daemons in use (below).
+  a daemon, and is left out), the rows, `EnrollmentService::enrolled` for `revoked_at`, `Supervisor::target` for a user's
+  daemon recorded running or failed and not linked (`Emptied`: it is lost), and, when a record is stale,
+  `coordinator_runtime.live()` for the daemons of coordinators that exist and of their workers (FR-019). If that read
+  fails, nothing is forgotten in that look.
 - **Make** (FR-007, FR-011): inserts a row made for `MadeFor::Owner`, `created_by` = `orchestrator`, named
-  `daemon-<4 hex of its id>` and starts it. Its settings come from the install: `ProvisioningService` gets
+  `daemon-<4 hex of its id>` (another id when the name is taken). Rule 2 starts it: at once, not after the first
+  minute, because it was never tried. Its settings come from the install: `ProvisioningService` gets
   `set_user_daemon(KindSettings)` from `build_provisioning`. Without that call the automatic part is off, which
   is how the existing tests with a fake cluster stay as they are.
-- **Start / Restart** (FR-009, FR-012, FR-013): `Supervisor::start_by_itself` (section 3). `Restart` first
-  turns a row recorded `running` or `version_mismatch` into `failed` with the cause `version_mismatch` or
-  `away`, so a restart of the orchestrator in between leaves a failed start, which is tried again.
+- **Start** (FR-012): `Supervisor::start_by_itself` (section 3). A row that the orchestrator made gets the install's
+  settings first (`SqlProvisionedStore::set_settings`), so a corrected image or storage class reaches the next try on
+  the pod backend; `crd` ignores a row's settings.
 - **Forget** (FR-016, FR-020 to FR-022): `InProcess::forget_daemon`, unchanged, and one `info` line with id,
   name and last-seen time. The row in `provisioned_daemons` and the certificate are not touched, so the daemon
   links again and is listed by `Registry::confirm` as today (FR-021), also after its certificate expired:
-  `runtime.rs::returning` lets a daemon back whose row is asked to run, which a start sets.
-- **Audit** (FR-014): actor `orchestrator` (people have user ids), the existing actions `provision.add`,
-  `provision.start`, `provision.replace`, detail `by itself: <why>`. A failed try writes one entry with its cause
-  when the cause is not the one last written for that daemon.
-
-**Daemons in use** (FR-019): a new query in `coordination` (`daemons_in_use`): the `instance` of every
-coordinator in `coordinator_runtime.live()`, the daemons in `coordinator_areas` of those coordinators, the
-daemon of every `running` unit (parked ones too), and the daemon of every row made for a worker whose
-coordinator is live. If it fails, nothing is forgotten in that look.
+  `runtime.rs::returning` lets a daemon back whose row is asked to run.
+- **Audit** (FR-014): actor `orchestrator` (people have user ids), the existing actions `provision.add` and
+  `provision.start`, detail `by itself: <why>`, not repeated for the same daemon and cause.
 
 ### 3. A start the orchestrator makes by itself (`fleet/provisioning/`)
 
 `Supervisor::start` keeps its meaning for people, coordinators and workers. `start_by_itself(id)` runs the same
 start with `StartRun.by_itself = true`. Differences:
 
-- **The volume stays** (FR-027). `EnrollmentMinter` gets `enrolled(id)`; one that cannot tell answers yes. At the
-  end of a failed or cancelled start by itself the unused token is revoked first, then `enrolled` is asked, so
-  no daemon can enroll between the question and the deletion. If it enrolled: `crd.rs` suspends the instance
-  instead of deleting it (as it does for an expired certificate, #3064), at the timeout and on cancel, and the
-  `Supervisor` leaves the volume out of the rollback for the pod backend. If it did not enroll, everything goes
-  as today, so a volume made with a wrong storage class does not outlive the class (story 1, scenario 4).
-- **The last failure stays on the row while the next try runs**, so the client keeps showing the cause
-  (FR-015). A start by a person clears it, as today.
-- **The image** (FR-013, pod backend): a row the orchestrator made takes the install's image at each such start;
-  one that a person added takes it only after a version mismatch. An edit by a person sets `created_by` to that
-  person. The `crd` backend ignores the row's settings: the listener rolls the template's image out by itself.
+- **The backends undo nothing** (FR-027). `crd.rs` neither deletes nor suspends the instance, at the timeout and on
+  cancel; the `Supervisor` skips the rollback. After a failed or cancelled start it writes the row, revokes the
+  unused token and then asks the new `EnrollmentMinter::enrolled(id)` (one that cannot tell answers yes), in that order
+  (research R3):
+  - not enrolled: `Provisioner::remove`, so a volume made with a wrong storage class does not outlive the class
+    (story 1, scenario 4); not when the listener is not running, which resumes the instance;
+  - enrolled and cancelled by a person: `Provisioner::stop`, which keeps the volume;
+  - enrolled and failed: nothing. The daemon may still link, and the next try takes the instance over.
+- **A link before the start counts** (`LinkOutcomeSink`): the early link is not forgotten when the last start failed, as
+  for `interrupted` today. So a daemon that links between the look and the start ends that start as `running`.
+- **It waits longer for a slow daemon**: 15 minutes while the instance's status names no reason; a named reason ends
+  it after the existing bound and is the recorded cause, with the listener's message (research R8).
+- **The last failure stays on the row while the next try runs**, so the client keeps showing the cause (FR-015), and
+  `desired` stays `running` after a failure. A start by a person clears the failure, as today.
 
-Fixes both kinds of start need for a retry to work:
+For both kinds of start:
 
-- `crd.rs`: an instance with the reason `IdentityMissing` ends the start of a user's daemon at once with the new
-  cause `identity_missing`, instead of waiting for the timeout; one that waits for a place or a node until the
-  timeout fails with the existing cause `NoRoom` instead of `LinkTimeout`, so the recorded cause is the real one.
-- `pod.rs`: an enrolled daemon whose volume does not exist fails with `identity_missing` before anything is
-  created, as does one whose `identity` init container fails; a pod of the same daemon left by a start that a
-  restart cut off is deleted and made again instead of failing with `NameClash` for ever (story 1, scenario 9).
-
-**A person's stop holds for an hour** (FR-009): `ProvisioningService` writes `held_until = now + 3600` with an
-add, an edit and a confirmed stop (before it cancels a start under way), and 0 with a person's start. A stop is
-refused today for a `failed` daemon; now that one is tried again by itself, a person must be able to end that
-(FR-012, FR-013), so the state table (`fleet/provisioning/state.rs`) allows `failed` to `stopping`.
+- **A daemon that links is running** (FR-013): `Supervisor::linked` moves a user's row from `failed` to `running`
+  (`desired` too), not only from `version_mismatch`; not when the cause is `cancelled`. Rows of coordinators and workers
+  keep their own handling. This is what brings a daemon back whose image the listener rolled out after a refused
+  version.
+- **A lost volume is not written over** (research R7): when a failed start of a user's daemon finds the row `failed` with
+  `volume_replaced`, which the listener's endpoint wrote meanwhile, it leaves that record. The other rows keep today's
+  handling.
+- **A pod left by a start that a restart cut off** (`pod.rs`, story 1, scenario 9): `create` replaces this daemon's own pod
+  on a name clash, as it does for its Secrets, instead of failing with `NameClash` for ever.
 
 ### 4. Seen (`fleet/registry.rs`, `fleet/link.rs`, `platform/runtime.rs`)
 
@@ -168,14 +164,15 @@ refused today for a `failed` daemon; now that one is tried again by itself, a pe
   keys only they used. A file goes only when `git grep` shows no other user. `Integrations`, `Tokens`
   (`InterruptedTasks` too), `MemoryBanner` and `NoticeBanner` stay. The `refusal.*` texts stay: they map
   answers of the API.
-- **Added**: `src/features/fleet/noDaemon.ts` (`useNoDaemon(): null | { state: "preparing" } | { state:
+- **Added**: `src/features/fleet/noDaemon.ts` (`useNoDaemon(): null | { state: "waiting" } | { state:
   "failed"; cause: string } | { state: "none" }`) and `NoDaemonNotice.tsx`. The data is there: the snapshot's
   `provisioned` rows with no `role` and their `failure`, which every role gets, and `list_provisioners`, asked
   once while no daemon is online. The mapping is in [contracts/ui.md](contracts/ui.md).
 - **Shown** wherever the client has no online daemon to work with: above the desk (`Desk.tsx`, the landing
-  page), the Overview, above the sidebar's tree (also when offline daemons are listed), `AddProjectDialog`,
-  `NewSessionDialog`, Settings > Integrations. The New session button's disabled reason and the Alt+N toast show
-  the state's short title. `NewSessionDialog` with an online daemon and no project says that a project is needed.
+  page), the Overview, `AddProjectDialog`, `NewSessionDialog`, Settings > Integrations. The sidebar shows the state's
+  title above its tree as plain text, the New session button's disabled reason and the Alt+N toast show it too, so
+  the error banner (`role=alert`) is on the page once and `AppBanner` needs no new prop.
+  `NewSessionDialog` with an online daemon and no project says that a project is needed.
 - `en.json` and `pl.json` lose `settings.daemons.*`, `provisioned.*`, `settings.enroll.*`, `settings.startup.*` and
   the "Start one" texts as far as nothing uses them; `tests/i18n/catalog.test.ts` gets a check that no text names
   the section or tells a user to start or add a daemon (FR-006).
@@ -190,8 +187,8 @@ Daemons card; the user asked for its removal (D13).
 
 ### 6. Documentation
 
-- M1: `provisioned-daemons.md` (a daemon is made by itself, tries, the hour, provisioning off is the way to have
-  none, what a removal does), `daemon-templates.md` (`IdentityMissing`), `enrolling-daemons.md` (30 days; a
+- M1: `provisioned-daemons.md` (a daemon is made by itself; tries; a stopped one stays stopped; how to have none; what a
+  removal does; Replace, and stop and start of one whose pod is gone, on the pod backend), `enrolling-daemons.md` (30 days; a
   self-run daemon away longer than its certificate lasts is enrolled again and is a new daemon),
   `kubernetes-install.md` and the chart's README (one place taken by the user's daemon, the pod backend's image).
 - M2: every page that names the section: `web-client.md`, `provisioned-daemons.md`, `enrolling-daemons.md`,
@@ -216,18 +213,18 @@ that backend's start fails with a cause that names the setting.
 | FR-005 | none changes | existing `provisioning_client_api.rs`, `micold-e2e/tests/provisioning_api.rs` stay green |
 | FR-006 | 5 | Jest `catalog.test.ts`, both languages |
 | FR-007, FR-008, FR-010 | 1, 2 | core step table; orchestrator test: a restart in creation gives one row |
-| FR-009 | 1, 2, 3 | core step table; store test of `held_until`; service test: stop (also of a failed one), edit, start |
-| FR-011 | 2 | orchestrator test: name and settings of the row made |
-| FR-012 | 1, 3 | core step: pauses, reset, after a restart; `provisioning_pod.rs`: a pod left behind |
-| FR-013 | 1, 2, 3 | core step; orchestrator with a daemon of an older version; `provisioning_pod.rs`: the image |
+| FR-009 | 1 | core step table: stopped, cancelled, added and not started; no second one is made |
+| FR-011 | 2 | orchestrator test: name and settings of the row made, and of a later try |
+| FR-012 | 1, 3 | core step: pauses, reset, the first minute; `provisioning_pod.rs`: a pod left behind; `crd_provisioner.rs`: slow, and a named reason |
+| FR-013 | 3 | `provisioning_supervisor.rs`: refused, rolled out, linked in the pause and just before the next try; `cancelled` stays |
 | FR-014 | 2 | orchestrator test over `MemoryAuditStore`: one entry per cause |
 | FR-015 | 3, 5 | `provisioning_supervisor.rs`: failure kept in a retry; Jest table of `useNoDaemon`; Playwright |
 | FR-016 to FR-018, FR-022 | 1, 2, 4 | core step with a test clock; registry test of `seen`; orchestrator with `TestClock` |
-| FR-019 | 2 | store test of `daemons_in_use`; core step |
+| FR-019 | 1, 2 | core step; orchestrator test: a coordinator's daemon, then without the coordinator |
 | FR-020, FR-021 | 2 | orchestrator test: forgotten, certificate expired, started, listed with its projects |
 | FR-023, FR-024 | 6 | `rg` of the section's name in `docs/` and `deploy/` is empty; docs build; `check-user-guide-updated.sh` |
 | FR-025 | below | `user_daemon_e2e.rs`; Playwright `settings.spec.ts` |
-| FR-027 | 3 | `crd_provisioner.rs` and `provisioning_pod.rs`: enrolled or not, times failed, cancelled, cut off |
+| FR-027 | 3 | `crd_provisioner.rs`, `provisioning_pod.rs`, `provisioning_supervisor.rs`: enrolled or not, times failed, cancelled, cut off; the volume lost in a start, `volumesPersist` on and off |
 
 **End to end** (M1): `crates/micold-orchestrator/tests/orchestrator/user_daemon_e2e.rs`, on the rig of
 `worker_tuning_e2e.rs`: a real orchestrator with empty storage, and an instance API that runs a real daemon for
@@ -258,14 +255,11 @@ specs/3074-hide-daemons/
 ```text
 crates/micold-core/src/fleet/
 ├── upkeep.rs                      # new: the step
-├── backoff.rs  registry.rs        # first delay and cap; `seen`
-└── provisioning/{failure,state}.rs  # cause IdentityMissing; failed to stopping
+└── backoff.rs  registry.rs        # first delay and cap; `seen`
 crates/micold-orchestrator/
-├── migrations/{sqlite,postgres}/0042_user_daemon.sql   # new
 ├── src/fleet/upkeep.rs            # new: the loop
-├── src/fleet/link.rs  provisioned_store.rs
+├── src/fleet/link.rs
 ├── src/fleet/provisioning/{supervisor,crd,pod,link_outcome,service,audit,mod}.rs
-├── src/coordination/              # daemons_in_use
 ├── src/platform/{runtime,config}.rs
 └── tests/                         # as named in the table
 apps/client/
