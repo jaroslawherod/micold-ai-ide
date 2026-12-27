@@ -44,6 +44,7 @@ use micold_core::workspaces::worktree::{self, Worktree};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use crate::platform::ranked_lock::{ranks, RankedGuard, RankedMutex};
 use crate::sessions::activity::{turn_change, Activity, ActivityEvent, HookKind};
 
 use crate::access::task_credentials::{TaskCredentials, TaskOrder};
@@ -114,7 +115,7 @@ const AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 *
 pub struct DaemonState {
     /// The running sessions, with their own lock (#3006).
     live: Arc<LiveSessions<LiveSession>>,
-    inner: Mutex<Inner>,
+    inner: RankedMutex<Inner>,
     /// The discovered worktrees and their gates (#3006); `Inner` holds it too.
     worktrees: Arc<Worktrees>,
     /// Pending permission requests (#3006); `Inner` holds it too.
@@ -169,7 +170,7 @@ pub struct DaemonState {
     /// Setup commands and runs (feature 1289, data-model §Daemon), through [`DaemonState::setup`].
     /// Its own mutex, so a run's every output chunk and flush tick never takes `inner` (review
     /// A-F2). Lock order: `setup`, then `inner`; never take `setup` while holding `inner`.
-    setup: Mutex<crate::workspaces::setup::SetupRuns>,
+    setup: RankedMutex<crate::workspaces::setup::SetupRuns>,
     /// Where setup's records, logs and run id counter are written (feature 1289, M4); `None` for
     /// the ephemeral catalog and stores that persist nothing. Written without either lock.
     setup_store: Option<crate::workspaces::setup::SetupStore>,
@@ -244,7 +245,7 @@ pub struct DaemonState {
     /// The periodic saver's schedules (feature 041, R6). Never held across a write.
     saver: Mutex<history::Saver>,
     /// Serialises changes of the terminal history setting.
-    setting_change: Mutex<()>,
+    setting_change: RankedMutex<()>,
     /// The plan-usage answers logged since each session's last accepted reading (feature 490,
     /// FR-016), shared by the status route and structured sessions (feature 944).
     plan_usage_rejections: crate::sessions::plan_usage::Rejections,
@@ -275,7 +276,7 @@ pub struct DaemonState {
     input_feed: crate::sessions::plan_usage::Feed<crate::sessions::structured::TurnClosed>,
     /// Held across keeping a reading and telling the windows, so two sources offering at once
     /// push in the order they were kept (feature 944).
-    plan_usage_offer: Mutex<()>,
+    plan_usage_offer: RankedMutex<()>,
 }
 
 struct Inner {
@@ -1283,43 +1284,46 @@ impl DaemonState {
         let queues = Arc::new(InputQueues::default());
         let live = Arc::new(LiveSessions::default());
         Self {
-            inner: Mutex::new(Inner {
-                catalog,
-                clones: crate::workspaces::project_clone::Clones::default(),
-                clients: HashMap::new(),
-                live: Arc::clone(&live),
-                announced_dead_shells: std::collections::HashSet::new(),
-                worktrees: Arc::clone(&worktrees),
-                start_failures: HashMap::new(),
-                resume_skips: HashMap::new(),
-                resume_waiting: HashMap::new(),
-                env_received: HashMap::new(),
-                binding_notices: HashMap::new(),
-                context_tokens: Arc::default(),
-                compactions: Arc::default(),
-                reported_models: HashMap::new(),
-                mode_switching: HashMap::new(),
-                resumed: std::collections::HashSet::new(),
-                event_streams: HashMap::new(),
-                queues: Arc::clone(&queues),
-                event_bounds: crate::sessions::structured::StreamBounds::default(),
-                ended: HashMap::new(),
-                env_include_cache: HashMap::new(),
-                sizes: HashMap::new(),
-                carried: HashMap::new(),
-                confirmations: crate::platform::mcp::confirm::Registry::default(),
-                prompts: Arc::clone(&prompts),
-                model_picks: HashMap::new(),
-                effort_picks: HashMap::new(),
-                views: Views::default(),
-                scrollback: DEFAULT_SCROLLBACK_LINES,
-                attention_unsaved: false,
-                write_wanted: Arc::default(),
-                reviews: crate::review::comments::Reviews::default(),
-                attention_retry: AttentionRetry::default(),
-                plan_usage: None,
-                plan_usage_reported: HashMap::new(),
-            }),
+            inner: RankedMutex::new(
+                ranks::CORE,
+                Inner {
+                    catalog,
+                    clones: crate::workspaces::project_clone::Clones::default(),
+                    clients: HashMap::new(),
+                    live: Arc::clone(&live),
+                    announced_dead_shells: std::collections::HashSet::new(),
+                    worktrees: Arc::clone(&worktrees),
+                    start_failures: HashMap::new(),
+                    resume_skips: HashMap::new(),
+                    resume_waiting: HashMap::new(),
+                    env_received: HashMap::new(),
+                    binding_notices: HashMap::new(),
+                    context_tokens: Arc::default(),
+                    compactions: Arc::default(),
+                    reported_models: HashMap::new(),
+                    mode_switching: HashMap::new(),
+                    resumed: std::collections::HashSet::new(),
+                    event_streams: HashMap::new(),
+                    queues: Arc::clone(&queues),
+                    event_bounds: crate::sessions::structured::StreamBounds::default(),
+                    ended: HashMap::new(),
+                    env_include_cache: HashMap::new(),
+                    sizes: HashMap::new(),
+                    carried: HashMap::new(),
+                    confirmations: crate::platform::mcp::confirm::Registry::default(),
+                    prompts: Arc::clone(&prompts),
+                    model_picks: HashMap::new(),
+                    effort_picks: HashMap::new(),
+                    views: Views::default(),
+                    scrollback: DEFAULT_SCROLLBACK_LINES,
+                    attention_unsaved: false,
+                    write_wanted: Arc::default(),
+                    reviews: crate::review::comments::Reviews::default(),
+                    attention_retry: AttentionRetry::default(),
+                    plan_usage: None,
+                    plan_usage_reported: HashMap::new(),
+                },
+            ),
             next_id: AtomicU64::new(1),
             deferred_respawns: Mutex::new(HashMap::new()),
             respawn_backoff: std::sync::atomic::AtomicBool::new(false),
@@ -1344,7 +1348,7 @@ impl DaemonState {
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::platform::clock::now())),
-            setup: Mutex::new(setup_runs),
+            setup: RankedMutex::new(ranks::SETUP, setup_runs),
             setup_store,
             hooks: std::sync::OnceLock::new(),
             config: std::sync::OnceLock::new(),
@@ -1368,7 +1372,7 @@ impl DaemonState {
             pasted_data_dir: std::sync::OnceLock::new(),
             history_directory_warned: std::sync::atomic::AtomicBool::new(false),
             saver: Mutex::new(history::Saver::default()),
-            setting_change: Mutex::new(()),
+            setting_change: RankedMutex::new(ranks::SETTING_CHANGE, ()),
             plan_usage_rejections: crate::sessions::plan_usage::Rejections::default(),
             plan_usage_feed: crate::sessions::plan_usage::Feed::default(),
             mode_reports: crate::sessions::plan_usage::Feed::default(),
@@ -1378,7 +1382,7 @@ impl DaemonState {
             model_reports: crate::sessions::plan_usage::Feed::default(),
             prompt_endings: Arc::default(),
             input_feed: crate::sessions::plan_usage::Feed::default(),
-            plan_usage_offer: Mutex::new(()),
+            plan_usage_offer: RankedMutex::new(ranks::PLAN_USAGE_OFFER, ()),
         }
     }
 
@@ -1974,8 +1978,8 @@ impl DaemonState {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = bound;
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().expect("daemon state mutex poisoned")
+    fn lock(&self) -> RankedGuard<'_, Inner> {
+        self.inner.lock()
     }
 
     /// A snapshot of who is connected, for the idle rule and for tests (data-model G1).
@@ -2191,10 +2195,7 @@ impl DaemonState {
         let Some(dir) = self.github_tokens_dir() else {
             return Err(("io_failed", "this machine has no data directory".to_owned()));
         };
-        let _one_at_a_time = self
-            .setting_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one_at_a_time = self.setting_change.lock();
         micold_core::trackers::github_tokens::set_enabled(&dir, enabled).map_err(io_failed)?;
         Ok(self.github_tokens_state())
     }
@@ -2232,10 +2233,7 @@ impl DaemonState {
                 ))
             }
         };
-        let _one_at_a_time = self
-            .setting_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one_at_a_time = self.setting_change.lock();
         save_token(&dir, token).map_err(io_failed)?;
         Ok(self.github_tokens_state())
     }
@@ -2268,10 +2266,7 @@ impl DaemonState {
         };
         // One token write at a time: `owner_only::write` stages every write of a file in the same
         // temporary file, so two at once could rename an empty one into place.
-        let _one_at_a_time = self
-            .setting_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one_at_a_time = self.setting_change.lock();
         let Some(token) = token else {
             return match std::fs::remove_file(micold_core::workspaces::store::jira_token_path(
                 &dir, project,
@@ -2314,10 +2309,7 @@ impl DaemonState {
                 format!("the label of entry {} {what}", bad.index + 1),
             ));
         }
-        let _one_at_a_time = self
-            .setting_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one_at_a_time = self.setting_change.lock();
         for entry in &mut entries {
             entry.label = entry.label.trim().to_owned();
         }
@@ -2439,10 +2431,7 @@ impl DaemonState {
             return (false, None);
         };
         // Not while a write may have put a script in place it could still take back.
-        let _one_at_a_time = self
-            .setting_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one_at_a_time = self.setting_change.lock();
         let file = crate::platform::startup_edit::config_file(runtime.path());
         crate::platform::startup_edit::read(&file, &runtime.current())
     }
@@ -2465,10 +2454,7 @@ impl DaemonState {
             let refusal = crate::platform::startup_edit::not_editable();
             return Err((refusal.code, refusal.message));
         };
-        let _one_at_a_time = self
-            .setting_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one_at_a_time = self.setting_change.lock();
         let config = runtime.current();
         let file = crate::platform::startup_edit::config_file(runtime.path());
         let written = crate::platform::startup_edit::write(&file, &config, form.as_ref())
@@ -2484,10 +2470,7 @@ impl DaemonState {
         let Some(runtime) = self.config.get() else {
             return (false, Vec::new());
         };
-        let _one_at_a_time = self
-            .setting_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one_at_a_time = self.setting_change.lock();
         let file = crate::platform::startup_edit::config_file(runtime.path());
         crate::workspaces::env_allowlist_edit::read(&file, &runtime.current())
     }
@@ -2502,10 +2485,7 @@ impl DaemonState {
             let refusal = crate::platform::startup_edit::not_editable();
             return Err((refusal.code, refusal.message));
         };
-        let _one_at_a_time = self
-            .setting_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one_at_a_time = self.setting_change.lock();
         let config = runtime.current();
         let file = crate::platform::startup_edit::config_file(runtime.path());
         let written = crate::workspaces::env_allowlist_edit::write(&file, &config, names)
@@ -2694,14 +2674,15 @@ impl DaemonState {
         let Some(role) = self.role_of_launch(id, &spec.cwd) else {
             return Vec::new();
         };
+        let project = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(id)
+            .and_then(|(project, _)| project.file_name())
+            .map(|name| name.to_string_lossy().into_owned());
         let facts = RoleFacts {
-            project: self
-                .lock()
-                .catalog
-                .workspace()
-                .find_session(id)
-                .and_then(|(project, _)| project.file_name())
-                .map(|name| name.to_string_lossy().into_owned()),
+            project,
             task: self.task_at(&spec.cwd).map(|task| task.as_str().to_owned()),
         };
         let extension_path = spec
@@ -4130,10 +4111,7 @@ impl DaemonState {
     /// forgotten (FR-016). Returns whether it was kept. Both sources, the status route and a
     /// structured session's plan-limit event, come here.
     pub fn offer_plan_usage(&self, session: SessionId, reading: UsageReading) -> bool {
-        let _order = self
-            .plan_usage_offer
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _order = self.plan_usage_offer.lock();
         let kept = self.note_plan_usage(session, reading.clone());
         if kept {
             self.plan_usage_rejections.accepted(session.0);
@@ -4569,10 +4547,7 @@ impl DaemonState {
     /// is saved at the next tick.
     pub fn set_save_terminal_history(&self, on: bool) -> std::io::Result<()> {
         // One change at a time, so two windows cannot leave the store and the setting disagreeing.
-        let _one_at_a_time = self
-            .setting_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one_at_a_time = self.setting_change.lock();
         let (persisted, settings) = {
             let mut inner = self.lock();
             let persisted = inner.catalog.set_save_terminal_history(on);
@@ -5532,7 +5507,7 @@ impl DaemonState {
             &mut crate::workspaces::setup::Outgoing,
         ) -> R,
     ) -> R {
-        let mut runs = self.setup.lock().expect("setup mutex poisoned");
+        let mut runs = self.setup.lock();
         let mut out = Vec::new();
         let result = f(&mut runs, &mut out);
         if out.is_empty() {

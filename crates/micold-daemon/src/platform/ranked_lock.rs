@@ -25,8 +25,14 @@ pub mod ranks {
         Rank { level, name }
     }
 
+    /// One change of a setting at a time.
+    pub const SETTING_CHANGE: Rank = rank(1, "setting change");
+    /// One plan-usage offer at a time.
+    pub const PLAN_USAGE_OFFER: Rank = rank(2, "plan usage offer");
     /// The tasks of work orders and what their sessions were given.
     pub const TASK_CREDENTIALS: Rank = rank(10, "task credentials");
+    /// The output of the worktrees' setup commands.
+    pub const SETUP: Rank = rank(15, "setup runs");
     /// The catalog and the connected clients.
     pub const CORE: Rank = rank(20, "core");
     /// The live sessions.
