@@ -44,9 +44,9 @@ class Worktree:
         """The files, those that Git does not know included, that are not as in the commit."""
         return sorted(entry[3:] for entry in self._names("status", "--porcelain=v1", "--untracked-files=all", "--no-renames", "-z"))
 
-    def changed(self):
-        """What the task changed: since the merge base, and not committed yet."""
-        return {*self._names("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", self.merge_base(), "HEAD"), *self.uncommitted()}
+    def changed(self, base, head):
+        """What the task changed: from `base` to `head`, and not committed yet."""
+        return {*self._names("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, head), *self.uncommitted()}
 
     def state(self):
         """A hash of the commit and of every file that Git does not ignore."""

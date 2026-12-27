@@ -99,15 +99,20 @@ class _Runner:
     # The journal
 
     @contextlib.contextmanager
-    def opened(self, settle=True):
-        """The journal, for one call at a time; written when the call ends, also with a stop."""
+    def opened(self, check=None, settle=True):
+        """The journal, for one call at a time; written when the call ends, also with a stop. `check` refuses a call that
+        makes no sense, before such a call ends a command that still runs."""
         held = os.open(self.path.parent, os.O_RDONLY)
         try:
             fcntl.flock(held, fcntl.LOCK_EX)
             self._load()
+            if check:
+                check()
             if settle:
                 self._settle()
             try:
+                if check:
+                    self._go_on()
                 yield self.journal
             except (Stop, GitFailed):
                 self._save()
@@ -201,7 +206,25 @@ class _Runner:
         for step in passed:
             if self.journal["attempts"][step["id"]] >= MOST_ATTEMPTS:
                 self._stop(self.steps[step["id"]][0], step,
-                           f"the commit, or a file, changed again after it had passed; after {MOST_ATTEMPTS} attempts the coordinator decides")
+                           f"the commit, or a file, changed again after it had passed; after {MOST_ATTEMPTS} attempts the coordinator decides",
+                           failed=False)
+
+    def _remember(self):
+        """Where each branch left the default branch, and its head. After the merge Git no longer tells them."""
+        kept = self.journal.setdefault("branches", {})
+        for tree in self.trees:
+            try:
+                base, head = tree.merge_base(), self._now()[0][tree.label]
+            except GitFailed:
+                # The default branch was never fetched. A step that needs it says so.
+                continue
+            if base != head or tree.label not in kept:
+                kept[tree.label] = {"base": base, "head": head}
+
+    def _branch(self, tree):
+        """The commits between which the task's changes lie; in Done those from before the merge."""
+        kept = self.journal.get("branches", {}).get(tree.label) if self.journal["column"] == "done" else None
+        return (kept["base"], kept["head"]) if kept else (tree.merge_base(), tree.head())
 
     # What an attempt comes to
 
@@ -214,9 +237,12 @@ class _Runner:
             self.journal["corrected"] = False
             commit = self._now()[0][self.harness.label]
         self._note(action, step, "passed", commit=commit)
-        return 0, f"passed: {step['id']}\nCall `{self.program} next`."
+        if self.journal["column"] == "implement":
+            self._remember()
+        chosen = f"Call `{self.program} flow <name>` with the flow that was chosen, unless you did. Then call" if action["action"] == "choose-flow" else "Call"
+        return 0, f"passed: {step['id']}\n{chosen} `{self.program} next`."
 
-    def _count(self, action, step, reason):
+    def _count(self, action, step, reason, output=""):
         """A failed attempt; the third ends the visit until the coordinator answers."""
         attempts = self.journal["attempts"]
         attempts[step["id"]] = attempts.get(step["id"], 0) + 1
@@ -225,18 +251,28 @@ class _Runner:
             self.journal["corrected"] = True
         self._note(action, step, "failed", reason)
         if attempts[step["id"]] >= MOST_ATTEMPTS:
-            self.journal["stop"] = {"id": step["id"], "reason": f"{reason}; after {MOST_ATTEMPTS} attempts the coordinator decides"}
+            self.journal["stop"] = {"id": step["id"], "reason": f"{reason}; after {MOST_ATTEMPTS} attempts the coordinator decides{output}"}
 
-    def _failed(self, step, reason, then=""):
+    def _failed(self, step, reason, output=""):
+        """The step says no: of `ready` that is an answer, of any other a failed attempt."""
         action, step = self.steps[step]
-        self._count(action, step, reason)
+        if action["action"] == "ready":
+            self._note(action, step, "failed", reason)
+            self.journal["current"] = None
+            return f"wait: report that the task is not ready\nReport what is missing, as your instructions say, and write no plan.{output}"
+        return self._again(action, step, reason, output)
+
+    def _again(self, action, step, reason, output=""):
+        self._count(action, step, reason, output)
         self._go_on()
         left = MOST_ATTEMPTS - self.journal["attempts"][step["id"]]
         return (f"failed: {step['id']}\n{reason[0].upper()}{reason[1:]}. {left} of {MOST_ATTEMPTS} attempts left. "
-                f"Correct the cause, commit, and call `{self.program} next`.{then}")
+                f"Correct the cause, commit, and call `{self.program} next`.{output}")
 
-    def _stop(self, action, step, reason, output=""):
+    def _stop(self, action, step, reason, output="", failed=True):
         self.journal["current"] = None
+        if failed and action["action"] in CHECKED:
+            self.journal["corrected"] = True
         self._note(action, step, "stopped", reason)
         self.journal["stop"] = {"id": step["id"], "reason": reason + output}
         self._go_on()
@@ -249,16 +285,15 @@ class _Runner:
                        f"Once your coordinator has answered, and you did what it says, call `{self.program} answered` and then `{self.program} next`.")
 
     def _in_hand(self, step, kinds):
-        """The step, when it was given out and is of one of these kinds."""
+        """Refuse a call for a step that was not given out, or is of none of these kinds."""
         current = self.journal["current"]
         if self.journal["stop"]:
             raise Misuse(f"the flow is stopped at {self.journal['stop']['id']}: call `{self.program} next` for the reason")
         if not current or current["id"] != step:
             raise Misuse(f"{step} is not the step in hand" + (f", {current['id']} is" if current else "") + f": call `{self.program} next`")
-        action, found = self.steps[step]
-        if found["kind"] not in kinds:
-            raise Misuse(f"{step} is a {found['kind']}: call `{self.program} next` for how to do it")
-        return action, found
+        kind = self.steps[step][1]["kind"]
+        if kind not in kinds:
+            raise Misuse(f"{step} is a {kind}: call `{self.program} next` for how to do it")
 
     def _in_time(self, action, step):
         if clock() - self.journal["current"]["since"] > step["minutes"] * MINUTE:
@@ -325,7 +360,7 @@ class _Runner:
             return f"the issue has none of the labels {', '.join(when['labels'])}"
         if when["paths"]:
             patterns = [pattern(glob) for glob in when["paths"]]
-            if not any(one.fullmatch(name) for tree in self.trees for name in tree.changed() for one in patterns):
+            if not any(one.fullmatch(name) for tree in self.trees for name in tree.changed(*self._branch(tree)) for one in patterns):
                 return f"no changed file matches {', '.join(when['paths'])}"
         return None
 
@@ -338,6 +373,8 @@ class _Runner:
             found = self._open_step()
             if found is None:
                 journal["current"] = None
+                if journal["column"] == "implement":
+                    self._remember()
                 return 0, self._end_of_stage()
             action, step = found
             self._unchanged(step)
@@ -346,9 +383,12 @@ class _Runner:
             first = f"step {step['id']} ({step['kind']}): {step['name']}"
             lines = ["cut off: run it again", first] if journal["current"]["cut"] else [first]
             if self.fresh:
-                lines.append(f"The flow begins here. When your task is past the column To do already, call `{self.program} at <column>` first.")
+                lines.append(f"The flow begins here. When your task is past the column To do already, call `{self.program} at <column>` first."
+                             + (f" Then `{self.program} flow <name>` with the flow that choose-flow chose." if self._unchosen() else ""))
             if action["action"] in CHECKED and self._now()[1]:
                 lines.append(f"Commit or remove these files first; it passes only for a commit: {_some(self._now()[1])}.")
+            if action["action"] == "choose-flow":
+                lines.append(f"It chooses the flow: call `{self.program} flow <name>` with the one that was chosen, before the next step.")
             return 0, "\n".join(lines + self._how(step))
 
     def _how(self, step):
@@ -379,13 +419,15 @@ class _Runner:
             return (f"wait: hand in the plan\nHand it in as your instructions say, unless you did. When you may go on, call `{self.program} at implement` "
                     f"and then `{self.program} next`.")
         again = " again" if self.journal["returned"] else ""
-        return (f"wait: report the pull request\nReport it{again} as your instructions say, unless you did, with what `{self.program} report` prints. "
+        heads = "; ".join(f"{tree.path}, commit {self._now()[0][tree.label]}" for tree in self.trees)
+        return (f"wait: report the pull request\nPush each branch first, unless `origin` has this commit, the one that passed: {heads}.\n"
+                f"Then report it{again} as your instructions say, unless you did, with what `{self.program} report` prints. "
                 f"When the task comes back, call `{self.program} returned red`, `returned changes` or `returned conflict`, and after the merge "
                 f"`{self.program} at done`.")
 
     def run(self, name):
-        with self.opened() as journal:
-            _, step = self._in_hand(name, ["command"])
+        with self.opened(lambda: self._in_hand(name, ["command"])) as journal:
+            _, step = self.steps[name]
             self._unchanged(step)
             before = self._now()
             environment = self._variables(step)
@@ -410,7 +452,7 @@ class _Runner:
         return None
 
     def _variables(self, step):
-        repositories = [{"label": tree.label, "path": str(tree.path), "base": tree.merge_base(), "head": tree.head()} for tree in self.trees]
+        repositories = [{"label": tree.label, "path": str(tree.path), **dict(zip(("base", "head"), self._branch(tree)))} for tree in self.trees]
         harness = next(one for one in repositories if one["label"] == self.harness.label)
         return {
             **{name: value for name, value in self.environment.items() if name not in NOT_FOR_COMMANDS},
@@ -427,43 +469,42 @@ class _Runner:
         return hashlib.sha256("\n".join(tree.state() for tree in self.trees).encode()).hexdigest()
 
     def begin(self, name):
-        with self.opened() as journal:
-            _, step = self._in_hand(name, ["review"])
+        with self.opened(lambda: self._in_hand(name, ["review"])) as journal:
+            _, step = self.steps[name]
             self._unchanged(step)
             journal["current"] = {**self._given(name), "begun": self._state()}
             return 0, f"begun: {name}\nStart the agent `{step['agent']}` now. Then call `{self.program} verdict {name} clean` or `changes`."
 
     def verdict(self, name, found):
-        with self.opened() as journal:
-            action, step = self._in_hand(name, ["review"])
+        with self.opened(lambda: self._in_hand(name, ["review"])) as journal:
+            action, step = self.steps[name]
             if not journal["current"]["begun"]:
                 raise Misuse(f"no review of {name} began in this session: call `{self.program} begin {name}`")
             self._in_time(action, step)
             if self._state() != journal["current"]["begun"]:
-                return 0, self._failed(name, "the commit or a file changed during the review, so its verdict does not count")
+                return 0, self._again(action, step, "the commit or a file changed during the review, so its verdict does not count")
             return self._passed(name) if found == "clean" else (0, self._failed(name, "the reviewer asks for changes"))
 
     def done(self, name):
-        with self.opened():
-            self._in_time(*self._in_hand(name, ["prompt", "skill"]))
+        with self.opened(lambda: self._in_hand(name, ["prompt", "skill"])):
+            self._in_time(*self.steps[name])
             return self._passed(name)
 
     def failed(self, name, *reason):
-        with self.opened() as journal:
-            action, step = self._in_hand(name, ["prompt", "skill", "review"])
-            self._in_time(action, step)
-            said = " ".join(reason).strip() or "the worker gave no reason"
-            if action["action"] == "ready":
-                self._note(action, step, "failed", said)
-                journal["current"] = None
-                return 0, "wait: report that the task is not ready\nReport what is missing, as your instructions say, and write no plan."
-            return 0, self._failed(name, said)
+        with self.opened(lambda: self._in_hand(name, ["prompt", "skill", "review"])):
+            self._in_time(*self.steps[name])
+            return 0, self._failed(name, " ".join(reason).strip() or "the worker gave no reason")
+
+    def _unchosen(self):
+        """Whether a flow should be chosen and the journal knows of no choice: before choose-flow, and when it was lost after it."""
+        chooses = self.actions.get("choose-flow", {}).get("steps")
+        return bool(chooses) and self.journal["flow"] == "default" and not any(entry["action"] == "choose-flow" for entry in self.journal["log"])
 
     def flow(self, name):
-        with self.opened() as journal:
+        with self.opened(settle=False) as journal:
             current = journal["current"]
             action = self.steps[current["id"]][0]["action"] if current else journal["log"][-1]["action"] if journal["log"] else None
-            if action != "choose-flow":
+            if action != "choose-flow" and not self._unchosen():
                 raise Misuse("the flow is chosen in choose-flow, and that is not the action in hand")
             journal["flow"] = name
             return 0, f"flow: {name}"
@@ -478,15 +519,18 @@ class _Runner:
     def at(self, column):
         if column not in COLUMNS:
             raise Misuse(f"a column is one of {', '.join(COLUMNS)}")
-        with self.opened() as journal:
-            if not any(action["column"] == column for action in self.actions.values()):
-                raise Misuse(f"the flow has no action in {column}")
+        if not any(action["column"] == column for action in self.actions.values()):
+            raise Misuse(f"the flow has no action in {column}")
+        with self.opened(settle=False) as journal:
             if journal["column"] != column:
+                self._settle()
                 self._visit(column)
-            return 0, f"at: {column}\nCall `{self.program} next`."
+            chosen = (f"This journal knows of no flow: call `{self.program} flow <name>` with the one that choose-flow chose. Then call"
+                      if column != "todo" and self._unchosen() else "Call")
+            return 0, f"at: {column}\n{chosen} `{self.program} next`."
 
     def answered(self):
-        with self.opened() as journal:
+        with self.opened(settle=False) as journal:
             if not journal["stop"]:
                 raise Misuse("the flow is not stopped")
             # Steps that went back together reach the limit together, and one answer is for all of them.

@@ -134,7 +134,7 @@ or replaced action run all the same. A task on the [fast path](coordinators.md) 
 | `review` | a fresh reviewer finds the current commit clean. When the commit, or a file that Git does not ignore, is different after the review, the verdict does not count |
 
 **Conditions** are looked at when the step is reached. `paths` match the files that the task changed since it left the default
-branch, and those not committed yet, in each repository of the project. `*` and `?` stop at a `/`, `**` does not: `*.md` is a file at the top,
+branch, and those not committed yet, in each repository of the project; around `hand-off` too, when the branch is merged. `*` and `?` stop at a `/`, `**` does not: `*.md` is a file at the top,
 `**/*.md` one anywhere. `labels` match in any case, and count as they were when the task started. The worker's report names each step
 that did not apply, and why.
 
@@ -142,7 +142,8 @@ that did not apply, and why.
 the answer, and when the task comes back to Implement.
 
 **The commit that was checked is the one in the pull request.** `check` and `review` pass for one commit without uncommitted
-files. When there is a new commit before the pull request is opened, they run again, and that is one more attempt. So a check should
+files. When there is a new commit before the pull request is opened, they run again, and that is one more attempt. A commit that corrects
+a failure of `check` or `review` is not: the failure was counted already. So a check should
 not leave files behind that Git does not ignore, and a step that changes files belongs before `check`.
 
 **Long commands.** A command may take up to 120 minutes, when `minutes` says so. At its limit it is ended with everything it started, and
@@ -156,7 +157,7 @@ again.
 | `MICOLD_FLOW_TASK` | the task |
 | `MICOLD_FLOW_ISSUE` | `<owner>/<name>#<number>`, or empty |
 | `MICOLD_FLOW_COLUMN` | `todo`, `plan`, `implement` or `done` |
-| `MICOLD_FLOW_BASE`, `MICOLD_FLOW_HEAD` | the commit where the branch left the default branch, and the current one |
+| `MICOLD_FLOW_BASE`, `MICOLD_FLOW_HEAD` | the commit where the branch left the default branch, and the current one; in Done, those from before the merge |
 | `MICOLD_FLOW_STEP` | the folder of the step, or empty for a `run` entry |
 | `MICOLD_FLOW_REPOS` | a JSON list with `label`, `path`, `base` and `head` of each repository of the task |
 

@@ -150,6 +150,34 @@ class Conditions(unittest.TestCase):
         stand.commit("docs/a.md", label="site")
         self.assertEqual(stand.passes("review/1")[0], ["build/1", "build/2"])
 
+    def test_paths_around_the_hand_off_are_those_of_the_task(self):
+        """The merge puts the branch into the default branch, so Git alone no longer tells them."""
+        stand = Stand(self, flow('''
+[actions.hand-off]
+before = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen", paths = ["docs/*"] }, { run = "true", paths = ["theirs.txt"] }]
+'''))
+        base = stand.head()
+        stand.to("build/1")
+        stand.commit("docs/a.md")
+        stand.to("open-pr/1")
+        head = stand.head()
+        stand.passes()
+        for merged in ["branch", "default branch"]:
+            with self.subTest(merged):
+                git(stand.work, "switch", "-q", "main")
+                git(stand.work, "merge", "-q", "--no-ff", "-m", "merge", "work")
+                stand.commit("theirs.txt")
+                git(stand.work, "update-ref", "refs/remotes/origin/main", "HEAD")
+                if merged == "branch":
+                    git(stand.work, "switch", "-q", "work")
+                stand.call("next")
+                stand.call("at", "done")
+                self.assertEqual(stand.passes()[0], ["hand-off/1", "hand-off/3"])
+                self.assertEqual((stand.root / "seen").read_text(encoding="utf-8").split(), [base, head])
+                stand.call("returned", "red")
+                stand.passes()
+                git(stand.work, "switch", "-q", "work")
+
     def test_labels_in_any_case(self):
         self.assertTrue(self.after_review('labels = ["other", "Docs"]', labels=["dOCS"])[1])
         stand, given = self.after_review('labels = ["docs"]', labels=["doc"])
@@ -172,6 +200,38 @@ class Conditions(unittest.TestCase):
             self.assertEqual(stand.passes("review/1")[0], given)
             with self.assertRaises(runner.Misuse):
                 stand.call("flow", "other")
+
+    CHOSEN = '[actions.choose-flow]\nreplace = { step = "choose" }\n[actions.build]\nafter = [{ run = "true", flow = "bug" }]\n'
+
+    def test_what_names_the_call_that_chooses(self):
+        for kind in [PROMPT, {"step.toml": 'kind = "command"\nrun = "true"\n'}]:
+            stand = Stand(self, flow(self.CHOSEN, ("choose", kind)))
+            self.assertNotIn("micold-flow flow", stand.call("next")[1].replace("flow <name>` with the flow that choose-flow chose", ""))
+            stand.to("choose-flow/1")
+            self.assertIn("micold-flow flow <name>", stand.call("next")[1])
+            passed = stand.call(*(["done", "choose-flow/1"] if kind is PROMPT else ["run", "choose-flow/1"]))[1]
+            self.assertIn("micold-flow flow <name>", passed)
+            self.assertEqual(stand.call("flow", "bug")[0], 0)
+
+    def test_the_flow_after_the_journal_was_lost(self):
+        stand = Stand(self, flow(self.CHOSEN, ("choose", PROMPT)))
+        stand.to("choose-flow/1")
+        stand.call("flow", "bug")
+        stand.to("build/1")
+        self.assertNotIn("micold-flow flow", stand.call("at", "plan")[1])
+        stand.journal.unlink()
+        self.assertIn("micold-flow flow <name>", stand.call("next")[1])
+        self.assertIn("micold-flow flow <name>", stand.call("at", "implement")[1])
+        self.assertEqual(stand.call("flow", "bug"), (0, "flow: bug"))
+        self.assertEqual(stand.passes("review/1")[0], ["build/1", "build/2"])
+        with self.assertRaises(runner.Misuse):
+            stand.call("flow", "feature")
+
+    def test_no_flow_without_a_step_that_chooses(self):
+        stand = Stand(self)
+        self.assertNotIn("micold-flow flow", stand.call("next")[1])
+        with self.assertRaises(runner.Misuse):
+            stand.call("flow", "bug")
 
     def test_a_replacing_step_that_does_not_match(self):
         files = flow('[actions.review]\nreplace = { step = "mine", labels = ["docs"] }\n', ("mine", RUBRIC))

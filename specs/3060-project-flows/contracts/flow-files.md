@@ -84,7 +84,8 @@ Editing tools: `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Agent`, `Task`, `W
 | `MICOLD_FLOW_STEP` | the frozen step folder; empty for a `run` entry | the frozen folder |
 | `MICOLD_FLOW_REPOS` | JSON list of `label`, `path`, `base`, `head` | all worktrees of the task |
 
-A command runs in the worktree of the harness repository, and base and head are that repository's. The context is
+A command runs in the worktree of the harness repository, and base and head are that repository's. In Done they are, for each worktree,
+those from before the merge. The context is
 in [bundle.md](bundle.md). Exit 0: passed. 1: fix and run again. Any other code, or the time limit: it could not
 run.
 

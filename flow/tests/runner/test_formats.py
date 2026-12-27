@@ -8,7 +8,7 @@ import shutil
 import unittest
 from pathlib import Path
 
-from micold_flow.combine import FORMAT
+from micold_flow import combine, runner
 
 from .stand import Stand
 
@@ -29,7 +29,7 @@ class Formats(unittest.TestCase):
         return stand
 
     def test_there_is_an_example_of_each(self):
-        self.assertEqual(sorted(path.name for path in BUNDLES.iterdir()), sorted(str(number) for number in range(1, FORMAT + 1)))
+        self.assertEqual(sorted(path.name for path in BUNDLES.iterdir()), sorted(str(number) for number in range(1, max(combine.FORMAT, runner.FORMAT) + 1)))
 
     def test_1_goes_on_to_the_end(self):
         stand = self.stand(1)

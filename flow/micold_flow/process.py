@@ -55,31 +55,33 @@ def _tail(output):
 
 
 def end(number, grace, process=None):
-    """End every group that belongs to the run: first by asking, after `grace` seconds by force."""
+    """End every group that belongs to the run: first by asking, after `grace` seconds by force. That of `process` belongs to
+    it whatever its processes made of their environment."""
+    leader = process and process.pid
     for one in [signal.SIGTERM, signal.SIGKILL]:
-        groups = _groups(number)
+        groups = _groups(number, leader)
         if process and process.poll() is None:
-            groups.add(process.pid)
+            groups.add(leader)
         for group in groups:
             try:
                 os.killpg(group, one)
             except (ProcessLookupError, PermissionError):
                 pass
         until = time.monotonic() + grace
-        while (_groups(number) or (process and process.poll() is None)) and time.monotonic() < until:
+        while (_groups(number, leader) or (process and process.poll() is None)) and time.monotonic() < until:
             time.sleep(0.02)
 
 
-def _groups(number):
-    """The groups of the processes that have the run's number. Without `/proc` nobody can say."""
+def _groups(number, leader):
+    """The groups of the processes that have the run's number, and `leader` while a process is in it. Without `/proc` nobody
+    can say."""
     found = set()
     wanted = f"{RUN}={number}".encode()
     for entry in Path("/proc").glob("[0-9]*"):
         try:
-            if wanted in (entry / "environ").read_bytes().split(b"\0"):
-                state, _, group = (entry / "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()[:3]
-                if state != "Z":
-                    found.add(int(group))
+            state, _, group = (entry / "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()[:3]
+            if state != "Z" and (int(group) == leader or wanted in (entry / "environ").read_bytes().split(b"\0")):
+                found.add(int(group))
         except (OSError, ValueError):
             continue
     return found - {os.getpgrp()}

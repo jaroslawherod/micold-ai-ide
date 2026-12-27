@@ -50,14 +50,17 @@ class Commands(unittest.TestCase):
         self.assertLess(len(answer), 20000)
 
     def test_the_third_failure(self):
-        stand = self.checking(1)
+        stand = Stand(self, flow('[actions.check]\nreplace = { run = "echo it broke here; exit 1" }\n'))
+        stand.to("check/1")
         for _ in range(2):
             self.assertEqual(stand.call("run", "check/1")[0], 1)
             self.assertEqual(stand.next(), "check/1")
         code, answer = stand.call("run", "check/1")
         self.assertEqual((code, answer.split("\n")[0]), (2, STOP))
-        self.assertIn("after 3 attempts", answer)
-        self.assertEqual(stand.says("next"), STOP)
+        for answer in [answer, stand.call("next")[1]]:
+            self.assertEqual(answer.split("\n")[0], STOP)
+            for text in ["after 3 attempts", "\nit broke here\n"]:
+                self.assertIn(text, answer)
 
     def test_the_answer_of_the_coordinator(self):
         stand = self.checking(2)
@@ -204,6 +207,37 @@ class SameCommit(unittest.TestCase):
         self.assertEqual(stand.passes("open-pr/2")[0], ["check/1", "review/1", "review/2", "open-pr/1"])
         self.assertEqual(stand.read_journal()["attempts"], {"review/1": 1})
 
+    def test_the_correction_after_a_stop_is_not_counted_either(self):
+        stand = Stand(self, flow('''
+[actions.check]
+replace = { run = "true" }
+[actions.review]
+before = [{ run = "exit $(cat ../../code)" }]
+'''))
+        (stand.root / "code").write_text("2", encoding="utf-8")
+        stand.to("review/1")
+        self.assertEqual(stand.says("run", "review/1"), STOP)
+        (stand.root / "code").write_text("0", encoding="utf-8")
+        stand.commit()
+        stand.call("answered")
+        self.assertEqual(stand.passes("open-pr/1")[0], ["check/1", "review/1", "review/2"])
+        self.assertEqual(stand.read_journal()["attempts"], {})
+
+    def test_the_pull_request_is_reported_for_the_commit_that_passed(self):
+        stand = Stand(self, more=["site"])
+        stand.to("open-pr/1")
+        stand.passes()
+        for reason in [None, "red"]:
+            if reason:
+                stand.call("returned", reason)
+                stand.to(f"on-{reason}/1")
+                stand.commit()
+                stand.passes()
+            answer = stand.call("next")[1]
+            self.assertTrue(answer.startswith("wait: report the pull request\nPush each branch first"), answer)
+            for label in ["shop", "site"]:
+                self.assertIn(f"{stand.trees[label]}, commit {stand.head(label)}", answer)
+
     def test_what_passed_for_this_commit_is_not_done_again(self):
         stand = Stand(self, flow(self.ALL))
         stand.to("review/1")
@@ -260,6 +294,26 @@ class Reported(unittest.TestCase):
         for _ in range(4):
             self.assertEqual(stand.next(), "ready/1")
             self.assertEqual(stand.says("failed", "ready/1", "no goal"), "wait: report that the task is not ready")
+
+    def test_a_task_that_another_kind_of_step_finds_not_ready(self):
+        waits = "wait: report that the task is not ready"
+        stand = Stand(self, flow('[actions.ready]\nreplace = { run = "echo no goal; exit 1" }\n'))
+        for _ in range(4):
+            self.assertEqual(stand.next(), "ready/1")
+            code, answer = stand.call("run", "ready/1")
+            self.assertEqual((code, answer.split("\n")[0]), (1, waits))
+            self.assertIn("\nno goal\n", answer)
+        stand = Stand(self, flow('[actions.ready]\nreplace = { step = "mine" }\n', ("mine", RUBRIC)))
+        for _ in range(4):
+            self.assertEqual(stand.next(), "ready/1")
+            stand.call("begin", "ready/1")
+            self.assertEqual(stand.says("verdict", "ready/1", "changes"), waits)
+        self.assertEqual(stand.read_journal()["attempts"], {})
+        # A verdict that does not count says nothing about the task.
+        stand.next()
+        stand.call("begin", "ready/1")
+        stand.commit()
+        self.assertEqual(stand.says("verdict", "ready/1", "changes"), "failed: ready/1")
 
     def test_the_time_limit_of_a_step_that_is_no_command(self):
         files = flow('[actions.review]\nreplace = { step = "mine" }\nafter = [{ step = "ask" }]\n',

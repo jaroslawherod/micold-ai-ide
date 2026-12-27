@@ -101,6 +101,12 @@ class Limit(unittest.TestCase):
         self.assertLess(time.monotonic() - begun, 60)
         wait_for(lambda: not alive((stand.root / "child").read_text(encoding="utf-8").strip()))
 
+    def test_what_it_leaves_with_another_environment_is_ended_too(self):
+        stand = Stand(self, script("env -i sleep 300 & echo $! > ../../child\nsleep 0.5\n"))
+        stand.to("check/1")
+        self.assertEqual(stand.call("run", "check/1")[0], 0)
+        self.assertFalse(alive((stand.root / "child").read_text(encoding="utf-8").strip()))
+
 
 class CutOff(unittest.TestCase):
     def cut(self, stand, by):
@@ -157,6 +163,29 @@ class CutOff(unittest.TestCase):
             self.cut(stand, signal.SIGTERM)
             answer = stand.says("next")
         self.assertEqual(answer, STOP)
+
+    def test_a_call_that_makes_no_sense_leaves_the_command_alone(self):
+        stand = self.hanging()
+        stand.to("check/1")
+        with subprocess.Popen([sys.executable, PROGRAM, "run", "check/1"], env=stand.environment(), stdout=subprocess.PIPE) as run:
+            wait_for(lambda: (stand.root / "child").exists() and (stand.root / "child").read_text(encoding="utf-8").strip())
+            before = stand.read_journal()
+            for call in [["done", "check/1"], ["done", "build/1"], ["failed", "review/1", "x"], ["begin", "review/1"], ["verdict", "check/1", "clean"],
+                         ["run", "build/1"], ["flow", "bug"], ["answered"], ["returned", "blue"], ["at", "nowhere"]]:
+                with self.assertRaises(runner.Misuse, msg=call):
+                    stand.call(*call)
+            stand.call("at", "implement")
+            self.assertEqual(stand.read_journal(), before)
+            self.assertTrue(alive((stand.root / "child").read_text(encoding="utf-8").strip()))
+            self.assertEqual(stand.says("next"), "cut off: run it again")
+            run.communicate(timeout=20)
+
+    def test_a_third_run_after_two_that_were_cut_off_says_why_it_stops(self):
+        stand = self.hanging()
+        for _ in range(3):
+            self.cut(stand, signal.SIGTERM)
+        self.assertEqual(stand.says("run", "check/1"), STOP)
+        self.assertEqual(stand.says("next"), STOP)
 
     def test_a_run_that_another_call_ended_writes_nothing(self):
         stand = self.hanging()
