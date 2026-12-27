@@ -23,11 +23,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: spec-review
         status: run
-        result: round 1 running
+        result: clean after round 3
 decisions:
   - id: D1
     phase: spec
@@ -41,8 +41,147 @@ decisions:
     answer: One PR at the end; units commit on the branch and never open or merge a PR
     by: supervisor
     evidence: unit prompt, overrides of the run
-reviews: []
+reviews:
+  - review: Spec
+    round: 1
+    scope: spec
+    snapshot: "30edffab7bd8a3bfb038c65aeb89642b51a215a8:8c7e2d608df9caafb9411f6284e2a2906c649821"
+    head: 4a34e958e1d0f102e1040573a73c473aaacd4e19
+    verdict: "CHANGES: 4 MAJOR, 2 MINOR (fixed)"
+  - review: Spec
+    round: 2
+    scope: spec
+    snapshot: "35f67c28f2fbae2b4e9590f2ca2770ff8804b3ff:3ced0d52d0c1c00e68b176bf7aec5e0627621729"
+    head: 4a34e958e1d0f102e1040573a73c473aaacd4e19
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (fixed)"
+  - review: Spec
+    round: 3
+    scope: spec
+    snapshot: "ec4420d848ae42253fa2225e11a36400d4647d57:9a17162f0de0be569d7ffbbd8d29b4184651de19"
+    head: 4a34e958e1d0f102e1040573a73c473aaacd4e19
+    verdict: "CLEAN (1 MINOR, fixed)"
 declined: []
 handover: None.
 escalation: None.
 followups: []
+tokens:
+  - phase: spec
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 72
+    cache_read: 2319750
+    cache_write: 190882
+    output: 19278
+    cost_eq: 710201
+    wall_s: 5503
+    tool_calls: 33
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3072 round 3 [acb7ab]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 46881
+    cache_write: 24323
+    output: 1929
+    cost_eq: 44743
+    wall_s: 5790
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3072 [acf23f]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 703347
+    cache_write: 107659
+    output: 26616
+    cost_eq: 338018
+    wall_s: 5798
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3072 round 2 [aef4fc]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 19339
+    cache_write: 33707
+    output: 3742
+    cost_eq: 62782
+    wall_s: 5759
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review spec 3072 [aff4c9]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 50064
+    cache_write: 46989
+    output: 6026
+    cost_eq: 93879
+    wall_s: 5704
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 118
+    cache_read: 3139381
+    cache_write: 403560
+    output: 57591
+    cost_eq: 1249623
+    wall_s: 28554
+    tool_calls: 66
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: spec
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 36
+    cache_read: 753411
+    cache_write: 154648
+    output: 32642
+    cost_eq: 431897
+    wall_s: 11502
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 82
+    cache_read: 2385970
+    cache_write: 248912
+    output: 24949
+    cost_eq: 817726
+    wall_s: 17052
+    tool_calls: 41
+    rebuilds: 1
+    review_rounds: -
