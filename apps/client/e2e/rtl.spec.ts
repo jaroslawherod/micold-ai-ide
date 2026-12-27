@@ -225,9 +225,9 @@ test("the coordinator desk mirrors and passes axe", async ({ page }) => {
   await page.setViewportSize(size);
   // #2814: the board's columns, its items and their controls mirror too.
   await seedBoard(page);
-  const up = await page.getByTestId("task-up-t3").boundingBox();
-  const cancel = await page.getByTestId("task-cancel-t3").boundingBox();
-  expect(cancel!.x).toBeLessThan(up!.x);
+  const menu = await page.getByTestId("task-menu-t3").boundingBox();
+  const title = await page.getByTestId("task-title-t3").boundingBox();
+  expect(menu!.x).toBeLessThan(title!.x);
   await axe();
   // #2814 US4: the decision dialog's buttons run from right to left.
   await openDecision(page);

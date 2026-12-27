@@ -6,7 +6,7 @@
   },
   "src/features/coordination/BoardItem.tsx": {
     "no-restricted-imports": {
-      "count": 2
+      "count": 1
     }
   },
   "src/features/coordination/BoardPane.tsx": {

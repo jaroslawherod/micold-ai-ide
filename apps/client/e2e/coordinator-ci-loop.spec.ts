@@ -3,7 +3,7 @@
 // `packages/protocol/tests/mockBoardContract.test.ts` holds to the orchestrator's answers. That the
 // runtime does these moves is `coordinator/board.rs` in `micold-e2e`.
 import { expect, test, type Page } from "@playwright/test";
-import { boardColumn, boardTask, createCoordinator, provisionMock, pushChange, signInToDesk } from "./helpers";
+import { boardColumn, boardTask, createCoordinator, enterTaskAction, provisionMock, pushChange, signInToDesk, taskAction } from "./helpers";
 
 const item = (page: Page, phase: string, id: string) => page.getByTestId(boardColumn(phase)).getByTestId(`task-${id}`);
 const count = (page: Page, phase: string) => page.getByTestId(`${boardColumn(phase)}-count`);
@@ -63,7 +63,9 @@ test("a dependent pauses without a slot while its dependency is open, and goes o
   await expect(item(page, "ci", "b")).toContainText("Paused: waits for task a");
   await expect(count(page, "ci")).toHaveText("1/6");
   await expect(page.getByTestId(`${boardColumn("ci")}-paused`)).toHaveText("1 paused");
+  await expect(await taskAction(page, "b", "hold")).toBeVisible();
   await expect(page.getByTestId("task-dependency-b")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await pushChange(page, boardTask("a", "review_ship", 0));
   await pushChange(page, boardTask("b", "review_ship", 1, { after: "a" }));
   await expect(count(page, "review_ship")).toHaveText("2/10");
@@ -74,11 +76,11 @@ test("the user frees a task that its dependency blocks, with the keyboard; a vie
   await pushChange(page, boardTask("a", "failed", 0, { holds_slot: false }));
   for (const [at, id] of ["b", "c"].entries()) await pushChange(page, boardTask(id, "ci", at + 1, { after: "a", blocks: [{ cause: "dependency" }] }));
   await expect(page.getByTestId("task-block-b-dependency")).toContainText("Blocked: the task it waits for did not succeed");
-  await page.getByRole("button", { name: "Remove the dependency of task b" }).focus();
-  await page.keyboard.press("Enter");
+  await enterTaskAction(page, "b", "dependency");
   await expect(page.getByTestId("task-block-b-dependency")).toHaveCount(0);
   await expect(item(page, "ci", "b")).toBeVisible();
-  await expect(page.getByTestId("task-dependency-c")).toBeVisible();
+  await expect(await taskAction(page, "c", "dependency")).toBeVisible();
+  await page.keyboard.press("Escape");
   await provisionMock(page, "setRole", "viewer");
   await expect(page.getByTestId("task-dependency-c")).toHaveCount(0);
   await expect(page.getByTestId("task-block-c-dependency")).toBeVisible();

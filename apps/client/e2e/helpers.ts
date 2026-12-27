@@ -211,7 +211,7 @@ export async function openDecision(page: Page): Promise<void> {
   await openDeskPart(page, "kanban");
   await pushChange(page, boardPr(90, "u-dlg", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"));
   await pushChange(page, boardTask("dlg", "review_ship", 90, { unit: "u-dlg", waiting: { cause: "decision" } }));
-  await page.getByTestId("task-reject-dlg").click();
+  await (await taskAction(page, "dlg", "reject")).click();
   await expect(page.getByTestId("decision-dialog")).toBeVisible();
 }
 
@@ -244,4 +244,19 @@ export async function openFromOverview(page: Page, worktree: string, session?: s
   const card = page.getByTestId("overview-card").and(page.locator(`[aria-label^="project-11: ${worktree}"]`));
   const lines = card.getByTestId("overview-session");
   await (session ? lines.filter({ hasText: session }) : lines).first().click();
+}
+
+/** An action of the card of task `id`, in the card's one menu (3069 FR-205), which this opens. */
+export async function taskAction(page: Page, id: string, name: string): Promise<Locator> {
+  const item = page.getByTestId(`task-${name}-${id}`);
+  if ((await item.count()) === 0) await page.getByTestId(`task-menu-${id}`).click();
+  return item;
+}
+
+/** The same with the keyboard alone: the menu's button and then the item, each by Enter. */
+export async function enterTaskAction(page: Page, id: string, name: string): Promise<void> {
+  await page.getByTestId(`task-menu-${id}`).focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId(`task-${name}-${id}`).focus();
+  await page.keyboard.press("Enter");
 }

@@ -1,7 +1,7 @@
 // #2989 FR-023: the coordinator desk, wide, on a phone and between, against the mock. `?mock-coordinators=` seeds running coordinators
 // (`coord-1`, ...) that a reload finds again; the mock's sign-in is in memory, so a reload signs in again.
 import { expect, test, type Page } from "@playwright/test";
-import { openAllSessions, openDeskPart, pushChange, signInToDesk, withDetails } from "./helpers";
+import { openAllSessions, openDeskPart, pushChange, signInToDesk, taskAction, withDetails } from "./helpers";
 
 /** A started coordinator: its own word, or its conversation's run state (3069 FR-023). */
 const RUNNING = /^(running|Running|Idle)$/;
@@ -222,9 +222,9 @@ test.describe("wide", () => {
     await expect(page.getByTestId("coordinator-board")).toBeVisible();
     // The board starts without the right column (3069 FR-202), which has the queue.
     await page.getByTestId("desk-side-toggle").click();
-    await page.getByTestId("task-down-t1").click();
+    await (await taskAction(page, "t1", "down")).click();
     await expect(page.getByTestId(/^desk-queue-t\d$/).first()).toContainText("task t2");
-    await page.getByTestId("task-cancel-t1").click();
+    await (await taskAction(page, "t1", "cancel")).click();
     await expect(page.getByTestId("desk-queue-t1")).toHaveCount(0);
     await page.getByTestId("coordinator-tab-children").click();
     await expect(page.getByTestId("coordinator-children")).toBeVisible();

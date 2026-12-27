@@ -22,6 +22,8 @@ export const CARD_GAP = 16;
 export const MAX_COLUMNS = 5;
 /** The top bar's details panel and the status panel (3069). */
 export const POPOVER_WIDTH = 320;
+/** The smallest width a board column is read at, in px: below the sum of them the board scrolls sideways (3069 FR-204). */
+export const BOARD_COLUMN_MIN_WIDTH = 200;
 /** The sidebar's width in the wide arrangement. */
 export const SIDEBAR_WIDTH = 300;
 

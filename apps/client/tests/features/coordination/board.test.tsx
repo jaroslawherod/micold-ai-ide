@@ -10,6 +10,7 @@ import { createMockApi } from "@micold/protocol/mock";
 import { BLOCK_KEY, boardOf, boardProjects, LACKS_KEY, mayDecide, mayRetry, movesOf, OUTSIDE_KEY, PHASE_KEY, reachedCap, stillShort, WAIT_KEY } from "../../../src/features/coordination/board";
 import { Desk } from "../../../src/features/coordination/desk/Desk";
 import { loadPage } from "../../support/mockRouter";
+import { BOARD_COLUMN_MIN_WIDTH } from "../../../src/theme/layout";
 import { coordinatorTabKey } from "../../../src/features/coordination/useCoordinatorTab";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import en from "../../../src/i18n/en.json";
@@ -19,6 +20,7 @@ import { DAEMON_AUTHOR_DOCS_URL } from "../../../src/platform/docs";
 import { openProjectSettings } from "../../../src/features/workspaces/openProjectSettings";
 import { openExternalLink } from "../../../src/platform/openLink";
 import { renderWithApi } from "../../support/renderWithApi";
+import { openTaskMenu, pressThroughMenu } from "../../support/taskMenu";
 
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 
@@ -139,11 +141,7 @@ async function mounted() {
       mock.control.pushBatch(tasks.map((value) => ({ kind: "upsert" as const, entity: { type: "task" as const, value } })));
     });
   };
-  const press = async (testID: string) => {
-    await act(async () => {
-      fireEvent.press(screen.getByTestId(testID));
-    });
-  };
+  const press = pressThroughMenu;
   return { mock, id, second, task, push, press };
 }
 
@@ -198,6 +196,8 @@ describe("the board pane (#2814 US2)", () => {
     await push(task("a", "todo", 0), task("b", "todo", 0, { coordinator: second }));
     expect(screen.getByTestId("task-coordinator-b")).toHaveTextContent("Coordinator: search");
     expect(screen.queryByTestId("task-coordinator-a")).toBeNull();
+    await openTaskMenu("a");
+    await openTaskMenu("b");
     expect(screen.getByTestId("task-cancel-a")).toBeTruthy();
     expect(screen.queryByTestId("task-cancel-b")).toBeNull();
   });
@@ -205,6 +205,9 @@ describe("the board pane (#2814 US2)", () => {
   it("moves and cancels in TODO only; nothing starts", async () => {
     const { mock, id, task, push, press } = await mounted();
     await push(task("a", "todo", 0), task("b", "todo", 1), task("c", "todo", 2), task("r", "plan", 3));
+    await openTaskMenu("r");
+    await openTaskMenu("a");
+    await openTaskMenu("c");
     expect(screen.queryByTestId("task-up-r")).toBeNull();
     expect(screen.getByTestId("task-up-a")).toBeDisabled();
     expect(screen.getByTestId("task-down-c")).toBeDisabled();
@@ -268,9 +271,11 @@ describe("the board pane (#2814 US2)", () => {
     await act(async () => mock.control.setRole("viewer"));
     await push(task("a", "todo", 0));
     expect(screen.getByTestId("task-a")).toBeTruthy();
+    await openTaskMenu("a");
     for (const action of ["up", "down", "cancel"]) expect(screen.queryByTestId(`task-${action}-a`)).toBeNull();
     await push(task("b", "implement", 1, { after: "a", blocks: [{ cause: "dependency" }] }));
     expect(screen.getByTestId("task-block-b-dependency")).toBeTruthy();
+    await openTaskMenu("b");
     expect(screen.queryByTestId("task-dependency-b")).toBeNull();
   });
 
@@ -295,14 +300,17 @@ describe("the board pane (#2814 US2)", () => {
       task("d", "implement", 4, { blocks: [{ cause: "worker_failed" }] }),
       task("e", "todo", 0, { ...blocked, coordinator: second }),
     );
+    for (const other of ["c", "d", "e"]) await openTaskMenu(other);
     for (const other of ["c", "d", "e"]) expect(screen.queryByTestId(`task-dependency-${other}`)).toBeNull();
-    expect(screen.getByLabelText("Remove the dependency of Task b")).toBeTruthy();
+    await openTaskMenu("b");
+    expect(screen.getByTestId("task-dependency-b")).toHaveTextContent("Remove dependency");
     await press("task-dependency-b");
     expect(screen.queryByTestId("task-block-b-dependency")).toBeNull();
     expect(screen.queryByTestId("task-dependency-b")).toBeNull();
     const b = (await mock.api.orchestrator.listQueue(id)).find((t) => t.id === "b")!;
     expect(b).not.toHaveProperty("after");
     expect(b.phase).toBe("ci");
+    await openTaskMenu("a");
     expect(screen.getByTestId("task-dependency-a")).toBeTruthy();
   });
 
@@ -312,6 +320,28 @@ describe("the board pane (#2814 US2)", () => {
     jest.spyOn(mock.api.orchestrator, "removeTaskDependency").mockRejectedValue(new ApiError("refused", "not_blocked"));
     await press("task-dependency-a");
     expect(screen.getByTestId("task-failure-a")).toHaveTextContent("The task it comes after no longer blocks this one.");
+  });
+
+  it("shares the width among its columns, down to a smallest one (3069 FR-204)", async () => {
+    const { task, push } = await mounted();
+    await push(task("a", "todo", 0));
+    for (const column of ["todo", "plan", "implement", "ci", "review_ship", "done"]) {
+      const style = StyleSheet.flatten(screen.getByTestId(`${BOARD}-${column}`).props.style);
+      expect(style).toMatchObject({ flexGrow: 1, flexBasis: 0, minWidth: BOARD_COLUMN_MIN_WIDTH });
+      expect(style.width).toBeUndefined();
+    }
+  });
+
+  it("keeps every action of a card in its one menu, and the states on the card (3069 FR-205)", async () => {
+    const { task, push } = await mounted();
+    await push(task("a", "todo", 0, { blocks: [{ cause: "dependency" }] }), task("b", "todo", 1));
+    expect(screen.getByTestId("task-menu-a").props.accessibilityLabel).toBe("Actions for Task a");
+    expect(screen.queryByTestId("task-cancel-a")).toBeNull();
+    expect(screen.getByTestId("task-block-a-dependency")).toBeTruthy();
+    await openTaskMenu("a");
+    for (const name of ["up", "down", "cancel", "dependency", "hold", "first"]) expect(screen.getByTestId(`task-${name}-a`)).toBeTruthy();
+    await openTaskMenu("b");
+    expect(screen.getByTestId("task-up-b")).toHaveTextContent("Move up");
   });
 
   it("shows one column at a time on a phone, behind a selector with the counts", async () => {
@@ -517,11 +547,14 @@ describe("tasks on hold and first tasks (#2956 US4)", () => {
   it("offers them on another coordinator's items too, and to no viewer or ended task", async () => {
     const { mock, second, task, push } = await mounted();
     await push(task("a", "implement", 0, { coordinator: second }), task("z", "done", 1));
+    await openTaskMenu("a");
+    await openTaskMenu("z");
     for (const name of ["hold", "first"]) {
       expect(screen.getByTestId(`task-${name}-a`)).toBeTruthy();
       expect(screen.queryByTestId(`task-${name}-z`)).toBeNull();
     }
     await act(async () => mock.control.setRole("viewer"));
+    await openTaskMenu("a");
     for (const name of ["hold", "first"]) expect(screen.queryByTestId(`task-${name}-a`)).toBeNull();
   });
 

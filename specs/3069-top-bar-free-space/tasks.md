@@ -59,8 +59,8 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 ## Phase 7: User Story 6, fluid board (P3, M2)
 
-- [ ] T029 [US6] Tests (equal columns, minimum width scrolls, every action in the card menu, errors on the card, SC-202) in `tests/features/coordination/board.test.tsx` and `e2e/coordinator-board.spec.ts`
-- [ ] T030 [US6] Flexing columns and card `OverflowMenu` in `src/features/coordination/{BoardPane,BoardColumn,BoardItem}.tsx`
+- [x] T029 [US6] Tests (equal columns, minimum width scrolls, every action in the card menu, errors on the card, SC-202) in `tests/features/coordination/board.test.tsx` and `e2e/coordinator-board.spec.ts`
+- [x] T030 [US6] Flexing columns and card `OverflowMenu` in `src/features/coordination/{BoardPane,BoardColumn,BoardItem}.tsx`
 
 ## Phase 8: User Story 7, All sessions without dead space (P3, M2)
 

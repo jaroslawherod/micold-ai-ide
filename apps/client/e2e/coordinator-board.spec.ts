@@ -4,7 +4,7 @@
 // the moves of TODO by keyboard, the plan, a phone, a viewer, a second window, limits from Settings.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardColumn, boardTask, BOARD_PROJECT, createCoordinator, openAllSessions, openSettings, provisionMock, pushChange, seedBoard, signInToDesk } from "./helpers";
+import { BOARD_PROJECT, boardColumn, boardTask, createCoordinator, enterTaskAction, openAllSessions, openSettings, provisionMock, pushChange, seedBoard, signInToDesk, taskAction } from "./helpers";
 
 /** Signs in and creates the coordinator; `kanban` opens its Kanban tab (the page opens on Chat, #2890). */
 async function open(page: Page, kanban = true): Promise<void> {
@@ -65,12 +65,11 @@ test("the user reorders and cancels in TODO with the keyboard alone; nothing sta
   await open(page);
   for (const [at, id] of ["a", "b", "c"].entries()) await pushChange(page, boardTask(id, "todo", at));
   await expect.poll(() => todo(page)).toEqual(["task a", "task b", "task c"]);
-  await expect(page.getByRole("button", { name: "Move task a up" })).toBeDisabled();
-  await page.getByRole("button", { name: "Move task a down" }).focus();
-  await page.keyboard.press("Enter");
+  await expect(await taskAction(page, "a", "up")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await enterTaskAction(page, "a", "down");
   await expect.poll(() => todo(page)).toEqual(["task b", "task a", "task c"]);
-  await page.getByRole("button", { name: "Cancel task c" }).focus();
-  await page.keyboard.press("Enter");
+  await enterTaskAction(page, "c", "cancel");
   await expect.poll(() => todo(page)).toEqual(["task b", "task a"]);
   await expect(count(page, "done")).toHaveText("1");
   await expect(count(page, "plan")).toHaveText("0/3");
@@ -120,11 +119,13 @@ test("on a phone one column shows at a time, behind a selector with the counts",
 test("a viewer sees the board and no action", async ({ page }) => {
   await open(page);
   await seedBoard(page);
-  await expect(page.getByTestId("task-cancel-t1")).toBeVisible();
+  await expect(await taskAction(page, "t1", "cancel")).toBeVisible();
+  await page.keyboard.press("Escape");
   await provisionMock(page, "setRole", "viewer");
-  await expect(page.getByTestId("task-cancel-t1")).toHaveCount(0);
   await expect(page.getByTestId("task-t1")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^(Move|Cancel) task/ })).toHaveCount(0);
+  // A viewer's card has no action, so no menu.
+  await expect(page.getByTestId("task-menu-t1")).toHaveCount(0);
+  await expect(page.getByTestId("task-cancel-t1")).toHaveCount(0);
 });
 
 test("a limit set in Settings holds on the board, and the default comes back", async ({ page }) => {
@@ -159,4 +160,28 @@ test("Chat and Board are tabs from 600 px, and the desk keeps the one chosen (#2
   await openAllSessions(page);
   await page.getByTestId("coordinators-destination").click();
   await expect(page.getByTestId("coordinator-board")).toBeVisible();
+});
+
+test("the columns share the whole width, and scroll below their smallest one (3069 FR-204, SC-202)", async ({ page }) => {
+  await open(page);
+  await seedBoard(page);
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  const phases = ["todo", "plan", "implement", "ci", "review_ship", "done"];
+  const boxes = async () => Promise.all(phases.map(async (p) => (await page.getByTestId(boardColumn(p)).boundingBox())!));
+  const pane = (await page.getByTestId("content-pane").boundingBox())!;
+  const wide = await boxes();
+  for (const box of wide) expect(Math.abs(box.width - wide[0]!.width)).toBeLessThanOrEqual(1);
+  // Only the pane's own padding is left on each side of the six.
+  expect(wide[0]!.x - pane.x).toBeLessThanOrEqual(20);
+  const spare = pane.x + pane.width - (wide[5]!.x + wide[5]!.width);
+  expect(spare).toBeGreaterThanOrEqual(0);
+  expect(spare).toBeLessThanOrEqual(20);
+  const scroller = page.getByTestId(`board-${BOARD_PROJECT}-columns`);
+  const scrolls = () => scroller.evaluate((el) => el.scrollWidth > el.clientWidth);
+  expect(await scrolls()).toBe(false);
+  // A narrow window: none is under its smallest width, and the row scrolls.
+  await page.setViewportSize({ width: 1000, height: 900 });
+  for (const box of await boxes()) expect(box.width).toBeGreaterThanOrEqual(199);
+  expect(await scrolls()).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
