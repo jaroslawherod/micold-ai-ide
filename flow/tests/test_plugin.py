@@ -41,7 +41,8 @@ class Seed(unittest.TestCase):
         self.plugin = self.seed / "cache" / "micold" / "micold-flow" / application_version()
 
     def test_the_plugin_stands_in_the_folder_of_its_version(self):
-        for name in [".claude-plugin/plugin.json", "skills/run-flow/SKILL.md", "micold_flow/__init__.py"]:
+        for name in [".claude-plugin/plugin.json", "skills/run-flow/SKILL.md", "micold_flow/__init__.py", "steps/ready/step.toml",
+                     "presets/light.toml"]:
             self.assertEqual((self.plugin / name).read_bytes(), (FLOW / name).read_bytes(), name)
 
     def test_tests_and_build_files_stay_out(self):

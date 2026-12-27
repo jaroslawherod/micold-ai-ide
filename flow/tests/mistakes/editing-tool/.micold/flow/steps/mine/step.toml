@@ -1,0 +1,8 @@
+kind = "review"
+rubric = "rubric.md"
+[harness]
+tools = [
+  "Read",
+  "Edit(src/**)",
+  "Agent",
+]

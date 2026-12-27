@@ -1,0 +1,6 @@
+kind = "command"
+run = "make"
+timeout = 3
+
+[harness]
+minuts = 3

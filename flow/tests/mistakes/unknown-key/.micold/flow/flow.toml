@@ -1,0 +1,11 @@
+framework = 1
+preset = "light"
+presets = "light"
+
+[actions.check]
+replce = { run = "make" }
+
+[actions.review]
+after = [
+  { run = "make", path = ["a"] },
+]

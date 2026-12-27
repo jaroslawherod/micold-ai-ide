@@ -1,0 +1,3 @@
+.micold/flow/flow.toml:5: after must be a list of entries
+.micold/flow/flow.toml:6: paths must be a list of texts
+.micold/flow/flow.toml:8: step must be a text
