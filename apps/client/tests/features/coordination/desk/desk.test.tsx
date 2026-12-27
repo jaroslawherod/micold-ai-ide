@@ -1,6 +1,7 @@
 // #2989 US1 s1 to s4, FR-001 to FR-003: which coordinator the desk shows, and that all of it changes together.
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
+import { preferences } from "../../../../src/platform/preferences";
 import { LAST_KEY, WINDOW_KEY } from "../../../../src/features/coordination/desk/selection";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { back, routerCalls } from "../../../support/mockRouter";
@@ -13,6 +14,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   localeStore.getState().setLocale("en");
+  preferences.setState({ sideHidden: false, boardSideShown: false });
 });
 
 // The top bar's name (3069): the coordinator shown.
@@ -105,4 +107,50 @@ it("switching changes Needs you, Workers and Queue with the coordinator", async 
   shows("1", "alpha");
   await press("coordinator-row-beta");
   shows("2", "beta");
+});
+
+// 3069 US5, FR-202, FR-203: the right column can be hidden, and starts hidden on the board.
+describe("hiding the side column", () => {
+  const side = () => screen.queryByTestId("desk-side");
+
+  it("hides and shows it from the bar, and keeps the choice", async () => {
+    const { mock, ids } = await withCoordinators("alpha");
+    await openDesk(mock, { id: ids.alpha! });
+    expect(side()).toBeTruthy();
+    await press("desk-side-toggle");
+    expect(side()).toBeNull();
+    expect(window.localStorage.getItem("micold.desk.sideHidden")).toBe("true");
+    await press("desk-side-toggle");
+    expect(side()).toBeTruthy();
+    expect(window.localStorage.getItem("micold.desk.sideHidden")).toBe("false");
+  });
+
+  it("is hidden on the board until shown there, apart from the chat's choice", async () => {
+    const { mock, ids } = await withCoordinators("alpha");
+    await openDesk(mock, { id: ids.alpha! });
+    await press("coordinator-tab-kanban");
+    expect(side()).toBeNull();
+    await press("desk-side-toggle");
+    expect(side()).toBeTruthy();
+    expect(window.localStorage.getItem("micold.desk.boardSideShown")).toBe("true");
+    expect(preferences.getState().sideHidden).toBe(false);
+    await press("coordinator-tab-chat");
+    expect(side()).toBeTruthy();
+  });
+
+  it("with the column hidden, one press shows what needs you, and the menu has the queue", async () => {
+    preferences.setState({ sideHidden: true });
+    const { mock, ids } = await withCoordinators("alpha");
+    await openDesk(mock, { id: ids.alpha! });
+    await push(mock, { type: "question", value: questionRow(ids.alpha!, "q1") });
+    expect(screen.queryByTestId("question-q1")).toBeNull();
+    await press("desk-needs-badge");
+    expect(screen.getByTestId("question-q1")).toBeTruthy();
+    await press("desk-view-back");
+    await press("desk-menu");
+    expect(screen.getByTestId("desk-open-needs")).toBeTruthy();
+    await press("desk-open-queue");
+    expect(screen.getByTestId("desk-queue-empty")).toBeTruthy();
+    expect(screen.getByTestId("coordinator-tab-children")).toBeTruthy();
+  });
 });

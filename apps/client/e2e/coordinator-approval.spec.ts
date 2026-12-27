@@ -120,6 +120,8 @@ test("a conflict and a failed check bring it back; checks that run again hold it
 
 test("an overdue item is under Needs you with what it waits for (s8)", async ({ page }) => {
   await inReview(page, "a", 9, { review_overdue: true });
+  // The board starts without the right column (3069 FR-202).
+  await page.getByTestId("desk-side-toggle").click();
   const card = page.getByTestId("needs-you-review-a");
   await expect(card).toContainText("task a");
   await expect(card).toContainText("Waits for the owner's approval");

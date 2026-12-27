@@ -1614,6 +1614,8 @@
   "desk.allSessions.waiting": "{count, plural, one {# waits for you} other {# wait for you}}",
   "desk.empty.title": "No coordinators yet",
   "desk.side": "What needs you, workers and queue",
+  "desk.side.show": "Show the side column",
+  "desk.side.hide": "Hide the side column",
   "desk.asker.coordinator": "coordinator",
   "desk.question.own": "Answer in your own words",
   "desk.question.seen": "Hide question",

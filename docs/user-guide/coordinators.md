@@ -194,7 +194,10 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   conversation is not restored, until you write in the new one. In a very low window the chat has no row of
   workers, so that the message box fits: open them from **Workers**.
 - **The right column** shows [**Needs you**](#needs-you), the workers in short and the queue: the tasks still in **To do**, in the
-  order they are to be taken, marked when they are first, on hold or blocked.
+  order they are to be taken, marked when they are first, on hold or blocked. The column button in the top bar
+  hides it and shows it again, and the browser remembers the choice. The **Board** starts without it, with a choice
+  of its own. While it is hidden, the top bar counts what needs you, and the **⋮** menu opens **Needs you** and
+  **Queue**.
 - **All sessions**, at the foot of the list, says how many sessions there are and how many wait for you, and opens
   the [Overview](web-client.md#the-overview) with the tree of projects, worktrees and sessions. **Coordinators**
   there leads back to the desk.

@@ -220,6 +220,8 @@ test.describe("wide", () => {
     await task(page, "t2", { position: 2 });
     await page.getByTestId("coordinator-tab-kanban").click();
     await expect(page.getByTestId("coordinator-board")).toBeVisible();
+    // The board starts without the right column (3069 FR-202), which has the queue.
+    await page.getByTestId("desk-side-toggle").click();
     await page.getByTestId("task-down-t1").click();
     await expect(page.getByTestId(/^desk-queue-t\d$/).first()).toContainText("task t2");
     await page.getByTestId("task-cancel-t1").click();
@@ -648,3 +650,39 @@ for (const [width, height] of [[390, 667], [390, 844]] as const)
       expect((await page.getByTestId("desk-item-area").boundingBox())!.height).toBeGreaterThanOrEqual(64);
       expect(await fits(page)).toBe(true);
     });
+
+// 3069 US5, FR-202, FR-203: the right column hides, the choice survives a reload, and the board starts without it.
+test("the side column hides and shows from the bar, is kept after a reload, and starts hidden on the board", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInToDesk(page, TWO);
+  const side = page.getByTestId("desk-side");
+  const centre = async () => (await page.getByTestId("desk-centre").boundingBox())!.width;
+  await expect(side).toBeVisible();
+  const narrow = await centre();
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(side).toHaveCount(0);
+  await expect.poll(centre).toBeGreaterThanOrEqual(narrow + 340);
+  await page.reload();
+  await github(page);
+  await expect(page.getByTestId("desk")).toBeVisible();
+  await expect(side).toHaveCount(0);
+  await ask(page, "q1");
+  await page.getByTestId("desk-needs-badge").click();
+  await expect(page.getByTestId("question-q1")).toBeInViewport({ ratio: 1 });
+  await page.getByTestId("desk-view-back").click();
+  await page.getByTestId("desk-menu").click();
+  await page.getByTestId("desk-open-queue").click();
+  await expect(page.getByTestId("desk-queue-empty")).toBeVisible();
+  await page.getByTestId("desk-view-back").click();
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(side).toBeVisible();
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
+  await expect(side).toHaveCount(0);
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(side).toBeVisible();
+  await page.reload();
+  await github(page);
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
+  await expect(side).toBeVisible();
+});

@@ -121,6 +121,8 @@ test("the user answers the bounce limit's question on the chat, in their own wor
 
 test("Needs you offers Go on and free text for it on every tab; green checks take the question away", async ({ page }) => {
   await pushChange(page, limitQuestion("rq-limit"));
+  // The board starts without the right column (3069 FR-202).
+  await page.getByTestId("desk-side-toggle").click();
   const card = page.getByTestId("question-rq-limit");
   await expect(card.getByRole("button", { name: "Answer Go on" })).toBeVisible();
   await card.getByRole("button", { name: "Answer in your own words" }).click();

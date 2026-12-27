@@ -39,5 +39,5 @@ a mock export of that source, Chromium). Green: the same tests after the story's
 | Story | Red | Green |
 |---|---|---|
 | US4, wide blocks (T025, T026) | `Markdown.test` widths (2 failed), `TranscriptView.test` column; `markdown.spec` SC-201: content 720, wanted over 1000. The 40-column table test passed before: a guard | all pass |
-| US5, side column (T027, T028) | `preferences.test` (2), `desk.test` (3): no `desk-side-toggle`; `desk.spec`: no toggle to click | see its commit |
+| US5, side column (T027, T028) | `preferences.test` (2), `desk.test` (3): no `desk-side-toggle`; `desk.spec`: no toggle to click | all pass. `decisionDialog.test`, `coordinator-approval`, `coordinator-ci-loop` and `desk.spec` cases that read the column on the board now open it first |
 | US8, waiting list (T033, T034) | `attention.test`: five rows, not three; `sidebar.spec`: 45 rows, wanted 3 | see its commit |

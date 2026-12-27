@@ -9,7 +9,7 @@ import type { ChildRow, CoordinatorRow, CoordinatorView, SessionId } from "@mico
 import type { MessageId } from "../../../i18n/catalog";
 import { useT } from "../../../i18n/IntlProvider";
 import { useChangingState, useMayChange } from "../../../platform/api/useMayChange";
-import { usePreferences } from "../../../platform/preferences";
+import { preferences, usePreferences } from "../../../platform/preferences";
 import { DESK_MIN_PANE, DESK_SIDE_MIN_PANE, DESK_SIDE_WIDTH, DESK_WORKERS_MIN_HEIGHT, useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { EmptyState } from "../../../ui";
@@ -158,8 +158,20 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const { question } = address;
   const addressed = useMemo(() => (question ? { question } : undefined), [question]);
   const actions = useCoordinatorActions(c);
+  // The right column hides (3069 FR-202); the board starts without it and keeps its own choice. A layout
+  // without the column then serves what it held (FR-203).
+  const sideHidden = usePreferences((s) => s.sideHidden);
+  const boardSideShown = usePreferences((s) => s.boardSideShown);
   const worker = useSnapshot((s) => (address.worker ? s.snapshot?.children?.find((x) => x.unit === address.worker && x.coordinator === c.id) : undefined));
-  const view = VIEWS[layout].find((v) => v === address.view);
+  const onBoard = !worker && tab === "kanban";
+  const side = full && (onBoard ? boardSideShown : !sideHidden);
+  const toggleSide = () => {
+    const { setSideHidden, setBoardSideShown } = preferences.getState();
+    if (onBoard) setBoardSideShown(!side);
+    else setSideHidden(side);
+  };
+  const views = VIEWS[full && !side ? "compact" : layout];
+  const view = views.find((v) => v === address.view);
   const openTab = (next: CoordinatorTab) => {
     if (worker || view) address.closeAll();
     setTab(next);
@@ -167,14 +179,14 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const { openView } = address;
   const openWorker = (child: ChildRow) => address.openWorker(child.unit);
   const openBoard = () => (phone ? openView("board") : openTab("kanban"));
-  const needs = <NeedsYou coordinator={c.id} focus={full ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} />;
+  const needs = <NeedsYou coordinator={c.id} focus={side ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} />;
   const queue = <QueueList coordinator={c.id} />;
   const board = <BoardPane coordinator={c.id} projects={c.projects} onOpenChild={openWorker} />;
   const workers = (
     <ChildrenPane
       coordinator={c.id}
       onOpenChild={openWorker}
-      onOpenQuestion={(id) => (full ? setPressed({ question: id }) : openView("needs", id))}
+      onOpenQuestion={(id) => (side ? setPressed({ question: id }) : openView("needs", id))}
     />
   );
   // A phone has no tabs: what is not a view is the chat.
@@ -209,8 +221,9 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
     onBack: worker ? address.closeWorker : address.closeView,
     ...(phone ? {} : { tab }),
     onTab: openTab,
-    ...(full ? {} : { onOpenNeeds: () => openView("needs") }),
-    menu: [...VIEWS[layout].map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items],
+    ...(side ? {} : { onOpenNeeds: () => openView("needs") }),
+    ...(full ? { side: { shown: side, toggle: toggleSide } } : {}),
+    menu: [...views.map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items],
   });
   // The chat says a refused start beside its own Start.
   const failure = chat && !composerState(c.runtime).enabled ? null : actions.failure;
@@ -225,7 +238,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
         <View testID="desk-centre" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           {centre}
         </View>
-        {full ? (
+        {side ? (
           <ScrollView
             testID="desk-side"
             role="region"

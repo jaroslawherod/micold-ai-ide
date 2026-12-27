@@ -215,6 +215,8 @@ The main screen (#2989) has the one persistent right column of the app. Its widt
   between the last two, so the drawer's width counts. The drawer never leaves the pane less than `DESK_MIN_PANE` (360).
 - **The right column** is flat: a 1 px `outlineVariant` line divides it, no shadow and no tone of its own. It is one
   focusable region that scrolls alone; its sections are a `heading` with an optional count badge, then cards or rows.
+  A control in the top bar hides and shows it, remembered in the browser; the board starts without it, with its own
+  choice. Hidden, the full layout serves what it held as compact does: the needs-you count and the menu's views.
 - **The item area** of phone and compact holds the first thing that needs the user. It scrolls inside, takes at most
   35 % of the window's height, and gives height up before the chat does (`DESK_CHAT_HEIGHT`), so that the composer is
   always whole in view. Its position mark is outside the scrolled part.

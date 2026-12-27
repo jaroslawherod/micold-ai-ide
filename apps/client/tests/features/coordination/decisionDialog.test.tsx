@@ -310,6 +310,8 @@ describe("what an item in review shows (#2814 FR-044, FR-046, FR-047)", () => {
   it("puts an overdue item under Needs you with what it waits for, and in the badge", async () => {
     const { second, item, push, press } = await mounted();
     await push(item("a", { review_overdue: true }), item("b"), item("o", { coordinator: second, review_overdue: true }));
+    // The board starts without the right column (3069 FR-202).
+    await press("desk-side-toggle");
     expect(screen.queryByTestId("needs-you-empty")).toBeNull();
     const card = within(screen.getByTestId("needs-you-review-a"));
     expect(card.getByText("Task a")).toBeTruthy();

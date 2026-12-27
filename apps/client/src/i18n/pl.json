@@ -1614,6 +1614,8 @@
   "desk.allSessions.waiting": "{count, plural, one {# czeka na Ciebie} few {# czekają na Ciebie} many {# czeka na Ciebie} other {# czeka na Ciebie}}",
   "desk.empty.title": "Nie ma jeszcze koordynatorów",
   "desk.side": "Co czeka na ciebie, pracownicy i kolejka",
+  "desk.side.show": "Pokaż boczną kolumnę",
+  "desk.side.hide": "Ukryj boczną kolumnę",
   "desk.asker.coordinator": "koordynator",
   "desk.question.own": "Odpowiedz własnymi słowami",
   "desk.question.seen": "Ukryj pytanie",
