@@ -612,3 +612,9 @@ These tests were written with or after their code, so what follows proves that e
 - `.claude/skills/coordinator/` is not on main any more (#3086): FR-036's skill is the role prompt `crates/micold-core/prompts/coordinator.md`
 - red: `the_coordinator_prompt_names_every_setting_it_can_propose`, with the prompt of before: `the prompt does not name `memory``. Green: 6
 - documents: `documentation-set`, `agent-tools-parent-docs` and `check-doc-set-complete` pass
+
+### Cycle 77: the proof of delivery 2 (T097; compiled, not run: no kind here)
+
+- `workers::additions::a1` is the whole of *Delivery 2* now, so it needs no second coordinator and no second rig. It skips without a cluster, so it has no red and no green run yet; the first run is that of the pull request, with `run-e2e`
+- seen by hand: the start-up script of the test writes `first` in a process namespace without a CLI and `late` in one with a process that has `--mcp-config`; the commit of what a repository has works in `sh`; the pinned CLI, signed out, names the repository's `own` and `shared` beside `project-additions:run-tests` in the answer to `initialize`
+- the repository's own things are a commit in the worker's worktree before its container starts again: a push to the stand's repository would be there for every later test

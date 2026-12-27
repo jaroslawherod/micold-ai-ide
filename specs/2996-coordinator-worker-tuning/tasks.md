@@ -148,7 +148,7 @@ Needs #2995 merged.
 - [x] T094 [US5] Jest tests then `ProposalBody.tsx` and `WorkerSettingsGroup.tsx`: whole new text and its difference, long texts fold out, `not_in_effect` with its reason, script result; `en`/`pl` keys; `ui-design` before, `ui-review` after
 - [x] T095 [US5] Playwright additions in `apps/client/e2e/worker-tuning.spec.ts`
 - [x] T096 [P] [US5] Documents: `docs/user-guide/{coordinators,projects,agent-tools,kubernetes-install}.md` and `crates/micold-core/prompts/coordinator.md` for script, variables and additions (main removed `.claude/skills/coordinator/` with #3086; the prompt is what a coordinator is told now)
-- [ ] T097 [US6] End-to-end `crates/micold-e2e/tests/workers/additions.rs` (extends T093) as quickstart *Delivery 2* (FR-035): nothing changed before confirmation; script before the session and again after a container restart; variable and each addition beside the repository's own; worktree clean; a failing script gives one message and the session starts; a reverted addition is missing on the next worker
+- [x] T097 [US6] End-to-end `crates/micold-e2e/tests/workers/additions.rs` (extends T093) as quickstart *Delivery 2* (FR-035): nothing changed before confirmation; script before the session and again after a container restart; variable and each addition beside the repository's own; worktree clean; a failing script gives one message and the session starts; a reverted addition is missing on the next worker
 
 ## Dependencies
 
