@@ -402,6 +402,18 @@ reviews:
     snapshot: "b0f71fef92909884bbcefe4bdf35d9a43a8dba01:464927b6e85d9ffdc3df2b882dc34b46d4b3e861"
     head: 2291fb3dd172ed3b53d6f79e44af4e4f337e647b
     verdict: "CHANGES: 2 MAJOR, 1 MINOR (B-F3 to B-F5), all fixed; B-F1 waits for the CI step on the real images"
+  - review: Review A M1b
+    round: 1
+    scope: M1b
+    snapshot: "a5926371242f9d9cfcff79bea97d6caf348fb63d:fb0dd0350d6822b08bcbd86d5a171fdbe870aa4b"
+    head: fb0dd0350d6822b08bcbd86d5a171fdbe870aa4b
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M1b
+    round: 1
+    scope: M1b
+    snapshot: "a5926371242f9d9cfcff79bea97d6caf348fb63d:fb0dd0350d6822b08bcbd86d5a171fdbe870aa4b"
+    head: fb0dd0350d6822b08bcbd86d5a171fdbe870aa4b
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: "M1a: every finding of round 1 is fixed (snapshot b0f71fef:464927b6e, fixes to 2291fb3dd); its reviews A and B need a second round on the fix diff. M1b (T013 to T021) is implemented, its checks are green, no review has run. Open: the CI step 'The flow framework in the orchestrator's and both daemon images' (job e2e images, built once) has not been seen green or red; if it shows that claude does not load the framework, stop and return to the plan; when green, replace the paragraph 'Not proven here' in research.md R2 by the result. Then M1c (runner; the bundle's step fields are in contracts/bundle.md), M1d. The PR stays a draft until M1d."
 escalation: None.
