@@ -9,9 +9,9 @@ list of your daemons. It does not run sessions itself.
 micold-daemon orchestrator
 ```
 
-It stays in the foreground and listens on a local socket (`orchestrator.sock`) beside the daemon's own,
-so it can run next to a normal daemon. It starts no terminal, no AI session and no child process.
-Running `micold-daemon` without the argument starts the ordinary daemon, exactly as before.
+It stays in the foreground and listens on a local socket (`orchestrator.sock`). It starts no terminal,
+no AI session and no child process. `micold-daemon` without the argument is the daemon that runs
+sessions, and that one runs only in a Kubernetes pod (see [Kubernetes daemons](kubernetes-daemons.md)).
 
 ## Daemons link to it
 

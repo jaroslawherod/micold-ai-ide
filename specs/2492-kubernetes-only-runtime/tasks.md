@@ -142,8 +142,8 @@ Done by issue #2838 (PR #2853), outside this run.
 
 ## Phase M13: Close-out measurement (US3)
 
-- [ ] T056 [US3] Three `main` runs after M11, same table as T001 appended to `ci-baseline.md`; SC-004 (3 fewer jobs, longest pole and total minutes fall).
-- [ ] T057 SC-001 to SC-007 verification table, SC-003 counts vs T002, SC-005 line count; ledger and issues (#2459, #2457 confirmed closed). Executed by the close unit in the close PR (no code).
+- [x] T056 [US3] Three `main` runs after M11, same table as T001 appended to `ci-baseline.md`; SC-004 (3 fewer jobs, longest pole and total minutes fall).
+- [x] T057 SC-001 to SC-007 verification table, SC-003 counts vs T002, SC-005 line count; ledger and issues (#2459, #2457 confirmed closed). Executed by the close unit in the close PR (no code).
 
 ## Dependencies
 
