@@ -148,6 +148,16 @@ it("tells of an unclear answer until the proposal is open again, then that it wa
   expect(said()).toHaveTextContent(/^Nie zapisano: /);
 });
 
+it("says the answer was not taken when the proposal it names is still open", async () => {
+  const { id, propose, sent } = await desk();
+  await propose("p1");
+  // Another write of the setting is under way: this answer changed nothing and no `applying` follows.
+  sent.mockImplementationOnce(async () => ({ outcome: { outcome: "settling" }, question: proposalQuestion(proposalRow(id, "p1")) }));
+  await press("proposal-confirm-p1");
+  expect(screen.getByTestId("proposal-outcome-p1")).toHaveTextContent(en["proposal.outcome.notTaken"]);
+  expect(screen.getByTestId("proposal-confirm-p1")).toBeEnabled();
+});
+
 it("tells the same when the feed was open again before the answer came", async () => {
   const { id, propose, sent } = await desk();
   await propose("p1");

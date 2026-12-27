@@ -57,7 +57,7 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
   const long = p.reason.length > REASON_FOLDS_AT;
   const to = valueText(t, p.setting, p.new_value);
   const change = t("proposal.change", { setting: settingName(t, p.setting), value: to });
-  const said = closedText(t, question, p) ?? (came ? keptOpenText(t, came.outcome, stored) : undefined);
+  const said = closedText(t, question, p) ?? (came ? keptOpenText(t, came.outcome, stored || came.question.proposal?.state === "open") : undefined);
   const answer = (value: ProposalAnswer) => {
     setAsked(value);
     setCame(null);
