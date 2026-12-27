@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
 phase: tasks
-next_step: "Tasks unit: tasks.md, milestones, speckit-analyze, tasks review; then M1a on this branch (PR 1 holds the design and M1a to M1d)"
+next_step: "Dispatch the tasks review (opus, autopilot-reviewer), act on it and record the verdict; then M1a on this branch (PR 1 holds the design and M1a to M1d, so no separate design PR)"
 prs: []
 milestones:
   - id: M1a
@@ -72,6 +72,16 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: TASKS
+    unit: Tasks 3060
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: in-review
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs only, no code; reviewed by a fresh subagent"
   - id: PLAN
     unit: Plan 3060
     model: opus
@@ -286,6 +296,12 @@ reviews:
     snapshot: "bef9ddb72841ec96331dcbbf441e7e3a95b796b6:108fd103b99013e6d38a10245acc23d053338b74"
     head: 0fd7f51f180a297324077864dfdbca742a375b50
     verdict: "CHANGES: 2 MAJOR, 2 MINOR, all applied (F1 to F4); no third round needed"
+  - review: Tasks 3060
+    round: 1
+    scope: design
+    snapshot: "43f2681d47a3ed192a403a102fd8fd479ce2321d:ea0b5f695fe6529888fae8de5c39b9ef846fbf07"
+    head: ea0b5f695fe6529888fae8de5c39b9ef846fbf07
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: None.
 escalation: None.
