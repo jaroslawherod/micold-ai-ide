@@ -1,0 +1,194 @@
+// How the workers of a project run, beside the project's other groups (#2996 FR-031, FR-032): the value of each
+// setting with where it comes from and the administrator's limits, then every change, the newest first. A change
+// whose value is still in force is taken back in place, with no second step. Nothing here is saved with the
+// project: a coordinator proposes a value and the user confirms it in the chat. The feed says when to read again.
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { View } from "react-native";
+import { ActivityIndicator } from "react-native-paper";
+import type { WorkerChangeRow, WorkerSettingRow, WorkerSettingsView } from "@micold/protocol";
+import { useApi } from "../../platform/api/ApiProvider";
+import { errorKeyOf } from "../../platform/api/errors";
+import { useMayChange } from "../../platform/api/useMayChange";
+import { useRequest } from "../../platform/api/useRequest";
+import { useT } from "../../i18n/IntlProvider";
+import type { MessageId } from "../../i18n/catalog";
+import { spacing } from "../../theme/tokens.generated";
+import { AppBanner, AppButton, AppPill, AppText, type PillTone } from "../../ui";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { revertText, settingName, valueText } from "../coordination/workerTuning";
+import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
+
+const SOURCES: Record<NonNullable<WorkerSettingRow["source"]>, MessageId> = {
+  template: "workerSettings.source.template",
+  default: "workerSettings.source.default",
+  chosen_at_start: "workerSettings.source.chosenAtStart",
+  project: "workerSettings.source.project",
+  cluster: "workerSettings.source.cluster",
+};
+const MARKS: Record<NonNullable<WorkerSettingRow["mark"]>, MessageId> = {
+  cut_to_limit: "workerSettings.mark.cutToLimit",
+  above_limit: "workerSettings.mark.aboveLimit",
+  not_in_effect: "workerSettings.mark.notInEffect",
+};
+
+/** What the server has of `project`, read again after each word of the feed; older pages stay loaded. */
+function useWorkerSettings(project: string) {
+  const { orchestrator } = useApi();
+  const revision = useSnapshot((s) => s.snapshot?.workerSettings?.find((m) => m.project === project)?.revision);
+  const [view, setView] = useState<WorkerSettingsView | null>(null);
+  const [failure, setFailure] = useState<MessageId | null>(null);
+  const shown = useRef(0);
+  const asked = useRef(0);
+  const read = useCallback(
+    async (atLeast: number) => {
+      const turn = ++asked.current;
+      try {
+        let next = await orchestrator.workerSettings(project);
+        while (next.more_changes && next.changes.length < atLeast) {
+          const older = await orchestrator.workerSettings(project, next.changes.at(-1)!.id);
+          next = { ...next, changes: [...next.changes, ...older.changes], more_changes: older.more_changes };
+        }
+        if (turn !== asked.current) return;
+        shown.current = next.changes.length;
+        setView(next);
+        setFailure(null);
+      } catch (err) {
+        if (turn === asked.current) setFailure(errorKeyOf(err));
+      }
+    },
+    [orchestrator, project],
+  );
+  useEffect(() => {
+    void read(shown.current);
+    return () => {
+      asked.current += 1;
+    };
+  }, [read, revision]);
+  return { view, failure, reload: () => void read(shown.current), older: () => void read(shown.current + 1) };
+}
+
+export function WorkerSettingsGroup({ project }: { project: string }) {
+  const t = useT();
+  const { orchestrator } = useApi();
+  const mayChange = useMayChange();
+  const { view, failure, reload, older } = useWorkerSettings(project);
+  const open = useSnapshot((s) => (s.snapshot?.questions ?? []).filter((q) => q.proposal?.project === project && (q.proposal.state === "open" || q.proposal.state === "applying")).length);
+  const { busy, failure: refused, run } = useRequest();
+  // The change that was last taken back, and what came of it: said at its row.
+  const [last, setLast] = useState<{ change: string; said?: string } | null>(null);
+  const revert = (change: string) => {
+    setLast({ change });
+    run(
+      () => orchestrator.revertWorkerChange(change),
+      (outcome) => {
+        setLast({ change, said: revertText(t, outcome) });
+        reload();
+      },
+    );
+  };
+  return (
+    <View style={{ gap: spacing.md }}>
+      {failure ? <AppBanner tone="error" testID="worker-settings-failed" text={t("workerSettings.loadFailed", { reason: t(failure) })} action={{ label: t("workerSettings.retry"), onPress: reload, testID: "worker-settings-retry" }} /> : null}
+      {view === null && !failure ? (
+        <View testID="worker-settings-loading" accessible accessibilityLabel={t("workerSettings.loading")} style={{ alignItems: "flex-start" }}>
+          <ActivityIndicator />
+        </View>
+      ) : null}
+      {view?.settings.map((s) => <Setting key={s.setting} row={s} />)}
+      {open > 0 ? <AppText testID="worker-proposals-open">{t("workerSettings.open", { count: open })}</AppText> : null}
+      {view ? (
+        <>
+          <AppText role="bodyStrong" accessibilityRole="header">
+            {t("workerSettings.changes")}
+          </AppText>
+          {view.changes.length === 0 ? (
+            <AppText tone="muted" testID="worker-changes-empty">
+              {t("workerSettings.changes.empty")}
+            </AppText>
+          ) : null}
+          {view.changes.map((c) => (
+            <Change key={c.id} row={c} busy={busy} working={busy && last?.change === c.id} onRevert={mayChange && c.in_force ? () => revert(c.id) : undefined}>
+              {last?.change === c.id && last.said ? (
+                <View accessibilityLiveRegion="polite">
+                  <AppText testID="worker-revert-outcome">{last.said}</AppText>
+                </View>
+              ) : null}
+              {last?.change === c.id && refused ? (
+                <View accessibilityRole="alert">
+                  <AppText role="caption" tone="danger" testID="worker-revert-failure">
+                    {t(refused)}
+                  </AppText>
+                </View>
+              ) : null}
+            </Change>
+          ))}
+          {view.more_changes ? (
+            <View style={{ alignItems: "flex-start" }}>
+              <AppButton label={t("workerSettings.changes.older")} testID="worker-changes-older" onPress={older} />
+            </View>
+          ) : null}
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+const line = { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: spacing.sm, rowGap: spacing.xs } as const;
+
+function Setting({ row: s }: { row: WorkerSettingRow }) {
+  const t = useT();
+  const tone: PillTone = s.mark === "above_limit" || s.mark === "cut_to_limit" ? "warning" : "neutral";
+  const about = [
+    ...(s.source ? [t(SOURCES[s.source])] : []),
+    ...(s.allowed ? [t("workerSettings.allowed", { min: valueText(t, s.setting, s.allowed.min), max: valueText(t, s.setting, s.allowed.max) })] : []),
+  ].join(" · ");
+  return (
+    <View testID={`worker-setting-${s.setting}`}>
+      <View style={line}>
+        <AppText role="bodyStrong">{settingName(t, s.setting)}</AppText>
+        <AppText>{valueText(t, s.setting, s.value)}</AppText>
+        {s.mark ? <AppPill label={t(MARKS[s.mark])} tone={tone} /> : null}
+      </View>
+      {about ? (
+        <AppText role="caption" tone="muted">
+          {about}
+        </AppText>
+      ) : null}
+      {s.because ? (
+        <AppText role="caption" tone="muted">
+          {t("workerSettings.because", { why: s.because })}
+        </AppText>
+      ) : null}
+    </View>
+  );
+}
+
+/** One change; `onRevert` when it can be taken back. */
+function Change({ row: c, busy, working, onRevert, children }: { row: WorkerChangeRow; busy: boolean; working: boolean; onRevert?: (() => void) | undefined; children: React.ReactNode }) {
+  const t = useT();
+  const coordinator = useSnapshot((s) => s.snapshot?.coordinators?.find((x) => x.id === c.coordinator)?.name);
+  const values = { setting: settingName(t, c.setting), from: valueText(t, c.setting, c.old_value), to: valueText(t, c.setting, c.new_value) };
+  const spoken = t("workerSettings.change.spoken", values);
+  return (
+    <View testID={`worker-change-${c.id}`} role="group" accessibilityLabel={spoken} style={{ gap: spacing.xs }}>
+      <View style={line}>
+        <AppText accessibilityLabel={spoken}>{t("workerSettings.change", values)}</AppText>
+        {c.in_force ? <AppPill label={t("workerSettings.change.inForce")} tone="success" /> : null}
+      </View>
+      <View style={line}>
+        <AppText role="caption" tone="muted">
+          {c.reverts ? t("workerSettings.change.reverted", { name: c.by }) : t("workerSettings.change.confirmed", { coordinator: coordinator ?? t("workerSettings.change.coordinatorGone"), name: c.by })}
+        </AppText>
+        <RelativeTime at={c.at * 1000} testID={`worker-change-time-${c.id}`} />
+      </View>
+      {/* The reason of a revert is the server's own words: the line above says it. */}
+      {c.reverts ? null : <AppText>{c.reason}</AppText>}
+      {onRevert ? (
+        <View style={{ alignItems: "flex-start" }}>
+          <AppButton label={t("workerSettings.revert")} accessibilityLabel={t("workerSettings.revert.of", { change: spoken })} disabled={busy} loading={working} testID={`worker-revert-${c.id}`} onPress={onRevert} />
+        </View>
+      ) : null}
+      {children}
+    </View>
+  );
+}

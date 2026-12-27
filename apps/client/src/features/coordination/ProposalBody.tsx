@@ -1,0 +1,139 @@
+// A coordinator's proposal to change how a project's workers run, inside its question's card (#2996 FR-008 to
+// FR-010): what changes and why, what was measured, whom it reaches, and the answer in place. The note goes
+// with a decline only, so it has no send button and holds a confirmation back while it has text (D60). An
+// answer that comes too late says what became of the proposal; the card then has no buttons.
+import React, { useState } from "react";
+import { View } from "react-native";
+import type { ProposalAnswer, QuestionRow, WorkerProposal } from "@micold/protocol";
+import { useDraft } from "../../platform/drafts";
+import { useApi } from "../../platform/api/ApiProvider";
+import { useMayChange } from "../../platform/api/useMayChange";
+import type { useRequest } from "../../platform/api/useRequest";
+import { useNow } from "../../platform/useNow";
+import { useTranslator } from "../../i18n/IntlProvider";
+import { spacing } from "../../theme/tokens.generated";
+import { AppBanner, AppButton, AppText, AppTextField } from "../../ui";
+import { FoldToggle } from "../../ui/FoldToggle";
+import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
+import { affectsText, closedText, evidenceText, keptOpenText, settingName, valueText } from "./workerTuning";
+
+/** The longest note, as the orchestrator takes it. */
+const NOTE_MAX = 2000;
+/** A reason longer than this is folded to its first lines. */
+const REASON_FOLDS_AT = 280;
+const REASON_LINES = 4;
+
+export interface ProposalBodyProps {
+  question: QuestionRow;
+  proposal: WorkerProposal;
+  request: ReturnType<typeof useRequest>;
+  onTry?(): void;
+  /** What the answer made of the question; `taken` when it was this answer that closed it. */
+  onAnswered?(question: QuestionRow, taken: boolean): void;
+}
+
+export function ProposalBody({ question, proposal: p, request, onTry, onAnswered }: ProposalBodyProps) {
+  const { t, formatSince } = useTranslator();
+  const { orchestrator } = useApi();
+  const mayChange = useMayChange();
+  const tasks = useSnapshot((s) => s.snapshot?.tasks);
+  const now = useNow();
+  const [note, setNote] = useDraft(`proposal-note:${p.id}`, "");
+  const [whole, setWhole] = useState(false);
+  const [asked, setAsked] = useState<ProposalAnswer | null>(null);
+  const [kept, setKept] = useState<string | undefined>();
+  const { busy, run } = request;
+  const written = note.trim();
+  const tooLong = written.length > NOTE_MAX;
+  const long = p.reason.length > REASON_FOLDS_AT;
+  const to = valueText(t, p.setting, p.new_value);
+  const change = t("proposal.change", { setting: settingName(t, p.setting), value: to });
+  const said = closedText(t, question, p) ?? kept;
+  const answer = (value: ProposalAnswer) => {
+    setAsked(value);
+    setKept(undefined);
+    onTry?.();
+    run(
+      () => orchestrator.answerWorkerProposal(p.id, value, value === "decline" && written ? written : undefined),
+      ({ outcome, question: now }) => {
+        const taken = outcome.outcome === "confirmed" || outcome.outcome === "declined";
+        setKept(keptOpenText(t, outcome));
+        if (taken) setNote("");
+        onAnswered?.(now, taken);
+      },
+    );
+  };
+  return (
+    <>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.lg, rowGap: spacing.xs }}>
+        <Value label={t("proposal.old")} testID={`proposal-old-${p.id}`} text={valueText(t, p.setting, p.old_value)} />
+        <Value label={t("proposal.new")} testID={`proposal-new-${p.id}`} text={to} strong />
+      </View>
+      {p.above_limit ? <AppBanner tone="warning" testID={`proposal-above-${p.id}`} text={t("proposal.aboveLimit", { limit: valueText(t, p.setting, p.above_limit) })} /> : null}
+      {p.replaces_value ? (
+        <AppText role="caption" tone="muted" testID={`proposal-replaces-${p.id}`}>
+          {t("proposal.replaces", { value: valueText(t, p.setting, p.replaces_value) })}
+        </AppText>
+      ) : null}
+      <View>
+        <AppText role="caption" tone="muted">
+          {t("proposal.reason")}
+        </AppText>
+        <AppText testID={`proposal-reason-${p.id}`} numberOfLines={long && !whole ? REASON_LINES : undefined}>
+          {p.reason}
+        </AppText>
+        {long ? <FoldToggle open={whole} label={t("proposal.reason.more")} onToggle={() => setWhole(!whole)} /> : null}
+      </View>
+      {p.user_asked ? <AppText testID={`proposal-asked-${p.id}`}>{t("proposal.userAsked")}</AppText> : null}
+      {p.evidence.length > 0 ? (
+        <View testID={`proposal-evidence-${p.id}`}>
+          <AppText role="caption" tone="muted">
+            {t("proposal.evidence")}
+          </AppText>
+          {p.evidence.map((e) => (
+            <AppText key={e.id}>{evidenceText(t, e, formatSince(e.last_at * 1000, Math.max(now, e.last_at * 1000)), tasks?.find((x) => x.id === e.task)?.title)}</AppText>
+          ))}
+        </View>
+      ) : null}
+      {p.state === "open" ? (
+        <AppText role="caption" tone="muted" testID={`proposal-affects-${p.id}`}>
+          {affectsText(t, p)}
+        </AppText>
+      ) : null}
+      {/* There before it has anything to say, so that a screen reader hears it. */}
+      <View accessibilityLiveRegion="polite" style={said === undefined ? { position: "absolute" } : undefined}>
+        {said === undefined ? null : <AppText testID={`proposal-outcome-${p.id}`}>{said}</AppText>}
+      </View>
+      {mayChange && p.state === "open" && question.status === "pending" ? (
+        <>
+          <AppTextField
+            multiline
+            label={t("proposal.note")}
+            value={note}
+            onChangeText={setNote}
+            disabled={busy}
+            testID={`proposal-note-${p.id}`}
+            {...(tooLong ? { error: t("proposal.note.tooLong", { max: NOTE_MAX }) } : { helper: t(written ? "proposal.note.blocksConfirm" : "proposal.note.helper") })}
+          />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            <AppButton label={t("proposal.decline")} accessibilityLabel={t("proposal.decline.of", { change })} disabled={busy || tooLong} loading={busy && asked === "decline"} testID={`proposal-decline-${p.id}`} onPress={() => answer("decline")} />
+            <AppButton emphasis="tonal" label={t("proposal.confirm")} accessibilityLabel={t("proposal.confirm.of", { change })} disabled={busy || written !== ""} loading={busy && asked === "confirm"} testID={`proposal-confirm-${p.id}`} onPress={() => answer("confirm")} />
+          </View>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function Value({ label, text, strong = false, testID }: { label: string; text: string; strong?: boolean; testID: string }) {
+  return (
+    <View style={{ flexShrink: 1 }}>
+      <AppText role="caption" tone="muted">
+        {label}
+      </AppText>
+      <AppText role={strong ? "bodyStrong" : "body"} testID={testID}>
+        {text}
+      </AppText>
+    </View>
+  );
+}

@@ -1,0 +1,135 @@
+// #2996 US3 (T069): a coordinator's proposal answered in the chat's item area and under "Needs you", and the
+// project's worker settings, against the mock that `packages/protocol/tests/workerTuning.test.ts` holds to the
+// contract. The same against a real orchestrator and daemon is the last case (T073).
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, signInToDesk } from "./helpers";
+
+const RULES = ["color-contrast", "button-name", "label", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr", "aria-valid-attr-value"];
+const WIDE = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+const proposal = (id: string, extra: Record<string, unknown> = {}, question: Record<string, unknown> = {}) => ({
+  kind: "upsert",
+  entity: {
+    type: "question",
+    value: {
+      request_id: id, coordinator: "coord-1", asker_session: "s1", subject: "server subject", body: "", options: ["Confirm", "Decline"], created_at: 1, escalated: true, user_only: true, status: "pending", ...question,
+      proposal: {
+        id, project: BOARD_PROJECT, setting: "memory", old_value: "4Gi", new_value: "8Gi", reason: "The build was killed while linking.",
+        evidence: [{ id: "e1", kind: "out_of_memory", count: 3, first_at: 1, last_at: 60, measured: "2 killed", value_in_force: "4Gi" }],
+        user_asked: false, affects: { workers: 2, restarts: 1 }, coordinator: "coord-1", created_at: 1, state: "open", ...extra,
+      },
+    },
+  },
+});
+
+/** The desk of `tuner` at `size`; on a phone the first waiting item is above the chat, else in the right column. */
+async function desk(page: Page, size: { width: number; height: number }): Promise<void> {
+  await page.setViewportSize(size);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signInToDesk(page);
+  await createCoordinator(page, "tuner");
+}
+const card = (page: Page, id: string) => page.getByTestId(`question-${id}`);
+const group = (page: Page) => page.getByTestId(`project-group-workers-${BOARD_PROJECT}`);
+const accessible = async (page: Page, selector: string) => expect((await new AxeBuilder({ page }).include(selector).withRules(RULES).analyze()).violations).toEqual([]);
+const inside = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+for (const [name, size] of [["wide", WIDE], ["phone", PHONE]] as const) {
+  test(`${name}: a proposal is read and confirmed in place, in one press (s8)`, async ({ page }) => {
+    await desk(page, size);
+    await pushChange(page, proposal("p1", { above_limit: "6Gi", replaces_value: "7Gi", reason: "The build was killed while linking. ".repeat(12) }));
+    const shown = card(page, "p1");
+    await expect(shown).toHaveRole("group");
+    await expect(shown).toHaveAccessibleName(/^Change the memory of the workers of /);
+    await expect(shown).toContainText("4 GiB");
+    await expect(shown).toContainText("Above the administrator's limit of 6 GiB.");
+    await expect(shown).toContainText("Out of memory · 3 times");
+    await shown.getByRole("button", { name: "Show the whole reason" }).click();
+    await expect(shown.getByRole("button", { name: "Show the whole reason" })).toHaveAttribute("aria-expanded", "true");
+    await inside(page);
+    await accessible(page, '[data-testid="question-p1"]');
+    await expect(shown.getByRole("button", { name: "Decline: Memory: 8 GiB" })).toHaveText("Decline");
+    await shown.getByRole("button", { name: "Confirm: Memory: 8 GiB" }).click();
+    await expect(shown).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test(`${name}: declined with a note, by the keyboard`, async ({ page }) => {
+    await desk(page, size);
+    await pushChange(page, proposal("p1"));
+    await page.getByTestId("proposal-note-p1").focus();
+    await page.keyboard.type("Too much");
+    await expect(page.getByTestId("proposal-confirm-p1")).toBeDisabled();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("proposal-decline-p1")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(card(page, "p1")).toHaveCount(0);
+    const stored = await page.evaluate(() => (globalThis as unknown as { __micoldMock: { question(id: string): { proposal: { state: string; note: string } } } }).__micoldMock.question("p1").proposal);
+    expect(stored).toMatchObject({ state: "declined", note: "Too much" });
+  });
+
+  test(`${name}: the settings list a change, and it is reverted in one press (s4, s5)`, async ({ page }) => {
+    await desk(page, size);
+    await pushChange(page, proposal("p1"));
+    await page.getByTestId("proposal-confirm-p1").click();
+    await openSettings(page, "projects");
+    await expect(group(page).getByTestId("worker-setting-memory")).toContainText("8 GiB");
+    await expect(group(page)).toContainText("Proposed by tuner, confirmed by you");
+    await inside(page);
+    await accessible(page, `[data-testid="project-group-workers-${BOARD_PROJECT}"]`);
+    await group(page).getByRole("button", { name: /^Revert Memory: from / }).click();
+    await expect(group(page).getByTestId("worker-revert-outcome")).toContainText("Reverted.");
+    await expect(group(page).getByTestId("worker-setting-memory")).toContainText("4 GiB");
+    await expect(group(page)).toContainText("Reverted by you");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+}
+
+test("a replaced proposal changes nothing, says so and shows the newer one (s9)", async ({ page }) => {
+  await desk(page, WIDE);
+  await pushChange(page, proposal("p1"));
+  await expect(card(page, "p1")).toBeVisible();
+  // The newer proposal crosses the answer: this window still shows the old one as open.
+  await page.evaluate(
+    (changes) => (globalThis as unknown as { __micoldMock: { crossNextAnswer(c: unknown[]): void } }).__micoldMock.crossNextAnswer(changes),
+    [proposal("p1", { state: "replaced", affects: { workers: 0, restarts: 0 } }, { status: "dismissed" }), proposal("p2", { new_value: "12Gi" })],
+  );
+  await page.getByTestId("proposal-confirm-p1").click();
+  await expect(page.getByTestId("proposal-outcome-p1")).toHaveText("A newer proposal took its place. Nothing was changed.");
+  await expect(page.getByTestId("proposal-confirm-p1")).toHaveCount(0);
+  await expect(card(page, "p2")).toContainText("12 GiB");
+  await page.getByTestId("question-seen-p1").click();
+  await expect(card(page, "p1")).toHaveCount(0);
+});
+
+test("a viewer reads a proposal and the settings, and has no buttons (s6)", async ({ page }) => {
+  await desk(page, WIDE);
+  await pushChange(page, proposal("p0"));
+  await page.getByTestId("proposal-confirm-p0").click();
+  await pushChange(page, proposal("p1", { old_value: "8Gi", new_value: "10Gi" }));
+  await provisionMock(page, "setRole", "viewer");
+  await expect(card(page, "p1")).toContainText("10 GiB");
+  await expect(card(page, "p1").getByRole("button", { name: /^(Confirm|Decline)/ })).toHaveCount(0);
+  await expect(page.getByTestId("proposal-note-p1")).toHaveCount(0);
+  await page.getByTestId("settings-open").click();
+  await expect(group(page).getByTestId("worker-setting-memory")).toContainText("8 GiB");
+  await expect(group(page).getByRole("button", { name: /^Revert/ })).toHaveCount(0);
+});
+
+test("an answer and a revert made in another window show without a reload", async ({ page }) => {
+  await desk(page, WIDE);
+  await pushChange(page, proposal("p1"));
+  await expect(card(page, "p1")).toBeVisible();
+  await pushChange(page, proposal("p1", { state: "confirmed" }, { status: "answered", answered_by: { kind: "user", name: "Ann" }, answer: "Confirm" }));
+  await expect(card(page, "p1")).toHaveCount(0);
+  await openSettings(page, "projects");
+  await expect(group(page).getByTestId("worker-changes-empty")).toBeVisible();
+  const change = { id: "c1", setting: "memory", old_value: null, new_value: "8Gi", coordinator: "coord-1", by: "Ann", reason: "Killed.", at: 60, in_force: true };
+  const set = (changes: unknown[]) => page.evaluate(([p, c]) => (globalThis as unknown as { __micoldMock: { setWorkerSettings(p: string, v: unknown): void } }).__micoldMock.setWorkerSettings(p as string, { changes: c }), [BOARD_PROJECT, changes] as const);
+  await set([change]);
+  await expect(group(page)).toContainText("confirmed by Ann");
+  await set([{ ...change, id: "c2", old_value: "8Gi", new_value: null, coordinator: null, reverts: "c1", by: "Ola" }, { ...change, in_force: false }]);
+  await expect(group(page)).toContainText("Reverted by Ola");
+});

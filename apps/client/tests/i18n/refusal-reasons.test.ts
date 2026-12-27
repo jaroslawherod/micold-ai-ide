@@ -125,6 +125,7 @@ const REASONS = [
   "already_answered",
   "question_closed",
   "invalid_answer",
+  "use_the_proposal",
   "invalid_choice",
   "too_large",
   "no_capacity",

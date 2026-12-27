@@ -151,6 +151,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   already_answered: "refusal.question.alreadyAnswered",
   question_closed: "refusal.question.closed",
   invalid_answer: "refusal.question.invalidAnswer",
+  use_the_proposal: "refusal.question.useTheProposal",
   too_large: "refusal.question.tooLarge",
   no_capacity: "refusal.coordinator.noCapacity",
   // Workers in pods of their own (#2915 FR-019, FR-020, FR-028).
