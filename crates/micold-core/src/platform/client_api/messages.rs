@@ -4,9 +4,9 @@
 
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
-use crate::coordination::worker_settings_view::{Mark, SettingView, Source};
-use crate::coordination::worker_tuning::proposal::{Cited, ProposalState};
-use crate::fleet::daemon_instance::SizeRange;
+use crate::platform::client_api::worker_tuning::{
+    Cited, Mark, ProposalState, SettingView, SizeRange, Source,
+};
 use crate::platform::mcp::binding::BindingNotice;
 use crate::workspaces::unsaved::UnsavedWork;
 use schemars::JsonSchema;
