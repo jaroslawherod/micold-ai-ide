@@ -2,13 +2,18 @@
 
 `useNoDaemon()` answers `null` while a daemon is online, before the first snapshot, while the connection is lost (its own
 banner says so) and while neither the rows nor `list_provisioners` settle the state. Else the first that holds, from the
-snapshot's `provisioned` rows without `role`; `stopped` and `failed` with the cause `cancelled` are left out:
+snapshot's **user's rows**: `provisioned` rows without `role` and without `lost` (contracts/client-api.md). A row is
+**stopped** when its state is `stopped`, or `failed` with the cause `cancelled` or `stop_failed`:
 
 | State | When provisioning is offered and |
 |---|---|
-| `failed` | a row has a `failure` (also while its next try runs), and no other row is `starting`, `running` or `version_mismatch` |
-| `waiting` | a row is `starting`, `running` or `version_mismatch`; or there is no row at all and no listed self-run daemon: the first one is made within seconds |
+| `failed` | a user's row that is not stopped has a `failure` (also while its next try runs), and no other user's row is `starting`, `running` or `version_mismatch` |
+| `waiting` | a user's row is `starting`, `running` or `version_mismatch`; or there is no user's row at all, stopped ones counted, and no listed self-run daemon: one is made within seconds |
 | `none` | otherwise, and whenever provisioning is not offered |
+
+The Jest table has, beside one case per state: a lost row that is `running` beside a replacement that `failed` (`failed`, with
+the replacement's cause); a lost row that is `failed` with `volume_replaced` beside a replacement that is stopped (`none`); a
+lost row alone (`waiting`).
 
 | State | Element | Text (en; `pl` too) |
 |---|---|---|

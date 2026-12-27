@@ -43,7 +43,7 @@
 ## R5. A person's stop holds
 
 - **Decision**: a daemon that a person stopped stays stopped and counts as existing; `failed` with the cause `cancelled`
-  is the same thing (a stop during a start).
+  is the same thing (a stop during a start), and so is `stop_failed` (a stop that failed; plan review r2 F2).
 - **Rejected**: starting it again after an hour: a column, a migration, a new state arrow and a rule for what an
   operator with API access asked for. An upgraded install whose only daemon was stopped needs one API request.
 
@@ -77,8 +77,13 @@
 
 ## R9. How the client learns the state
 
-- **Decision**: derive it from the snapshot's `provisioned` rows and `list_provisioners`.
-- **Rejected**: a new snapshot field: a wire change for what the client can read already. A time rule for a daemon that ran
+- **Decision**: derive it from the snapshot's `provisioned` rows and `list_provisioners`, with one new optional field on a
+  row, `lost`.
+- **Rationale**: a lost row is never deleted, and a revoked or emptied one stays `running`, so without the field the client
+  would wait for it while its replacement fails (plan review r2 F1). The loop computes the term anyway.
+- **Rejected**: a field with the whole state: the rest can be read already. The client goes by the newest row: rows carry no
+  time, so it is a field too, and a person's older daemon may be the one that is tried. Writing `failed` on a lost row: an
+  operator could no longer stop it. A time rule for a daemon that ran
   and is away: one text that is true for both ("Waiting for Micold's workspace") needs none (plan review F4).
 
 ## R10. The daemon's settings

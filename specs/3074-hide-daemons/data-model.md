@@ -13,6 +13,14 @@ No column and no migration. What is written differently:
 
 `failed` with the cause `volume_replaced`, which the listener's endpoint writes, stays when a start that was under way ends.
 
+The cause `stop_failed` is new: `run_op` records it for a stop that failed, whoever asked for it; the reason stays that of the
+step. A start that ends in a failure after a person cancelled it records `cancelled`, whatever it failed of.
+
+## In memory
+
+`ProvisioningService` holds the ids of the lost user's daemons. The loop sets them in each look that read everything, before
+it carries out an effect; `rows()` puts them on the snapshot's rows as `lost`. A restart fills them again in its first look.
+
 ## Observation (`upkeep::Seen`)
 
 | Field | From |
@@ -32,7 +40,7 @@ No column and no migration. What is written differently:
 | lost (the spec's *barred*) | a row that is revoked, `failed` with `volume_replaced`, or emptied |
 | stale | not linked, `now >= last_seen + 30 days`, and the loop has run for an hour. A time in the future is not stale |
 | exists | a row that is not lost, in any state; or a self-run record that is not stale, not revoked and of a supported kind |
-| to be started | not lost, and `failed` with a cause other than `cancelled`; or made by the orchestrator, `stopped` and never tried (`attempt` 0: a restart came between the two) |
+| to be started | not lost, and `failed` with a cause other than `cancelled` and `stop_failed` (a person stopped it); or made by the orchestrator, `stopped` and never tried (`attempt` 0: a restart came between the two) |
 | up | linked, any user's daemon; or a row that is not lost and `running`, `version_mismatch`, `starting` or `stopping` |
 
 ## Rules, in this order
@@ -54,7 +62,9 @@ restart the first try comes after the first minute. The count goes when the daem
 ```text
 (none)  --rule 1--> stopped, attempt 0 --rule 2--> starting --> running
 starting --> failed --rule 2, after the pause--> starting ...
-failed  --the daemon links (new)--> running                 not when the cause is `cancelled`
+failed  --the daemon links (new)--> running                 not when the cause is `cancelled`; also for a link that
+                                                            came while the failed start was being closed
+running --person's stop that fails--> failed{stop_failed}   stays until a person starts it or it links
 starting --person's stop--> failed{cancelled}               stays until a person starts it
 failed{volume_replaced}, emptied, revoked: lost             rule 1 makes another
 ```

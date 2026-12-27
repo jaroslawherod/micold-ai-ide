@@ -1,6 +1,10 @@
 # Contract: client API and operators
 
-No request, answer, permission or snapshot field changes (FR-005).
+No request or permission changes, and no field goes or changes its type (FR-005). One field is added:
+
+| Where | Field | Meaning |
+|---|---|---|
+| `ProvisionedSummary` in the snapshot | `lost: bool`, left out when `false` | this user's daemon can never link again (data-model.md, *lost*), so it does not count as existing |
 
 ## What an operator uses instead of the section (FR-024)
 
@@ -20,7 +24,9 @@ The documentation has one complete example: signing in, opening `/api/ws` and se
 - `remove_provisioned_daemon` of the only user's daemon: a new one is made (Edge Cases). `stop_provisioned_daemon` keeps its
   meaning: the daemon stays stopped, and no other is made.
 - A `failed` user's daemon is tried again by itself. A stop during a try ends that; the row is then `failed` with the cause
-  `cancelled`.
+  `cancelled`, also when the try was just failing for another cause. Between two tries there is nothing to stop.
+- A `stop_provisioned_daemon` that fails leaves the row `failed` with the cause `stop_failed` (today: the cause of the step
+  that failed, mostly `internal`); the reason text is the same. It is not started again by itself.
 - `list_provisioned_daemons` and the snapshot: while the orchestrator tries again, a row in `starting` carries the
   `failure` of the try before. A user's row that is `failed` turns `running` when its daemon links.
 

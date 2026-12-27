@@ -207,7 +207,7 @@ look at the list, then let the first dial in again.
 - **A stored last-seen time in the future** (the clock was wrong): not stale until 30 days after that time.
 - **No free place or no resources for the new daemon**: a failed start like any other (story 1, scenario 4).
 - **The owner removes the only user's daemon through the API**: none exists, so the orchestrator makes a new
-  one. An install that wants none stops the one it has, or turns provisioning off.
+  one. An install that wants none stops the one it has while it runs or starts, or turns provisioning off.
 - **A self-run daemon enrolled on a fresh install after the orchestrator made its own**: both are kept.
 - **A barred daemon**, also one whose last start failed: it does not count as a user's daemon that exists, it is
   not started again, and it is forgotten when stale.
@@ -260,8 +260,8 @@ look at the list, then let the first dial in again.
   who added it. A self-run one whose certificate expired still counts until it is stale. A barred daemon never
   counts, and the orchestrator does not try to start it. Daemons made for coordinators and workers do not count.
   In the first hour after the orchestrator starts, FR-007 treats no listed daemon as stale (FR-018).
-- **FR-009**: A user's daemon that a person stopped, whose start a person stopped, or that a person added and did not
-  start, MUST stay as it is until someone starts it. It counts as existing (FR-008).
+- **FR-009**: A user's daemon that a person stopped, whose start a person stopped (also when
+  the stop itself failed), or that a person added and did not start, MUST stay as it is until someone starts it. It counts as existing (FR-008).
 - **FR-010**: At most one daemon MUST result from FR-007 at any time, also with several orchestrator replicas,
   restarts and concurrent requests.
 - **FR-011**: The daemon MUST be made with the settings the install configures for daemons; nobody is asked for
@@ -308,7 +308,8 @@ look at the list, then let the first dial in again.
   are forgotten after 30 days) and MUST NOT send a reader to Settings > Daemons. This includes the
   self-run daemon example and the install guide. It MUST say that a self-run daemon that was away longer than
   its certificate lasts is enrolled again, and that it then is a new daemon; that a user's daemon that a person
-  stopped stays stopped; and that turning provisioning off, or stopping the one there is, is the way to have none.
+  stopped stays stopped; and that the way to have none is to turn provisioning off, or to stop the one there is while
+  it runs or while a try to start it is under way: between two tries of a failed start there is nothing to stop.
 - **FR-024**: For what an operator could do only in that section (make an enrollment token for a self-run
   daemon, revoke, replace, change a daemon's own settings, see and check whether Claude Code is signed in, read
   and dismiss the notice of environment variables no longer passed on), the documentation MUST name the way that
