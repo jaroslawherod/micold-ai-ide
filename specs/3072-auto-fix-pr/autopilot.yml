@@ -13,8 +13,8 @@ model: sonnet
 supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
-phase: spec
-next_step: "clarify unit: resolve open points of spec.md. Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
+phase: clarify
+next_step: "plan unit: plan.md from the clarified spec.md. Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
 prs: []
 milestones: []
 tasks:
@@ -28,6 +28,16 @@ tasks:
       - gate: spec-review
         status: run
         result: clean after round 3
+  - id: clarify
+    unit: Clarify 3072
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: clarify
+        status: run
+        result: "clean in round 3; 9 questions, all agent-resolved"
 decisions:
   - id: D1
     phase: spec
@@ -41,6 +51,12 @@ decisions:
     answer: One PR at the end; units commit on the branch and never open or merge a PR
     by: supervisor
     evidence: unit prompt, overrides of the run
+  - id: D3
+    phase: clarify
+    question: Do the defaults the spec unit chose hold?
+    answer: "All six confirmed; added: earlier approval kept while held, audit entries (FR-032), held time not counted by the review reminder, a held task keeps its place"
+    by: agent
+    evidence: "spec.md Clarifications, Session 2026-12-27"
 reviews:
   - review: Spec
     round: 1
@@ -183,5 +199,95 @@ tokens:
     cost_eq: 817726
     wall_s: 17052
     tool_calls: 41
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: self
+    input: 2
+    cache_read: 115254
+    cache_write: 3107
+    output: 736
+    cost_eq: 21421
+    wall_s: 339
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 3072 [a79777]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 24
+    cache_read: 546337
+    cache_write: 116478
+    output: 11121
+    cost_eq: 255860
+    wall_s: 5919
+    tool_calls: 19
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 3072 [acf23f]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 2
+    cache_read: 107659
+    cache_write: 1452
+    output: 506
+    cost_eq: 15113
+    wall_s: 11
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 146
+    cache_read: 3908631
+    cache_write: 524597
+    output: 69954
+    cost_eq: 1542017
+    wall_s: 34823
+    tool_calls: 87
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 62
+    cache_read: 1407407
+    cache_write: 272578
+    output: 44269
+    cost_eq: 702870
+    wall_s: 17432
+    tool_calls: 45
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 84
+    cache_read: 2501224
+    cache_write: 252019
+    output: 25685
+    cost_eq: 839147
+    wall_s: 17391
+    tool_calls: 42
     rebuilds: 1
     review_rounds: -

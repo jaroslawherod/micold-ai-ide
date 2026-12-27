@@ -16,6 +16,20 @@
 - **Handed over**: trouble the worker was given to fix: it returned the task, or the worker was told of it while at work (FR-009). Trouble belongs to one commit: a new commit that fails or conflicts has new trouble.
 - **Held for the go-ahead**: the setting is OFF and the task has trouble that was neither handed over nor answered with **Go on**. A **Go on** also covers further trouble of the same commit that appears before the return. This is a blocked mark. It is not the user's "Put on hold".
 
+## Clarifications
+
+### Session 2026-12-27
+
+- Q: How does a user who picked **Leave it** let the worker fix the trouble later? → A: By setting the task's override to on; the trouble then goes to the worker. Setting it back to default afterwards does not take that fix away. No third control is added. _(agent-resolved: issue #3072#Scope names two answers and the override as the user's control; FR-028, FR-029)_
+- Q: Do returns after **Go on** count toward the limit of failed attempts? → A: No. The limit exists to bring in the user, who has decided here each time, and the issue applies it with the setting ON. _(agent-resolved: issue #3072#Acceptance; specs/2814-kanban-phase-capacity/spec.md#FR-035)_
+- Q: Does a branch that is only behind its base return a task while it is held? → A: No; otherwise the rule for such branches stays. Such a return would start the worker without the go-ahead. _(agent-resolved: issue #3072#Acceptance "not returned until the user answers go on"; specs/2814-kanban-phase-capacity/spec.md#FR-044)_
+- Q: Can the owner approve a held task, and what happens to an approval given before? → A: A new approval is refused with the reason, as for a task on hold. An earlier one is kept while the task is held, as for every blocked task, and becomes void when the task returns or a new commit arrives. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-036, FR-042; crates/micold-orchestrator/src/coordination/decisions_store.rs#DecideRefusal::OnHold)_
+- Q: Does the go-ahead question take free text, as the question about too many failed checks does? → A: No, exactly the two answers. There any text means "go on"; here a text could mean either, so it cannot be a go-ahead. A worker proposal is answered the same way, by its own buttons only. _(agent-resolved: issue #3072#Scope; crates/micold-orchestrator/src/coordination/operations/answer_question.rs#by_user)_
+- Q: Does **Go on** also cover trouble of the same commit that appears after the answer and before the return? → A: Yes, the return names all trouble of that moment; a new commit is asked about anew. A return today already takes everything it finds on the commit, so that nothing of it returns the task twice. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-018; crates/micold-core/src/coordination/board.rs#returning)_
+- Q: Are changes of the two values and the user's answers recorded in the audit log? → A: Yes, as every other user-only setting and decision about a task. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-048; specs/2811-coordinator-model-effort/spec.md#FR-010; specs/2996-coordinator-worker-tuning/spec.md#FR-033)_
+- Q: Does a held task keep its place in CI or REVIEW/SHIP? → A: Yes, as every blocked task. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-036)_
+- Q: Does the reminder about a task that waits long in REVIEW/SHIP count the time it is held? → A: No. The reminder asks for a decision on the pull request, which cannot be approved while held, and it would stand beside the go-ahead question or repeat one the user left. Time in which a task cannot be decided does not count today either. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-046; FR-014, FR-017)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Trouble is fixed without anyone asking (Priority: P1)
@@ -159,8 +173,8 @@ The user changes a value while tasks run. The change holds from the next look at
 
 **OFF**
 
-- **FR-013**: With OFF, trouble MUST NOT return the task. It MUST stay in its phase, blocked with a cause of its own ("waits for your go-ahead"), take no place in IMPLEMENT, and its worker MUST NOT be sent the trouble. Such a task MUST NOT be merged and MUST NOT be reported as stuck.
-- **FR-014**: Each held task MUST have at most one open go-ahead question. It MUST appear under "Needs you" and wherever questions are counted or notified, name the task, each pull request in trouble and all of its current trouble, and offer exactly **Go on** and **Leave it**. When the trouble changes while the question is open, the question MUST show the current trouble, and an answer given to an outdated one MUST NOT take effect.
+- **FR-013**: With OFF, trouble MUST NOT return the task. It MUST stay in its phase, blocked with a cause of its own ("waits for your go-ahead"), keep the place it has there and take none in IMPLEMENT, and its worker MUST NOT be sent the trouble. Such a task MUST NOT be merged and MUST NOT be reported as stuck, and the time it is held MUST NOT count toward the reminder about a long wait in REVIEW/SHIP. A new approval of it MUST be refused, naming what it waits for; an approval given before MUST be kept while it is held, and MUST become void when it returns or a new commit arrives.
+- **FR-014**: Each held task MUST have at most one open go-ahead question. It MUST appear under "Needs you" and wherever questions are counted or notified, name the task, each pull request in trouble and all of its current trouble, and offer exactly **Go on** and **Leave it**; any other answer, also free text, MUST be refused and leave it open. When the trouble changes while the question is open, the question MUST show the current trouble, and an answer given to an outdated one MUST NOT take effect.
 - **FR-015**: Only a user (owner or operator) may answer it, only in the app. An answer or dismissal by a coordinator or worker MUST be refused.
 - **FR-016**: **Go on** MUST return the task for the trouble the question named. Until the user picks it, or the value in force becomes ON, or changes are requested, the task MUST NOT return, also not for being behind its base.
 - **FR-017**: **Leave it** MUST close the question and keep the task held. The same trouble MUST NOT ask again while the task stays held; once the task left its phase for another reason, it asks again. The task MUST still say on the board what it waits for and that the user left it.
@@ -168,6 +182,10 @@ The user changes a value while tasks run. The change holds from the next look at
 - **FR-019**: Trouble reported again by a returned task MUST follow the same rule: the user is asked before the task returns, unless exactly that trouble was already handed over (then FR-010 and its equivalent for failed checks apply).
 - **FR-020**: Returns after **Go on** MUST NOT count toward the limit of failed attempts.
 - **FR-021**: The coordinator MUST be told once when a task becomes held, with the cause, and once when that ends and how. The message MUST say that only the user can answer.
+
+**Audit**
+
+- **FR-032**: Every change of either value and every **Go on** or **Leave it** MUST be in the audit log with the user, the time and the coordinator or task; a change of a value with the values before and after, an answer with the pull requests and commits it was about. A refused or unchanged request MUST add no entry.
 
 **The worker**
 
@@ -209,7 +227,7 @@ The user changes a value while tasks run. The change holds from the next look at
 
 ## Assumptions
 
-- After **Leave it** a user who changes their mind sets the task's override to on; no further button is added.
+- After **Leave it** a user who changes their mind sets the task's override to on; no further button is added. Once the task returned they can set it back to default, so that the next trouble asks again. The user guide says so.
 - The go-ahead question takes no free text. To steer the worker the user writes to the coordinator or in the worker's chat, which gives no go-ahead.
 - Owner and operator are the roles that already change a coordinator's projects, models and effort; the setting joins them.
 - A branch that is behind its base without a conflict keeps its present rule, since the issue names only failed checks and conflicts.
