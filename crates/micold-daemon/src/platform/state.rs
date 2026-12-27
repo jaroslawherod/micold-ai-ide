@@ -5475,6 +5475,7 @@ impl DaemonState {
     pub fn call_off_start(&self, session: SessionId) {
         let mut inner = self.lock();
         inner.queued_starts.retain(|_, queued| *queued != session);
+        inner.resume_after_script.remove(&session);
         drop(inner);
         self.turns_released.notify_waiters();
     }

@@ -534,3 +534,10 @@ These tests were written with or after their code, so what follows proves that e
 ### Cycle 62: a start after a stop, both while the script runs (found on the way in F7)
 
 - red: `a_stop_ends_a_start_that_waits_for_the_script`: the session is not `Starting` once the first start was called off, though the second one waits. Green: `hold_resume` 12
+
+## M12
+
+### Cycle 63: review round 2 of M11 (N1 to N3; tests before the code)
+
+- red: `a_restored_session_that_is_stopped_while_the_script_runs_is_not_starting` (`lifecycle: Starting` after the stop); `a_text_is_refused_for_what_it_holds_and_not_for_what_it_refers_to` (`DB_PASSWORD: correcthorse` passed)
+- green: who calls a start off also takes the session from those that resume after the script; a colon is prose only after a word before the name; an expansion and `/` begin a path. `session_records_restore` 21, `credential_shape` 5

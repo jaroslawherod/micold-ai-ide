@@ -207,8 +207,10 @@ fn given_to_a_name(line: &str) -> bool {
                 Some(quote) => value[1..].split(quote).next(),
                 _ => value.split([' ', '\t', ';', ',', '&', ')']).next(),
             };
-            // Prose has a colon after a word too ("the tests pass: linking fails").
+            // Prose has a colon after a word too ("the tests pass: linking fails"); a key of a file
+            // stands at the begin of its line.
             let said = line[at..].starts_with(':')
+                && before[..start].contains(char::is_alphanumeric)
                 && !(quote.is_some() && line[..at].trim_end().ends_with(['"', '\'']));
             let is_given = |value: &str| is_literal(value) && (!said || looks_made_up(value));
             is_credential_name(name) && value.is_some_and(is_given)
@@ -231,6 +233,10 @@ fn is_literal(value: &str) -> bool {
         return false;
     }
     let own = without_expansions(value);
+    if value.starts_with(['$', '`']) && own.starts_with('/') {
+        // `$HOME/.ssh/id_ed25519` is a path too.
+        return is_random(own.trim_start_matches('/'));
+    }
     // `pre-$NAME` has a part of its own that is none of the credential.
     let is_whole = own.len() == value.len() || looks_made_up(&own);
     own.len() >= MIN_LITERAL && is_whole
@@ -454,6 +460,10 @@ mod tests {
             "DB_PASSWORD='hunter{22'",
             "DB_PASSWORD='hunter<22'",
             "DB_PASSWORD=correcthorse",
+            "DB_PASSWORD: correcthorse",
+            "services:\n  - password: correcthorsebattery",
+            "SIGNING_KEY=$HOME/wJalrXUtnFEMIzK7MDENGzbPxRfiCYEXAMPLE12KEY",
+            "SIGNING_KEY=${OTHER:-hunter22}/x",
             "\"password\": \"correcthorse\"",
             "DB_PASSWORD=${OTHER:-hunter22}",
             "DB_PASSWORD=${DB_PASSWORD:-hunter22}",
@@ -476,6 +486,7 @@ mod tests {
             "it uses bearer authentication",
             "A_TOKEN=${OTHER}\nB_TOKEN=\"pre-$X\"\nC_TOKEN=`cat x1`\nD_TOKEN=$OTHER_2",
             "A_KEY=./keys/id_ed25519\nB_KEY=~/.ssh/id_ed25519\nC_KEY=../key1.pem",
+            "SSH_KEY=$HOME/.ssh/id_ed25519\nA_KEY=\"${HOME}/.ssh/id_ed25519\"\nB_KEY='$HOME/.ssh/id_ed25519'",
             "TOKEN_URL=https://auth.example.com/v2/token",
             "password=********",
         ] {
