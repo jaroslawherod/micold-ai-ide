@@ -563,3 +563,7 @@ These tests were written with or after their code, so what follows proves that e
 - red, `micold-orchestrator`: `a_confirmed_addition_reaches_the_worker_and_shows_when_it_is_not_in_effect` (`left: "Run them.\nAll of them.\n"`, `right: "a text of 2 lines"`)
 - green: `worker_tuning` 89, `listener_reconcile` 52. `the_additions_reach_the_daemon_with_the_next_pod` was written with the code of `WorkerFile::of` in place, whose red is above
 - `not_supported_yet` is gone: every setting of FR-006 can be proposed now
+
+### Cycle 68: the end-to-end case of the additions (T093; compiled, not run: no kind here)
+
+- `workers::additions::a1_a_worker_has_each_confirmed_addition` skips without a cluster, so it has no red and no green run yet. What it reads was seen by hand with the pinned CLI (cycle 65): the skill in the answer to `initialize`, and the markers of the hook and the server without a turn
