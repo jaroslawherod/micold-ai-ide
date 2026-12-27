@@ -3,7 +3,7 @@
 // nest under their mock parents; project names stay readable; axe passes on the tree in both themes.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn, openFromOverview } from "./helpers";
+import { signIn, openFromOverview, pushChange } from "./helpers";
 
 const focused = (page: Page) => page.evaluate(() => ({ testId: document.activeElement?.getAttribute("data-testid"), label: document.activeElement?.getAttribute("aria-label"), role: document.activeElement?.getAttribute("role") }));
 
@@ -170,3 +170,21 @@ test("the FAB, the filter and Add project stay in view while the tree scrolls", 
   expect((await page.getByTestId("sidebar-filter").boundingBox())!.y).toBe(before.y);
 });
 
+
+// 3069 US8, FR-208, SC-203: a long waiting list does not push the tree out of sight.
+test("with 32 and more waiting sessions the sidebar lists 3, and the tree's first row is in view", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  for (let i = 0; i < 32; i += 1) await pushChange(page, { kind: "upsert", entity: { type: "session", value: { id: `waits-${i}`, locationId: "d1-p1-l1", name: `waits ${i}`, kind: "structured", state: "waiting" } } });
+  const rows = page.getByTestId("attention-row");
+  await expect(rows).toHaveCount(3);
+  const total = Number(await page.getByTestId("attention-count").innerText());
+  expect(total).toBeGreaterThanOrEqual(32);
+  await expect(page.getByTestId("sidebar-tree").getByRole("treeitem").first()).toBeInViewport({ ratio: 1 });
+  const more = page.getByTestId("attention-more");
+  await expect(more).toHaveText(`Show ${total - 3} more`);
+  await more.click();
+  await expect(rows).toHaveCount(total);
+  await more.click();
+  await expect(rows).toHaveCount(3);
+});

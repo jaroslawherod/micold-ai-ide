@@ -69,8 +69,8 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 ## Phase 9: User Story 8, short waiting list (P3, M2)
 
-- [ ] T033 [US8] Tests (3 rows, total, "Show N more" both ways, none at 3 or fewer, SC-203) in `tests/features/sessions/attention/` and `e2e/sidebar.spec.ts`
-- [ ] T034 [US8] Limit in `src/features/sessions/attention/AttentionList.tsx`, strings in `src/i18n/{en,pl}.json`
+- [x] T033 [US8] Tests (3 rows, total, "Show N more" both ways, none at 3 or fewer, SC-203) in `tests/features/sessions/attention/` and `e2e/sidebar.spec.ts`
+- [x] T034 [US8] Limit in `src/features/sessions/attention/AttentionList.tsx`, strings in `src/i18n/{en,pl}.json`
 
 ## Phase 10: User Story 9, Workers table (P3, M2)
 

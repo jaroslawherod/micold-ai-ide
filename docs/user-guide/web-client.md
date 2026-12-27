@@ -518,6 +518,9 @@ you** group and the **Needs attention** list above the sidebar all count the sam
 session open in your pane is never one of them. On the coordinator desk **All sessions** says how many wait. Press **Need you: N** to open the first session of
 the **Needs you** group; it does nothing when no session needs you.
 
+The **Needs attention** list says how many sessions there are and shows the first three, so that the
+tree below stays in view; **Show N more** lists them all, and **Show fewer** shortens the list again.
+
 Flagged sessions also carry a **Needs you** flag on their sidebar row and run row, by the same rule. Choose **Allow notifications**
 (there, or at the end of "Needs you" on the coordinator desk) once to get a browser notification when a
 session that is not in view is flagged, or a worker starts to wait for you; clicking it opens that session.

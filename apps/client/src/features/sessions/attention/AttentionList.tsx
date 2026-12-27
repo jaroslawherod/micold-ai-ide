@@ -1,9 +1,11 @@
 // The attention list at the top of the sidebar (#2061 T058): each session that needs the user, as a
 // button that opens it, and the offer to allow notifications while the browser has not been asked.
+// It shows the first three until asked for the rest, so that the tree stays in view (3069 FR-208).
 // A session that newly needs the user and is not in view is notified when the user allowed it.
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { LIST_ROW_MIN_HEIGHT } from "../../../ui/AppListRow";
+import { AppButton } from "../../../ui/AppButton";
 import { AppText } from "../../../ui/AppText";
 import type { SessionId } from "@micold/protocol";
 import { StateIndicator } from "../../../ui/StateIndicator";
@@ -21,22 +23,29 @@ export interface AttentionListProps {
   onOpenSession?: (id: SessionId) => void;
 }
 
+/** How many sessions the list shows until asked for the rest. */
+const SHOWN = 3;
+
 export function AttentionList({ open, onOpenSession }: AttentionListProps) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const connection = useSnapshot((s) => s.connection);
   useAttentionNotifications(open, onOpenSession);
+  const [all, setAll] = useState(false);
   // The same set as the status bar's "Need you: N" and the Overview's group (FR-002).
   const listed = snapshot ? triage(snapshot, connection, open).needsYou : [];
   if (listed.length === 0) return null;
   return (
     <View testID="attention-list" style={{ gap: spacing.xs }}>
-      <View accessible accessibilityRole="header">
+      <View accessible accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
         <AppText role="bodyStrong">{t("attention.label")}</AppText>
+        <AppText role="caption" tone="muted" testID="attention-count">
+          {t("attention.count", { count: listed.length })}
+        </AppText>
       </View>
       {/* Only the rows are list items: a list holds nothing else (axe aria-required-children). */}
       <View accessibilityLabel={t("attention.label")} role="list" style={{ gap: spacing.xs }}>
-        {listed.map((s) => {
+        {(all ? listed : listed.slice(0, SHOWN)).map((s) => {
           const name = sessionLabel(s, t);
           return (
             <Pressable
@@ -58,6 +67,11 @@ export function AttentionList({ open, onOpenSession }: AttentionListProps) {
           );
         })}
       </View>
+      {listed.length > SHOWN ? (
+        <View style={{ alignSelf: "flex-start" }}>
+          <AppButton compact testID="attention-more" label={all ? t("attention.fewer") : t("attention.more", { count: listed.length - SHOWN })} expanded={all} onPress={() => setAll(!all)} />
+        </View>
+      ) : null}
       <AllowNotifications compact />
     </View>
   );

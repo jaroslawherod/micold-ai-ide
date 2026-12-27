@@ -163,7 +163,8 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 ### Lists
 - **R-LIST-1** Rows at least 30 px, `bodyMedium` title and optional `bodySmall` second line; selected
   row uses `primaryContainer`; hover and press use the state layers; dividers are `outlineVariant` and
-  only between groups.
+  only between groups. A list that would push the sidebar's tree out of view, as the waiting sessions'
+  does, shows three rows, its total and a compact text button for the rest, which also shortens it again.
 
 ### Cards
 - **R-CARD-1** `surfaceContainerLow` fill, 1 px `outlineVariant` border, `shape.medium`, `spacing.md`
