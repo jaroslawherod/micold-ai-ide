@@ -411,11 +411,6 @@ crates/micold-daemon/src/platform/server.rs crate::sessions::output_log::LogChun
 crates/micold-daemon/src/platform/server.rs crate::sessions::output_log::Opening
 crates/micold-daemon/src/platform/server.rs crate::sessions::output_log::OutputLog
 crates/micold-daemon/src/platform/server.rs crate::sessions::plan_usage::drain
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::ResumeConfig::from_settings
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::after_restore
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::launch_resume
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::run_waiting
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::startup
 crates/micold-daemon/src/platform/server.rs crate::sessions::structured::EventStream
 crates/micold-daemon/src/platform/server.rs crate::sessions::structured::UserMessageUndelivered::WriteFailed
 crates/micold-daemon/src/platform/server.rs crate::sessions::structured::history_messages
