@@ -29,7 +29,7 @@ pub fn main(args: &[OsString]) -> i32 {
 /// Run the script `file` with this process's input and errors, and say what of its answer may be
 /// said. Its exit code stays: 2 is a block.
 fn run(file: &OsStr) -> std::io::Result<i32> {
-    let mut command = Command::new("/bin/sh");
+    let mut command = Command::new("sh");
     command.arg(file).stdin(Stdio::inherit());
     command.stderr(Stdio::inherit()).stdout(Stdio::piped());
     // What is written there is set in the session: the variables are settings of their own.

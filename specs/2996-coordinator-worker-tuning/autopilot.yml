@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M12: T089-T093 (N1-N3 of M11 are fixed); then M13 and the delivery 2 PR."
+next_step: "M12: review round 1 (A and B), its fixes; then M13 and the delivery 2 PR."
 prs:
   - pr: 2997
     purpose: Design
@@ -434,7 +434,25 @@ tasks:
     effort: default
     executes: unit
     state: running
-    gates: []
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all; clippy -D warnings on micold-core, micold-daemon, micold-orchestrator and micold-e2e, all targets"
+      - gate: core-tests
+        status: run
+        result: "the whole crate; red are only two tests of an unreadable settings file and two of worktree_leftovers, which need a user that is not root. documentation_is_not_read was red once and is fixed"
+      - gate: daemon-tests
+        status: run
+        result: "the whole crate; red are only two tests that need a user that is not root (settings_service_write_refuses_failed_read, worktree_delete_blocked_by_an_unremovable_path). image_binaries was red once and is fixed; main (123) and mcp_binding_spawn (24) again after it"
+      - gate: orchestrator-tests
+        status: run
+        result: "green with SQLite: --lib (371), listener_reconcile (52), --test orchestrator worker_pods:: (177) and the rest (1106), orchestrator_dial (27)"
+      - gate: client
+        status: run
+        result: "generated types only: scripts/tests/api-types, agent-tools-parent-docs, check-doc-set-complete, documentation-set, green. visual-change.sh exits 1, so no visual pass"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here: workers::additions::a1 (T093) compiles and has never run; what it reads was seen by hand with the pinned CLI (cycle 65). The PR needs the label run-e2e"
 decisions:
   - id: D1
     phase: spec
@@ -1852,9 +1870,12 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: None.
+handover: |
+  Milestone M12. Done: N1 to N3 of the review of M11, T089 to T093, the scoped gate; pushed. Next: review round 1 (prompts /tmp/m12/review-a.md and review-b.md; this unit cannot start a subagent), its fixes, state done, then M13. No PR: delivery 2 is one PR after M13.
+  For M13: Setting::is_long says which settings have a diff in WorkerProposal (script, instructions, each addition). Repository names: skills and commands in .claude/, scripts in .claude/hooks/ (hooks have no other name), servers in .mcp.json. T097 extends workers/additions.rs a1.
 escalation: None.
 followups:
+  - "M12: workers::additions::a1 has never run; watch it on the first run with run-e2e, with the time of the shard that has it."
   - "M11 (review round 1): the_newest_report_of_the_values_in_force_... polls the client's socket, so when a mark never comes it fails by the rate limit (20/s) and not by its deadline."
   - "M11: hold_terminal::input_that_waited_counts_as_typed_when_the_hold_ends (micold-daemon, of M8) failed once in a whole run of the crate, with a log line of its count missing, and is green 6 of 6 alone."
   - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."

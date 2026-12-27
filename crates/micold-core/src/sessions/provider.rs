@@ -2739,7 +2739,7 @@ mod structured_args_tests {
         assert_eq!(both, format!("be a worker\n\n{alone}"));
         assert!(alone.starts_with("## Added instructions\n"), "{alone}");
         assert!(
-            alone.contains("CLAUDE.md") && alone.ends_with("\n\nbe short"),
+            alone.contains("the CLAUDE.md of a repository") && alone.ends_with("\n\nbe short"),
             "{alone}"
         );
     }

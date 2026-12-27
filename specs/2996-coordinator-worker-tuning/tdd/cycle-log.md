@@ -567,3 +567,7 @@ These tests were written with or after their code, so what follows proves that e
 ### Cycle 68: the end-to-end case of the additions (T093; compiled, not run: no kind here)
 
 - `workers::additions::a1_a_worker_has_each_confirmed_addition` skips without a cluster, so it has no red and no green run yet. What it reads was seen by hand with the pinned CLI (cycle 65): the skill in the answer to `initialize`, and the markers of the hook and the server without a turn
+
+### Cycle 69: the scoped gate of M12
+
+- red: `documentation_is_not_read` (a test literal that is the path of a document), `image_binaries` (`/bin/sh` is not in the image's list, `sh` is); green after both were changed
