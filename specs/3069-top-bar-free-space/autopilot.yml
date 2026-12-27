@@ -11,17 +11,20 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-kqxbdw
 started: 2026-12-27
-phase: implement
-next_step: "Dispatch review A and B (/tmp/scratch-3069/m1-review-{a,b}-prompt.txt) and ui-review, fix findings, open the PR"
-prs: []
+phase: milestones
+next_step: "Review round 2 of M1 on the pushed head, then PR #3083 ready"
+prs:
+  - pr: 3083
+    purpose: "Spec, plan and M1"
+    state: ci
 milestones:
   - id: M1
-    name: "One bar, status on press, no Go to"
+    deliverable: "One bar, status on press, no Go to"
     tasks: "T001-T024"
     tier: full
     state: queued
   - id: M2
-    name: "Content uses the space"
+    deliverable: "Content uses the space"
     tasks: "T025-T038"
     tier: full
     state: queued
@@ -37,25 +40,6 @@ tasks:
         status: excluded
         result: "not run in this unit (no Agent tool); the orchestrator dispatches the reviewer"
         reason: "the unit has no Agent tool"
-decisions:
-  - id: D3
-    phase: design
-    question: "Is Part 2 approved?"
-    answer: "Yes, the user chose \"Build all of it\" on a decision card, 2026-12-27 17:45 UTC; M2 stays its own milestone after M1"
-    by: user
-    evidence: "card cmsg_01RyHdfvmnDGyHasLedRFLeQKNBiz3RzHSWK8yPDuB45KR"
-  - id: D2
-    phase: implement
-    question: "Which units ran together?"
-    answer: "Orchestrator's override: one unit folds in the spec review, then clarify, plan and tasks; no separate design PR; spec, plan and M1 ship in one PR"
-    by: orchestrator
-    evidence: "dispatch prompt of unit Plan 3069"
-  - id: D1
-    phase: spec
-    question: "How are the two parts delivered?"
-    answer: "M1 = Part 1 (US1-3, asked for). M2 = Part 2 (US4-9, approved, see D3)"
-    by: agent-resolved
-    evidence: "spec.md#parts-and-approval"
   - id: P
     unit: Plan 3069
     model: opus
@@ -64,24 +48,73 @@ decisions:
     state: handover
     gates:
       - gate: spec-review
-        status: passed
+        status: run
         result: "round 1: 8 findings (4+ MAJOR), all fixed; round 2 due in the combined review"
       - gate: clarify
-        status: passed
+        status: run
         result: "3 questions, agent-resolved; CLEAN"
       - gate: analyze
-        status: passed
+        status: run
         result: "2 CRITICAL, 2 HIGH, 3 MEDIUM, all fixed"
+  - id: M1
+    unit: Milestone M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "client: tsc, eslint, Jest"
+        status: run
+        result: "after the fixes of review round 1: clean; 294 suites, 3211 tests"
+      - gate: "Playwright, Chromium, the whole suite"
+        status: run
+        result: "593 passed, 1 skipped, 1 failed: smoke.spec 100 ms timing (132 ms with 4 workers on a 4-core box); run alone with 1 worker it is over 100 ms about as often on a build of 23a5fb8 (medians 82 to 93 ms) as after the fixes (80 to 89 ms). Red runs of round 1 in tdd/cycle-log.md"
+      - gate: "scripts/tests: ui-rules-doc, documentation-set, links, e2e-inventory, no-new-images; plan-drift"
+        status: run
+        result: "green; links skipped its link checks (no lychee)"
+      - gate: "no overflow at 1280, 700, 600, 390, 320 px, en and pl"
+        status: run
+        result: "a temporary spec over the desk, the phone's views, a session and All sessions found no fault; at 320 px a phone's view title beside the needs-you count is cut to one letter"
+      - gate: "Playwright, Firefox and WebKit"
+        status: excluded
+        reason: "not run in this unit; CI runs them on the PR"
+      - gate: "pixel spec (e2e/visual)"
+        status: excluded
+        reason: "baselines are made in CI; the changed screens need an update there"
+      - gate: "scripts/e2e/e2e-desk-browser.mjs on kind"
+        status: excluded
+        reason: "needs the kind stack, not available here; CI runs it"
+      - gate: "speckit-tdd-verify"
+        status: excluded
+        reason: "left to the close unit"
+decisions:
+  - id: D3
+    phase: plan
+    question: "Is Part 2 approved?"
+    answer: "Yes, the user chose \"Build all of it\" on a decision card, 2026-12-27 17:45 UTC; M2 stays its own milestone after M1"
+    by: user
+    evidence: "card cmsg_01RyHdfvmnDGyHasLedRFLeQKNBiz3RzHSWK8yPDuB45KR"
+  - id: D2
+    phase: milestones
+    question: "Which units ran together?"
+    answer: "Orchestrator's override: one unit folds in the spec review, then clarify, plan and tasks; no separate design PR; spec, plan and M1 ship in one PR"
+    by: agent-resolved
+    evidence: "dispatch prompt of unit Plan 3069"
+  - id: D1
+    phase: spec
+    question: "How are the two parts delivered?"
+    answer: "M1 = Part 1 (US1-3, asked for). M2 = Part 2 (US4-9, approved, see D3)"
+    by: agent-resolved
+    evidence: "spec.md#parts-and-approval"
 reviews:
   - {review: "spec r2 + plan + tasks", round: 1, verdict: CHANGES, note: "F1-F8 folded in by unit M1"}
 # reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
 handover: |
-  M1 is implemented and committed, T001-T024 ticked (T024 without ui-review, which the orchestrator dispatches).
-  Green: full jest (3182), lint, typecheck, full chromium suite (569 passed, 1 skipped), platform imports.
-  Not run: firefox/webkit, scripts/e2e/e2e-desk-browser.mjs (needs the kind stack; syntax checked only).
-  Next: review A, review B, ui-review (REVIEW-NEEDED), then the PR from /tmp/scratch-3069/pr-{title,body}; then M2.
-  Open note: at 320 px a phone's coordinator name is cut to a few characters (the bar holds state, needs-you,
-  details and menu); the drawer shows it whole.
+  M1 and the fixes of review round 1 are committed and pushed to draft PR #3083 (T001-T024 ticked).
+  Gates are under tasks M1; reasons per path in drift-M1.md; red runs in tdd/cycle-log.md.
+  Next: review round 2 (A, B, ui-review) on the pushed head, then the PR ready, CI, merge; then M2.
+  Open note: at 320 px a phone's view title beside the needs-you count is cut to one letter (the bar holds
+  back, state, needs-you, details and menu).
 escalation: None.
 followups: []

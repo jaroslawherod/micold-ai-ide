@@ -145,8 +145,8 @@ export function SessionContent({
             titleTestID: "session-title",
             ...(place ? { pathLabel: t("session.breadcrumb", { path: place }) } : {}),
             path: [
-              ...(project ? [{ label: project.name, testID: "breadcrumb-project", ...(onBack ? { onPress: onBack } : {}) }] : []),
-              ...(location ? [{ label: locationTitle(location, t), testID: "breadcrumb-worktree", ...(onOpenChanges ? { onPress: () => onOpenChanges(location.id) } : {}) }] : []),
+              ...(project ? [{ label: project.name, testID: "breadcrumb-project", icon: "folder-outline", ...(onBack ? { onPress: onBack } : {}) }] : []),
+              ...(location ? [{ label: locationTitle(location, t), testID: "breadcrumb-worktree", menuLabel: t("changes.actionLabel", { name: locationTitle(location, t) }), icon: "file-compare", ...(onOpenChanges ? { onPress: () => onOpenChanges(location.id) } : {}) }] : []),
             ],
           },
         }

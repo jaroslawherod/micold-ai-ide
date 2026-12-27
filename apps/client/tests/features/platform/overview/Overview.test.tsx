@@ -217,7 +217,7 @@ describe("Overview filters", () => {
     mock.api.orchestrator.getSnapshot = async () => ({ ...snap, sessions: snap.sessions.filter((s) => s.state !== "error") });
     await board(mock);
     await filter("errors");
-    expect(screen.getByTestId("filter-empty")).toBeTruthy();
+    expect(screen.getByTestId("filter-empty")).toHaveTextContent(/Nothing here\..*Choose another filter to see more sessions\./);
     expect(screen.queryByTestId("overview-card")).toBeNull();
   });
 });

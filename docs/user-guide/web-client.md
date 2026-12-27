@@ -832,7 +832,8 @@ The bar stays one line. When room runs out it gives up, in this order: the produ
 calls (still in the details), the Settings and Account buttons (into the ⋮ menu), the path before the
 title; then it cuts the title, drops the words **Needs you** beside the count, and last makes the views or
 filters one control. Below 600 px the views, Settings and Sign out are in the ⋮ menu, and the state is its
-icon.
+icon. Where the path is given up, **details** (ⓘ) says it and the ⋮ menu has its links: the project, and
+**Show changes of** the worktree.
 
 Every icon button shows its name in a tooltip when you point at it or reach it with Tab, and on a
 long press on a touch screen. When content scrolls under the bar, the bar takes a slightly darker

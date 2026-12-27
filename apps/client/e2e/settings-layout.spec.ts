@@ -123,7 +123,7 @@ for (const [width, columns] of [[1920, 3], [1280, 3], [900, 2], [599, 1]] as con
   test(`at ${width} px the cards fill the width and a project's groups stand in ${columns} column(s)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page);
-    await page.getByTestId("settings-open").click();
+    await openSettingsPage(page);
     await page.getByTestId("settings-section-projects").click();
     await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
     for (const id of ["projects", "daemons", "tokens"]) {

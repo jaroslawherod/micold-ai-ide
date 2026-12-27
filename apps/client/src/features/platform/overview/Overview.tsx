@@ -137,7 +137,7 @@ export function Overview({
         </View>
       ) : null}
       {asks ? <QuestionsGroup /> : null}
-      {nothing && !empty ? <EmptyState testID="filter-empty" title={t("overview.filter.empty")} /> : null}
+      {nothing && !empty ? <EmptyState testID="filter-empty" icon="filter-off-outline" title={t("overview.filter.empty")} text={t("overview.filter.emptyHint")} /> : null}
       <View
         testID="overview-grid"
         onLayout={(e: LayoutChangeEvent) =>

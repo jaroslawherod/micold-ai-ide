@@ -101,7 +101,7 @@ Cited: `#principles` R-PRIN-1..3; `#spacing-scale` R-SPACE-1..3; `#type-scale-an
 (popover surface); `#chips` R-CHIP-1 (filters); `#banners` R-BANNER-1; `#empty-loading-and-error-states`
 R-STATE-1..3; `#toolbars` R-TOOL-1; `#transcript-cards` R-TCARD-1 (M2); `#coordinator-desk`.
 
-- Tokens: bar `surface` / `surfaceContainer` when scrolled, group gap `sm`, names `titleSmall`, figures and path
+- Tokens: bar `surface` / `surfaceContainer` when scrolled, group gap `sm`, names `titleMedium`, figures and path
   lead `bodySmall` `onSurfaceVariant`; selected view or filter `primaryContainer`; popover `surfaceContainerLow`,
   `shape.medium`, level 2.
 - Loading: no state or counts before the snapshot (never 0). Empty filter: `EmptyState` with the filter kept.

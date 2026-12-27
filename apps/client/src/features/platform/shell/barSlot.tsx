@@ -24,6 +24,10 @@ export interface BarCrumb {
   label: string;
   testID: string;
   onPress?(): void;
+  /** What the link is called as a menu entry, where the path is dropped; else `label`. */
+  menuLabel?: string;
+  /** Its icon there. */
+  icon?: string;
 }
 
 export interface BarIdentity {
@@ -41,6 +45,8 @@ export interface BarViews {
   value: string;
   options: readonly { id: string; label: string; count?: number; testID: string }[];
   onChange(id: string): void;
+  /** What is shown when `value` is none of the options: the collapsed control says it. */
+  elsewhere?: string;
   /** What the one collapsed filter control is called; `name` is the chosen filter's label. */
   collapsedLabel?: string;
 }

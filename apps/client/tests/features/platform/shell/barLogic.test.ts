@@ -34,6 +34,19 @@ describe("barFit", () => {
     expect(kept(cut - 1)).toMatchObject({ needsWord: false, viewsCollapsed: false });
     expect(kept(cut - 51)).toMatchObject({ viewsCollapsed: true });
   });
+  it.each([
+    // [what, widths, dropped path lead at all - 229, where dropping Settings and account frees enough only if it frees both]
+    ["Settings and account move into a menu that is there", {}, false],
+    ["Settings and account bring the overflow button with them", { globalsKeep: 48 }, true],
+  ])("counts only what a drop frees: %s", (_what, extra, leadGone) => {
+    const fit = barFit(all - 229, { ...W, ...extra });
+    expect({ globals: fit.globals, leadGone: !fit.lead }).toEqual({ globals: false, leadGone });
+  });
+  it("counts the details button a dropped path lead brings", () => {
+    expect(barFit(all - 277, W).viewsCollapsed).toBe(false);
+    const cut = 200 + TITLE_MIN + 400;
+    expect(barFit(cut, { ...W, leadKeep: 48 }).needsWord).toBe(false);
+  });
   it("never collapses views that are not there", () => {
     expect(barFit(10, { ...W, views: 0 }).viewsCollapsed).toBe(false);
   });

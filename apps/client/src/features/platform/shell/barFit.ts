@@ -15,6 +15,10 @@ export interface BarWidths {
   globals: number;
   /** The leading parts of the path. */
   lead: number;
+  /** What stands in the bar for Settings and account once dropped: an overflow button that was not there. */
+  globalsKeep?: number;
+  /** The same for the path: a details button that was not there. */
+  leadKeep?: number;
   /** The word beside the needs-you count; 0 without one. */
   needsWord: number;
   /** The views or filters side by side; 0 without them. */
@@ -37,6 +41,8 @@ export function barFit(available: number, w: BarWidths): BarFit {
     if (need <= available) return fit;
     fit[piece] = false;
     need -= w[piece];
+    if (piece === "globals") need += w.globalsKeep ?? 0;
+    if (piece === "lead") need += w.leadKeep ?? 0;
   }
   // The name is cut by the layout. Only when even a cut name leaves no room does the needs-you word go
   // (its count stays), and then the views or filters become one control.

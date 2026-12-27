@@ -266,6 +266,22 @@ for (const size of [WIDE, PHONE])
     expect(await fits(page)).toBe(true);
   });
 
+test("A6 the open status panel stays in the window as readings arrive", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await desk(page);
+  await line(page).click();
+  await expect(panel(page)).toBeVisible();
+  // Each hands its reading over as it comes online: four plans, so the panel grows well past its first height.
+  for (let i = 0; i < 4; i += 1) {
+    await mock(page, "setPlanUsage", `x${i}`, plan(420 + i * 100));
+    await daemon(page, `x${i}`, "online", `daemon ${i}`);
+  }
+  await expect(readings(page)).toHaveCount(4);
+  const dialog = page.getByTestId("desk-status-popover");
+  await expect.poll(async () => (await box(dialog)).y + (await box(dialog)).height).toBeLessThanOrEqual(WIDE.height);
+  expect((await box(dialog)).y).toBeGreaterThanOrEqual(0);
+});
+
 test("US2.3-4 two readings give two entries and the higher percentage; a warning is said in words", async ({ page }) => {
   await page.setViewportSize(WIDE);
   await desk(page, async (p) => {

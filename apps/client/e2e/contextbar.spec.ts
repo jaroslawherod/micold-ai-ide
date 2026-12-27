@@ -182,3 +182,61 @@ test("US1.9 a coordinator that is not running says its own state", async ({ page
   await push(page, "coordinator", { id: "coord-1", name: "alpha", projects: ["remote:github.com/acme-org/app"], runtime: { attempts: 1, state: "failed", cause: "session_ended" } });
   await expect(page.getByTestId("top-app-bar").getByTestId("coordinator-state")).toHaveText("failed");
 });
+
+// 3069, review round 1.
+test("B6 the Workers view carries the number of unfinished workers, also in the collapsed control", async ({ page }) => {
+  await signInToDesk(page, TWO);
+  await busy(page);
+  await expect(page.getByTestId("coordinator-tab-children")).toHaveText("Workers 1");
+  await openDeskPart(page, "children");
+  await page.setViewportSize({ width: 620, height: 800 });
+  await expect(page.getByTestId("bar-views")).toHaveText("Workers 1");
+});
+
+for (const [scheme, fill] of [["light", "rgb(213, 229, 221)"], ["dark", "rgb(42, 58, 52)"]] as const)
+  test(`B3 the chosen view segment has the chips' selected fill (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signInToDesk(page, TWO);
+    await expect.poll(() => page.getByTestId("coordinator-tab-chat").evaluate((n) => getComputedStyle(n.parentElement!).backgroundColor)).toBe(fill);
+  });
+
+for (const width of [320, 390])
+  test(`B2 a phone's desk views keep the state and the details at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signInToDesk(page, TWO);
+    await busy(page);
+    for (const view of ["needs", "board", "workers", "queue"]) {
+      await page.getByTestId("desk-menu").click();
+      await page.getByTestId(`desk-open-${view}`).click();
+      for (const part of ["desk-view-back", "coordinator-state", "bar-details", "desk-menu"]) await expect(page.getByTestId("top-app-bar").getByTestId(part)).toBeInViewport({ ratio: 0.99 });
+      expect(await faults(page)).toEqual([]);
+      await page.getByTestId("desk-view-back").click();
+    }
+  });
+
+test("A1 a phone keeps the path: said in the details panel, its links in the menu", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInToDesk(page, TWO);
+  await openSession(page);
+  await expect(page.getByTestId("breadcrumb-worktree")).toHaveCount(0);
+  await withDetails(page, async () => {
+    await expect(page.getByTestId("bar-path")).toContainText("›");
+  });
+  await page.getByTestId("session-menu").click();
+  await expect(page.getByTestId("breadcrumb-project")).toBeVisible();
+  await page.getByTestId("breadcrumb-worktree").click();
+  await expect(page.getByTestId("changes-view")).toBeVisible();
+});
+
+test("A6 the details panel does not outlive a resize", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInToDesk(page, TWO);
+  await page.getByTestId("bar-details").click();
+  // Faded in, with the keyboard (the panel or its first control): what comes after renders an open panel again.
+  await expect.poll(() => page.getByTestId("bar-details-panel").evaluate((n) => n.contains(document.activeElement))).toBe(true);
+  await page.waitForTimeout(500);
+  await seedRun(page);
+  await push(page, "coordinator", { id: "coord-1", name: "alpha renamed", projects: ["remote:github.com/acme-org/app"], runtime: { attempts: 0, state: "running", session: "coord-1-s" } });
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(page.getByTestId("bar-details-panel")).toHaveCount(0);
+});

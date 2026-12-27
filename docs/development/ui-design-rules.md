@@ -186,7 +186,8 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ### Toolbars
 - **R-TOOL-1** Slim: one 48 px top bar holds a screen's title, state, views or filters, details and menu;
-  48 px icon targets, `spacing.sm` gaps, a `titleSmall` title. Actions are text or icon buttons, never
+  48 px icon targets, `spacing.sm` gaps (none on a phone, whose targets carry their own padding, and
+  whose needs-you count is 40 px wide), a `titleMedium` title. Actions are text or icon buttons, never
   primary-filled. It stays one line: what it gives up is decided from measured widths, and the needs-you
   count and the details control are never given up.
 

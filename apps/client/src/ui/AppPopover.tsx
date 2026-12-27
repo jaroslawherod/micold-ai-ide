@@ -1,8 +1,10 @@
 // The kit's popover (3069, R-MENU-1's surface): free content in a panel beside its anchor, a labelled
 // dialog. Escape or an outside press closes it and puts the keyboard back on the anchor; a new `subject`
 // closes it, so it never shows another's content. Mounted only while open, as AppMenu is. Its children
-// take plain props: the portal it renders into has no translator, API or snapshot.
-import React, { useEffect, useRef, type ReactNode, type Ref } from "react";
+// take plain props: the portal it renders into has no translator, API or snapshot. Paper measures it once,
+// so it is kept in the window here: from the lower half it stands on the window's foot and grows upwards,
+// from the upper half it scrolls in the room under its anchor. A resize of the window closes it.
+import React, { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Menu, useTheme } from "react-native-paper";
 import type { AppTheme } from "../theme/buildTheme";
@@ -34,6 +36,16 @@ export function AppPopover({ label, subject, anchor, children, testID }: AppPopo
   const { open, setOpen, anchorRef } = useMenuOverlay<React.ComponentRef<typeof View>>();
   const body = useRef<React.ComponentRef<typeof View>>(null);
   const shown = useRef(subject);
+  // Stable: Paper takes its resize listener away when this changes, and adds none again.
+  const close = useCallback(() => setOpen(false), [setOpen]);
+  /** Where the anchor's foot is. */
+  const [foot, setFoot] = useState(0);
+  // Once open: Paper wraps the anchor, so the node from before the press is gone.
+  useEffect(() => {
+    if (open) anchorRef.current?.measureInWindow?.((_x, y, _width, h) => setFoot(y + h));
+  }, [open, height, anchorRef]);
+  const low = foot > height / 2;
+  const room = Math.min(height * 0.7, low ? height : height - foot - 2 * spacing.sm);
   useEffect(() => {
     if (shown.current !== subject) setOpen(false);
     shown.current = subject;
@@ -49,16 +61,17 @@ export function AppPopover({ label, subject, anchor, children, testID }: AppPopo
   return (
     <Menu
       visible
-      onDismiss={() => setOpen(false)}
+      onDismiss={close}
       anchor={node as React.ReactElement}
       anchorPosition="bottom"
+      {...(low ? { style: { top: "auto" as const, bottom: spacing.sm } } : {})}
       contentStyle={[
         { backgroundColor: extraColors.surfaceContainerLow, borderColor: colors.outlineVariant, borderWidth: 1, borderRadius: shape.medium, paddingVertical: 0, maxWidth: width - 2 * spacing.sm },
         floatingShadow(theme, 2),
       ]}
     >
       <View ref={body} testID={testID} role="dialog" accessibilityLabel={label} tabIndex={-1} style={{ width: Math.min(POPOVER_WIDTH, width - 2 * spacing.sm) }}>
-        <ScrollView style={{ maxHeight: height * 0.7 }} contentContainerStyle={{ padding: spacing.md, gap: spacing.sm }}>
+        <ScrollView style={{ maxHeight: room }} contentContainerStyle={{ padding: spacing.md, gap: spacing.sm }}>
           {children}
         </ScrollView>
       </View>

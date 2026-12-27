@@ -243,3 +243,10 @@ it("leaving the phone layout with the drawer open gives its entry up", async () 
   await two(mock, id);
   expect(routerCalls.replace).toHaveBeenLastCalledWith({ pathname: "/coordinator", params: { id } });
 });
+
+// 3069 B2 (review round 1): a view of the phone's desk keeps the coordinator's state and details in the bar.
+it.each(["needs", "board", "workers", "queue"])("the phone's view %s keeps the state and the details", async (view) => {
+  await desk(390, { view });
+  expect(screen.getByTestId("desk-view-title")).toBeTruthy();
+  expect({ state: has("coordinator-state"), details: has("bar-details") }).toEqual({ state: true, details: true });
+});

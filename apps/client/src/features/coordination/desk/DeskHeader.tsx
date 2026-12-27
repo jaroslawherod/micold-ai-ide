@@ -26,7 +26,7 @@ export interface DeskBarInput {
   view?: string;
   /** The view is "Needs you", whose own heading counts what waits. */
   onNeeds?: boolean;
-  /** A phone: a view's bar holds the way back, its title and the menu only, so that the title has room. */
+  /** A phone: its "Needs you" view's bar has no needs-you count, which the view's own heading says. */
   phone?: boolean;
   /** Leaves the worker or the view. */
   onBack(): void;
@@ -62,7 +62,7 @@ export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phon
     identity: { title: c.name, titleTestID: "coordinator-name" },
     ...below,
     // A worker's state and details are its session's (contracts/bar-slot.md).
-    ...(worker || (phone && view !== undefined)
+    ...(worker
       ? {}
       : {
           state: { glyph: mark.glyph, tone: mark.tone, label: t(mark.label), pulse: mark.pulse },
@@ -87,6 +87,7 @@ export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phon
           views: {
             kind: "tabs" as const,
             value: worker || view !== undefined ? "" : tab,
+            ...(view !== undefined ? { elsewhere: view } : {}),
             options: [
               { id: "chat", label: t("needsYou.tabs.chat"), testID: "coordinator-tab-chat" },
               { id: "kanban", label: t("needsYou.tabs.board"), testID: "coordinator-tab-kanban" },
