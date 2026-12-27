@@ -20,6 +20,9 @@ fields:
       pr: {type: int, required: false}
       sha: {type: sha, required: false}
       text: {type: string, required: false}
+      cause: {type: "enum:cause", required: false, about: "why a unit failed or stopped; bot-status.sh --failures counts it per week"}
+      tokens: {type: text, required: false, about: "done events: the Tokens line of the done message, read by token-report.sh --done"}
+      wall: {type: text, required: false, about: "done events: the Wall line of the done message"}
   notes:
     type: list
     required: false
