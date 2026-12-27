@@ -576,3 +576,8 @@ These tests were written with or after their code, so what follows proves that e
 
 - red: `a_text_is_refused_for_what_it_holds_…` (`curl -H 'Authorization: Basic dXNlcjpwYXNz'` passes). The loop stops at its first text, so the others of F3 and F7 have no red of their own
 - green: `credential_shape` 5. After a scheme the next word is judged; at the begin of a line a value with a sentence after it, or in a `##` heading, has to look made up; only a plain `$NAME/`, `${NAME}/` or `$(…)/` begins a path
+
+### Cycle 71: review round 1 of M12, additions that are taken or refused (F1, F3, F5; tests first)
+
+- red, 4: `additions_that_name_permission_rules_are_refused` (`"timeout": 0`, `left: None`), `additions_that_change_no_permission_are_taken` (`--header "Authorization: Bearer ${TOKEN}"`, `left: Some(Secret)`), `additions_that_hold_a_credential_are_refused` (`Basic dXNlcjpwYXNz` in an argument, `left: None`), `text_passes_and_what_is_no_whole_decision_does_not` (a mark U+FEFF before the `{` of a later line)
+- green: `sessions::additions` 10 with cycle 70
