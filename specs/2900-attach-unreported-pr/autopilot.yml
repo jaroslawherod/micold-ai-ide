@@ -1,0 +1,64 @@
+flow: feature
+issue: 2900
+slug: attach-unreported-pr
+input: "/speckit-autopilot 2900: A worker's open PR is attached to its task, or the worker is warned at turn end"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-e2e67d1e
+started: 2026-12-27
+phase: clarify
+next_step: "Run the clarify unit. Spec, plan, tasks and code ship in ONE PR at the end of the milestone: no design PR."
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 2900
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Attach the unreported pull request, or warn the worker?"
+    answer: "Attach. The worker gets no new warning."
+    by: supervisor
+    evidence: "the plan recorded for the task and posted on issue #2900"
+  - id: D2
+    phase: spec
+    question: "When does a turn count as ended?"
+    answer: "At the moment the coordinator is told today that a worker ended its turn with its task unfinished: 30 s idle, nothing sent, no open question, the task needs its worker."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/unit_supervision.rs#UnitSupervisor::spell"
+  - id: D3
+    phase: spec
+    question: "Which branch is the task's branch?"
+    answer: "The one the runtime started the worker on; in the incident, PR #2887 had head task-a9589af7."
+    by: agent-resolved
+    evidence: "gh pr view 2887; UnitRecord.worktree in crates/micold-core/src/coordination/unit.rs"
+  - id: D4
+    phase: spec
+    question: "Is a pull request attached while the worker has a question open?"
+    answer: "No: attaching parks the session, and an answer reaches a parked worker only when its task comes back. It is tried at the next unfinished turn end."
+    by: agent-resolved
+    evidence: "docs/user-guide/agent-tools.md, the paragraph on report_pr and phases"
+  - id: D5
+    phase: spec
+    question: "Is a pull request looked up when the task has another open monitored one?"
+    answer: "No, also not in another repository of the task."
+    by: supervisor
+    evidence: "the plan recorded for the task: a lookup runs when its task has no open monitored PR"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
