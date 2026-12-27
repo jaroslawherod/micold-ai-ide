@@ -73,7 +73,7 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
         ) : null}
         <View pointerEvents="box-none" style={{ gap: spacing.xs }}>
           <View pointerEvents="none" style={{ paddingEnd: BADGE_RESERVE }}>
-            <AppText role="labelMedium" tone="muted" numberOfLines={1}>
+            <AppText role="caption" tone="muted" numberOfLines={1}>
               {project.name}
             </AppText>
             <AppText role="heading" accessibilityRole="text" numberOfLines={1}>
@@ -83,7 +83,7 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
               {t("overview.branch", { branch: location.branch })}
             </AppText>
             {stale ? (
-              <AppText testID="card-stale" role="labelMedium" tone="muted">
+              <AppText testID="card-stale" role="caption" tone="muted">
                 {t("overview.stale")}
               </AppText>
             ) : null}
@@ -120,7 +120,7 @@ function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: Se
     >
       <StateIndicator state={session.state} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <AppText role="caption" numberOfLines={1}>
+        <AppText numberOfLines={1}>
           {name}
         </AppText>
       </View>
