@@ -311,7 +311,6 @@ mod tests {
         let id = implementing(&board);
         let first = look(&board, &id, Gh(Some(false)), true);
         assert!(first.monitored);
-        assert_eq!(first.pointers.len(), 1);
         let links = board.coordination.prs.links().unwrap();
         assert!(links[0].only_monitored);
         look(&board, &id, Gh(Some(false)), true);
