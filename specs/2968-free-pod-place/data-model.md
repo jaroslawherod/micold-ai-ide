@@ -62,7 +62,7 @@ without it the item would ask no more.
 | `suspending` | - | `GiveBack` until `away`; `wanted_since` untouched | need `Unreachable`; in `gone`, so a slot of a wanting, unblocked item is given up |
 | `away` | on hold | nothing until the resume | clears a `wanted_since` with `by_hand = 0` |
 | `away`, `attempts = 3` | open, BLOCKED `WorkerFailed` | nothing until **Start session** | a slot it still holds (`Slot::Taken`) is dropped (`AfterHold`); asks nothing |
-| `away`, `by_hand = 1`, wanted | open or ended | admits `ComeBack` after coordinators and first tasks | does not write the row; counts it reserved; a slot the item holds and wants is given up |
+| `away`, `by_hand = 1`, wanted | open or ended | admits `ComeBack` after coordinators and first tasks | does not write the row; counts it reserved; a slot an unblocked item holds and wants is given up |
 | `away`, `by_hand = 0` | does not ask (checks, review, merge, paused and not ready; BLOCKED or not) | nothing | clears `wanted_since` |
 | `away`, `by_hand = 0` | asks, lacks only the place | nothing | sets `wanted_since`; a held slot is given up |
 | `away`, `by_hand = 0` | asks, lacks a slot too | nothing | clears `wanted_since`; a held slot is given up |

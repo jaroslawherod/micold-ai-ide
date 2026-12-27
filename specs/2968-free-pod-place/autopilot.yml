@@ -12,8 +12,11 @@ supervised: false
 worktree_branch: claude/project-thread-cngpjj
 started: 2026-12-27
 phase: tasks
-next_step: "Conformance check of the review fixes (prompt /tmp/scratch-2968/tasks-review2-prompt.txt); then open the design PR (/tmp/scratch-2968/design-pr-title.txt, design-pr-body.md)"
-prs: []
+next_step: "Design PR #3082 merges, then milestone M1 (T001-T034). Pushed branch claude/project-thread-cngpjj."
+prs:
+  - pr: 3082
+    purpose: design
+    state: open
 milestones:
   - id: M1
     tasks: T001-T034
@@ -134,6 +137,12 @@ reviews:
     snapshot: "01f0e5530b0576455149ad33855dd887b6049924:3d31a24c75ee59500f5aa9833c1d6a81f081e79f"
     head: 207fc18435504012b3e62d5882933b96c8b29b40
     verdict: "CHANGES: F1 blocker, F2-F4 major, F5-F7 minor; all fixed"
+  - review: conformance
+    round: 1
+    scope: design
+    snapshot: "0ba13865cdeaca5212b77672c849ec63177c6fb6:7e4553d6a93db091f4cd091ab0deed306695bdc7"
+    head: 7e4553d6a93db091f4cd091ab0deed306695bdc7
+    verdict: MINOR-ONLY one wording fix applied
 declined: []
 handover: None.
 escalation: None.
