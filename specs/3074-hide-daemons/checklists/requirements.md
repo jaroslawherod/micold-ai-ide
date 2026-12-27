@@ -13,8 +13,8 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -24,14 +24,14 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-- Open: FR-009 (the user's daemon is stopped or forgotten) and FR-013 (a version mismatch). The clarify unit
-  answers them; the three unticked items close with those answers.
+- FR-009 (the user's daemon is stopped or forgotten) and FR-013 (a version mismatch) were answered by the clarify
+  unit; see *Clarifications* in the spec.
 - "Daemon", "pod", "enrollment token" and "client API" are names the product's own screens and documentation
   use, not implementation choices.
