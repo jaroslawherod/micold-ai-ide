@@ -13,10 +13,40 @@ model: sonnet
 supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
-phase: plan
-next_step: "tasks unit. Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
+phase: tasks
+next_step: "implement M1 (T001-T009). Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T009
+    tier: full
+    deliverable: "ON without gaps: a conflict returns the task or reaches the worker"
+    state: pending
+  - id: M2
+    tasks: T010-T016
+    tier: full
+    deliverable: "Both values are set, read and persist"
+    state: pending
+  - id: M3
+    tasks: T017-T024
+    tier: full
+    deliverable: "With OFF trouble asks and Go on returns"
+    state: pending
+  - id: M4
+    tasks: T025-T029
+    tier: full
+    deliverable: "Changes apply to work in progress"
+    state: pending
+  - id: M5
+    tasks: T030-T036
+    tier: full
+    deliverable: "Worker instructions state the rule"
+    state: pending
+  - id: M6
+    tasks: T037-T043
+    tier: full
+    deliverable: "Client controls, question and user guide"
+    state: pending
 tasks:
   - id: spec
     unit: Spec 3072
@@ -46,6 +76,19 @@ tasks:
     state: done
     gates:
       - gate: plan-review
+        status: run
+        result: clean after round 3
+  - id: tasks
+    unit: Tasks 3072
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: analyze
+        status: run
+        result: "2 CRITICAL, 3 HIGH; all fixed, then covered by the tasks review"
+      - gate: tasks-review
         status: run
         result: clean after round 3
 decisions:
@@ -109,6 +152,24 @@ reviews:
     scope: design
     snapshot: "7d09c4613f9d62302e892096a1b4b9224e2cd4a1:0f7085a5dd13954ffadad1037f7f46d6bfb43cf4"
     head: 0f7085a5dd13954ffadad1037f7f46d6bfb43cf4
+    verdict: CLEAN
+  - review: Tasks
+    round: 1
+    scope: design
+    snapshot: "27ccc0ff2bd81be78d928976553f2cfb84bde888:4edee31c74315ae497a5141e517f1daab0681916"
+    head: 8242291c2c32b5ea0d1870d232e3e29162f72218
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR (fixed)"
+  - review: Tasks
+    round: 2
+    scope: design
+    snapshot: "0ab3a1b71664d1e643e01d3f3ec07a6ab6d441cb:60d1ea3c8c38bb7513e61ed302101bd2b21c0c1f"
+    head: 8242291c2c32b5ea0d1870d232e3e29162f72218
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR (fixed)"
+  - review: Tasks
+    round: 3
+    scope: design
+    snapshot: "26f5749239a5f9299b10f7ec1ef1df80d3e7a247:8242291c2c32b5ea0d1870d232e3e29162f72218"
+    head: 8242291c2c32b5ea0d1870d232e3e29162f72218
     verdict: CLEAN
 declined: []
 handover: None.
