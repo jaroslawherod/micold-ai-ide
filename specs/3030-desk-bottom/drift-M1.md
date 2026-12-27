@@ -17,6 +17,9 @@ Files that no task names:
 | `apps/client/e2e/coordinator-workers.spec.ts` | They wait with `menuHasFocus` for the menu's own focus after its fade (CI round 1). |
 | `apps/client/e2e/default-models.spec.ts` | They wait with `menuHasFocus` for the menu's own focus after its fade (CI round 1). |
 | `apps/client/src/ui/AppChip.tsx`, `apps/client/tests/ui/AppChip.test.tsx` | T001, T002: main brought the kit's one chip with #3048; it took over what `ActionChip` had. |
+| `apps/client/src/ui/AppMenu.tsx` | T002: one comment, that a menu item's choices have the check too (merge of #3043). |
+| `.github/workflows/ci.yml` | The web client's e2e jobs get 30 minutes: WebKit's suite reached the limit of 20. |
+| `scripts/local-stack/local-stack-session-probe.sh` | It flipped the setting that #2999 removed on main; it flips `worktree_guard` now. |
 | `apps/client/tests/support/composer.ts` | T003: `composerMenu.ts` under the name #3048 gave its file. |
 
 Named by a task and not touched:
@@ -30,6 +33,7 @@ Named by a task and not touched:
 | `apps/client/tests/features/sessions/transcript/readOnly.test.tsx` | T003: a read-only user has no message box, as before. |
 | `apps/client/e2e/composer-enter.spec.ts` | T012: the keys and the hint kept their behaviour, ids and texts; it passes as it is. |
 | `apps/client/e2e/composer-history.spec.ts` | T012: the same, for the message history. |
+| `eslint-suppressions.json` | T006: the composer's entries went on main too, with #3048. |
 | `apps/client/src/ui/ActionChip.tsx`, `apps/client/tests/ui/ActionChip.test.tsx` | T001, T002: made and then dropped for `AppChip` in the merge of #3048 (ledger D16). |
 | `apps/client/tests/support/composerMenu.ts` | T003: now `composer.ts`. |
 | `apps/client/e2e/new-session-picker.spec.ts` | T012: it reads the model from `model-chip` in `composer-actions`, both kept; it passes as it is. |

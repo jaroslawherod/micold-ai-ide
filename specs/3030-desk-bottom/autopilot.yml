@@ -106,6 +106,9 @@ tasks:
       - gate: "the second merge of main (#3043, #3040): tsc, eslint, Jest, Playwright"
         status: run
         result: "tsc and eslint clean; Jest 281 suites, 2984 tests; Chromium, the whole suite, 491 passed on the merge; after the E14 fix desk-bottom and composer* only: Chromium 61, Firefox 61, WebKit (with md3, default-models) 85 passed and 1 failed: composer-enter 'Enter on an empty or blank draft', a flaky test that #3030 does not touch and that fails as often on the head before the merge (3 of 12, now 4 of 12)"
+      - gate: "the fourth merge of main (#3048, the composer restyled): tsc, eslint, Jest, Playwright"
+        status: run
+        result: "tsc and eslint clean, the whole client; Jest 282 suites, 3019 tests; Chromium, the whole suite, 500 passed; WebKit 139 and Firefox 139 passed on desk-bottom, composer*, desk, md3 and geometry; plan-drift M1: no plan drift; the pixel spec's baselines are made in CI"
 decisions:
   - id: D1
     phase: spec

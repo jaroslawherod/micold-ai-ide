@@ -139,6 +139,9 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const { width: windowWidth } = useWindowDimensions();
   const [box, setBox] = useState<{ width: number; height: number } | undefined>(undefined);
   const wide = (box?.width ?? windowWidth) >= COMPOSER_ROW_MIN;
+  // "+" has its full target on a phone (R-DENS-1): Send is centred on it.
+  const compact = isWide(windowWidth);
+  const rowHeight = compact ? BUTTON_HEIGHT : ICON_TARGET;
   const [notesHeight, setNotesHeight] = useState(0);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [highlight, setHighlight] = useState(0);
@@ -404,7 +407,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
             {...(placed ? { selection: placed } : {})}
           />
           <View testID="composer-actions" style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.xs }}>
-            <View style={{ flex: 1, minWidth: 0, minHeight: BUTTON_HEIGHT, flexDirection: "row", flexWrap: wide ? "wrap" : "nowrap", alignItems: "center", alignContent: "center", gap: spacing.xs }}>
+            <View style={{ flex: 1, minWidth: 0, minHeight: rowHeight, flexDirection: "row", flexWrap: wide ? "wrap" : "nowrap", alignItems: "center", alignContent: "center", gap: spacing.xs }}>
               {wide ? (
                 <>
                   <AppChip testID="composer-attach" label={t("composer.attach")} accessibilityLabel={t("attach.action")} onPress={choosePicture} disabled={idle} />
@@ -417,7 +420,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
                   testID="composer-menu"
                   icon="plus"
                   plain
-                  compact={isWide(windowWidth)}
+                  compact={compact}
                   label={t("composer.menu")}
                   items={[
                     { id: "composer-menu-attach", label: t("attach.action"), icon: "paperclip", disabled: idle, onPress: choosePicture },
@@ -430,7 +433,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
               )}
               <Choice testID="model-chip" choice={modelChoice} short={!wide} />
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", minHeight: BUTTON_HEIGHT, gap: spacing.xs }}>
+            <View style={{ flexDirection: "row", alignItems: "center", minHeight: rowHeight, gap: spacing.xs }}>
               {wide ? <IconAction plain compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={expand} disabled={idle} /> : null}
               <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
             </View>

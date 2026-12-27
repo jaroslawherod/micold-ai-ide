@@ -47,3 +47,12 @@ Red: CI on `31b949157`. WebKit runs locally in the official Playwright image.
 | Failure | Cause | Red | Green |
 |---|---|---|---|
 | WebKit: E14 at 667x375, the field 0.59 in view with "/" typed. Not from the merge: the head before it (`1c09bbf0d`) fails too, though CI passed it | WebKit does not always bring the field into view on focus, so the command list could open with the box still scrolled to its row of controls | E14 `--repeat-each 6`: 6 of 6 at that size; the head before the merge, 3 of 3 | `Composer` scrolls the box to its field when a command is typed; E14 `--repeat-each 12`, WebKit: 48 passed |
+
+## After the merge of main (#3048)
+
+Browser red: the merged build before the fix, Chromium.
+
+| Finding | Cause | Red | Green |
+|---|---|---|---|
+| E14 at 844x390 and 667x375: `/mcp`, whose reason takes two lines there, 0.955 in view beside a refused file. New step of E14 | A notice held the notes at 64 px while the list of commands was open; such a command is 67 px high in #3048's card | E14 at both sizes, the only 2 of 500 that failed | `COMPOSER_COMMAND_MIN` 68, used whenever the list is open; E14 in the three browsers, `composerLayout` |
+| Send 4 px below the middle of the phone's row. New step of E2 | The row is as high as "+", 48 px, and Send's half was 40 | seen in a picture and measured (chips 804, Send 808); E2's step was written with the fix, not seen failing | E2 in the three browsers |

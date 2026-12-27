@@ -113,6 +113,9 @@ for (const size of [WIDE, PHONE])
       await expect(page.getByTestId("composer-box").getByTestId("composer-actions")).toBeVisible();
       await expect(row.getByRole("button")).toHaveCount(small ? 3 : 7);
       await expect(field(page)).toHaveAttribute("placeholder", "Tell alpha what to do next…");
+      // One line: the chips and Send have the same middle.
+      const middle = async (id: string) => box(page.getByTestId(id)).then((at) => at.y + at.height / 2);
+      expect(Math.abs((await middle("composer-send")) - (await middle("model-chip")))).toBeLessThanOrEqual(1);
       const press = async (id: string) => {
         if (small) await page.getByTestId("composer-menu").click();
         await page.getByTestId(small ? `composer-menu-${id}` : `composer-${id}`).click();
