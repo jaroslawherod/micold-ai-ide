@@ -23,6 +23,7 @@
   that, their sessions run on a daemon that someone chose, which may be a user's daemon.
 - A start that does not link in time deletes the daemon's pod, and with the default storage setting its volume
   too, also when the daemon had worked before. The start of a daemon whose certificate expired keeps it.
+  Stopping a start under way deletes both as well.
 - A daemon's certificate lasts a day by default, a week at most, and is renewed only while the daemon is
   linked. One made by the orchestrator gets a new certificate by itself when it runs again. A self-run one
   stays refused until an operator enrolls it again, and then it has a new id.
@@ -41,6 +42,7 @@
   sessions, and what the orchestrator kept about it for its projects goes. The daemon's volume, its conversations and its
   certificate are untouched, and it is listed again if it links again.
 - **Stale**: not seen for 30 days (30 times 24 hours) or more.
+- **Barred**: can never link again under its id: its access was revoked, or it is of a removed runtime.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -80,7 +82,8 @@ project and start a session, with no daemon request sent by the client.
    start is tried again without anyone pressing anything, and no second one is made.
 10. **Given** a user's daemon that has linked and holds a project with a conversation, **When** starts that the
     orchestrator makes by itself fail several times and a later one succeeds, **Then** the project and the
-    conversation are there, also with the default storage setting.
+    conversation are there, also with the default storage setting; **and** the same holds when a person stopped
+    one of those starts while it was under way.
 
 ---
 
@@ -167,8 +170,8 @@ look at the list, then let the first dial in again.
 - **The owner removes the only user's daemon through the API**: none exists, so the orchestrator makes a new
   one. An install that wants none turns provisioning off.
 - **A self-run daemon enrolled on a fresh install after the orchestrator made its own**: both are kept.
-- **A daemon that can never link again** (revoked, or an entry of a removed runtime): it does not count as a
-  user's daemon that exists, and it is forgotten when stale.
+- **A barred daemon**, also one whose last start failed: it does not count as a user's daemon that exists, it is
+  not started again, and it is forgotten when stale.
 - **A self-run daemon away longer than its certificate lasts** (a machine off for a weekend): it counts as
   existing until it is stale, so the orchestrator does not make a second daemon while its operator enrolls it
   again.
@@ -178,7 +181,8 @@ look at the list, then let the first dial in again.
   that was last seen most recently, or the one added last when none ever linked.
 - **A daemon a person added with settings that cannot work**: its start is tried again and the cause is shown;
   when an operator edits or removes it through the API, the next try or a new daemon takes its place.
-- **A person stops a start under way**: the daemon counts as stopped (FR-009), not as failed.
+- **A person stops a start under way**: the daemon counts as stopped (FR-009), not as failed. When the
+  orchestrator had made that start by itself and the daemon has ever linked, its volume stays (FR-027).
 - **A user has a stale daemon's session open when it is forgotten**: the client leaves it as it does today when
   a daemon is forgotten, without an error page.
 - **Several browsers and roles**: every open client (Chromium, Firefox, Safari; owner, operator, viewer) shows
@@ -209,10 +213,11 @@ look at the list, then let the first dial in again.
 
 - **FR-007**: While provisioning is offered and no user's daemon exists, the orchestrator MUST make one and
   start it, with no request from anyone. It checks when it starts and whenever the last one ceases to exist.
-- **FR-008**: A user's daemon **exists** when one is listed, not stale and not barred from linking for good
-  (revoked, or of a removed runtime), or when one that the orchestrator made is starting, or failed and being
-  tried again (FR-012). It does not matter who added it. A self-run one whose certificate expired still counts
-  until it is stale. Daemons made for coordinators and workers do not count.
+- **FR-008**: A user's daemon **exists** when it is not barred and one of these holds: it is listed and not
+  stale; or the orchestrator made it and it is starting, or failed and being tried again (FR-012). It does not
+  matter who added it. A self-run one whose certificate expired still counts until it is stale. A barred daemon
+  never counts, and the orchestrator does not try to start it. Daemons made for coordinators and workers do not
+  count.
 - **FR-009**: When the only user's daemon the orchestrator has made is stopped, or is stale or forgotten and not
   being tried again (FR-012), a user must not be left without a daemon for good: the orchestrator MUST [NEEDS
   CLARIFICATION: start that one again, on its volume, which FR-027 keeps through every failed try and which holds
@@ -223,12 +228,14 @@ look at the list, then let the first dial in again.
 - **FR-011**: The daemon MUST be made with the settings the install configures for daemons; nobody is asked for
   a name, an image or a size. Its name MUST be readable and not in use.
 - **FR-012**: While no other user's daemon is online or starting, a failed start of a user's daemon that the
-  orchestrator made, whoever added it, MUST be tried again by itself, with pauses that grow to at most 15
+  orchestrator made and that is not barred, whoever added it, MUST be tried again by itself, with pauses that grow to at most 15
   minutes, until it links or someone stops or removes it. A start that was cut off by a restart of the
   orchestrator is a failed start. Each failed try leaves nothing behind that a failed start does not leave
   today, except what FR-027 keeps.
 - **FR-027**: No start, retry or rebuild that the orchestrator makes by itself (FR-007, FR-009, FR-012, FR-013)
-  may delete the volume of a daemon that has ever linked, whatever the storage setting says.
+  may delete the volume of a daemon that has ever linked, whatever the storage setting says and however the start
+  ends: it fails, a restart cuts it off, or a person stops it while it is under way. Only a person's removal of
+  the daemon still deletes the volume.
 - **FR-013**: When the user's daemon the orchestrator made has a version the orchestrator does not support, the
   orchestrator MUST [NEEDS CLARIFICATION: rebuild it on the current image by itself, as Replace does, when no
   session would be lost; or leave it, with the upgrade documentation as the only way?]
@@ -287,7 +294,7 @@ look at the list, then let the first dial in again.
 - How coordinators' and workers' daemons are made and removed. That includes removing stale ones together with
   their volume and record, which is planned separately; this feature only leaves them alone (FR-019).
 - Letting a self-run daemon with an expired certificate link again without being enrolled again.
-- Changing what a start or a Replace that a person asks for deletes.
+- Changing what a start or a Replace that a person asks for deletes, also when that person's start is stopped.
 
 ### Key Entities
 
@@ -307,7 +314,7 @@ look at the list, then let the first dial in again.
 - **SC-004**: 100% of forgotten daemons that link again under their id are listed again, with their
   conversations, within 10 seconds of the link.
 - **SC-005**: On every start of an existing install with an online user's daemon, 0 daemons are added.
-- **SC-006**: Over any number of starts the orchestrator makes by itself, 0 volumes of daemons that have ever
+- **SC-006**: Over any number of starts the orchestrator makes by itself, stopped ones included, 0 volumes of daemons that have ever
   linked are deleted.
 
 ## Assumptions
