@@ -150,7 +150,7 @@ impl Target {
         }
         let named = text(args, "project", usize::MAX)?;
         let rows = coordination
-            .projects
+            .projects()
             .rows
             .list()
             .map_err(CallRefusal::from)?;
@@ -177,7 +177,7 @@ impl Target {
             refusal("invalid_argument", why)
         })?;
         let token = coordination
-            .tokens
+            .tokens()
             .resolve_for_repository(&project.identity, url.as_deref())
             .map_err(internal)?;
         let token = crate::access::project_access::chosen(&label, token).map_err(|missing| {

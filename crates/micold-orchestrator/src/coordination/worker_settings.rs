@@ -81,7 +81,7 @@ impl WorkerPods {
             // is read here or by something newer.
             let open = self.db(move |coordination| {
                 // What a removed project had is not what one that was added again has.
-                if coordination.projects.rows.gone().holds(&of) {
+                if coordination.projects().rows.gone().holds(&of) {
                     return Ok(None);
                 }
                 let mut all = coordination.worker_proposals.of_project(&of);
@@ -139,7 +139,7 @@ impl WorkerPods {
         let projects = self
             .db(|coordination| {
                 let text = |error: micold_core::fleet::store::StoreError| error.to_string();
-                let rows = coordination.projects.rows.list().map_err(text)?;
+                let rows = coordination.projects().rows.list().map_err(text)?;
                 let registered = |project: &String| rows.iter().any(|row| row.identity == *project);
                 let mut all: BTreeSet<String> = {
                     let mut seen = coordination.settings_seen.all();
@@ -398,7 +398,7 @@ pub(crate) async fn view(
 ) -> Result<WorkerSettingsView, CoordinatorCallError> {
     let of = project.clone();
     let (last, (changes, more_changes), proposals) = blocking(coordination, move |coordination| {
-        let rows = coordination.projects.rows.list().map_err(internal)?;
+        let rows = coordination.projects().rows.list().map_err(internal)?;
         if rows.iter().all(|row| row.identity != of) {
             return Err(no_such("project"));
         }
@@ -459,7 +459,7 @@ async fn try_revert(
     change: &Change,
 ) -> Result<Option<RevertOutcome>, CoordinatorCallError> {
     let not_written = |why: String| Ok(Some(RevertOutcome::NotWritten { why }));
-    if coordination.projects.rows.gone().holds(&change.project) {
+    if coordination.projects().rows.gone().holds(&change.project) {
         return not_written(OF_REMOVED.to_owned());
     }
     let Some(seen) = Cluster::read(pods, coordination, &change.project)
@@ -516,7 +516,7 @@ pub(super) async fn for_start(
     let (Some(pods), Some(project)) = (coordination.worker_service(), project) else {
         return Ok(None);
     };
-    if coordination.projects.rows.gone().holds(project) {
+    if coordination.projects().rows.gone().holds(project) {
         return Ok(None);
     }
     let values = Cluster::read(pods, coordination, project).await.values;
@@ -534,7 +534,7 @@ impl CoordinationService {
     pub fn settings_marks(&self) -> Result<Vec<WorkerSettingsMark>, CoordinatorCallError> {
         let counts = self.worker_changes.counts().map_err(internal)?;
         let seen = self.settings_seen.all().clone();
-        let rows = self.projects.rows.list().map_err(internal)?.into_iter();
+        let rows = self.projects().rows.list().map_err(internal)?.into_iter();
         let mark = |row: crate::workspaces::projects_store::ProjectRow| {
             let count = counts.get(&row.identity);
             let seen = seen.get(&row.identity);
@@ -569,7 +569,7 @@ impl CoordinationService {
             None => With {
                 tell: Vec::new(),
                 audits: vec![reverted(write, now)?],
-                mask: self.tokens.files.mask(),
+                mask: self.tokens().files.mask(),
             },
         };
         let back = taken_back(write);
@@ -593,7 +593,7 @@ impl CoordinationService {
     fn drop_orphan(&self, write: &Write) -> Result<(), CoordinatorCallError> {
         let changes = self.worker_evidence.last_changes(&write.project);
         if changes.map_err(internal)?.is_empty() {
-            self.projects.rows.gone().add(vec![write.project.clone()]);
+            self.projects().rows.gone().add(vec![write.project.clone()]);
         }
         Ok(())
     }

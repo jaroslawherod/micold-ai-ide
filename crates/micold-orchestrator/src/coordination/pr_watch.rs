@@ -878,7 +878,7 @@ pub(crate) fn source_in(
     let url = repository_url_of(project, label, rows);
     let repo = url.as_deref().and_then(GithubRepo::from_remote_url);
     let token = match coordination
-        .tokens
+        .tokens()
         .resolve_for_repository(project, url.as_deref())
     {
         Ok(crate::trackers::tokens::ChosenToken::Token { value, .. }) => Some(value),
@@ -902,7 +902,7 @@ fn cycle(
             return true;
         }
     };
-    let rows = coordination.projects.rows.list().unwrap_or_default();
+    let rows = coordination.projects().rows.list().unwrap_or_default();
     let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
     let base = micold_daemon::trackers::github_http::base_url();
     let runner_of = |token| -> Box<dyn GhRunner> {
@@ -945,7 +945,7 @@ pub(crate) fn reported_fresh(
     let at = super::board::wall_ms();
     let mut read = Vec::new();
     if super::board::returned_before(&queue, unit)? {
-        let rows = coordination.projects.rows.list().unwrap_or_default();
+        let rows = coordination.projects().rows.list().unwrap_or_default();
         let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
         let base = micold_daemon::trackers::github_http::base_url();
         let runner_of = |token| -> Box<dyn GhRunner> {

@@ -82,7 +82,7 @@ pub(super) async fn answer(
     };
     blocking(&coordination, move |coordination| {
         Ok(coordination
-            .tokens
+            .tokens()
             .files
             .mask()
             .apply_to(answer)

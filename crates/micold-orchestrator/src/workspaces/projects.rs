@@ -941,3 +941,151 @@ fn to_wire(
         repositories: row.repositories.into_iter().map(repository_view).collect(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use micold_core::access::audit::AuditStore;
+    use micold_core::fleet::record::TenantId;
+
+    use super::*;
+    use crate::access::audit_log::AuditLog;
+    use crate::access::audit_store::SqlAuditStore;
+    use crate::platform::runtime::Clock;
+    use crate::platform::store::StoreHandle;
+    use crate::trackers::tokens::TokenService;
+
+    struct Wall;
+
+    impl Clock for Wall {
+        fn now(&self) -> std::time::Instant {
+            std::time::Instant::now()
+        }
+
+        fn wall_secs(&self) -> u64 {
+            1_700_000_000
+        }
+    }
+
+    /// The registry and the tokens it reads, with no coordination opened.
+    fn projects_over_tokens(
+        db: &Arc<StoreHandle>,
+        data_dir: &std::path::Path,
+    ) -> (Arc<TokenService>, ProjectService) {
+        let tokens =
+            Arc::new(TokenService::open(Arc::clone(db), data_dir, Arc::new(Wall)).unwrap());
+        let log = Arc::new(AuditLog::open(Arc::clone(db), Arc::new(Wall)));
+        let projects = ProjectService::open(Arc::clone(db), data_dir, Arc::clone(&tokens), log);
+        (tokens, projects)
+    }
+
+    #[test]
+    fn a_mapping_is_audited_only_when_it_changes_and_other_fields_by_name() {
+        use micold_core::platform::client_api::messages::ProjectPatch;
+        let tmp = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        // The change spans domains (the coordinators hear of it), so it is written on `Services`.
+        let service = Services::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
+        let project = "remote:github.com/a/b";
+        let clear = ProjectPatch {
+            token: Some(None),
+            ..ProjectPatch::default()
+        };
+        service.update_project("t", project, &clear).unwrap();
+        let url = ProjectPatch {
+            repository_url: Some("https://github.com/a/b.git".into()),
+            ..ProjectPatch::default()
+        };
+        service.update_project("t", project, &url).unwrap();
+        let trail = SqlAuditStore::new(db, TenantId::default())
+            .recent(10, None)
+            .unwrap();
+        assert!(!trail.iter().any(|e| e.action == MAPPED), "{trail:?}");
+        let updated: Vec<_> = trail
+            .iter()
+            .filter(|e| e.action == PROJECT_UPDATED)
+            .collect();
+        assert_eq!(updated.len(), 1, "{trail:?}");
+        assert_eq!(updated[0].target, project);
+        assert_eq!(updated[0].detail, "repository_url");
+    }
+
+    /// #2126 M5b (T043, FR-008, FR-011, FR-016): a clone order carries the token the URL's owner
+    /// chooses, its hand-over is audited by token and project without the value, a project no
+    /// token serves gets none, and two tokens for one owner build no order.
+    #[test]
+    fn a_clone_order_hands_over_the_owners_token_and_is_audited_without_the_value() {
+        use micold_core::coordination::work_order::{TaskId, WorkOrderKind};
+        let tmp = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        let (tokens, projects) = projects_over_tokens(&db, tmp.path());
+        let url = "https://github.com/max-speed/max-speed.git";
+        let identity = ProjectIdentity::new("remote:github.com/max-speed/max-speed").unwrap();
+        let none = projects
+            .clone_order("t", &identity, TaskId::new("t0"), url)
+            .unwrap()
+            .unwrap();
+        assert!(
+            none.order.token.is_none() && none.token.is_none(),
+            "no token serves it"
+        );
+
+        tokens
+            .add(
+                "t",
+                "org",
+                &SecretText::new("github_pat_ORGVALUE"),
+                Some("max-speed"),
+            )
+            .unwrap();
+        let handed = projects
+            .clone_order("t", &identity, TaskId::new("t1"), url)
+            .unwrap()
+            .unwrap();
+        assert_eq!(handed.order.kind, WorkOrderKind::Clone);
+        let token = handed.order.token.as_ref().expect("the owner's token");
+        assert_eq!(
+            (token.name.as_str(), token.value.expose()),
+            ("org", "github_pat_ORGVALUE")
+        );
+        assert_eq!(
+            token.lease_secs,
+            micold_core::coordination::work_order::LEASE_SECS
+        );
+        assert_eq!(
+            handed.token.as_ref().map(|(_, name)| name.as_str()),
+            Some("org")
+        );
+
+        let trail = SqlAuditStore::new(Arc::clone(&db), TenantId::default())
+            .recent(10, None)
+            .unwrap();
+        let rows: Vec<_> = trail.iter().filter(|e| e.action == HANDED).collect();
+        assert_eq!(rows.len(), 1, "{trail:?}");
+        assert_eq!(
+            (rows[0].target.as_str(), rows[0].detail.as_str()),
+            ("org", identity.as_str())
+        );
+        assert!(
+            !format!("{trail:?}").contains("ORGVALUE"),
+            "the audit trail holds no value"
+        );
+
+        tokens
+            .add(
+                "t",
+                "org2",
+                &SecretText::new("github_pat_OTHER"),
+                Some("max-speed"),
+            )
+            .unwrap();
+        let refused = projects
+            .clone_order("t", &identity, TaskId::new("t2"), url)
+            .unwrap();
+        assert_eq!(
+            refused.err().map(|r| r.code()),
+            Some("github_token_ambiguous")
+        );
+    }
+}

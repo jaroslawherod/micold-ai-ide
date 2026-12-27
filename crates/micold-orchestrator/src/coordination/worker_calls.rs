@@ -96,7 +96,7 @@ pub(super) fn judge(
 ) -> Result<(), CoordinatorCallError> {
     one_of_its_own(row)?;
     let repositories: Vec<RepositoryAccess> = project_access::repositories_within(
-        &coordination.tokens,
+        coordination.tokens(),
         rows,
         row,
         until.at_most(ACCESS_LIMIT),

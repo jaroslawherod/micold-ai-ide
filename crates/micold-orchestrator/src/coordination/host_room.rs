@@ -73,7 +73,7 @@ impl Look {
             .into_iter()
             .filter_map(machine)
             .collect();
-        let rows = coordination.projects.rows.list().unwrap_or_default();
+        let rows = coordination.projects().rows.list().unwrap_or_default();
         let takes = |row: &ProjectRow| {
             let candidates = candidates_for(shared, &rows, &row.identity);
             let order = choose_daemon(&candidates, &placed_of(row)).unwrap_or_default();

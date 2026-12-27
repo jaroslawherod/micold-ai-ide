@@ -660,8 +660,8 @@ pub async fn answer(
     let who = session.clone();
     // A token an agent puts in a message, a plan or a brief is kept nowhere (#2816, FR-017).
     let (caller, rows, args) = tokio::task::spawn_blocking(move || {
-        let args = store.tokens.files.mask().apply(&args).into_owned();
-        (role_of(&store, &who), store.projects.rows.list(), args)
+        let args = store.tokens().files.mask().apply(&args).into_owned();
+        (role_of(&store, &who), store.projects().rows.list(), args)
     })
     .await
     .map_err(internal)?;
@@ -1066,7 +1066,7 @@ fn project_capacity(
         }
         Ok(answer.to_string())
     };
-    let repositories = project_access::repositories(&coordination.tokens, rows, row)?;
+    let repositories = project_access::repositories(coordination.tokens(), rows, row)?;
     // A task that skips PLAN needs a place in IMPLEMENT instead; which one it is, is the task's.
     let full = || {
         let board = coordination
@@ -1261,7 +1261,7 @@ async fn start_worktree(
             let row = row_of(&rows, project).ok_or(CallRefusal::NotFound)?;
             let checked = match &claimed {
                 Some((_, checked)) => checked.clone(),
-                None => project_access::repositories(&coordination.tokens, &rows, row)?,
+                None => project_access::repositories(coordination.tokens(), &rows, row)?,
             };
             let placed = placed_of(row);
             Ok(project_access::project(row, checked, &candidates, &placed))
@@ -1392,7 +1392,7 @@ async fn serve_queue(
                     );
                 }
                 checked =
-                    project_access::repositories(&coordination.tokens, &repository_rows, row)?;
+                    project_access::repositories(coordination.tokens(), &repository_rows, row)?;
                 let candidates = candidates_for(&queue_shared, &repository_rows, project);
                 let placed = placed_of(row);
                 project_access::admit(&project_access::project(
@@ -1581,7 +1581,10 @@ pub(super) async fn start_tick(
             } else {
                 super::queue::auto_start_next(&env, &running)?
             };
-            Ok::<_, CoordinatorCallError>((pick, store.projects.rows.list().map_err(store_error)?))
+            Ok::<_, CoordinatorCallError>((
+                pick,
+                store.projects().rows.list().map_err(store_error)?,
+            ))
         })
         .await;
         let (pick, rows) = match picked {
@@ -2719,7 +2722,7 @@ mod tests {
     fn an_answer_that_could_not_be_typed_is_parked_for_the_next_tick() {
         use micold_core::coordination::message::MessageStore;
         let dir = tempfile::tempdir().unwrap();
-        let coordination = services(dir.path()).coordination;
+        let coordination = alone(dir.path());
         let rt = tokio::runtime::Runtime::new().unwrap();
         let pointer = super::super::messages::Pointer {
             coordinator: "c".into(),
@@ -2808,8 +2811,8 @@ mod tests {
     use micold_core::coordination::coordinator::NewCoordinator;
     use micold_core::coordination::unit::{CoordinatorId, NewUnit};
 
+    use crate::coordination::service::alone;
     use crate::fleet::directory::{ApiError, LinkDirectory};
-    use crate::platform::test_world::services;
     use crate::workspaces::projects_store::ProjectRow;
     use micold_core::platform::client_api::messages::Snapshot;
 
@@ -2846,7 +2849,7 @@ mod tests {
         String,
         String,
     ) {
-        let coordination = services(dir).coordination;
+        let coordination = alone(dir);
         let new = NewCoordinator::new("me", vec!["p".into(), "q".into()]).unwrap();
         let id = coordination.coordinators.create(new, "t").unwrap().id;
         let env = coordination.queue_env();

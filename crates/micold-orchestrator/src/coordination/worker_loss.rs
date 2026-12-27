@@ -434,7 +434,7 @@ pub(crate) async fn refuse_on_worker(
             let (coordination, project) = (Arc::clone(&coordination), project.to_owned());
             let wanted: BTreeSet<String> = wanted.iter().map(|p| p.daemon.clone()).collect();
             blocking(move || {
-                let rows = coordination.projects.rows.list().map_err(internal)?;
+                let rows = coordination.projects().rows.list().map_err(internal)?;
                 let row = rows.into_iter().find(|r| r.identity == project);
                 let placements = row.map(|r| r.placements).unwrap_or_default();
                 let now: BTreeSet<String> = placements.into_iter().map(|(d, _)| d).collect();

@@ -12,12 +12,10 @@ use crate::trackers::tokens::{TokenFailure, TokenService};
 use crate::workspaces::service::ProjectService;
 
 /// The coordination of one orchestrator. It reads projects and token values through the services
-/// that own them.
+/// that own them, which [`Self::read_from`] hands it.
 pub struct CoordinationService {
-    /// The registry of the projects the coordinators work on.
-    pub(crate) projects: Arc<ProjectService>,
-    /// The GitHub tokens, whose values are masked out of what workers leave behind.
-    pub(crate) tokens: Arc<TokenService>,
+    /// The services of the other domains it reads; set once, at wiring.
+    others: std::sync::OnceLock<(Arc<ProjectService>, Arc<TokenService>)>,
     /// The task book and each daemon's last boot id (#2309, migration 0013).
     pub(crate) task_book: Arc<SqlTaskBookStore>,
     /// The units of started structured sessions (#2450, migration 0017).
@@ -76,12 +74,7 @@ pub struct CoordinationService {
 impl CoordinationService {
     /// The coordination over `db`. A restart releases every placement reservation (#2778,
     /// data-model.md).
-    pub(crate) fn open(
-        db: Arc<StoreHandle>,
-        projects: Arc<ProjectService>,
-        tokens: Arc<TokenService>,
-        log: Arc<AuditLog>,
-    ) -> Result<Self, TokenFailure> {
+    pub(crate) fn open(db: Arc<StoreHandle>, log: Arc<AuditLog>) -> Result<Self, TokenFailure> {
         let tenant = TenantId::default();
         let reservations = crate::coordination::reservations_store::SqlReservationStore::new(
             Arc::clone(&db),
@@ -93,8 +86,7 @@ impl CoordinationService {
             Err(error) => tracing::warn!(error = %error, "placement reservations not released"),
         }
         Ok(Self {
-            projects,
-            tokens,
+            others: std::sync::OnceLock::new(),
             task_book: Arc::new(SqlTaskBookStore::new(Arc::clone(&db), tenant.clone())),
             units: Arc::new(crate::coordination::units_store::SqlUnitStore::new(
                 Arc::clone(&db),
@@ -164,6 +156,26 @@ impl CoordinationService {
         })
     }
 
+    /// Hand it the services of the other domains it reads; set once, at wiring.
+    pub(crate) fn read_from(&self, projects: Arc<ProjectService>, tokens: Arc<TokenService>) {
+        let _ = self.others.set((projects, tokens));
+    }
+
+    /// The registry of the projects the coordinators work on.
+    pub(crate) fn projects(&self) -> &Arc<ProjectService> {
+        &self.others().0
+    }
+
+    /// The GitHub tokens, whose values are masked out of what workers leave behind.
+    pub(crate) fn tokens(&self) -> &Arc<TokenService> {
+        &self.others().1
+    }
+
+    fn others(&self) -> &(Arc<ProjectService>, Arc<TokenService>) {
+        // Only a test opens it unwired, to run a rule of coordination's own data.
+        self.others.get().expect("`read_from` ran at wiring")
+    }
+
     /// The service clock's wall time, unix seconds.
     pub(crate) fn now(&self) -> i64 {
         self.log.now()
@@ -173,4 +185,25 @@ impl CoordinationService {
     pub(crate) fn audit(&self, actor: &str, action: &str, target: &str, detail: &str) {
         self.log.record(actor, action, target, detail);
     }
+}
+
+/// Coordination alone over a new SQLite store in `dir`, its clock at Unix second 1000, for the
+/// rules of its own data. An operation that reads projects or tokens panics on it.
+#[cfg(test)]
+pub(crate) fn alone(dir: &std::path::Path) -> Arc<CoordinationService> {
+    struct Fixed;
+
+    impl crate::platform::runtime::Clock for Fixed {
+        fn now(&self) -> std::time::Instant {
+            std::time::Instant::now()
+        }
+
+        fn wall_secs(&self) -> u64 {
+            1_000
+        }
+    }
+
+    let db = StoreHandle::open_sqlite(dir).unwrap();
+    let log = Arc::new(AuditLog::open(Arc::clone(&db), Arc::new(Fixed)));
+    Arc::new(CoordinationService::open(db, log).unwrap())
 }

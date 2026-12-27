@@ -107,7 +107,7 @@ pub fn project_of_location(
     if units.is_empty() {
         return Ok(own());
     }
-    let rows = coordination.projects.rows.list()?;
+    let rows = coordination.projects().rows.list()?;
     let there = |unit: &StoredUnit| match &unit.workspace {
         Some(workspace) => workspace.sources.iter().any(|(_, at)| at == location),
         None => {

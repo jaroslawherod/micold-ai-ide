@@ -447,6 +447,7 @@ mod tests {
     use super::*;
     use crate::access::audit_store::SqlAuditStore;
     use crate::workspaces::projects_store::{RowChange, SqlProjectStore};
+    use crate::workspaces::service::ProjectService;
     use micold_core::access::audit::AuditStore;
 
     struct Wall;
@@ -488,7 +489,7 @@ mod tests {
         let values = ["github_pat_LOGA", "github_pat_LOGB", "github_pat_LOGC"];
         tracing::subscriber::with_default(subscriber, || {
             let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
-            let service = TokenService::open(db, tmp.path(), Arc::new(Wall)).unwrap();
+            let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
             let rows = service
                 .add("t", "a", &SecretText::new(values[0]), Some("acme"))
                 .unwrap();
@@ -502,6 +503,12 @@ mod tests {
             );
             service
                 .replace("t", &id, &SecretText::new(values[2]), None)
+                .unwrap();
+            // Mapping is the project domain's step: it spans the two.
+            let log = Arc::new(AuditLog::open(Arc::clone(&db), Arc::new(Wall)));
+            let service = Arc::new(service);
+            ProjectService::open(db, tmp.path(), Arc::clone(&service), log)
+                .map("t", "remote:github.com/a/b", Some(&id))
                 .unwrap();
             service.remove("t", &id, true).unwrap();
         });

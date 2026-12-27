@@ -1160,10 +1160,9 @@ impl Services {
         ));
         let coordination = Arc::new(CoordinationService::open(
             Arc::clone(&db),
-            Arc::clone(&projects),
-            Arc::clone(&tokens),
             Arc::clone(&log),
         )?);
+        coordination.read_from(Arc::clone(&projects), Arc::clone(&tokens));
         Ok(Self {
             tokens,
             projects,

@@ -938,7 +938,7 @@ impl PodPorts for Ports {
             if let Ok(coordination) = self.coordination() {
                 let lost = id.to_owned();
                 let dropped = tokio::task::spawn_blocking(move || {
-                    coordination.projects.rows.drop_daemon(&lost)
+                    coordination.projects().rows.drop_daemon(&lost)
                 })
                 .await;
                 if !matches!(dropped, Ok(Ok(_))) {

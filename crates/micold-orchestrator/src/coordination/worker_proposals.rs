@@ -289,7 +289,7 @@ impl Asked {
         let mut with = With {
             tell: Vec::new(),
             audits: vec![audit(now, &actor, "proposed", &new)?],
-            mask: coordination.tokens.files.mask(),
+            mask: coordination.tokens().files.mask(),
         };
         if let Some(open) = open {
             with.audits.push(audit(now, &actor, "replaced", open)?);
@@ -433,7 +433,7 @@ impl CoordinationService {
 
     /// The name of the project `identity` that coordinators and users see.
     fn project_name(&self, identity: &str) -> Result<String, CoordinatorCallError> {
-        let rows = self.projects.rows.list().map_err(internal)?;
+        let rows = self.projects().rows.list().map_err(internal)?;
         let row = rows.iter().find(|row| row.identity == identity);
         Ok(display_name(identity, row.map_or("", |row| &row.name)))
     }
@@ -443,7 +443,7 @@ impl CoordinationService {
         let with = With {
             tell: Vec::new(),
             audits: vec![audit(now, actor, "withdrawn", own)?],
-            mask: self.tokens.files.mask(),
+            mask: self.tokens().files.mask(),
         };
         let ended = self
             .worker_proposals
@@ -508,7 +508,7 @@ impl CoordinationService {
         let with = With {
             tell: vec![told(&asked, &project, said)],
             audits: vec![audit(now, user, "declined", &asked)?],
-            mask: self.tokens.files.mask(),
+            mask: self.tokens().files.mask(),
         };
         let end = End::Declined {
             by: name.clone(),
@@ -559,7 +559,7 @@ impl CoordinationService {
         Ok(With {
             tell: vec![told(proposal, &project, json!({"outcome": "confirmed"}))],
             audits: vec![audit(now, &write.by.0, "confirmed", &asked)?],
-            mask: self.tokens.files.mask(),
+            mask: self.tokens().files.mask(),
         })
     }
 
@@ -576,7 +576,7 @@ impl CoordinationService {
         let with = With {
             tell: vec![told(proposal, &project, said)],
             audits: vec![audit(now, user, "outdated", proposal)?],
-            mask: self.tokens.files.mask(),
+            mask: self.tokens().files.mask(),
         };
         let end = End::Outdated {
             why: why.to_owned(),
@@ -762,7 +762,7 @@ async fn try_confirm(
     if let Some(late) = late {
         return only(late);
     }
-    if coordination.projects.rows.gone().holds(&proposal.project) {
+    if coordination.projects().rows.gone().holds(&proposal.project) {
         return not_written(OF_REMOVED);
     }
     let cluster = Cluster::read(pods, coordination, &proposal.project).await;

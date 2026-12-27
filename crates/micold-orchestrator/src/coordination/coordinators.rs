@@ -240,7 +240,7 @@ impl CoordinationService {
     /// is refused `unknown_project` naming the ids not found.
     fn require_registered(&self, projects: &[String]) -> Result<(), TokenFailure> {
         let known: std::collections::BTreeSet<String> = self
-            .projects
+            .projects()
             .rows
             .list()?
             .into_iter()
@@ -338,6 +338,7 @@ mod tests {
     use micold_core::fleet::record::TenantId;
 
     use super::*;
+    use crate::access::audit_log::AuditLog;
     use crate::access::audit_store::SqlAuditStore;
     use crate::platform::runtime::{Clock, Services};
     use crate::platform::store::StoreHandle;
@@ -374,6 +375,17 @@ mod tests {
         }
         let trail = SqlAuditStore::new(Arc::clone(&db), TenantId::default());
         (db, Arc::new(services), trail)
+    }
+
+    /// Coordination alone, for the rules that read no project and no token.
+    fn coordination_alone(
+        tmp: &Path,
+    ) -> (Arc<StoreHandle>, Arc<CoordinationService>, SqlAuditStore) {
+        let db = StoreHandle::open_sqlite(tmp).unwrap();
+        let log = Arc::new(AuditLog::open(Arc::clone(&db), Arc::new(Wall)));
+        let service = CoordinationService::open(Arc::clone(&db), log).unwrap();
+        let trail = SqlAuditStore::new(Arc::clone(&db), TenantId::default());
+        (db, Arc::new(service), trail)
     }
 
     fn actions(trail: &SqlAuditStore) -> Vec<(String, String, String)> {
@@ -653,8 +665,7 @@ mod tests {
     fn default_models_are_audited_once_per_change_and_only_offered_names_are_stored() {
         use micold_core::platform::client_api::messages::DefaultModelRole::{Coordinator, Worker};
         let tmp = tempfile::tempdir().unwrap();
-        let (_db, services, trail) = coordinator_service(tmp.path(), &[]);
-        let service = &services.coordination;
+        let (_db, service, trail) = coordination_alone(tmp.path());
         let audited = || {
             let mut entries = trail.recent(50, None).unwrap();
             entries.retain(|e| e.action == DEFAULT_MODEL_SET);
@@ -700,8 +711,7 @@ mod tests {
         use futures_util::FutureExt as _;
         use micold_core::platform::client_api::messages::DefaultModelRole::Worker;
         let tmp = tempfile::tempdir().unwrap();
-        let (db, services, trail) = coordinator_service(tmp.path(), &[]);
-        let service = &services.coordination;
+        let (db, service, trail) = coordination_alone(tmp.path());
         let woken = |model: &str| {
             let changes = service.coordinator_runtime.changes();
             let mut waiting = std::pin::pin!(changes.notified());

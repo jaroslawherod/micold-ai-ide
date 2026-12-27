@@ -1231,7 +1231,7 @@ pub(crate) fn board_tick(
 /// **Blocking.**
 pub(crate) fn post_plans(coordination: &crate::coordination::service::CoordinationService) {
     use micold_core::coordination::pr_monitor::CiReason;
-    let rows = coordination.projects.rows.list().unwrap_or_default();
+    let rows = coordination.projects().rows.list().unwrap_or_default();
     let base = micold_daemon::trackers::github_http::base_url();
     let target_of = |due: &crate::coordination::board_store::DuePlan| {
         let source = super::pr_watch::source_in(coordination, &rows, &due.project, &due.repository);
@@ -1268,7 +1268,7 @@ pub(crate) fn reads_fast_path(
         let t = loaded.task(task).filter(|t| t.place_in(Phase::Todo))?;
         let (repository, number) = t.issue.as_ref()?;
         let label = &loaded.board.limits.get(&t.task.project)?.fast_path_label;
-        let rows = coordination.projects.rows.list().ok()?;
+        let rows = coordination.projects().rows.list().ok()?;
         let source = super::pr_watch::source_in(coordination, &rows, &t.task.project, repository);
         let gh = micold_daemon::trackers::github_http::HttpGh::new(
             &micold_daemon::trackers::github_http::base_url(),
@@ -1501,7 +1501,7 @@ impl crate::coordination::service::CoordinationService {
     ) -> Result<Vec<micold_core::platform::client_api::messages::ProjectBoard>, CoordinatorCallError>
     {
         use micold_core::platform::client_api::messages::{BoardLimits, BoardRules, ProjectBoard};
-        let rows = self.projects.rows.list().map_err(internal)?;
+        let rows = self.projects().rows.list().map_err(internal)?;
         let loaded = self.queue.board(&[]).map_err(internal)?;
         Ok(rows
             .into_iter()
@@ -1692,9 +1692,9 @@ mod tests {
     };
 
     use super::*;
+    use crate::coordination::service::alone;
     use crate::coordination::service::CoordinationService;
     use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
-    use crate::platform::test_world::services;
 
     fn enqueue(coordination: &CoordinationService, title: &str) -> String {
         enqueue_for(coordination, "c1", title)
@@ -1726,7 +1726,7 @@ mod tests {
     #[test]
     fn a_change_returns_its_last_pointer_and_parks_the_others() {
         let dir = tempfile::tempdir().unwrap();
-        let coordination = services(dir.path()).coordination;
+        let coordination = alone(dir.path());
         let task = enqueue(&coordination, "one");
         let (coordinator, worker) = (pointer(None), pointer(Some("s1")));
         let (_, first) = coordination
@@ -1739,7 +1739,7 @@ mod tests {
     #[test]
     fn a_refused_change_parks_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let coordination = services(dir.path()).coordination;
+        let coordination = alone(dir.path());
         let task = enqueue(&coordination, "one");
         let refused = coordination.changed_by_user(&task, Err(refusal("not_blocked", "no")));
         assert_eq!(refused.unwrap_err().code, "not_blocked");
@@ -1749,7 +1749,7 @@ mod tests {
     #[test]
     fn a_user_cancel_ends_the_task_and_hands_over_the_pointers_it_made() {
         let dir = tempfile::tempdir().unwrap();
-        let coordination = services(dir.path()).coordination;
+        let coordination = alone(dir.path());
         let (a, b) = (enqueue(&coordination, "one"), enqueue(&coordination, "two"));
         let args = json!({"task": b, "after": a}).to_string();
         serve(
@@ -1820,7 +1820,7 @@ mod tests {
     fn default_models_reach_a_replacement_through_the_look_at_the_sessions() {
         for (choice, want) in [(None, "haiku"), (Some("sonnet"), "sonnet")] {
             let dir = tempfile::tempdir().unwrap();
-            let coordination = services(dir.path()).coordination;
+            let coordination = alone(dir.path());
             let choices = CoordinatorChoicesWire {
                 worker_model: choice.map(str::to_owned),
                 ..Default::default()

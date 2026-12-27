@@ -87,7 +87,7 @@ impl Projects {
     pub(crate) fn read(coordination: &crate::coordination::service::CoordinationService) -> Self {
         let (Ok(coordinators), Ok(rows)) = (
             coordination.coordinators.list(),
-            coordination.projects.rows.list(),
+            coordination.projects().rows.list(),
         ) else {
             return Self::default();
         };

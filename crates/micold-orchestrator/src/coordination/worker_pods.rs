@@ -173,7 +173,7 @@ impl WorkerPods {
         let guard = pods.stopped.clone().drop_guard();
         coordination.set_worker_service(Arc::clone(&pods));
         pods.boot();
-        pods.drop_settings(coordination.projects.rows.gone());
+        pods.drop_settings(coordination.projects().rows.gone());
         pods.keep_settling();
         Some(guard)
     }
@@ -705,7 +705,7 @@ impl WorkerPods {
     async fn project(&self, row: &WorkerRecord) -> Result<ProjectRow, String> {
         let identity = row.project.clone();
         self.db(move |coordination| {
-            let rows = coordination.projects.rows.list().map_err(text)?;
+            let rows = coordination.projects().rows.list().map_err(text)?;
             rows.into_iter()
                 .find(|r| r.identity == identity)
                 .ok_or_else(|| "the project left the registry".to_owned())
@@ -918,7 +918,7 @@ impl WorkerPods {
         let dropped = self
             .db(move |coordination| {
                 coordination
-                    .projects
+                    .projects()
                     .rows
                     .reconcile(&id, &[], Reconcile::Full)
                     .map_err(text)
@@ -1446,7 +1446,7 @@ pub(super) fn ref_of(coordination: &CoordinationService, row: &WorkerRecord) -> 
 /// `project / worktree` as the coordinator reads it, of the project with this identity. **Blocking.**
 pub(super) fn ref_at(coordination: &CoordinationService, project: &str, worktree: &str) -> String {
     let name = coordination
-        .projects
+        .projects()
         .rows
         .list()
         .ok()
