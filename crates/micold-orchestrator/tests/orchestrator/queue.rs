@@ -177,10 +177,11 @@ mod service {
     use micold_orchestrator::coordination::board::{advance, Projects};
     use micold_orchestrator::coordination::messages_store::SqlMessageStore;
     use micold_orchestrator::coordination::queue::{
-        boot, claim, emit_capacity_free, link_start, serve, settle, task_branch, QueueEnv,
+        boot, emit_capacity_free, serve, settle, task_branch, QueueEnv,
     };
     use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 
+    use micold_orchestrator::coordination::operations::start_task::{claim, link_start};
     use micold_orchestrator::coordination::outbox::Outbox;
 
     struct World {

@@ -518,6 +518,7 @@ mod calls {
         authorize_create, resolve_unit, CallRefusal, CallerRole, ProjectKey,
     };
     use micold_orchestrator::coordination::coordinators_store::SqlCoordinatorStore;
+    use micold_orchestrator::coordination::daemons;
     use micold_orchestrator::coordination::units_store::SqlUnitStore;
 
     use super::*;
@@ -646,7 +647,9 @@ mod calls {
     #[test]
     fn create_worktree_places_records_and_refuses_without_naming_a_daemon() {
         use micold_core::coordination::placement::{Candidate, PlacedRepository};
-        use micold_orchestrator::coordination::coordinator_calls::{create_worktree, CallEnv};
+        use micold_orchestrator::coordination::operations::create_worktree::{
+            run as create_worktree, CallEnv,
+        };
         let dir = tempfile::tempdir().unwrap();
         let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
         let coords = SqlCoordinatorStore::new(Arc::clone(&handle), TenantId::default());
@@ -801,7 +804,7 @@ mod calls {
         use micold_core::coordination::placement::choose_daemon;
         use micold_core::coordination::placement::PlacedRepository;
         use micold_core::fleet::facts::DaemonFacts;
-        use micold_orchestrator::coordination::coordinator_calls::apply_room;
+        use micold_orchestrator::coordination::placing::apply_room;
         let (_dir, handle, coords, units) = one_repo_env_parts();
         let rs = reservations(&handle);
         let facts = |workers: u64| DaemonFacts {
@@ -860,7 +863,9 @@ mod calls {
     #[test]
     fn a_project_is_one_unit_key_whichever_way_the_call_names_it() {
         use micold_core::coordination::placement::PlacedRepository;
-        use micold_orchestrator::coordination::coordinator_calls::{create_worktree, CallEnv};
+        use micold_orchestrator::coordination::operations::create_worktree::{
+            run as create_worktree, CallEnv,
+        };
         let (_dir, handle, coords, units) = one_repo_env_parts();
         let rs = reservations(&handle);
         let identity = "remote:github.com/o/api";
@@ -949,7 +954,7 @@ mod calls {
         calls: std::sync::Mutex<Vec<String>>,
     }
 
-    impl micold_orchestrator::fleet::directory::LinkDirectory for Dir {
+    impl daemons::ListSessions for Dir {
         fn list(
             &self,
         ) -> futures_util::future::BoxFuture<
@@ -967,12 +972,14 @@ mod calls {
             .unwrap();
             async move { snapshot }.boxed()
         }
+    }
+
+    impl daemons::ReadSession for Dir {
         fn read_session<'a>(
             &'a self,
             _: &'a str,
             _: &'a str,
             _: &'a str,
-            _: bool,
         ) -> futures_util::future::BoxFuture<
             'a,
             Result<
@@ -983,16 +990,14 @@ mod calls {
             use futures_util::FutureExt;
             async { Ok(Vec::new()) }.boxed()
         }
-        fn changed(&self) -> futures_util::future::BoxFuture<'_, ()> {
-            use futures_util::FutureExt;
-            std::future::pending().boxed()
-        }
+    }
+
+    impl daemons::SendPrompt for Dir {
         fn send_prompt<'a>(
             &'a self,
             daemon: &'a str,
             session: &'a str,
             text: &'a str,
-            _: Vec<micold_core::sessions::structured::attachment::ImageAttachment>,
         ) -> futures_util::future::BoxFuture<
             'a,
             Result<(), micold_orchestrator::fleet::directory::ApiError>,
@@ -1004,6 +1009,9 @@ mod calls {
                 .push(format!("prompt {daemon} {session} {text}"));
             async { Ok(()) }.boxed()
         }
+    }
+
+    impl daemons::PickModel for Dir {
         fn set_model<'a>(
             &'a self,
             daemon: &'a str,
@@ -1020,6 +1028,28 @@ mod calls {
                 .push(format!("model {daemon} {session} {}", model.unwrap_or("")));
             async { Ok(()) }.boxed()
         }
+
+        fn set_effort<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: Option<&'a str>,
+        ) -> daemons::Answer<'a, ()> {
+            unreachable!("no call names an effort")
+        }
+    }
+
+    impl daemons::StartSession for Dir {
+        fn start_session<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+        ) -> daemons::Answer<'a, &'static str> {
+            unreachable!("no call starts a session")
+        }
+    }
+
+    impl daemons::EndSession for Dir {
         fn end_session<'a>(
             &'a self,
             daemon: &'a str,
@@ -1035,6 +1065,9 @@ mod calls {
                 .push(format!("end {daemon} {session}"));
             async { Ok(()) }.boxed()
         }
+    }
+
+    impl daemons::RemoveWorktree for Dir {
         fn remove_worktree<'a>(
             &'a self,
             daemon: &'a str,
@@ -1058,9 +1091,8 @@ mod calls {
     /// another coordinator's unit and a worker are refused, and no result names a daemon.
     #[test]
     fn the_other_coordinator_tools_serve_own_units_and_refuse_the_rest() {
-        use micold_orchestrator::coordination::coordinator_calls::{
-            serve_tool, ProjectFacts, ToolEnv,
-        };
+        use micold_orchestrator::coordination::coordinator_calls::{serve_tool, ToolEnv};
+        use micold_orchestrator::coordination::operations::workers::ProjectFacts;
         let dir = tempfile::tempdir().unwrap();
         let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
         let coords = SqlCoordinatorStore::new(Arc::clone(&handle), TenantId::default());

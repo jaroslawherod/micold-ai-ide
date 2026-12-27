@@ -30,9 +30,10 @@ use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
+use micold_orchestrator::coordination::operations::start_task::claim;
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::pr_watch::POLL_ENV;
-use micold_orchestrator::coordination::queue::{claim, serve, QueueEnv};
+use micold_orchestrator::coordination::queue::{serve, QueueEnv};
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::platform::store::StoreHandle;

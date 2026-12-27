@@ -18,8 +18,8 @@ use sqlx::AnyConnection;
 
 use super::board_sessions::STOP_SECS;
 use super::board_store::Reads;
-use super::coordinator_calls::{candidates_for, fresh_facts, online_daemons, placed_of};
 use super::coordinator_runtime_store::{runtime_rows_in, RuntimeRow};
+use super::placing::{candidates_for, fresh_facts, online_daemons, placed_of};
 use super::queue::attempt_branch;
 use super::queue_store::{SqlQueueStore, StoredTask};
 use super::reservations_store::SqlReservationStore;
