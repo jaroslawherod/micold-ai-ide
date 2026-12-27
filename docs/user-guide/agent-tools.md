@@ -567,7 +567,11 @@ request conflicts, the task goes back to IMPLEMENT, the session resumes, and one
 gives the cause, each pull request with its failing checks and their links or the review, and the
 count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull
 request anew for that report: with the same failed checks and nothing new it is refused
-`checks_still_failed`, naming them. After the third failure the user is asked and the task is blocked
+`checks_still_failed`, naming them, and with the same conflict `conflict_not_resolved`. For a conflict
+the event names the base branch of the pull request in `prs[].base`: merge it into your branch, without a
+rebase or a force push, and resolve the conflict. Failed checks and a conflict found together come in one
+event with both steps. A conflict that appears while the worker is at work comes in the same event, and
+the task stays in IMPLEMENT. After the third failure the user is asked and the task is blocked
 `bounce_limit` until the user answers, or until a new report's checks have passed: then the question
 closes, a `bounce_question_closed` event tells the coordinator, and the task goes to CI. A pull
 request without any check does not count here, also in a project that counts it as green. Only the
@@ -808,6 +812,7 @@ refused `worker_queue`.
 | `kept_for_first` | the free room is kept for a task that runs first |
 | `held_dependency` | a task in `hold` is one that the first task comes after |
 | `checks_still_failed` | the reported pull request still has the failed checks it came back for; push a fix first |
+| `conflict_not_resolved` | the reported pull request still conflicts with its base, and nothing new was pushed; merge the base branch, resolve the conflict and push first |
 | `user_only` | only the user answers whether a worker goes on after its checks failed too often, on the coordinator's page under **Chat** or **Needs you** |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
 | `dependency_cycle` | `after` would make the task wait for itself |

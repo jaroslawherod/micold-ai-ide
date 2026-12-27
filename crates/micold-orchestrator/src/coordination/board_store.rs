@@ -10,7 +10,7 @@ use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
     absorb, merged_without_approval, observe, settle, wants_session, BlockCause, Board, Change,
     Checks, Ending, Evidence, Facts, FirstMark, Item, ItemState, Judged, MoveCause, Open, Phase,
-    PrFacts, ReviewClock, Slot, StartState, Want, Worker,
+    PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
@@ -94,8 +94,8 @@ pub struct PrReport {
     pub failing: bool,
     /// The review that asks for changes.
     pub review: Option<ReviewLink>,
-    /// It conflicts with its base.
-    pub conflict: bool,
+    /// Its base branch, once a read named it.
+    pub base: Option<String>,
     /// It is behind a base it has to be up to date with.
     pub behind: bool,
 }
@@ -270,9 +270,9 @@ impl Loaded {
     }
 
     /// Records that the pull requests of the item `id` were reported at `at` (Unix milliseconds).
-    /// Refused with the failures when the reads made since show only what already returned it
+    /// Refused with what is still wrong when the reads made since show only what its worker knows
     /// (FR-018); the item keeps the report it had.
-    pub fn report(&mut self, id: &str, at: i64) -> Result<(), Vec<Failure>> {
+    pub fn report(&mut self, id: &str, at: i64) -> Result<(), Trouble> {
         let held = self.facts.get(id).and_then(|f| f.reported_at);
         self.set_reported(id, Some(at));
         let facts = self.facts.get(id).cloned().unwrap_or_default();
@@ -280,12 +280,43 @@ impl Loaded {
             .board
             .item(id)
             .and_then(|item| observe(&self.board, item, &facts));
-        if seen.is_some_and(|s| s.judged == Judged::StillFailed) {
+        let still = |s: &Judged| matches!(s, Judged::StillFailed | Judged::StillConflicts);
+        if seen.is_some_and(|s| still(&s.judged)) {
             self.set_reported(id, held);
-            let failing = self.reports(id).iter().filter(|r| r.failing);
-            return Err(failing.map(|r| r.failure.clone()).collect());
+            return Err(self.trouble_left(id));
         }
         Ok(())
+    }
+
+    /// The failed checks and conflicts of the item `id` as they were read last. A conflict its worker
+    /// knows of counts while GitHub computes it anew.
+    pub fn trouble_left(&self, id: &str) -> Trouble {
+        // Not that of the facts: a step changes the evidence of the task alone.
+        let evidence = self.task(id).map(|t| &t.evidence);
+        let known = |pr: &PrFacts| {
+            let held = evidence.and_then(|e| e.0.get(&pr.key()));
+            held.is_some_and(|e| e.conflicts.contains(&pr.head))
+        };
+        let one = |pr: PrFacts| {
+            let failed = pr.ci == Ci::Failing;
+            let conflict = pr.conflict || (pr.conflict_unknown && known(&pr));
+            let trouble = |pr: PrFacts| PrTrouble {
+                head: pr.head,
+                checks: if failed { pr.checks } else { vec![] },
+                checks_key: failed.then_some(pr.checks_key),
+                conflict,
+                base: pr.base,
+            };
+            (failed || conflict).then(|| (pr.key(), trouble(pr)))
+        };
+        let open = |pr: &PrFacts| pr.state == PrState::Open;
+        Trouble(
+            self.pulls(id)
+                .into_iter()
+                .filter(open)
+                .filter_map(one)
+                .collect(),
+        )
     }
 
     fn set_reported(&mut self, id: &str, at: Option<i64>) {
@@ -324,11 +355,13 @@ impl Loaded {
             }
         }
         let ids: Vec<String> = self.board.items.iter().map(|i| i.id.clone()).collect();
-        let mut evidence = BTreeMap::new();
+        let mut found = BTreeMap::new();
         // Endings first: the marks of a dependent read them.
         for only_endings in [true, false] {
             for id in &ids {
-                let facts = self.facts.get(id).cloned().unwrap_or_default();
+                let mut facts = self.facts.get(id).cloned().unwrap_or_default();
+                let note = self.task(id).and_then(|t| t.hold_note.as_ref());
+                facts.resuming = note.is_some_and(|n| n.untold().is_some());
                 let Some(item) = self.board.item(id) else {
                     continue;
                 };
@@ -357,7 +390,12 @@ impl Loaded {
                 }
                 self.checks.insert(id.clone(), seen.checks);
                 self.judged.insert(id.clone(), seen.judged);
-                evidence.insert(id.clone(), seen.evidence.clone());
+                if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == *id) {
+                    t.evidence.forget(&seen.forget);
+                    t.evidence.add(seen.tell_conflict.clone());
+                    t.trouble.clone_from(&seen.record);
+                }
+                found.insert(id.clone(), (seen.evidence.clone(), seen.trouble.clone()));
                 changes.extend(absorb(&mut self.board, id, &seen, reads.now));
             }
         }
@@ -367,7 +405,8 @@ impl Loaded {
                 item, to, cause, ..
             } = change
             {
-                self.moved(item, *to, *cause, evidence.remove(item).unwrap_or_default());
+                let (evidence, trouble) = found.remove(item).unwrap_or_default();
+                self.moved(item, *to, *cause, evidence, trouble);
             }
         }
         changes.extend(settled);
@@ -381,7 +420,14 @@ impl Loaded {
 
     /// Keeps what a move of the rules rests on: the evidence, so that it returns the item once, and
     /// what failed. Work that goes back is reported, and a plan that does not hold recorded, again.
-    fn moved(&mut self, id: &str, to: Phase, cause: MoveCause, evidence: Evidence) {
+    fn moved(
+        &mut self,
+        id: &str,
+        to: Phase,
+        cause: MoveCause,
+        evidence: Evidence,
+        trouble: Trouble,
+    ) {
         let failing = self.reports(id).iter().filter(|r| r.failing);
         let failing: Vec<Failure> = failing.map(|r| r.failure.clone()).collect();
         let max = self
@@ -393,6 +439,7 @@ impl Loaded {
         let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) else {
             return;
         };
+        t.trouble.moved(to, cause, trouble);
         if cause == MoveCause::RejectedToTodo {
             // The next start has a branch, a unit and pull requests of its own (research R8).
             t.evidence = Evidence::default();
@@ -507,6 +554,8 @@ pub struct Advanced {
     /// The items that go on after the failed checks the user was asked about: by the user's answer, or
     /// by green checks.
     pub let_go: Vec<String>,
+    /// The items whose worker is to be told of a conflict during its work (#3072).
+    pub conflicts: Vec<String>,
     /// The items whose missing checks are to be told now (FR-018).
     pub no_checks: Vec<String>,
     /// The items that wait in REVIEW/SHIP longer than their project allows (FR-046).
@@ -1052,7 +1101,7 @@ impl SqlQueueStore {
             let report = PrReport {
                 failing: open && pr.ci == Ci::Failing,
                 review: details.changes_review.filter(|_| open),
-                conflict: open && pr.conflict,
+                base: details.base,
                 behind: open && pr.behind,
                 failure: Failure {
                     pr: pr.key(),
@@ -1082,6 +1131,7 @@ impl SqlQueueStore {
                 approval_off: approval_off.contains(&t.task.project),
                 reported_at: t.reported_at,
                 evidence: t.evidence.clone(),
+                trouble: t.trouble.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
                 no_unit: t.unit.is_none(),
                 coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
@@ -1283,6 +1333,9 @@ impl SqlQueueStore {
                     if t.is_open() {
                         done.let_go.push(t.task.id.clone());
                     }
+                }
+                if t.trouble.told.is_some() && t.trouble.told != old.trouble.told {
+                    done.conflicts.push(t.task.id.clone());
                 }
                 if t.review_reminded_at.is_some() && old.review_reminded_at.is_none() {
                     done.overdue.push(t.task.id.clone());
@@ -1487,7 +1540,8 @@ impl SqlQueueStore {
              told_at = CASE WHEN $31 = 1 THEN NULL ELSE told_at END, \
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
-             auto_start_held = CASE WHEN $41 = 1 THEN 0 ELSE auto_start_held END \
+             auto_start_held = CASE WHEN $41 = 1 THEN 0 ELSE auto_start_held END, \
+             trouble = $42 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1540,6 +1594,10 @@ impl SqlQueueStore {
         .bind(t.orders)
         // Marked first again: the start that failed is over (#2956 FR-015).
         .bind(i64::from(old.held && !t.held))
+        .bind(json_text(
+            &t.trouble,
+            t.trouble == TroubleRecord::default(),
+        )?)
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {
