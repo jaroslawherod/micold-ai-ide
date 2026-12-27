@@ -3885,15 +3885,15 @@ fn spawn_session_start(
 ) {
     let mut asked = tokio::time::Instant::now();
     let mut reply = reply;
+    let started = ops::start_session(state, session, launch, additional);
     // The start waits for the start-up script, for minutes (#2996): who asked does not wait along.
-    let after_script = state.script_runs();
+    let after_script = state.start_is_queued(session);
     if after_script {
         if let Some((client, req, result)) = reply.take() {
             state.send(client, DaemonMsg::OperationOk { req, result });
         }
         state.broadcast_catalog();
     }
-    let started = ops::start_session(state, session, launch, additional);
     let task_state = Arc::clone(state);
     tokio::spawn(async move {
         if after_script {

@@ -484,6 +484,13 @@ struct Inner {
     script_runs: bool,
     /// The hold ends: what was typed meanwhile is being written.
     turns_releasing: bool,
+    /// The starts that wait for the script, by their number (#2996). One that is not here any more
+    /// was called off.
+    queued_starts: BTreeMap<u64, SessionId>,
+    /// The number of the next of them.
+    next_queued_start: u64,
+    /// The sessions that resume once the script ended and nothing holds them (#2996).
+    resume_after_script: BTreeSet<SessionId>,
     /// What was typed for a terminal's AI process while they are held, in the order it came.
     typed_while_held: Vec<(SessionId, HeldInput)>,
     /// What each connected window has in view (feature 039, W1.2). Under this lock because
@@ -510,10 +517,53 @@ struct Inner {
     plan_usage_reported: HashMap<SessionId, Vec<micold_core::sessions::plan_usage::LimitWindow>>,
 }
 
+/// What keeps the sessions from working (#2996, D94): each ends by itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// The orchestrator's, [`Inner::turns_held`].
+    Turns,
+    /// The start-up script's, [`Inner::script_runs`].
+    Script,
+}
+
+/// A start that may have to wait for the start-up script (#2996); it is over once this is dropped.
+pub struct QueuedStart {
+    state: Arc<DaemonState>,
+    /// `None` when it does not wait.
+    number: Option<u64>,
+}
+
+impl QueuedStart {
+    /// Wait for the script. False when the start was called off.
+    pub async fn may_start(&self) -> bool {
+        let Some(number) = self.number else {
+            return true;
+        };
+        let is_over =
+            |inner: &Inner| !inner.script_runs || !inner.queued_starts.contains_key(&number);
+        self.state.until_released(is_over).await;
+        self.state.lock().queued_starts.contains_key(&number)
+    }
+}
+
+impl Drop for QueuedStart {
+    fn drop(&mut self) {
+        if let Some(number) = self.number {
+            self.state.lock().queued_starts.remove(&number);
+        }
+    }
+}
+
 impl Inner {
     /// Whether the sessions are kept from working, by the orchestrator or by the start-up script.
     fn is_held(&self) -> bool {
         self.turns_held || self.script_runs
+    }
+
+    /// The sessions with a start in flight, also one that waits for the start-up script.
+    fn starting_ids(&self) -> impl Iterator<Item = &SessionId> {
+        let waiting = self.is_held().then_some(&self.resume_after_script);
+        self.starting.keys().chain(waiting.into_iter().flatten())
     }
 
     /// The catalog holds a change that must not wait for the supervisor's tick (BUG-2995):
@@ -1438,6 +1488,9 @@ impl DaemonState {
                 turns_held: false,
                 script_runs: false,
                 turns_releasing: false,
+                queued_starts: BTreeMap::new(),
+                next_queued_start: 0,
+                resume_after_script: BTreeSet::new(),
                 typed_while_held: Vec::new(),
                 views: Views::default(),
                 scrollback: DEFAULT_SCROLLBACK_LINES,
@@ -4757,7 +4810,7 @@ impl DaemonState {
             // once the process exists, and a previous failure is no longer the latest news
             // (feature 034, US3 s1). Projected here rather than written to the record, because the
             // start reads the record's `InterruptedResumable` to decide how to resume.
-            if inner.starting.contains_key(&summary.id)
+            if inner.starting_ids().any(|id| *id == summary.id)
                 && !inner.sessions.contains_key(&summary.id)
                 && matches!(
                     summary.lifecycle,
@@ -5279,16 +5332,7 @@ impl DaemonState {
     /// The start-up script ended: the sessions may work, unless the orchestrator holds them.
     /// **Blocking**, as [`Self::release_turns`].
     pub fn script_ended(&self) {
-        {
-            let mut inner = self.lock();
-            if inner.turns_held && !inner.turns_releasing {
-                inner.script_runs = false;
-                drop(inner);
-                self.turns_released.notify_waiters();
-                return;
-            }
-        }
-        self.release();
+        self.end(Hold::Script);
     }
 
     /// Resolves once no start-up script runs.
@@ -5307,7 +5351,9 @@ impl DaemonState {
     pub fn hold_turns(&self) -> HoldAnswer {
         {
             let mut inner = self.lock();
-            if inner.turns_releasing || !inner.is_held() && Self::works(&inner) {
+            // A start that waits for the script was taken: it would be lost with the pod.
+            let works = !inner.is_held() && Self::works(&inner);
+            if inner.turns_releasing || works || !inner.queued_starts.is_empty() {
                 return HoldAnswer::Busy;
             }
             inner.turns_held = true;
@@ -5334,31 +5380,35 @@ impl DaemonState {
     /// the CLIs. What is typed while it runs goes on waiting behind the rest, as in
     /// [`Self::finish_start`]; the hold ends in the lock section that finds nothing left.
     pub fn release_turns(&self) {
-        {
-            let mut inner = self.lock();
-            if inner.turns_held && inner.script_runs && !inner.turns_releasing {
-                inner.turns_held = false;
-                self.memory.set_resume_held(false);
-                return;
-            }
-        }
-        self.release();
+        self.end(Hold::Turns);
     }
 
-    /// End the one hold that is left.
-    fn release(&self) {
+    /// End `own` hold, if it is there; the sessions go on unless the other one keeps them.
+    fn end(&self, own: Hold) {
         {
-            let mut inner = self.lock();
-            if !inner.is_held() || std::mem::replace(&mut inner.turns_releasing, true) {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            let (is_there, other) = match own {
+                Hold::Turns => (inner.turns_held, inner.script_runs),
+                Hold::Script => (inner.script_runs, inner.turns_held),
+            };
+            if !is_there || inner.turns_releasing {
                 return;
             }
+            if other {
+                self.clear(inner, own);
+                drop(guard);
+                self.turns_released.notify_waiters();
+                return;
+            }
+            inner.turns_releasing = true;
         }
         let deliveries = loop {
             let typed = {
                 let mut guard = self.lock();
                 let inner = &mut *guard;
                 if inner.typed_while_held.is_empty() {
-                    break self.end_hold(inner);
+                    break self.end_hold(inner, own);
                 }
                 let typed = std::mem::take(&mut inner.typed_while_held);
                 // It reaches the CLI now, so its turn may begin now.
@@ -5380,13 +5430,72 @@ impl DaemonState {
         }
     }
 
+    fn clear(&self, inner: &mut Inner, own: Hold) {
+        match own {
+            Hold::Script => inner.script_runs = false,
+            Hold::Turns => {
+                inner.turns_held = false;
+                self.memory.set_resume_held(false);
+            }
+        }
+        if !inner.is_held() {
+            inner.resume_after_script.clear();
+        }
+    }
+
+    /// A start of `session` was asked for: it waits while the start-up script runs, and a hold is
+    /// refused until it is done. Not behind a hold of the orchestrator, which refuses a start.
+    pub fn queue_start(self: &Arc<Self>, session: SessionId) -> QueuedStart {
+        let number = {
+            let mut inner = self.lock();
+            (inner.script_runs && !inner.turns_held).then(|| {
+                inner.next_queued_start += 1;
+                let number = inner.next_queued_start;
+                inner.queued_starts.insert(number, session);
+                number
+            })
+        };
+        QueuedStart {
+            state: Arc::clone(self),
+            number,
+        }
+    }
+
+    /// Whether a start of `session` waits for the start-up script.
+    pub fn start_is_queued(&self, session: SessionId) -> bool {
+        let inner = self.lock();
+        inner
+            .queued_starts
+            .values()
+            .any(|queued| *queued == session)
+    }
+
+    /// Call off the starts of `session` that wait for the start-up script, which hold its gate
+    /// meanwhile: who ends the session does not wait for minutes (#2996).
+    pub fn call_off_start(&self, session: SessionId) {
+        let mut inner = self.lock();
+        inner.queued_starts.retain(|_, queued| *queued != session);
+        drop(inner);
+        self.turns_released.notify_waiters();
+    }
+
+    /// `sessions` ran before this start of the daemon and resume after the start-up script, if one
+    /// runs: they are shown as starting until then, not as ended.
+    pub fn resume_after_script(&self, sessions: &[SessionId]) {
+        Self::resume_after_script_locked(&mut self.lock(), sessions);
+    }
+
+    fn resume_after_script_locked(inner: &mut Inner, sessions: &[SessionId]) {
+        if inner.script_runs {
+            inner.resume_after_script.extend(sessions);
+        }
+    }
+
     /// End the hold, and open the turn of each queue that waited: the messages to deliver off the
     /// lock, each with whether the catalog changed.
-    fn end_hold(&self, inner: &mut Inner) -> Vec<(Delivery, bool)> {
-        inner.turns_held = false;
-        inner.script_runs = false;
+    fn end_hold(&self, inner: &mut Inner, own: Hold) -> Vec<(Delivery, bool)> {
+        self.clear(inner, own);
         inner.turns_releasing = false;
-        self.memory.set_resume_held(false);
         let sessions: Vec<SessionId> = inner.sessions.keys().copied().collect();
         let mut deliveries = Vec::new();
         for session in sessions {
@@ -5942,7 +6051,7 @@ impl DaemonState {
         let (mut workers, mut coordinators) = (0, 0);
         // A session still starting counts too, even before it has an entry in `sessions`.
         let mut ids: std::collections::BTreeSet<SessionId> =
-            inner.starting.keys().copied().collect();
+            inner.starting_ids().copied().collect();
         ids.extend(inner.sessions.iter().filter_map(|(id, live)| {
             live.procs
                 .get(&SessionProcess::Primary)
@@ -6314,6 +6423,7 @@ impl DaemonState {
     /// process that holds its terminal open (041, R4). Async code takes the gate itself and calls
     /// [`Self::stop_session_gated`] on a blocking thread (`ops::stop_session`).
     pub fn stop_session(&self, session: SessionId) -> bool {
+        self.call_off_start(session);
         let _gate = self.hold_gate(session);
         self.stop_session_gated(session)
     }
@@ -7852,6 +7962,7 @@ impl DaemonState {
                 |s| s.was_running,
                 |id, _, _, _| found.contains(&id.0),
             );
+            Self::resume_after_script_locked(&mut inner, &presented);
             (added, presented)
         };
         self.sweeps.restored(presented);
@@ -8700,7 +8811,7 @@ impl DaemonState {
         let hosted: std::collections::HashSet<SessionId> = inner
             .sessions
             .keys()
-            .chain(inner.starting.keys())
+            .chain(inner.starting_ids())
             .copied()
             .collect();
         inner
@@ -8731,13 +8842,13 @@ impl DaemonState {
             if inner.sessions.contains_key(&id) {
                 return Ok(()); // already running — Start is idempotent
             }
-            if inner.script_runs {
-                let runs = "it starts once this worker's start-up script has ended";
-                return Err(io::Error::new(io::ErrorKind::WouldBlock, runs));
-            }
             if inner.turns_held {
                 let held = "it starts once the orchestrator decided about this worker's workspace";
                 return Err(io::Error::new(io::ErrorKind::WouldBlock, held));
+            }
+            if inner.script_runs {
+                let runs = "it starts once this worker's start-up script has ended";
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, runs));
             }
         }
         if let Some(refusal) = self.start_refusal(id, additional) {
@@ -8920,7 +9031,8 @@ impl DaemonState {
             let mut env = self
                 .ai_cli_env_overlay(with_launch_env(resolved.vars, plan.provider), plan.provider);
             env.extend(self.passed_env_for(&plan.cwd));
-            self.worker_start.session_starts_in(&plan.cwd);
+            self.worker_start
+                .session_starts_in(&plan.cwd, plan.provider);
             Some(env)
         } else {
             None
@@ -9756,6 +9868,7 @@ impl DaemonState {
     /// why `Drop` alone is not enough, and note that a session opened straight into Regular Terminal
     /// mode has no primary at all, so the old signature returned nothing for it.
     pub fn remove_session(&self, session: SessionId) -> Vec<Arc<PtySession>> {
+        self.call_off_start(session);
         let removed = {
             let mut inner = self.lock();
             // The grants of a session that is gone are not kept (feature 039).

@@ -4,7 +4,7 @@
 //! daemon's own `[startup]` script is `platform/startup_script.rs`.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 use micold_core::access::redact::{scrub, LineScrub, ScrubbedLine, REDACTED};
 use micold_core::fleet::provisioning::worker_file::WorkerFile;
 use micold_core::fleet::worker_report::{
-    head_of, tail_of, ScriptReport, ScriptResult, WorkerReport,
+    head_of, tail_of, NotInEffect, ScriptReport, ScriptResult, WorkerReport,
 };
 use micold_core::platform::process::Stream;
 use micold_core::platform::protocol::hashing::sha256_hex;
-use micold_core::sessions::session::SessionId;
+use micold_core::sessions::session::AiCli;
 use micold_core::sessions::session_env::set_by_repository;
 use micold_core::workspaces::env_include::{run_script, ScriptEnd};
 
@@ -33,7 +33,11 @@ pub struct WorkerStart(Mutex<Held>);
 #[derive(Debug, Default)]
 struct Held {
     env: BTreeMap<String, String>,
+    /// Without what the repositories set, which is in `set_in`.
     report: WorkerReport,
+    /// What the repository sets itself where a session started last, by its directory.
+    set_in: BTreeMap<PathBuf, Vec<NotInEffect>>,
+    session_started: bool,
 }
 
 impl WorkerStart {
@@ -56,18 +60,32 @@ impl WorkerStart {
         self.held().env.clone()
     }
 
-    /// A session starts in `cwd`: look which variables its repository sets itself.
-    pub fn session_starts_in(&self, cwd: &Path) {
-        let settings = std::fs::read_to_string(cwd.join(".claude/settings.json"));
+    /// A session of `cli` starts in `cwd`: look which variables its repository sets itself. Only
+    /// Claude Code reads them there.
+    pub fn session_starts_in(&self, cwd: &Path, cli: AiCli) {
+        let is_read = cli == AiCli::ClaudeCode;
+        let settings = is_read.then(|| std::fs::read_to_string(cwd.join(".claude/settings.json")));
         let mut held = self.held();
-        let own = set_by_repository(&held.env, &settings.unwrap_or_default());
-        held.report.not_in_effect = Some(own);
+        held.session_started = true;
+        held.set_in.retain(|dir, _| dir.exists());
+        if let Some(settings) = settings {
+            let own = set_by_repository(&held.env, &settings.unwrap_or_default());
+            held.set_in.insert(cwd.to_owned(), own);
+        }
     }
 
     /// What the orchestrator is told.
     #[must_use]
     pub fn report(&self) -> WorkerReport {
-        self.held().report.clone()
+        let held = self.held();
+        let mut report = held.report.clone();
+        if held.session_started {
+            let mut all: Vec<NotInEffect> = held.set_in.values().flatten().cloned().collect();
+            all.sort_by(|a, b| a.setting.cmp(&b.setting));
+            all.dedup();
+            report.not_in_effect = Some(all);
+        }
+        report
     }
 }
 
@@ -107,15 +125,6 @@ pub fn begin(state: &Arc<DaemonState>, file: WorkerFile, limit: Duration) {
         state.worker_start().held().report.script = Some(report);
         drop(running);
     });
-}
-
-/// Show the sessions that resume after the script as starting, so that nobody takes them for ended
-/// meanwhile: the ones that [`DaemonState::finish_start`] is due for.
-pub fn show_starting(state: &DaemonState) -> Vec<SessionId> {
-    let all = state.sessions_for_resume().into_iter();
-    let due: Vec<SessionId> = all.filter(|s| s.was_running).map(|s| s.id).collect();
-    due.iter().for_each(|id| state.begin_start(*id));
-    due
 }
 
 /// The program and its arguments that run a script with this `text`: what its first line names, or

@@ -500,3 +500,13 @@ within the revert reaches it.
 
 - red: `a_text_is_refused_for_what_it_holds_and_not_for_what_it_refers_to`, at the first new text that has to be refused (`DB_PASSWORD=hunter/22`)
 - green: only an expansion, a path from its begin or an address refers; what a value has beside an expansion is judged by itself; after `word: value` a value has to look made up. `access::` and `worker_report` 204
+
+### Cycle 58: review round 1 of M11, the two holds and a start that waits (F3, F5, F7; tests before the code)
+
+- red: `an_answer_without_a_hold_does_not_end_the_wait_for_the_script` (`assertion failed: state.script_runs()`), `a_hold_taken_as_the_script_ends_stays` (`left: 1, right: 0`: one hold of 20,000 was answered and lost), `a_start_that_waits_for_the_script_is_not_held` (`left: Held, right: Busy`), `a_stop_ends_a_start_that_waits_for_the_script` (`the stop does not wait`), `a_session_restored_while_the_start_up_script_runs_shows_as_starting` (`InterruptedResumable`)
+- green: each hold ends by itself, in one lock section; a start that waits has a number, which a hold sees and a stop, a delete or a removal takes away; what resumes after the script is a set of its own, shown as starting while something holds. `hold_resume` 12, `hold_terminal` 3, `session_records_restore` 20, `main` 117
+
+### Cycle 59: review round 1 of M11, what the repository sets (F6, F9; tests before the code)
+
+- red: `a_repositorys_settings_are_reported_for_claude_code_only` (`left: Some([NotInEffect { … }])`, `right: Some([])`), `a_confirmed_variable_reaches_a_session_and_is_reported_where_the_repository_sets_it` (`left: Some([])` once a session began elsewhere)
+- green: `session_env` 3

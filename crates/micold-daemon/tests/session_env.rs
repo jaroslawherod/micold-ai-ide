@@ -10,6 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 use micold_core::coordination::work_order::TaskId;
+use micold_core::sessions::session::AiCli;
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::supervisor::apply_session_base;
@@ -113,13 +114,47 @@ fn a_confirmed_variable_reaches_a_session_and_is_reported_where_the_repository_s
     assert!(std::env::var_os("CONFIRMED_2996").is_none());
 
     assert_eq!(state.worker_start().report().not_in_effect, None);
-    state.worker_start().session_starts_in(dir.path());
+    state
+        .worker_start()
+        .session_starts_in(dir.path(), AiCli::ClaudeCode);
     assert_eq!(state.worker_start().report().not_in_effect, Some(vec![]));
     std::fs::create_dir(dir.path().join(".claude")).unwrap();
     let settings = r#"{"env": {"CONFIRMED_2996": "own", "MINE": "1"}}"#;
     std::fs::write(dir.path().join(".claude/settings.json"), settings).unwrap();
-    state.worker_start().session_starts_in(dir.path());
+    state
+        .worker_start()
+        .session_starts_in(dir.path(), AiCli::ClaudeCode);
     let own = state.worker_start().report().not_in_effect.unwrap();
     assert_eq!(own.len(), 1, "{own:?}");
     assert_eq!(own[0].setting, "env:CONFIRMED_2996");
+
+    // Another session that is without it does not say so for this one, and another CLI does not read
+    // that file at all.
+    let other = tempfile::tempdir().unwrap();
+    state
+        .worker_start()
+        .session_starts_in(other.path(), AiCli::ClaudeCode);
+    assert_eq!(state.worker_start().report().not_in_effect, Some(own));
+    std::fs::remove_dir_all(dir.path().join(".claude")).unwrap();
+    state
+        .worker_start()
+        .session_starts_in(dir.path(), AiCli::ClaudeCode);
+    assert_eq!(state.worker_start().report().not_in_effect, Some(vec![]));
+}
+
+/// Only Claude Code reads `.claude/settings.json`: a session of another CLI has the confirmed value.
+#[test]
+fn a_repositorys_settings_are_reported_for_claude_code_only() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".claude")).unwrap();
+    let settings = r#"{"env": {"CONFIRMED_2996": "own"}}"#;
+    std::fs::write(dir.path().join(".claude/settings.json"), settings).unwrap();
+    let state = DaemonState::new(Catalog::ephemeral());
+    let mut file = micold_core::fleet::provisioning::worker_file::WorkerFile::default();
+    file.env.insert("CONFIRMED_2996".into(), "1".into());
+    state.worker_start().given(&file);
+    state
+        .worker_start()
+        .session_starts_in(dir.path(), AiCli::Codex);
+    assert_eq!(state.worker_start().report().not_in_effect, Some(vec![]));
 }

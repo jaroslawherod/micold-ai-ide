@@ -261,7 +261,13 @@ pub async fn delete_worktree(
     // a later one finds the session archived.
     let sessions = state.worktree_session_ids(&project, &dir_name);
     let mut gates = Vec::with_capacity(sessions.len());
+    let waiting = sessions.iter().filter(|id| state.start_is_queued(**id));
+    let waiting: Vec<SessionId> = waiting.copied().collect();
+    if !waiting.is_empty() && !stop_sessions {
+        return Err(DeleteFailure::LiveSessions(waiting));
+    }
     for id in &sessions {
+        state.call_off_start(*id);
         gates.push(queue_for_gate(state, *id).await);
     }
     let live = state.worktree_live_sessions(&project, &dir_name);
@@ -452,11 +458,16 @@ pub fn start_session(
     additional: micold_core::sessions::occupancy::Additional,
 ) -> tokio::task::JoinHandle<bool> {
     let gate = queue_for_gate(state, session);
+    let queued = state.queue_start(session);
     let state = Arc::clone(state);
     tokio::spawn(async move {
         let _serialized = gate.await;
         // Waits, and is not refused: this is how a worker's first session starts (#2996).
-        state.script_over().await;
+        if !queued.may_start().await {
+            state.finish_start(session);
+            state.broadcast_catalog();
+            return false;
+        }
         // The user (or an agent) starting a session is an action that clears the resume budget
         // (#2383, research D7); the startup sweep starts through `start_holding_gate` instead.
         if state.resume_attempts_spent(session) {
@@ -518,6 +529,7 @@ pub(crate) async fn start_holding_gate(
 /// which can take up to `TEARDOWN_WAIT`. So it runs on a task of its own, and a connection's loop
 /// that asks for it goes on to its next message at once.
 pub fn stop_session(state: &Arc<DaemonState>, session: SessionId) -> tokio::task::JoinHandle<bool> {
+    state.call_off_start(session);
     let gate = queue_for_gate(state, session);
     let state = Arc::clone(state);
     tokio::spawn(async move {

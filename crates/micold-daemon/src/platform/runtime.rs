@@ -34,8 +34,7 @@ pub(super) async fn release_held_resume(state: &Arc<DaemonState>) {
 /// The startup resume sweep (#2383, FR-010): resume what was running, and keep planning for the
 /// sessions queued behind the memory gate until none waits.
 pub(super) async fn resume_after_restart(state: Arc<DaemonState>) {
-    let after_script = state.script_runs();
-    let held = state.turns_held() || after_script;
+    let held = state.turns_held() || state.script_runs();
     let config =
         crate::sessions::resume::ResumeConfig::from_settings(&crate::platform::settings::current());
     let source = memory_source();
@@ -48,17 +47,11 @@ pub(super) async fn resume_after_restart(state: Arc<DaemonState>) {
     let Some(oom_lost) = begun else {
         return;
     };
-    let shown = if after_script {
-        crate::sessions::startup_script::show_starting(&state)
-    } else {
-        Vec::new()
-    };
+    let all = state.sessions_for_resume().into_iter();
+    let due: Vec<_> = all.filter(|s| s.was_running).map(|s| s.id).collect();
+    state.resume_after_script(&due);
     let resuming = async move {
         use crate::sessions::resume::first_pass;
-        if after_script {
-            state.turns_free().await;
-            shown.into_iter().for_each(|id| state.finish_start(id));
-        }
         let waiting = first_pass(&state, config, source.as_ref(), oom_lost, &launch).await;
         keep_waiting(state, config, source, waiting);
     };

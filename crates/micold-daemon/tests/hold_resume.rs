@@ -348,3 +348,116 @@ async fn a_session_starts_once_the_start_up_script_has_ended() {
     assert!(matches!(taken, DaemonMsg::OperationOk { .. }), "{taken:?}");
     until("it is read", || got(project.path(), "work")).await;
 }
+
+/// D94: neither hold ends the other. An answer of the orchestrator that ends no hold, as a repeated
+/// one, does not let the sessions work while the script runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_without_a_hold_does_not_end_the_wait_for_the_script() {
+    let project = tempfile::tempdir().unwrap();
+    let (state, _) = daemon(project.path(), false);
+    state.script_begins();
+    let mut link = conn::connect_link(&state).await;
+    resume(&mut link, 1, true).await;
+    assert!(state.script_runs());
+    assert_eq!(hold(&mut link, 2).await, HoldAnswer::Held);
+    resume(&mut link, 3, true).await;
+    resume(&mut link, 4, true).await;
+    assert!(state.script_runs() && !state.turns_held());
+}
+
+/// D94: a hold that is taken in the moment in which the script ends stays.
+#[test]
+fn a_hold_taken_as_the_script_ends_stays() {
+    let project = tempfile::tempdir().unwrap();
+    let state = history::service(project.path(), Vec::new());
+    let both = Arc::new(std::sync::Barrier::new(2));
+    let (other, begin) = (Arc::clone(&state), Arc::clone(&both));
+    let ends = std::thread::spawn(move || {
+        for _ in 0..20_000 {
+            begin.wait();
+            other.script_ended();
+            begin.wait();
+        }
+    });
+    let mut lost = 0;
+    for _ in 0..20_000 {
+        state.script_begins();
+        both.wait();
+        let answer = state.hold_turns();
+        both.wait();
+        assert!(!state.script_runs());
+        lost += usize::from(answer == HoldAnswer::Held && !state.turns_held());
+        state.release_turns();
+    }
+    ends.join().unwrap();
+    assert_eq!(lost, 0, "holds that were answered and did not stay");
+}
+
+/// A start that waits for the script is work that was taken: a hold is refused until it is done, so
+/// it is not lost with the pod.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_waits_for_the_script_is_not_held() {
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = daemon(project.path(), false);
+    state.script_begins();
+    let started = begin_start(&state, id);
+    assert_eq!(state.hold_turns(), HoldAnswer::Busy);
+    tokio::time::sleep(A_WHILE).await;
+    assert!(!started.is_finished());
+    let ending = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || ending.script_ended())
+        .await
+        .unwrap();
+    assert!(started.await.unwrap(), "it starts");
+    assert!(state.is_hosted(id));
+
+    // The other way round: what is asked for under a hold is refused at once, as without a script.
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = daemon(project.path(), false);
+    state.script_begins();
+    assert_eq!(state.hold_turns(), HoldAnswer::Held);
+    let started = begin_start(&state, id);
+    let refused = tokio::time::timeout(Duration::from_secs(20), started).await;
+    assert!(!refused.expect("at once").unwrap());
+}
+
+/// A stop does not wait for the script that the start waits for, and the start does not come later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_a_start_that_waits_for_the_script() {
+    use micold_daemon::workspaces::ops;
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = daemon(project.path(), false);
+    state.script_begins();
+    let in_time = Duration::from_secs(20);
+    for from_the_tools in [false, true] {
+        let started = begin_start(&state, id);
+        tokio::time::sleep(A_WHILE).await;
+        let stopping = Arc::clone(&state);
+        let stopped = if from_the_tools {
+            tokio::task::spawn_blocking(move || stopping.stop_session(id))
+        } else {
+            ops::stop_session(&state, id)
+        };
+        let known = tokio::time::timeout(in_time, stopped).await;
+        assert!(known.expect("the stop does not wait").unwrap());
+        assert!(!started.await.unwrap(), "it was called off");
+        assert!(state.script_runs() && !state.is_hosted(id));
+    }
+    // A start after the stop is one of its own.
+    let first = begin_start(&state, id);
+    let stopped = ops::stop_session(&state, id);
+    let second = begin_start(&state, id);
+    assert!(stopped.await.unwrap() && !first.await.unwrap());
+    let ending = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || ending.script_ended())
+        .await
+        .unwrap();
+    assert!(second.await.unwrap() && state.is_hosted(id));
+}
+
+/// As a client's start does it.
+fn begin_start(state: &Arc<DaemonState>, id: SessionId) -> tokio::task::JoinHandle<bool> {
+    let additional = micold_core::sessions::occupancy::Additional::default();
+    state.begin_start(id);
+    micold_daemon::workspaces::ops::start_session(state, id, LaunchMode::Fresh, additional)
+}
