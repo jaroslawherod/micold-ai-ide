@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
-phase: spec
-next_step: "Dispatch spec review round 2 (sonnet, fresh context) with the prompt spec-review-r2.md the unit wrote, act on its findings, record the verdict, then run the clarify unit on FR-009 and FR-013"
+phase: clarify
+next_step: "Dispatch spec review round 3 (sonnet, fresh context, the last counted round) with the prompt /tmp/scratch-daemons/spec-review-r3.md; when it is CLEAN or MINOR-only, run the plan unit"
 prs: []
 milestones: []
 tasks:
@@ -65,15 +65,33 @@ decisions:
   - id: D7
     phase: spec
     question: Is a failed or interrupted start of a user's daemon that a person added also tried again
-    answer: "Yes, whoever added it, while no other user's daemon is online or starting; it counts as existing, so no second daemon is made. A person's stop ends the tries"
+    answer: "Yes, whoever added it, while no other user's daemon is online or starting; it counts as existing, so no second daemon is made. A person's stop ends the tries for an hour (D9)"
     by: agent-resolved
     evidence: "spec review r1 F5; issue #3074 (daemons are transparent, nobody can press Start); supervisor.rs restore; spec.md#FR-012"
   - id: D8
     phase: spec
     question: May a start the orchestrator makes by itself delete the volume of a daemon that had linked
-    answer: "No, whatever the storage retention says. What a start or Replace that a person asks for deletes does not change"
+    answer: "No, whatever the storage retention says, and also not when a person stops that start while it is under way. What a start or Replace that a person asks for deletes, stopped or not, does not change"
     by: agent-resolved
-    evidence: "spec review r1 F1; provisioning/crd.rs enrol bound deletes the instance; spec.md#FR-027"
+    evidence: "spec review r1 F1; provisioning/crd.rs enrol bound deletes the instance; spec review r2 F1: start_instance deletes it on FailureCause::Cancelled too; spec.md#FR-027"
+  - id: D9
+    phase: clarify
+    question: "What happens when the only user's daemon the orchestrator made is stopped, stale or forgotten"
+    answer: "It is started again on its volume; a person's stop, add or edit holds for one hour; a new one is made only when it is barred or removed. An install that wants none turns provisioning off"
+    by: agent-resolved
+    evidence: "issue #3074 (transparent, no Start in the client); docs/user-guide/provisioned-daemons.md: edit needs a stopped daemon, a stop keeps the volume; spec.md#FR-009"
+  - id: D10
+    phase: clarify
+    question: What if the volume of a daemon the orchestrator made is gone or emptied
+    answer: "It is barred: it can never link again, so a new daemon is made"
+    by: agent-resolved
+    evidence: "docs/user-guide/daemon-templates.md IdentityMissing: remove it and add it again; provisioning/mod.rs TargetState::Emptied; spec.md#Terms"
+  - id: D11
+    phase: clarify
+    question: "Is a user's daemon with an unsupported version rebuilt by itself"
+    answer: "Yes, on the configured image and the same volume, also while another daemon is online; tried again with the pauses of FR-012"
+    by: agent-resolved
+    evidence: "platform/runtime.rs SessionProbe: a refused daemon counts as running no session, so Replace is allowed; daemon-templates.md Template changes restarts daemons unasked; spec.md#FR-013"
 reviews:
   - review: Spec review
     round: 1
@@ -85,8 +103,14 @@ reviews:
     round: 2
     scope: design
     snapshot: "603b555d6fdc9d173e6dcaf6007ecf5db4176f1f:d97bd6bb0969fa0738123e629b54063586d62bf8"
-    head: d97bd6bb0969fa0738123e629b54063586d62bf8
-    verdict: "pending: prompt written, reviewer not dispatched yet"
+    head: bd788a9d164ac138f3292d4f72766ae2aeadbdba
+    verdict: "CHANGES: 1 MAJOR (F1), 1 MINOR (F2); both fixed in this head"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "09be5a9dbc63a62d941cafbfa70aa2920495b2f5:8d7e126d37bd5f93045ad1b97f5e1f9fc5d99e51"
+    head: 8d7e126d37bd5f93045ad1b97f5e1f9fc5d99e51
+    verdict: "pending: prompt written, reviewer not dispatched yet; covers the round 2 fixes and the clarify answers"
 declined: []
 handover: None.
 escalation: None.
