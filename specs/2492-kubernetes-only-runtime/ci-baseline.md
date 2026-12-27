@@ -73,7 +73,8 @@ Taken 2026-12-27. The last removal is 7b3eb2d4f (M11 and M12, #3040).
 ## Method, and where it differs from T001
 
 - **Runs**: T001 took three *successful* runs. `main` was red for most of the time after 7b3eb2d4f, so only one
-  run with every job was green. The other two are completed runs with one failed job each. That job ran to its
+  run was green, and CI's plan skipped its `web client` and `web client e2e` jobs, so no after-M11 run has
+  every job green. The other two are completed runs with one failed job each. That job ran to its
   end, so the durations count in full. Each head changes a `crates/**/*.rs` file.
 - **Before-values computed again**: the runner minutes and longest poles in the T001 table above cannot be
   reproduced from the API (for example `docs check` is 22.0 min there and 0.2 min in the API). The table below
@@ -111,8 +112,8 @@ Checked at `origin/main` ae9aae396 unless a row says otherwise.
 
 | Criterion | Result | Evidence |
 |---|---|---|
-| SC-001 | Met | No code in `crates/` starts `docker`, `podman`, `sshd` or a sidecar. `ssh` is started in one place, `trackers/github.rs` (`ssh -G`, which reads the local config to resolve a GitHub alias and makes no connection); git also uses `ssh` for SSH remotes. Neither runs a daemon or a session. `runtime_variants::kubernetes_is_the_only_kind_and_runtime` passes |
-| SC-002 | **Not met** | No milestone merge commit that ran code jobs has a fully green CI run on `main`; see the table below. Every PR head had a green `ci complete` before its merge. The first fully green run is on a81745e39, the commit after the last milestone |
+| SC-001 | Met | No code in `crates/` starts `docker`, `podman`, `sshd` or a sidecar, except the kind test harness (`micold-e2e/src/fleet/cluster.rs` runs `docker` or `podman exec` on a kind node; SC-001 exempts it). `ssh` is started in one place, `trackers/github.rs` (`ssh -G`, which reads the local config to resolve a GitHub alias and makes no connection); git also uses `ssh` for SSH remotes. Neither runs a daemon or a session. `runtime_variants::kubernetes_is_the_only_kind_and_runtime` passes |
+| SC-002 | **Not met** | No milestone merge commit that ran code jobs has a fully green CI run on `main`; see the table below. Every PR head had a green `ci complete` before its merge. Green `main` runs came only on later commits; see below the table |
 | SC-003 | Met, by the lists and samples | Counts and removed tests below. `tdd/verification.md` found one weakened guard; this PR restores it (`every_kind_is_listed`, `every_runtime_is_listed`) |
 | SC-004 | **Not met** | The three jobs are gone. The longest pole fell from 24.8 to 24.0 minutes. The total runner minutes rose from 109.8 to 308.4 |
 | SC-005 | **Not met** as written | 414,865 lines before, 508,575 at 7b3eb2d4f, 485,919 at ae9aae396: other features added more than this one removed. The ten commits of this feature remove 26,809 lines net, above the goal of 25,000. #3002 (issue #2998, not counted) removes another 28,905 |
@@ -136,6 +137,10 @@ Checked at `origin/main` ae9aae396 unless a row says otherwise.
 | M6 | cf7db6380 | cancelled |
 | M8 to M10 | a6bff5c9b | cancelled |
 | M11, M12 | 7b3eb2d4f | failed: web client e2e (chromium); the kind jobs passed |
+
+First green `main` run seen after a milestone: M5b on 04ee592f8 (run 51347742605), M6 on 668a81a97
+(51850247692, shell suites, fmt and chart jobs skipped by the plan), M8 to M10 on 622b80b20 (51873148207),
+M11 and M12 on a81745e39 (51917115067, web client jobs skipped by the plan).
 
 On the PR heads the kind jobs ran and passed for M3, M5b, M6, M8 to M10 and M11/M12. For M1, M2, M4, M5a and M7
 CI's plan skipped most of them.
@@ -161,5 +166,7 @@ included). By the commit that removed them:
 | #3037, a85efe1e7 (#2999) | 561 | another issue: desktop-window leftovers |
 | #3002, 2ae040b72 (#2998) | 466 | another issue: core modules unused since the desktop app |
 | three others | 9 | other issues |
+
+The rows add to 1,705, two more than the total; the difference was not traced.
 
 The removals were checked by these lists and by samples (`tdd/verification.md`), not one by one.

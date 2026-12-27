@@ -1,7 +1,8 @@
 //! Kubernetes is the only runtime (#2492, FR-003, US2): the daemon kinds `daemon.toml` accepts and
 //! the runtime variants the registry holds are each in one list, and the list is `[Kubernetes]`
-//! (plus `Unsupported` for a saved entry of a removed kind). A variant left out of its list is found
-//! by `every_kind_is_listed` here and `every_runtime_is_listed` in `fleet/daemons.rs`.
+//! (plus `Unsupported` for a saved entry of a removed kind). A new variant stops `every_kind_is_listed`
+//! here or `every_runtime_is_listed` in `fleet/daemons.rs` from compiling until someone handles it there;
+//! add it to its list too.
 
 use micold_core::fleet::daemons::{DaemonRegistry, DaemonRuntime};
 use micold_core::platform::daemon_config::Kind;
