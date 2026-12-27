@@ -99,7 +99,7 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
 
   return (
     <TopAppBar {...app} showTitle={fit.productName} homeWidth={aligned} onTitleWidth={(w) => set(keys.name, w)}>
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+      <View testID="context-bar" style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
         {back ? <IconAction icon={BACK_ICON} mirrored label={back.label} onPress={back.onPress} testID={back.testID} /> : null}
         {identity ? (
           <View

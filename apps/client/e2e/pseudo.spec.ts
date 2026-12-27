@@ -286,6 +286,11 @@ test("the pseudo-locale transforms the coordinator list, its dialog and the desk
   // The status at its foot too (#3030).
   await expect(page.getByTestId("desk-status-daemons")).toBeVisible();
   expect(await plainTextIn(page, "drawer")).toEqual([]);
+  // The panel it opens (3069 US2).
+  await page.getByTestId("desk-status-line").click();
+  await expect(page.getByTestId("desk-status-panel")).toBeVisible();
+  expect(await plainTextIn(page, "desk-status-panel")).toEqual([]);
+  await page.keyboard.press("Escape");
   await page.getByTestId("new-coordinator-action").click();
   await expect(page.getByTestId("new-coordinator-projects")).toBeVisible();
   expect(await plainTextIn(page, "new-coordinator-dialog")).toEqual([]);

@@ -147,7 +147,8 @@ test.describe("wide", () => {
     await worker(page, "u1");
     await expect(page.getByTestId("child-transcript")).toBeVisible();
     await push(page, "coordinator", { id: "coord-1", name: "alpha", projects: [PROJECT], runtime: { attempts: 1, state: "failed", cause: "session_ended" } });
-    await expect(page.getByTestId("coordinator-state")).toHaveText("failed");
+    // The bar shows the worker's state here (3069 FR-023); the list says the coordinator's.
+    await expect(page.getByTestId("coordinator-row-alpha")).toContainText("failed");
   });
 
   test("the right column scrolls alone under a long question", async ({ page }) => {
