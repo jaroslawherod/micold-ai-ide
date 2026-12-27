@@ -37,12 +37,12 @@ use super::coordinator_runtime_store::{BackupRow, RuntimeRow};
 use super::pod_ports::{NewInstance, PodHands};
 use super::worker_loss::Accept;
 use super::worker_pods::scrubbed;
+use crate::coordination::service::CoordinationService;
 use crate::fleet::directory::{ApiError, LinkDirectory};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
 use crate::fleet::provisioning::{CoordinatorOwners, ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::config::OnUnlinked;
-use crate::trackers::tokens::TokenService;
 
 /// How often a starting coordinator is looked at.
 pub const POLL: Duration = Duration::from_secs(2);
@@ -94,12 +94,12 @@ pub struct DedicatedPods {
 }
 
 impl DedicatedPods {
-    /// The hooks of `tokens`, starting pods through `provisioning` from its coordinator template;
-    /// installed in `tokens` and, as the owner lookup, in `provisioning`. Nothing is installed
+    /// The hooks of `coordination`, starting pods through `provisioning` from its coordinator template;
+    /// installed in `coordination` and, as the owner lookup, in `provisioning`. Nothing is installed
     /// when the backend makes no dedicated pods (US1.4). Call it inside the runtime. The
     /// coordinators' tasks end when the guard returned is dropped.
     pub fn install(
-        tokens: &Arc<TokenService>,
+        coordination: &Arc<CoordinationService>,
         directory: Weak<dyn LinkDirectory>,
         provisioning: &Arc<ProvisioningService>,
         enrollment: Option<&Arc<EnrollmentService>>,
@@ -112,7 +112,7 @@ impl DedicatedPods {
             ..Bounds::default()
         };
         let ports = Arc::new(Ports(PodHands::new(
-            tokens,
+            coordination,
             directory,
             provisioning,
             enrollment,
@@ -127,10 +127,10 @@ impl DedicatedPods {
             stopped: CancellationToken::new(),
         });
         let guard = hooks.stopped.clone().drop_guard();
-        tokens.set_coordinator_hooks(Arc::clone(&hooks) as Arc<dyn CoordinatorHooks>);
-        hooks.reconcile_on_start(Arc::clone(tokens));
+        coordination.set_coordinator_hooks(Arc::clone(&hooks) as Arc<dyn CoordinatorHooks>);
+        hooks.reconcile_on_start(Arc::clone(coordination));
         provisioning.set_owners(Arc::new(Owners {
-            tokens: Arc::downgrade(tokens),
+            coordination: Arc::downgrade(coordination),
         }));
         Some(guard)
     }
@@ -138,12 +138,12 @@ impl DedicatedPods {
     /// FR-014: every dedicated coordinator found starting, recovering or running when this
     /// orchestrator starts gets its task back; its instance is taken over by the task's first
     /// look (an interrupted start of the same row is started again, uncounted).
-    fn reconcile_on_start(self: &Arc<Self>, tokens: Arc<TokenService>) {
+    fn reconcile_on_start(self: &Arc<Self>, coordination: Arc<CoordinationService>) {
         let hooks = Arc::clone(self);
         let bounds = self.bounds;
         self.runtime.spawn(async move {
             let rows = tokio::task::spawn_blocking(move || {
-                let rows = tokens.coordinator_runtime.dedicated_live()?;
+                let rows = coordination.coordinator_runtime.dedicated_live()?;
                 // The relink bound counts only time this orchestrator watched (review A2 M3 F4):
                 // a link last seen down before the restart gets the whole bound again. Only that
                 // column is written (review A3 F1), and a failed clear leaves the others driven.
@@ -153,7 +153,7 @@ impl DedicatedPods {
                     if !coordinator_pods::resets_relink_clock(&bounds, row.state) {
                         continue;
                     }
-                    let store = &tokens.coordinator_runtime;
+                    let store = &coordination.coordinator_runtime;
                     if let Err(error) = store.clear_unlinked_since(&row.coordinator, row.state) {
                         tracing::warn!(
                             %error,
@@ -185,13 +185,14 @@ impl DedicatedPods {
 
     /// A removal the last orchestrator did not finish is done again (FR-014, T030).
     fn finish_removal(&self, coordinator: String) {
-        let (Ok(tokens), Ok(directory)) = (self.ports.tokens(), self.ports.directory()) else {
+        let (Ok(coordination), Ok(directory)) = (self.ports.coordination(), self.ports.directory())
+        else {
             return;
         };
         self.runtime.spawn(async move {
             let actor = "orchestrator".to_owned();
             let finished =
-                coordinator_runtime::remove(&*directory, tokens, actor, coordinator.clone(), &Accept::Settled).await;
+                coordinator_runtime::remove(&*directory, coordination, actor, coordinator.clone(), &Accept::Settled).await;
             if let Err(error) = finished {
                 tracing::warn!(coordinator, error = %error.message, "coordinator removal not finished");
             }
@@ -235,11 +236,11 @@ impl DedicatedPods {
 
 impl CoordinatorHooks for DedicatedPods {
     fn created(&self, coordinator: &str) {
-        let Some(tokens) = self.ports.tokens().ok() else {
+        let Some(coordination) = self.ports.coordination().ok() else {
             return;
         };
-        let record = PodRecord::dedicated(coordinator, tokens.now());
-        if let Err(error) = tokens.coordinator_runtime.put(&record) {
+        let record = PodRecord::dedicated(coordinator, coordination.now());
+        if let Err(error) = coordination.coordinator_runtime.put(&record) {
             tracing::warn!(coordinator, %error, "coordinator pod: the runtime row was not written");
             return;
         }
@@ -422,9 +423,9 @@ impl std::ops::Deref for Ports {
 impl Ports {
     /// `coordinator`'s record, off the runtime's thread.
     async fn coordinator(&self, coordinator: &str) -> Result<CoordinatorRecord, String> {
-        let tokens = self.tokens()?;
+        let coordination = self.coordination()?;
         let id = CoordinatorId::new(coordinator);
-        tokio::task::spawn_blocking(move || tokens.coordinators.get(&id))
+        tokio::task::spawn_blocking(move || coordination.coordinators.get(&id))
             .await
             .map_err(|error| error.to_string())?
             .map_err(|error| error.to_string())?
@@ -436,10 +437,10 @@ impl Ports {
     /// coordinator before the first, so nothing is locked between this and the instance.
     async fn may_take(&self, coordinator: &str) -> Result<bool, String> {
         let cluster = self.cluster().await?;
-        let tokens = self.tokens()?;
+        let coordination = self.coordination()?;
         let coordinator = coordinator.to_owned();
         tokio::task::spawn_blocking(move || {
-            let book = tokens.worker_pods.book(&cluster)?;
+            let book = coordination.worker_pods.book(&cluster)?;
             Ok(book.judge(Asks::Coordinator(&coordinator)).is_ok())
         })
         .await
@@ -492,7 +493,7 @@ impl Ports {
                 .await
                 .map_err(|error| format!("project {project} was not added: {}", error.message))?;
         }
-        let tokens = self.tokens()?;
+        let coordination = self.coordination()?;
         let briefing = match (start.briefing, start.prepared) {
             (BriefingKind::First, _) => None,
             (BriefingKind::AfterLoss, Some(prepared)) => Some(prepared.to_owned()),
@@ -518,7 +519,7 @@ impl Ports {
         let started = if start.require_existing_area {
             coordinator_runtime::start_in_area(
                 &*directory,
-                Arc::clone(&tokens),
+                Arc::clone(&coordination),
                 &record,
                 daemon,
                 true,
@@ -528,7 +529,9 @@ impl Ports {
         } else {
             // An unreadable backup fails the start (review A M5 F1): a Running pod's restart is
             // retried next tick; a pod not yet Running counts a failed attempt.
-            let restoring = self.restore(&*directory, &tokens, &record, daemon).await?;
+            let restoring = self
+                .restore(&*directory, &coordination, &record, daemon)
+                .await?;
             start_after_restore(
                 &restoring,
                 matches!(start.briefing, BriefingKind::AfterLoss),
@@ -537,7 +540,7 @@ impl Ports {
                 |require, briefing| {
                     coordinator_runtime::start_in_area(
                         &*directory,
-                        Arc::clone(&tokens),
+                        Arc::clone(&coordination),
                         &record,
                         daemon,
                         require,
@@ -566,7 +569,7 @@ impl Ports {
             },
             Err(error) => return Err(error.message),
         };
-        coordinator_runtime::write_mirror(&*directory, tokens, &record, daemon).await;
+        coordinator_runtime::write_mirror(&*directory, coordination, &record, daemon).await;
         Ok(answer)
     }
 
@@ -576,15 +579,17 @@ impl Ports {
     async fn restore(
         &self,
         directory: &dyn LinkDirectory,
-        tokens: &Arc<TokenService>,
+        coordination: &Arc<CoordinationService>,
         record: &CoordinatorRecord,
         daemon: &str,
     ) -> Result<Restoring, String> {
         let coordinator = record.id.to_string();
         let stored = {
-            let (tokens, coordinator) = (Arc::clone(tokens), coordinator.clone());
-            tokio::task::spawn_blocking(move || tokens.coordinator_runtime.backup(&coordinator))
-                .await
+            let (coordination, coordinator) = (Arc::clone(coordination), coordinator.clone());
+            tokio::task::spawn_blocking(move || {
+                coordination.coordinator_runtime.backup(&coordinator)
+            })
+            .await
         };
         let Some(backup) = stored_backup(&coordinator, stored)? else {
             return Ok(Restoring::NoBackup);
@@ -607,10 +612,10 @@ impl Ports {
             failed,
             "coordinator pod: area restore answered"
         );
-        let tokens = Arc::clone(tokens);
+        let coordination = Arc::clone(coordination);
         let kept = tokio::task::spawn_blocking(move || {
-            let now = tokens.now();
-            tokens
+            let now = coordination.now();
+            coordination
                 .coordinator_runtime
                 .set_restore_failed(&coordinator, failed, now)
         })
@@ -628,19 +633,19 @@ impl Ports {
         on: Option<&str>,
         state: UnitState,
     ) -> Vec<(UnitRecord, String)> {
-        let Ok(tokens) = self.tokens() else {
+        let Ok(coordination) = self.coordination() else {
             return Vec::new();
         };
-        units_in(tokens, coordinator, on, state).await
+        units_in(coordination, coordinator, on, state).await
     }
 
     /// `coordinator`'s running units, wherever they are, each with whether a restart cut its worker
     /// off (#2995 FR-037).
     async fn running(&self, coordinator: &str) -> Vec<RunningUnit> {
-        let Ok(tokens) = self.tokens() else {
+        let Ok(coordination) = self.coordination() else {
             return Vec::new();
         };
-        let units = stored_units(tokens).await;
+        let units = stored_units(coordination).await;
         let cut_off: HashSet<String> = match self.directory() {
             Ok(directory) => {
                 let sessions = directory.list().await.sessions.into_iter();
@@ -664,8 +669,8 @@ impl Ports {
         if !self.release_row(id).await {
             return Err(format!("the instance {id} could not be removed"));
         }
-        let mut stopped = match self.tokens() {
-            Ok(tokens) => stop_units_on(tokens, coordinator, id).await,
+        let mut stopped = match self.coordination() {
+            Ok(coordination) => stop_units_on(coordination, coordinator, id).await,
             Err(_) => Vec::new(),
         };
         // A retire done again (the orchestrator stopped before the loss was stored) names the
@@ -691,12 +696,12 @@ impl Ports {
 
 /// `coordinator`'s units in `state` on daemon `on` (on any: `None`), with their ids.
 async fn units_in(
-    tokens: Arc<TokenService>,
+    coordination: Arc<CoordinationService>,
     coordinator: &str,
     on: Option<&str>,
     state: UnitState,
 ) -> Vec<(UnitRecord, String)> {
-    picked(stored_units(tokens).await, coordinator, on, state)
+    picked(stored_units(coordination).await, coordinator, on, state)
         .map(|unit| {
             let id = unit.record.id.to_string();
             (unit.record, id)
@@ -705,9 +710,9 @@ async fn units_in(
 }
 
 /// Every stored unit; none when they are not read.
-async fn stored_units(tokens: Arc<TokenService>) -> Vec<StoredUnit> {
+async fn stored_units(coordination: Arc<CoordinationService>) -> Vec<StoredUnit> {
     tokio::task::spawn_blocking(move || {
-        tokens.units.units().unwrap_or_else(|error| {
+        coordination.units.units().unwrap_or_else(|error| {
             tracing::warn!(%error, "coordinator pod: the units were not read");
             Vec::new()
         })
@@ -734,12 +739,12 @@ fn picked<'a>(
 /// placement (FR-012): a lost, ended or removed coordinator's pod takes them with it. The units
 /// as stopped.
 pub(crate) async fn stop_units_on(
-    tokens: Arc<TokenService>,
+    coordination: Arc<CoordinationService>,
     coordinator: &str,
     daemon: &str,
 ) -> Vec<UnitRecord> {
     let live = units_in(
-        Arc::clone(&tokens),
+        Arc::clone(&coordination),
         coordinator,
         Some(daemon),
         UnitState::Running,
@@ -749,7 +754,7 @@ pub(crate) async fn stop_units_on(
     let set = tokio::task::spawn_blocking(move || {
         for unit in ids {
             let unit = micold_core::coordination::unit::UnitId::new(unit);
-            if let Err(error) = tokens.units.set_state(&unit, UnitState::Stopped) {
+            if let Err(error) = coordination.units.set_state(&unit, UnitState::Stopped) {
                 tracing::warn!(%error, "coordinator pod: a unit was not stopped");
             }
         }
@@ -825,7 +830,8 @@ fn seen(row: &ProvisionedRow) -> InstanceSeen {
 
 impl PodPorts for Ports {
     fn now(&self) -> i64 {
-        self.tokens().map_or(0, |tokens| tokens.now())
+        self.coordination()
+            .map_or(0, |coordination| coordination.now())
     }
 
     fn load<'a>(
@@ -834,11 +840,11 @@ impl PodPorts for Ports {
     ) -> BoxFuture<'a, Result<Option<PodRecord>, String>> {
         Box::pin(async move {
             // An orchestrator shutting down has nothing more to watch.
-            let Ok(tokens) = self.tokens() else {
+            let Ok(coordination) = self.coordination() else {
                 return Ok(None);
             };
             let coordinator = coordinator.to_owned();
-            tokio::task::spawn_blocking(move || tokens.coordinator_runtime.get(&coordinator))
+            tokio::task::spawn_blocking(move || coordination.coordinator_runtime.get(&coordinator))
                 .await
                 .map_err(|error| error.to_string())?
                 .map_err(|error| error.to_string())
@@ -851,12 +857,14 @@ impl PodPorts for Ports {
         from: PodState,
     ) -> BoxFuture<'a, Result<bool, String>> {
         Box::pin(async move {
-            let tokens = self.tokens()?;
+            let coordination = self.coordination()?;
             let record = record.clone();
-            tokio::task::spawn_blocking(move || tokens.coordinator_runtime.put_if(&record, from))
-                .await
-                .map_err(|error| error.to_string())?
-                .map_err(|error| error.to_string())
+            tokio::task::spawn_blocking(move || {
+                coordination.coordinator_runtime.put_if(&record, from)
+            })
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())
         })
     }
 
@@ -931,10 +939,12 @@ impl PodPorts for Ports {
         Box::pin(async move {
             self.revoke_daemon(id, "the coordinator's pod was lost")
                 .await;
-            if let Ok(tokens) = self.tokens() {
+            if let Ok(coordination) = self.coordination() {
                 let lost = id.to_owned();
-                let dropped =
-                    tokio::task::spawn_blocking(move || tokens.projects.drop_daemon(&lost)).await;
+                let dropped = tokio::task::spawn_blocking(move || {
+                    coordination.projects().rows.drop_daemon(&lost)
+                })
+                .await;
                 if !matches!(dropped, Ok(Ok(_))) {
                     tracing::warn!(
                         id,
@@ -955,33 +965,33 @@ impl PodPorts for Ports {
 
 /// [`CoordinatorOwners`] over the coordinator runtime store (FR-015).
 struct Owners {
-    tokens: Weak<TokenService>,
+    coordination: Weak<CoordinationService>,
 }
 
 impl CoordinatorOwners for Owners {
     fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
-        let tokens = self.tokens.upgrade()?;
-        let row = tokens.coordinator_runtime.dedicated_on(daemon);
-        Self::named(&tokens, row)
+        let coordination = self.coordination.upgrade()?;
+        let row = coordination.coordinator_runtime.dedicated_on(daemon);
+        Self::named(&coordination, row)
     }
 
     fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator> {
-        let tokens = self.tokens.upgrade()?;
-        let row = tokens.coordinator_runtime.get(id);
-        Self::named(&tokens, row)
+        let coordination = self.coordination.upgrade()?;
+        let row = coordination.coordinator_runtime.get(id);
+        Self::named(&coordination, row)
     }
 }
 
 impl Owners {
     fn named(
-        tokens: &TokenService,
+        coordination: &CoordinationService,
         row: Result<Option<RuntimeRow>, micold_core::fleet::store::StoreError>,
     ) -> Option<ProvisionedCoordinator> {
         let row = row.unwrap_or_else(|error| {
             tracing::warn!(%error, "the owner of a provisioned daemon was not read");
             None
         })?;
-        let name = tokens
+        let name = coordination
             .coordinators
             .get(&CoordinatorId::new(row.coordinator.as_str()))
             .ok()

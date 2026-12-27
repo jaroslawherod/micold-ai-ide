@@ -301,19 +301,23 @@ pub(super) fn loaded(env: &QueueEnv<'_>) -> Result<Loaded, CoordinatorCallError>
 /// pod; `None` when the board cannot be read.
 /// **Blocking.**
 pub(crate) fn about(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     unit: &micold_core::coordination::unit::StoredUnit,
     starts: Option<u64>,
 ) -> Option<super::unit_supervision::About> {
-    let board = loaded(&tokens.queue_env()).ok()?;
+    let board = loaded(&coordination.queue_env()).ok()?;
     let id = unit.record.id.as_str();
     let task = board
         .tasks
         .iter()
         .find(|t| t.is_open() && t.unit.as_deref() == Some(id));
-    let health = super::worker_evidence::health_of(tokens, id);
+    let health = super::worker_evidence::health_of(coordination, id);
     Some(super::unit_supervision::About {
-        reference: super::worker_pods::ref_at(tokens, &unit.record.project, &unit.record.worktree),
+        reference: super::worker_pods::ref_at(
+            coordination,
+            &unit.record.project,
+            &unit.record.worktree,
+        ),
         needs_worker: task.is_some_and(|t| board.wants_session(&t.task.id)),
         task: task.map(|t| t.task.id.clone()),
         failure: health.as_ref().and_then(|h| h.of_cut_off().cloned()),
@@ -1030,9 +1034,9 @@ pub fn close_coordinator(
 
 /// The coordinators whose runtime is `running` (FR-068): the only ones `capacity_free` reaches.
 pub(crate) fn running_coordinators(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
 ) -> Result<Vec<String>, CoordinatorCallError> {
-    Ok(tokens
+    Ok(coordination
         .coordinator_runtime
         .live()
         .map_err(internal)?
@@ -1044,8 +1048,8 @@ pub(crate) fn running_coordinators(
 
 /// Whether every worker gets a pod of its own (#2915): [`super::announce`] is then the only one that
 /// says that there is room, and no transition does.
-fn own_pods(tokens: &crate::trackers::tokens::TokenService) -> bool {
-    tokens.worker_service().is_some()
+fn own_pods(coordination: &crate::coordination::service::CoordinationService) -> bool {
+    coordination.worker_service().is_some()
 }
 
 /// A capacity transition may have happened (a unit ended, a coordinator runs again, a daemon
@@ -1054,20 +1058,20 @@ fn own_pods(tokens: &crate::trackers::tokens::TokenService) -> bool {
 /// pointers. `slot_free`: whether some daemon has room for a worker (a unit that just ended frees
 /// one). Errors are logged: the next transition retries. **Blocking.**
 pub(crate) fn capacity_changed(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
     bump: bool,
     slot_free: bool,
 ) {
-    let env = tokens.queue_env();
-    let slot_free = slot_free && !own_pods(tokens);
+    let env = coordination.queue_env();
+    let slot_free = slot_free && !own_pods(coordination);
     let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
         if bump {
             env.queue.bump_capacity().map_err(internal)?;
         }
-        let pointers = advance(&env, &Projects::read(tokens))?;
-        let free = running_coordinators(tokens)
+        let pointers = advance(&env, &Projects::read(coordination))?;
+        let free = running_coordinators(coordination)
             .and_then(|running| emit_capacity_free(&env, &running, slot_free));
         judged(&env, free, pointers).map(|(free, mut pointers)| {
             pointers.extend(free);
@@ -1076,8 +1080,8 @@ pub(crate) fn capacity_changed(
     };
     match run() {
         Ok(pointers) => {
-            tokens.messages_changed();
-            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
+            coordination.messages_changed();
+            super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
         }
         Err(error) => {
             tracing::warn!(code = %error.code, "queue: capacity change not handled: {}", error.message);
@@ -1088,24 +1092,24 @@ pub(crate) fn capacity_changed(
 /// Moves the board on and types what it told, now and what it could not before. `fresh`: the daemons
 /// were looked at just before, so room on them is given. Errors are logged: the next run retries. **Blocking.**
 pub(crate) fn board_changed(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
     fresh: bool,
 ) {
-    let env = tokens.queue_env();
+    let env = coordination.queue_env();
     let missed = super::board::tell_missed(&env);
     let projects = Projects {
         fresh,
-        ..Projects::read(tokens)
+        ..Projects::read(coordination)
     };
     match judged(&env, advance_seen(&env, &projects), missed) {
         Ok(((moved, changed), mut pointers)) => {
             pointers.extend(moved);
             if changed || !pointers.is_empty() {
-                tokens.messages_changed();
+                coordination.messages_changed();
             }
-            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
+            super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
         }
         Err(error) => {
             tracing::warn!(code = %error.code, "board: not moved on: {}", error.message);
@@ -1116,27 +1120,27 @@ pub(crate) fn board_changed(
 /// Parks and brings back the workers whose items moved ([`super::board_sessions`]). Errors are
 /// logged: the next tick looks again. **Blocking.**
 fn sessions_looked_at(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
     room: &dyn Fn(&str) -> bool,
     came_up: &dyn Fn(&str),
 ) {
     let env = super::board_sessions::SessionsEnv {
-        queue: tokens.queue_env(),
+        queue: coordination.queue_env(),
         directory,
         handle,
-        looks: &tokens.looks,
+        looks: &coordination.looks,
         room,
-        worker_model: &|coordinator| tokens.worker_model(coordinator),
+        worker_model: &|coordinator| coordination.worker_model(coordinator),
         came_up,
     };
     match super::board_sessions::run(&env) {
         Ok((pointers, changed)) => {
             if changed || !pointers.is_empty() {
-                tokens.messages_changed();
+                coordination.messages_changed();
             }
-            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
+            super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
         }
         Err(error) => {
             tracing::warn!(code = %error.code, "board: sessions not looked at: {}", error.message);
@@ -1147,29 +1151,30 @@ fn sessions_looked_at(
 /// Types the parked pointers whose session is placed; the others wait for the next tick.
 /// **Blocking.**
 fn deliver_parked(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
 ) {
     // A removed coordinator reads nothing any more, and its pointers do not expire. Rows that cannot be
     // read drop none.
-    let live = tokens.coordinator_runtime.live().ok();
+    let live = coordination.coordinator_runtime.live().ok();
     let removed = |p: &Pointer| {
         p.session.is_none()
             && live
                 .as_ref()
                 .is_some_and(|rows| !rows.iter().any(|r| r.coordinator == p.coordinator))
     };
-    let (since, pointers): (Vec<i64>, Vec<Pointer>) = tokens
+    let (since, pointers): (Vec<i64>, Vec<Pointer>) = coordination
         .outbox
-        .take_parked(&*tokens.messages, tokens.now())
+        .take_parked(&*coordination.messages, coordination.now())
         .into_iter()
         .filter(|(_, p)| !removed(p))
         .unzip();
-    let left = super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+    let left =
+        super::coordinator_calls::deliver_pointers(coordination, directory, handle, &pointers);
     for (since, pointer) in since.into_iter().zip(pointers) {
         if left.contains(&pointer) {
-            tokens.outbox.park(since, [pointer]);
+            coordination.outbox.park(since, [pointer]);
         }
     }
 }
@@ -1178,7 +1183,7 @@ fn deliver_parked(
 /// posts the plans that are due, and sends `capacity_free` to the coordinators for which the
 /// capacity version is not `seen`. The version to pass next. **Blocking.**
 pub(crate) fn board_tick(
-    tokens: &std::sync::Arc<crate::trackers::tokens::TokenService>,
+    coordination: &std::sync::Arc<crate::coordination::service::CoordinationService>,
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
     seen: Option<Capacity>,
@@ -1186,16 +1191,16 @@ pub(crate) fn board_tick(
     room: &dyn Fn(&str) -> bool,
     came_up: &dyn Fn(&str),
 ) -> Option<Capacity> {
-    board_changed(tokens, directory, handle, true);
-    sessions_looked_at(tokens, directory, handle, room, came_up);
-    super::coordinator_wakes::look(tokens, directory, handle);
-    deliver_parked(tokens, directory, handle);
+    board_changed(coordination, directory, handle, true);
+    sessions_looked_at(coordination, directory, handle, room, came_up);
+    super::coordinator_wakes::look(coordination, directory, handle);
+    deliver_parked(coordination, directory, handle);
     // GitHub may take minutes to answer, and the watch waits for this tick.
-    let posting = std::sync::Arc::clone(tokens);
+    let posting = std::sync::Arc::clone(coordination);
     handle.spawn_blocking(move || post_plans(&posting));
-    let merging = std::sync::Arc::clone(tokens);
+    let merging = std::sync::Arc::clone(coordination);
     handle.spawn_blocking(move || super::merge_gate::run_tokens(&merging));
-    let Ok(now) = tokens.queue.capacity() else {
+    let Ok(now) = coordination.queue.capacity() else {
         return seen;
     };
     let Some(before) = &seen else {
@@ -1204,9 +1209,9 @@ pub(crate) fn board_tick(
     if *before == now {
         return seen;
     }
-    let slot_free = slot_free && !own_pods(tokens);
-    let env = tokens.queue_env();
-    let told = running_coordinators(tokens).and_then(|running| {
+    let slot_free = slot_free && !own_pods(coordination);
+    let env = coordination.queue_env();
+    let told = running_coordinators(coordination).and_then(|running| {
         let news: Vec<String> = running
             .into_iter()
             .filter(|c| before.of(c) != now.of(c))
@@ -1216,9 +1221,9 @@ pub(crate) fn board_tick(
     match told {
         Ok(pointers) => {
             if !pointers.is_empty() {
-                tokens.messages_changed();
+                coordination.messages_changed();
             }
-            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
+            super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
             Some(now)
         }
         Err(error) => {
@@ -1230,12 +1235,12 @@ pub(crate) fn board_tick(
 
 /// Posts the plans that are due on their issues (#2814 FR-022), unless a run in this process does.
 /// **Blocking.**
-pub(crate) fn post_plans(tokens: &crate::trackers::tokens::TokenService) {
+pub(crate) fn post_plans(coordination: &crate::coordination::service::CoordinationService) {
     use micold_core::coordination::pr_monitor::CiReason;
-    let rows = tokens.projects.list().unwrap_or_default();
+    let rows = coordination.projects().rows.list().unwrap_or_default();
     let base = micold_daemon::trackers::github_http::base_url();
     let target_of = |due: &crate::coordination::board_store::DuePlan| {
-        let source = super::pr_watch::source_in(tokens, &rows, &due.project, &due.repository);
+        let source = super::pr_watch::source_in(coordination, &rows, &due.project, &due.repository);
         match (source.repo, source.token) {
             (Some(repo), Some(token)) => Ok(super::plan_comment::Target {
                 repo,
@@ -1247,12 +1252,12 @@ pub(crate) fn post_plans(tokens: &crate::trackers::tokens::TokenService) {
         }
     };
     match super::plan_comment::post_due(
-        &tokens.queue,
-        &tokens.posting,
-        &|| tokens.now(),
+        &coordination.queue,
+        &coordination.posting,
+        &|| coordination.now(),
         &target_of,
     ) {
-        Ok(true) => tokens.messages_changed(),
+        Ok(true) => coordination.messages_changed(),
         Ok(false) => {}
         Err(error) => tracing::warn!(%error, "board: plans not posted"),
     }
@@ -1260,14 +1265,17 @@ pub(crate) fn post_plans(tokens: &crate::trackers::tokens::TokenService) {
 
 /// Whether the issue of `task` has the label that skips PLAN (#2814 FR-024). A task without an
 /// issue, and one whose labels cannot be read, starts in PLAN. **Blocking.**
-pub(crate) fn reads_fast_path(tokens: &crate::trackers::tokens::TokenService, task: &str) -> bool {
+pub(crate) fn reads_fast_path(
+    coordination: &crate::coordination::service::CoordinationService,
+    task: &str,
+) -> bool {
     let read = || -> Option<bool> {
-        let loaded = tokens.queue.board(&[]).ok()?;
+        let loaded = coordination.queue.board(&[]).ok()?;
         let t = loaded.task(task).filter(|t| t.place_in(Phase::Todo))?;
         let (repository, number) = t.issue.as_ref()?;
         let label = &loaded.board.limits.get(&t.task.project)?.fast_path_label;
-        let rows = tokens.projects.list().ok()?;
-        let source = super::pr_watch::source_in(tokens, &rows, &t.task.project, repository);
+        let rows = coordination.projects().rows.list().ok()?;
+        let source = super::pr_watch::source_in(coordination, &rows, &t.task.project, repository);
         let gh = micold_daemon::trackers::github_http::HttpGh::new(
             &micold_daemon::trackers::github_http::base_url(),
             source.token?,
@@ -1404,17 +1412,17 @@ fn with_pod(
 
 /// A user's request names a task by id alone: `not_found` when no queue holds it.
 fn users_task(
-    tokens: &crate::trackers::tokens::TokenService,
+    coordination: &crate::coordination::service::CoordinationService,
     task: &str,
 ) -> Result<StoredTask, CoordinatorCallError> {
-    tokens
+    coordination
         .queue
         .get(task)
         .map_err(internal)?
         .ok_or_else(|| refusal("not_found", "no such task"))
 }
 
-impl crate::trackers::tokens::TokenService {
+impl crate::coordination::service::CoordinationService {
     pub(crate) fn queue_env(&self) -> QueueEnv<'_> {
         QueueEnv {
             queue: &self.queue,
@@ -1499,7 +1507,7 @@ impl crate::trackers::tokens::TokenService {
     ) -> Result<Vec<micold_core::platform::client_api::messages::ProjectBoard>, CoordinatorCallError>
     {
         use micold_core::platform::client_api::messages::{BoardLimits, BoardRules, ProjectBoard};
-        let rows = self.projects.list().map_err(internal)?;
+        let rows = self.projects().rows.list().map_err(internal)?;
         let loaded = self.queue.board(&[]).map_err(internal)?;
         Ok(rows
             .into_iter()
@@ -1690,18 +1698,18 @@ mod tests {
     };
 
     use super::*;
+    use crate::coordination::service::alone;
+    use crate::coordination::service::CoordinationService;
     use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
-    use crate::platform::test_world::service;
-    use crate::trackers::tokens::TokenService;
 
-    fn enqueue(tokens: &TokenService, title: &str) -> String {
-        enqueue_for(tokens, "c1", title)
+    fn enqueue(coordination: &CoordinationService, title: &str) -> String {
+        enqueue_for(coordination, "c1", title)
     }
 
-    fn enqueue_for(tokens: &TokenService, coordinator: &str, title: &str) -> String {
+    fn enqueue_for(coordination: &CoordinationService, coordinator: &str, title: &str) -> String {
         let args = json!({"project": "p", "title": title, "brief": "go"}).to_string();
         let (made, _) = serve(
-            &tokens.queue_env(),
+            &coordination.queue_env(),
             coordinator,
             &["p".to_owned()],
             &|p| Some(p.to_owned()),
@@ -1724,34 +1732,34 @@ mod tests {
     #[test]
     fn a_change_returns_its_last_pointer_and_parks_the_others() {
         let dir = tempfile::tempdir().unwrap();
-        let tokens = service(dir.path());
-        let task = enqueue(&tokens, "one");
+        let coordination = alone(dir.path());
+        let task = enqueue(&coordination, "one");
         let (coordinator, worker) = (pointer(None), pointer(Some("s1")));
-        let (_, first) = tokens
+        let (_, first) = coordination
             .changed_by_user(&task, Ok(vec![coordinator.clone(), worker.clone()]))
             .unwrap();
         assert_eq!(first, Some(worker));
-        assert_eq!(tokens.outbox.parked(), [coordinator]);
+        assert_eq!(coordination.outbox.parked(), [coordinator]);
     }
 
     #[test]
     fn a_refused_change_parks_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let tokens = service(dir.path());
-        let task = enqueue(&tokens, "one");
-        let refused = tokens.changed_by_user(&task, Err(refusal("not_blocked", "no")));
+        let coordination = alone(dir.path());
+        let task = enqueue(&coordination, "one");
+        let refused = coordination.changed_by_user(&task, Err(refusal("not_blocked", "no")));
         assert_eq!(refused.unwrap_err().code, "not_blocked");
-        assert!(tokens.outbox.parked().is_empty());
+        assert!(coordination.outbox.parked().is_empty());
     }
 
     #[test]
     fn a_user_cancel_ends_the_task_and_hands_over_the_pointers_it_made() {
         let dir = tempfile::tempdir().unwrap();
-        let tokens = service(dir.path());
-        let (a, b) = (enqueue(&tokens, "one"), enqueue(&tokens, "two"));
+        let coordination = alone(dir.path());
+        let (a, b) = (enqueue(&coordination, "one"), enqueue(&coordination, "two"));
         let args = json!({"task": b, "after": a}).to_string();
         serve(
-            &tokens.queue_env(),
+            &coordination.queue_env(),
             "c1",
             &["p".to_owned()],
             &|p| Some(p.to_owned()),
@@ -1760,13 +1768,13 @@ mod tests {
             &args,
         )
         .unwrap();
-        let (row, first) = tokens.cancel_as_user(&a).unwrap();
+        let (row, first) = coordination.cancel_as_user(&a).unwrap();
         assert_eq!(row.id, a);
-        let state = tokens.queue.get(&a).unwrap().unwrap().task.state;
+        let state = coordination.queue.get(&a).unwrap().unwrap().task.state;
         assert_eq!(state, TaskState::Cancelled);
         // Whatever the cancel made is either typed to the user's caller or kept for the tick:
         // never lost.
-        let kept = tokens.outbox.parked().len() + usize::from(first.is_some());
+        let kept = coordination.outbox.parked().len() + usize::from(first.is_some());
         assert!(kept >= 1, "the blocked dependent's event is told");
     }
 
@@ -1818,7 +1826,7 @@ mod tests {
     fn default_models_reach_a_replacement_through_the_look_at_the_sessions() {
         for (choice, want) in [(None, "haiku"), (Some("sonnet"), "sonnet")] {
             let dir = tempfile::tempdir().unwrap();
-            let tokens = service(dir.path());
+            let coordination = alone(dir.path());
             let choices = CoordinatorChoicesWire {
                 worker_model: choice.map(str::to_owned),
                 ..Default::default()
@@ -1826,33 +1834,50 @@ mod tests {
             let projects = vec!["p".to_owned()];
             let new = NewCoordinator::new("api", projects.clone()).unwrap();
             let new = new.with_choices(CoordinatorChoices::parse(&choices).unwrap());
-            let coordinator = tokens.coordinators.create(new, "me").unwrap().id;
+            let coordinator = coordination.coordinators.create(new, "me").unwrap().id;
             let coordinator = coordinator.as_str();
-            tokens
+            coordination
                 .set_default_model("me", DefaultModelRole::Worker, "haiku")
                 .unwrap();
-            let task = enqueue_for(&tokens, coordinator, "one");
-            claim(&tokens.queue_env(), coordinator, &projects, &task, false).unwrap();
+            let task = enqueue_for(&coordination, coordinator, "one");
+            claim(
+                &coordination.queue_env(),
+                coordinator,
+                &projects,
+                &task,
+                false,
+            )
+            .unwrap();
             let new = NewUnit::new("p", task_branch(&task), "d1")
                 .unwrap()
                 .for_coordinator(CoordinatorId::new(coordinator))
                 .with_session("s-gone");
-            let unit = tokens.units.start_unit(new).unwrap().record.id;
-            tokens.queue.link_unit(&task, unit.as_str()).unwrap();
-            crate::coordination::board::record_plan(&tokens.queue_env(), unit.as_str(), "this")
-                .unwrap();
+            let unit = coordination.units.start_unit(new).unwrap().record.id;
+            coordination.queue.link_unit(&task, unit.as_str()).unwrap();
+            crate::coordination::board::record_plan(
+                &coordination.queue_env(),
+                unit.as_str(),
+                "this",
+            )
+            .unwrap();
             // Parked, and its session was not brought back in as many tries as are made.
-            assert!(tokens.queue.park_unit(&unit, 1).unwrap());
+            assert!(coordination.queue.park_unit(&unit, 1).unwrap());
             for at in 1..=3 {
-                assert!(tokens.queue.claim_resume(&unit, at).unwrap());
-                assert!(tokens.queue.resume_failed(&unit, at).unwrap());
+                assert!(coordination.queue.claim_resume(&unit, at).unwrap());
+                assert!(coordination.queue.resume_failed(&unit, at).unwrap());
             }
             let directory = OneWorkspace {
                 worktree: task_branch(&task),
                 on: Default::default(),
             };
             let runtime = tokio::runtime::Runtime::new().unwrap();
-            sessions_looked_at(&tokens, &directory, runtime.handle(), &|_| true, &|_| {});
+            sessions_looked_at(
+                &coordination,
+                &directory,
+                runtime.handle(),
+                &|_| true,
+                &|_| {},
+            );
             let on = directory.on.lock().unwrap().clone();
             assert_eq!(on, [Some(want.to_owned())], "{choice:?}");
         }

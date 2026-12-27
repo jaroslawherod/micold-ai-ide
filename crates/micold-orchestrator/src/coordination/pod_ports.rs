@@ -13,12 +13,12 @@ use micold_core::platform::client_api::messages::DaemonStatus;
 
 use super::coordinator_pods::InsertFailure;
 use super::worker_pods_store::Cluster;
+use crate::coordination::service::CoordinationService;
 use crate::fleet::directory::LinkDirectory;
 use crate::fleet::provisioned_store::{Desired, Insert, MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::{
     CoordinatorTemplate as Template, ProvisioningService, Refusal, TargetState,
 };
-use crate::trackers::tokens::TokenService;
 
 /// How many times a release asks again while a start task's start is still being taken.
 const RELEASE_TRIES: u32 = 20;
@@ -71,7 +71,7 @@ pub(super) struct NewInstance {
 
 /// The orchestrator as the drivers of pods use it.
 pub(super) struct PodHands {
-    tokens: Weak<TokenService>,
+    coordination: Weak<CoordinationService>,
     directory: Weak<dyn LinkDirectory>,
     provisioning: Weak<ProvisioningService>,
     /// Revokes the daemon id of an instance that is gone (#2460 US3.4); none without a CA.
@@ -81,16 +81,16 @@ pub(super) struct PodHands {
 }
 
 impl PodHands {
-    /// The hands of `tokens` over `directory` and `provisioning`.
+    /// The hands of `coordination` over `directory` and `provisioning`.
     pub(super) fn new(
-        tokens: &Arc<TokenService>,
+        coordination: &Arc<CoordinationService>,
         directory: Weak<dyn LinkDirectory>,
         provisioning: &Arc<ProvisioningService>,
         enrollment: Option<&Arc<EnrollmentService>>,
         template: Template,
     ) -> Arc<Self> {
         Arc::new(Self {
-            tokens: Arc::downgrade(tokens),
+            coordination: Arc::downgrade(coordination),
             directory,
             provisioning: Arc::downgrade(provisioning),
             enrollment: enrollment.map(Arc::downgrade),
@@ -98,8 +98,8 @@ impl PodHands {
         })
     }
 
-    pub(super) fn tokens(&self) -> Result<Arc<TokenService>, String> {
-        self.tokens.upgrade().ok_or_else(|| GONE.to_owned())
+    pub(super) fn coordination(&self) -> Result<Arc<CoordinationService>, String> {
+        self.coordination.upgrade().ok_or_else(|| GONE.to_owned())
     }
 
     pub(super) fn provisioning(&self) -> Result<Arc<ProvisioningService>, String> {
@@ -148,7 +148,7 @@ impl PodHands {
             .ok_or_else(|| InsertFailure::Transient(format!("the template {name} is gone")))?;
         let provisioning = self.provisioning().map_err(InsertFailure::Transient)?;
         let now = self
-            .tokens()
+            .coordination()
             .map_err(InsertFailure::Transient)?
             .now()
             .max(0)
@@ -264,8 +264,8 @@ impl PodHands {
             return true;
         };
         let Ok(now) = self
-            .tokens()
-            .map(|tokens| tokens.now().max(0).unsigned_abs())
+            .coordination()
+            .map(|coordination| coordination.now().max(0).unsigned_abs())
         else {
             return false;
         };

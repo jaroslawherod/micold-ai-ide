@@ -35,8 +35,8 @@ use super::worker_proposals_store::{standing, Barred, End, With};
 use super::worker_resize::killed_mib;
 use super::worker_settings::Stored;
 use super::worker_settings_store::{self, Begun, Write};
+use crate::coordination::service::CoordinationService;
 use crate::fleet::directory::LinkDirectory;
-use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::ProjectRow;
 
 /// The tools that this file serves.
@@ -73,7 +73,7 @@ fn refused(refused: Refused) -> CoordinatorCallError {
 
 /// Serve `tool`, one of [`TOOLS`], for `caller` in `session`; `rows` are the registry's projects.
 pub(super) async fn answer(
-    tokens: Arc<TokenService>,
+    coordination: Arc<CoordinationService>,
     directory: Arc<dyn LinkDirectory>,
     caller: CallerRole,
     session: String,
@@ -88,16 +88,18 @@ pub(super) async fn answer(
     if tool == "withdraw_worker_proposal" {
         let proposal = text_arg(&args, "proposal")?.to_owned();
         let coordinator = id.as_str().to_owned();
-        let withdraw = move |tokens: &TokenService| tokens.withdraw(&coordinator, &proposal);
-        return Ok(blocking(&tokens, withdraw).await?.to_string());
+        let withdraw = move |coordination: &CoordinationService| {
+            coordination.withdraw(&coordinator, &proposal)
+        };
+        return Ok(blocking(&coordination, withdraw).await?.to_string());
     }
     let asked = Asked::read(caller, session, &rows, &args)?;
-    let (answer, told) = asked.propose(&tokens).await?;
+    let (answer, told) = asked.propose(&coordination).await?;
     let handle = tokio::runtime::Handle::current();
-    blocking(&tokens.clone(), move |store| {
+    blocking(&coordination.clone(), move |store| {
         store.messages_changed();
         let pointers = store.pointers_to(&told)?;
-        deliver_or_park(&tokens, &*directory, &handle, &pointers);
+        deliver_or_park(&coordination, &*directory, &handle, &pointers);
         Ok(answer.to_string())
     })
     .await
@@ -166,18 +168,18 @@ impl Asked {
     /// meanwhile is judged again, for [`SETTLE_LIMIT`] at most.
     async fn propose(
         &self,
-        tokens: &Arc<TokenService>,
+        coordination: &Arc<CoordinationService>,
     ) -> Result<(Value, Vec<StoredMessage>), CoordinatorCallError> {
         let asked = self.clone();
-        let setting = blocking(tokens, move |tokens| {
-            let store = &*tokens.coordinators;
+        let setting = blocking(coordination, move |coordination| {
+            let store = &*coordination.coordinators;
             authorize(
                 store,
                 &asked.caller,
                 "propose_worker_setting",
                 &asked.project,
             )?;
-            if tokens.worker_service().is_none() {
+            if coordination.worker_service().is_none() {
                 let message = "the workers of this installation have no pods of their own";
                 return Err(refusal("no_worker_pods", message));
             }
@@ -186,12 +188,14 @@ impl Asked {
         .await?;
         let until = tokio::time::Instant::now() + SETTLE_LIMIT;
         loop {
-            let cluster = match tokens.worker_service() {
-                Some(pods) => Cluster::read(pods, tokens, &self.project.identity).await,
+            let cluster = match coordination.worker_service() {
+                Some(pods) => Cluster::read(pods, coordination, &self.project.identity).await,
                 None => Cluster::NOTHING,
             };
             let asked = self.clone();
-            let look = blocking(tokens, move |tokens| asked.look(tokens, setting, &cluster));
+            let look = blocking(coordination, move |coordination| {
+                asked.look(coordination, setting, &cluster)
+            });
             if let Look::Done(answer, told) = look.await? {
                 return Ok((answer, told));
             }
@@ -205,15 +209,15 @@ impl Asked {
 
     fn look(
         &self,
-        tokens: &TokenService,
+        coordination: &CoordinationService,
         setting: Setting,
         cluster: &Cluster,
     ) -> Result<Look, CoordinatorCallError> {
-        let store = &*tokens.coordinators;
+        let store = &*coordination.coordinators;
         let tool = "propose_worker_setting";
         let record = authorize(store, &self.caller, tool, &self.project)?;
         let coordinator = record.id.as_str();
-        let (project, proposals) = (&self.project.identity, &tokens.worker_proposals);
+        let (project, proposals) = (&self.project.identity, &coordination.worker_proposals);
         let barred = proposals.barred(coordinator, (project, &self.project.name));
         if let Some(barred) = barred.map_err(internal)? {
             return Err(match barred {
@@ -237,8 +241,8 @@ impl Asked {
                 "the template or the values of the workers could not be read, try again",
             ));
         };
-        let now = tokens.now();
-        let evidence = tokens.worker_evidence.of_project(project, now);
+        let now = coordination.now();
+        let evidence = coordination.worker_evidence.of_project(project, now);
         let evidence = evidence.map_err(internal)?;
         let on_request = all
             .iter()
@@ -285,7 +289,7 @@ impl Asked {
         let mut with = With {
             tell: Vec::new(),
             audits: vec![audit(now, &actor, "proposed", &new)?],
-            mask: tokens.files.mask(),
+            mask: coordination.tokens().files.mask(),
         };
         if let Some(open) = open {
             with.audits.push(audit(now, &actor, "replaced", open)?);
@@ -395,7 +399,7 @@ fn told(proposal: &Proposal, project: &str, said: Value) -> NewMessage {
     message
 }
 
-impl TokenService {
+impl CoordinationService {
     pub(super) fn pointers_to(
         &self,
         told: &[StoredMessage],
@@ -429,7 +433,7 @@ impl TokenService {
 
     /// The name of the project `identity` that coordinators and users see.
     fn project_name(&self, identity: &str) -> Result<String, CoordinatorCallError> {
-        let rows = self.projects.list().map_err(internal)?;
+        let rows = self.projects().rows.list().map_err(internal)?;
         let row = rows.iter().find(|row| row.identity == identity);
         Ok(display_name(identity, row.map_or("", |row| &row.name)))
     }
@@ -439,7 +443,7 @@ impl TokenService {
         let with = With {
             tell: Vec::new(),
             audits: vec![audit(now, actor, "withdrawn", own)?],
-            mask: self.files.mask(),
+            mask: self.tokens().files.mask(),
         };
         let ended = self
             .worker_proposals
@@ -495,7 +499,7 @@ impl TokenService {
             return Err(refusal("invalid_answer", message));
         }
         // What a user types into it may hold a token too (SC-007).
-        let mask = self.files.mask();
+        let mask = self.tokens().files.mask();
         let note = note.map(|note| mask.apply(note).into_owned());
         let asked = self.proposal(id)?;
         let now = self.now();
@@ -558,7 +562,7 @@ impl TokenService {
         Ok(With {
             tell: vec![told(proposal, &project, json!({"outcome": "confirmed"}))],
             audits: vec![audit(now, &write.by.0, "confirmed", &asked)?],
-            mask: self.files.mask(),
+            mask: self.tokens().files.mask(),
         })
     }
 
@@ -575,7 +579,7 @@ impl TokenService {
         let with = With {
             tell: vec![told(proposal, &project, said)],
             audits: vec![audit(now, user, "outdated", proposal)?],
-            mask: self.files.mask(),
+            mask: self.tokens().files.mask(),
         };
         let end = End::Outdated {
             why: why.to_owned(),
@@ -709,7 +713,7 @@ impl TokenService {
 /// The user, an id and a name, confirms proposal `id` (FR-007, FR-016): what came of it and the
 /// messages that were stored. It counts once the value is in the project's custom resource.
 pub(crate) async fn confirm(
-    tokens: Arc<TokenService>,
+    coordination: Arc<CoordinationService>,
     by: (String, String),
     id: String,
     note: Option<&str>,
@@ -720,13 +724,13 @@ pub(crate) async fn confirm(
     }
     // A client that goes away does not leave the write in the middle.
     let confirming = tokio::spawn(async move {
-        let Some(pods) = tokens.worker_service().cloned() else {
+        let Some(pods) = coordination.worker_service().cloned() else {
             let why = "the workers of this installation have no pods of their own".to_owned();
             return Ok((ProposalOutcome::NotWritten { why }, Vec::new()));
         };
         let _one = pods.writes.lock().await;
         for _ in 0..CONFIRM_TRIES {
-            if let Some(came) = try_confirm(&pods, &tokens, &by, &id).await? {
+            if let Some(came) = try_confirm(&pods, &coordination, &by, &id).await? {
                 return Ok(came);
             }
         }
@@ -739,7 +743,7 @@ pub(crate) async fn confirm(
 /// One look at the proposal `id` for [`confirm`]; `None` when something else was faster.
 async fn try_confirm(
     pods: &WorkerPods,
-    tokens: &Arc<TokenService>,
+    coordination: &Arc<CoordinationService>,
     by: &(String, String),
     id: &str,
 ) -> Result<Option<(ProposalOutcome, Vec<StoredMessage>)>, CoordinatorCallError> {
@@ -749,20 +753,22 @@ async fn try_confirm(
         only(ProposalOutcome::NotWritten { why })
     };
     let asked = id.to_owned();
-    let (proposal, late) = blocking(tokens, move |tokens| {
-        let proposal = tokens.proposal(&asked)?;
+    let (proposal, late) = blocking(coordination, move |coordination| {
+        let proposal = coordination.proposal(&asked)?;
         let late = proposal.state != ProposalState::Open;
-        let late = late.then(|| tokens.outcome_of(&proposal)).transpose()?;
+        let late = late
+            .then(|| coordination.outcome_of(&proposal))
+            .transpose()?;
         Ok((proposal, late))
     })
     .await?;
     if let Some(late) = late {
         return only(late);
     }
-    if tokens.projects.gone().holds(&proposal.project) {
+    if coordination.projects().rows.gone().holds(&proposal.project) {
         return not_written(OF_REMOVED);
     }
-    let cluster = Cluster::read(pods, tokens, &proposal.project).await;
+    let cluster = Cluster::read(pods, coordination, &proposal.project).await;
     let (Some(template), Some(seen)) = (cluster.template, cluster.values) else {
         return not_written(UNREADABLE);
     };
@@ -772,8 +778,8 @@ async fn try_confirm(
         Err(refused) if refused.code == "busy" => return not_written(&refused.message),
         Err(Refused { message: why, .. }) => {
             let (user, because) = (by.0.clone(), why.clone());
-            let ended = blocking(tokens, move |tokens| {
-                tokens.end_outdated(&user, &proposal, &because)
+            let ended = blocking(coordination, move |coordination| {
+                coordination.end_outdated(&user, &proposal, &because)
             });
             return Ok(ended
                 .await?
@@ -799,18 +805,18 @@ async fn try_confirm(
             value: new_value,
             above_limit,
         },
-        at: tokens.now(),
+        at: coordination.now(),
     };
     let new = write.clone();
-    let begun = blocking(tokens, move |tokens| {
-        let name = tokens.project_name(&new.project)?;
-        let changes = &tokens.worker_changes;
+    let begun = blocking(coordination, move |coordination| {
+        let name = coordination.project_name(&new.project)?;
+        let changes = &coordination.worker_changes;
         let begun = changes.begin(&new, &proposal.coordinator, &name);
         let begun = begun.map_err(internal)?;
         match begun {
-            Begun::Yes => tokens.messages_changed(),
+            Begun::Yes => coordination.messages_changed(),
             Begun::Barred(_) => {
-                tokens.withdraw_barred(&proposal)?;
+                coordination.withdraw_barred(&proposal)?;
             }
             Begun::NotOpen | Begun::Settling => {}
         }
@@ -822,7 +828,7 @@ async fn try_confirm(
         // The next look says what became of it.
         Begun::NotOpen | Begun::Barred(_) => return Ok(None),
     }
-    match pods.store_change(tokens, &write, seen.as_ref()).await {
+    match pods.store_change(coordination, &write, seen.as_ref()).await {
         Stored::Yes(told) => {
             pods.look_at(&write.project).await;
             Ok(Some((ProposalOutcome::Confirmed, told)))

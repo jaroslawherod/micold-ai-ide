@@ -32,8 +32,8 @@ use super::queue::{internal, refusal, start_refusal};
 use super::worker_pods::{clone_source, give_back, start_failed, WorkerPods};
 use super::worker_pods_store::{Inserted, PodWrite};
 use crate::access::project_access;
+use crate::coordination::service::CoordinationService;
 use crate::platform::runtime::Shared;
-use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::ProjectRow;
 
 /// How long GitHub may take to answer for a start.
@@ -87,7 +87,7 @@ pub(super) fn unreadable() -> CoordinatorCallError {
 /// 2). **Blocking**, as long as GitHub takes, but not past `until`.
 pub(super) fn judge(
     shared: &Shared,
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     rows: &[ProjectRow],
     row: &ProjectRow,
     coordinator: &str,
@@ -95,11 +95,15 @@ pub(super) fn judge(
     until: Until,
 ) -> Result<(), CoordinatorCallError> {
     one_of_its_own(row)?;
-    let repositories: Vec<RepositoryAccess> =
-        project_access::repositories_within(tokens, rows, row, until.at_most(ACCESS_LIMIT))?;
+    let repositories: Vec<RepositoryAccess> = project_access::repositories_within(
+        coordination.tokens(),
+        rows,
+        row,
+        until.at_most(ACCESS_LIMIT),
+    )?;
     startable(
         row,
-        &access(shared, tokens, row, coordinator, repositories),
+        &access(shared, coordination, row, coordinator, repositories),
         template,
     )
 }
@@ -135,7 +139,7 @@ fn one_of_its_own(row: &ProjectRow) -> Result<(), CoordinatorCallError> {
 /// What `row` has for work in a pod of its own for `coordinator`: its `repositories`, and an author.
 fn access(
     shared: &Shared,
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     row: &ProjectRow,
     coordinator: &str,
     repositories: Vec<RepositoryAccess>,
@@ -150,7 +154,7 @@ fn access(
         load: 0,
         placements: placed.iter().map(|r| r.id.clone()).collect(),
         clonable: Default::default(),
-        git_author: author_beside(shared, tokens, coordinator),
+        git_author: author_beside(shared, coordination, coordinator),
     };
     project_access::project(row, repositories, &[like], &placed)
 }
@@ -190,8 +194,12 @@ fn startable(
 }
 
 /// Whether the daemon that `coordinator` runs on has a git author; `None` when it is not known.
-fn author_beside(shared: &Shared, tokens: &TokenService, coordinator: &str) -> Option<bool> {
-    let row = tokens.coordinator_runtime.get(coordinator).ok()??;
+fn author_beside(
+    shared: &Shared,
+    coordination: &CoordinationService,
+    coordinator: &str,
+) -> Option<bool> {
+    let row = coordination.coordinator_runtime.get(coordinator).ok()??;
     let daemon = row.instance?;
     let views = shared.facts().views(&shared.registry(), shared.now());
     let view = views.into_iter().find(|v| v.daemon.as_str() == daemon)?;
@@ -218,7 +226,7 @@ pub(super) struct Start {
 /// *Design* 2, 4 and 5).
 pub(super) async fn accept(
     pods: &Arc<WorkerPods>,
-    tokens: &Arc<TokenService>,
+    coordination: &Arc<CoordinationService>,
     start: Start,
 ) -> Result<(), CoordinatorCallError> {
     let (task, until) = (start.task.clone(), start.until);
@@ -234,7 +242,7 @@ pub(super) async fn accept(
             start_id: uuid::Uuid::new_v4().to_string(),
             session: start.session,
         },
-        tokens.now(),
+        coordination.now(),
     );
     let (refused, back) = match pods.place(row, until).await {
         Ok(Inserted::Done) => return Ok(()),
@@ -259,7 +267,7 @@ pub(super) async fn accept(
     };
     if let Some(task) = task {
         // Without it the task would hold its slot, and nobody be told of it, until a restart.
-        pods.until_stored(move |tokens| undo(tokens, &task, back))
+        pods.until_stored(move |coordination| undo(coordination, &task, back))
             .await;
     }
     Err(refused)
@@ -273,8 +281,12 @@ enum Back {
     Cancelled,
 }
 
-fn undo(tokens: &TokenService, task: &str, back: Back) -> Result<(), CoordinatorCallError> {
-    if tokens
+fn undo(
+    coordination: &CoordinationService,
+    task: &str,
+    back: Back,
+) -> Result<(), CoordinatorCallError> {
+    if coordination
         .worker_pods
         .starting(task)
         .map_err(internal)?
@@ -284,7 +296,7 @@ fn undo(tokens: &TokenService, task: &str, back: Back) -> Result<(), Coordinator
         // pod is not gone yet, says nothing of this one.
         return Ok(());
     }
-    let env = tokens.queue_env();
+    let env = coordination.queue_env();
     let now = env.now;
     give_back(&env, task, |board| {
         let started = board
@@ -308,8 +320,11 @@ fn undo(tokens: &TokenService, task: &str, back: Back) -> Result<(), Coordinator
 
 /// A start of `task` was refused for want of room before it was claimed: its coordinator is told
 /// when there is some. **Blocking.**
-pub(super) fn untold(tokens: &TokenService, task: &str) -> Result<(), CoordinatorCallError> {
-    give_back(&tokens.queue_env(), task, |_| ())
+pub(super) fn untold(
+    coordination: &CoordinationService,
+    task: &str,
+) -> Result<(), CoordinatorCallError> {
+    give_back(&coordination.queue_env(), task, |_| ())
 }
 
 /// The places as a coordinator's question about a project reads them.
@@ -321,10 +336,10 @@ pub(super) struct Room {
 
 impl Room {
     /// What there is now.
-    pub(super) async fn read(pods: &WorkerPods, tokens: &Arc<TokenService>) -> Self {
+    pub(super) async fn read(pods: &WorkerPods, coordination: &Arc<CoordinationService>) -> Self {
         let template = pods.template().await;
         let cluster = pods.cluster().await;
-        let store = Arc::clone(tokens);
+        let store = Arc::clone(coordination);
         let book = match cluster {
             Ok(cluster) => {
                 tokio::task::spawn_blocking(move || store.worker_pods.book(&cluster).ok())
@@ -351,18 +366,18 @@ impl Room {
     pub(super) fn judge(
         &self,
         shared: &Shared,
-        tokens: &TokenService,
+        coordination: &CoordinationService,
         row: &ProjectRow,
         coordinator: &str,
         repositories: Vec<RepositoryAccess>,
         full: impl FnOnce() -> Result<(), CoordinatorCallError>,
     ) -> (ProjectAccess, Result<(), CoordinatorCallError>) {
-        let access = access(shared, tokens, row, coordinator, repositories);
+        let access = access(shared, coordination, row, coordinator, repositories);
         let judged = one_of_its_own(row)
             .and_then(|()| startable(row, &access, self.template))
             .and_then(|()| full())
             .and_then(|()| {
-                let kept = super::queue::kept_host_room(&tokens.queue_env(), None)?;
+                let kept = super::queue::kept_host_room(&coordination.queue_env(), None)?;
                 if let Some(title) = kept.get(&Pool::Pods) {
                     return Err(super::queue::kept_refusal(title, false));
                 }
@@ -426,13 +441,13 @@ fn place_of<'a>(rows: &'a [ProjectRow], target: &'a str) -> Option<(&'a str, &'a
 /// The worker of `coordinator` whose start is under way and that `target` names: by
 /// `project / worktree` or by its unit's id. **Blocking.**
 pub(super) fn starting(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     rows: &[ProjectRow],
     coordinator: &str,
     target: &str,
 ) -> Result<Option<WorkerRecord>, CoordinatorCallError> {
     let is_it = names(rows, target);
-    let all = tokens.worker_pods.list().map_err(internal)?;
+    let all = coordination.worker_pods.list().map_err(internal)?;
     Ok(all.into_iter().find(|row| {
         row.state == WorkerState::Starting && row.coordinator == coordinator && is_it(row)
     }))
@@ -442,18 +457,18 @@ pub(super) fn starting(
 /// `project / worktree`, by its unit's id or by its session. Of two the one that is not over.
 /// **Blocking.**
 pub(super) fn named(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     rows: &[ProjectRow],
     coordinator: &str,
     target: &str,
 ) -> Result<Option<WorkerRecord>, CoordinatorCallError> {
-    let units = tokens.units.units().map_err(internal)?;
+    let units = coordination.units.units().map_err(internal)?;
     let by_session = units
         .iter()
         .find(|u| u.session_id.as_deref() == Some(target))
         .map(|u| u.record.id.as_str());
     let is_it = names(rows, by_session.unwrap_or(target));
-    let mut all = tokens.worker_pods.list().map_err(internal)?;
+    let mut all = coordination.worker_pods.list().map_err(internal)?;
     all.retain(|row| row.coordinator == coordinator && is_it(row));
     all.sort_by_key(|row| (row.over.is_some(), std::cmp::Reverse(row.created_at)));
     Ok(all.into_iter().next())
@@ -463,7 +478,7 @@ pub(super) fn named(
 /// `delete_worktree` and `cancel_task` end the start, and what needs its session is refused.
 /// `None` when it is about something else. **Blocking.**
 pub(super) fn serve_starting(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     rows: &[ProjectRow],
     coordinator: &str,
     tool: &str,
@@ -476,7 +491,7 @@ pub(super) fn serve_starting(
     let args: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
     let text = |name: &str| args.get(name).and_then(serde_json::Value::as_str);
     let found = if tool == "cancel_task" {
-        let of_task = |task| tokens.worker_pods.starting(task).map_err(internal);
+        let of_task = |task| coordination.worker_pods.starting(task).map_err(internal);
         text("task")
             .map(of_task)
             .transpose()?
@@ -485,14 +500,14 @@ pub(super) fn serve_starting(
     } else {
         let target = text("ref").or_else(|| text("session"));
         target
-            .map(|target| starting(tokens, rows, coordinator, target))
+            .map(|target| starting(coordination, rows, coordinator, target))
             .transpose()?
             .flatten()
     };
     let Some(row) = found else {
         return Ok(None);
     };
-    let at = super::worker_pods::ref_of(tokens, &row);
+    let at = super::worker_pods::ref_of(coordination, &row);
     if !ends {
         return Err(refusal(
             "starting",
@@ -507,7 +522,7 @@ pub(super) fn serve_starting(
         Ended::Closed
     };
     let task = row.task.clone();
-    let pointers = cancel(tokens, row, end, false)?;
+    let pointers = cancel(coordination, row, end, false)?;
     let answer = if tool == "cancel_task" {
         serde_json::json!({ "task": task, "state": "cancelled" })
     } else {
@@ -519,12 +534,12 @@ pub(super) fn serve_starting(
 /// End the start of `row` (FR-011): its row, its item and, when a user asked, its message change
 /// together; the driver takes its pod away. The pointers to type. **Blocking.**
 pub(super) fn cancel(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     mut row: WorkerRecord,
     end: Ended,
     by_user: bool,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let env = tokens.queue_env();
+    let env = coordination.queue_env();
     for _ in 0..CANCEL_TRIES {
         let ended = Some(&row)
             .filter(|row| row.state == WorkerState::Starting)
@@ -537,7 +552,7 @@ pub(super) fn cancel(
             ..Beside::default()
         };
         if by_user {
-            let message = start_failed(tokens, &ended, "cancelled by the user");
+            let message = start_failed(coordination, &ended, "cancelled by the user");
             beside.messages.push(message);
         }
         let task = row.task.clone();
@@ -552,7 +567,7 @@ pub(super) fn cancel(
             }
         })?;
         if let Some(((), pointers)) = stored {
-            if let Some(pods) = tokens.worker_service() {
+            if let Some(pods) = coordination.worker_service() {
                 if let Some(instance) = &ended.instance {
                     pods.cancel_start(instance);
                 }
@@ -561,7 +576,7 @@ pub(super) fn cancel(
             return Ok(pointers);
         }
         // The start went on meanwhile: judge the row as it is now.
-        match tokens.worker_pods.get(&row.unit).map_err(internal)? {
+        match coordination.worker_pods.get(&row.unit).map_err(internal)? {
             Some(now) => row = now,
             None => break,
         }
@@ -571,19 +586,19 @@ pub(super) fn cancel(
 
 /// The worker that `args` name as `ref` or as `session` ([`named`]), off the runtime.
 pub(super) async fn worker_named(
-    tokens: &Arc<TokenService>,
+    coordination: &Arc<CoordinationService>,
     rows: &[ProjectRow],
     coordinator: &str,
     args: &str,
 ) -> Result<Option<WorkerRecord>, CoordinatorCallError> {
-    let (tokens, rows) = (Arc::clone(tokens), rows.to_vec());
+    let (coordination, rows) = (Arc::clone(coordination), rows.to_vec());
     let args: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
     let text = |name: &str| args.get(name).and_then(serde_json::Value::as_str);
     let Some(target) = text("ref").or_else(|| text("session")).map(str::to_owned) else {
         return Ok(None);
     };
     let coordinator = coordinator.to_owned();
-    tokio::task::spawn_blocking(move || named(&tokens, &rows, &coordinator, &target))
+    tokio::task::spawn_blocking(move || named(&coordination, &rows, &coordinator, &target))
         .await
         .map_err(internal)?
 }
@@ -603,24 +618,27 @@ pub(super) fn naming_unit(args: String, row: &WorkerRecord) -> String {
 /// checked; the worktree goes with the pod, or stays with it.
 pub(super) async fn delete(
     pods: &Arc<WorkerPods>,
-    tokens: &Arc<TokenService>,
+    coordination: &Arc<CoordinationService>,
     row: WorkerRecord,
 ) -> Result<serde_json::Value, CoordinatorCallError> {
     let unit = row.unit.clone();
-    let store = Arc::clone(tokens);
+    let store = Arc::clone(coordination);
     let at = tokio::task::spawn_blocking(move || {
         delete_row(&store, &row)?;
         Ok::<_, CoordinatorCallError>(super::worker_pods::ref_of(&store, &row))
     })
     .await
     .map_err(internal)??;
-    let mut answer = outcome(pods, tokens, &unit).await?;
+    let mut answer = outcome(pods, coordination, &unit).await?;
     answer["ref"] = at.into();
     Ok(answer)
 }
 
-fn delete_row(tokens: &TokenService, row: &WorkerRecord) -> Result<(), CoordinatorCallError> {
-    let env = tokens.queue_env();
+fn delete_row(
+    coordination: &CoordinationService,
+    row: &WorkerRecord,
+) -> Result<(), CoordinatorCallError> {
+    let env = coordination.queue_env();
     let mut row = Some(row.clone());
     for _ in 0..CANCEL_TRIES {
         // One that is released already, or gone, is as good as deleted.
@@ -634,9 +652,9 @@ fn delete_row(tokens: &TokenService, row: &WorkerRecord) -> Result<(), Coordinat
         };
         let stored = change_beside(&env, &Projects::default(), None, &beside, None, |_| ())?;
         if stored.is_some() {
-            return stop_deleted(tokens, &now.unit);
+            return stop_deleted(coordination, &now.unit);
         }
-        row = tokens.worker_pods.get(&now.unit).map_err(internal)?;
+        row = coordination.worker_pods.get(&now.unit).map_err(internal)?;
     }
     Err(refusal(
         "busy",
@@ -646,14 +664,17 @@ fn delete_row(tokens: &TokenService, row: &WorkerRecord) -> Result<(), Coordinat
 
 /// The unit of a worker whose worktree was deleted ends, as one does whose worktree is removed.
 /// **Blocking.**
-pub(super) fn stop_deleted(tokens: &TokenService, unit: &str) -> Result<(), CoordinatorCallError> {
-    let units = tokens.units.units().map_err(internal)?;
+pub(super) fn stop_deleted(
+    coordination: &CoordinationService,
+    unit: &str,
+) -> Result<(), CoordinatorCallError> {
+    let units = coordination.units.units().map_err(internal)?;
     let live = |u: &&StoredUnit| {
         u.record.id.as_str() == unit
             && !matches!(u.record.state, UnitState::Done | UnitState::Stopped)
     };
     if let Some(unit) = units.iter().find(live) {
-        let env = tokens.queue_env();
+        let env = coordination.queue_env();
         super::messages::session_ended(&env.message_env(), unit, UnitState::Stopped)?;
     }
     Ok(())
@@ -663,13 +684,13 @@ pub(super) fn stop_deleted(tokens: &TokenService, unit: &str) -> Result<(), Coor
 /// with what is unsaved, or `checking`.
 pub(super) async fn outcome(
     pods: &Arc<WorkerPods>,
-    tokens: &Arc<TokenService>,
+    coordination: &Arc<CoordinationService>,
     unit: &str,
 ) -> Result<serde_json::Value, CoordinatorCallError> {
     let until = tokio::time::Instant::now() + OUTCOME_LIMIT;
     pods.drive(unit);
     loop {
-        let (store, id) = (Arc::clone(tokens), unit.to_owned());
+        let (store, id) = (Arc::clone(coordination), unit.to_owned());
         let row = tokio::task::spawn_blocking(move || store.worker_pods.get(&id))
             .await
             .map_err(internal)?
