@@ -63,6 +63,19 @@ fn store(db: &Arc<StoreHandle>, tenant: &str) -> SqlProvisionedStore {
     SqlProvisionedStore::new(Arc::clone(db), TenantId::new(Some(tenant)))
 }
 
+/// #3064: only a daemon with a row that is asked to run may come back after its certificate expired.
+#[test]
+fn only_a_provisioned_daemon_that_is_to_run_may_come_back() {
+    let backend = SqliteBackend::new();
+    let rows = Arc::new(store(&backend.handle(), "acme"));
+    let returning = micold_orchestrator::platform::runtime::returning(&rows);
+    assert_eq!(rows.insert(&row("d1", "one")).unwrap(), Insert::Inserted);
+    assert!(!returning("d1"), "it is asked to stop");
+    assert!(rows.set_desired("d1", Desired::Running, 300).unwrap());
+    assert!(returning("d1"));
+    assert!(!returning("d2"), "it is not one of ours");
+}
+
 fn cases(db: Arc<StoreHandle>) {
     let acme = store(&db, "acme");
     let other = store(&db, "other");

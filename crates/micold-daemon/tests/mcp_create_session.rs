@@ -577,9 +577,15 @@ async fn an_agent_cannot_put_a_second_session_in_a_worktree_with_the_flag() {
         message.contains(&first.0.to_string()) && !message.contains("allow_additional_session"),
         "{message}"
     );
-    let before = session_in(&s.state.catalog_snapshot(), first)
-        .cloned()
-        .unwrap();
+    // The running session prints, so its activity time moves on its own: leave it out (#3052).
+    let untouched = || {
+        let mut session = session_in(&s.state.catalog_snapshot(), first)
+            .cloned()
+            .unwrap();
+        session.last_activity_at = None;
+        session
+    };
+    let before = untouched();
     let ids = s.session_ids();
 
     for worktree in ["b", "b2", "b"] {
@@ -593,11 +599,7 @@ async fn an_agent_cannot_put_a_second_session_in_a_worktree_with_the_flag() {
         );
         assert_eq!(s.session_ids(), ids, "nothing is created in {worktree}");
     }
-    assert_eq!(
-        session_in(&s.state.catalog_snapshot(), first),
-        Some(&before),
-        "the first session is untouched"
-    );
+    assert_eq!(untouched(), before, "the first session is untouched");
     s.kill_all();
 }
 

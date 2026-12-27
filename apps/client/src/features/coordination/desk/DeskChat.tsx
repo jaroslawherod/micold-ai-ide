@@ -19,13 +19,15 @@ export function DeskChat({ coordinator: c, tight, actions: { start, failure } }:
   const t = useT();
   // A turn in progress and waiting messages take their height from the waiting item above (#3001).
   const [wants, setWants] = useState(0);
+  // Whether the session holds no conversation yet: one that went on over a restart is the earlier one (#3064).
+  const [fresh, setFresh] = useState(false);
   const { enabled, reason } = composerState(c.runtime);
   const session = useSnapshot((s) => (c.runtime.session ? s.snapshot?.sessions.find((x) => x.id === c.runtime.session) : undefined));
   const why = reason ? t(reason.id, { state: t(reason.state), ...(reason.cause ? { cause: t(reason.cause) } : {}) }) : "";
   const action = start ? { label: start.label, icon: start.icon, disabled: start.disabled, testID: "desk-start", onPress: start.onPress } : undefined;
   return (
     <>
-      {enabled && c.runtime.attempts > 0 ? (
+      {enabled && fresh && c.runtime.attempts > 0 ? (
         <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
           <AppText role="caption" tone="muted" testID="coordinator-recovered">
             {t("coordinator.page.recovered")}
@@ -33,7 +35,7 @@ export function DeskChat({ coordinator: c, tight, actions: { start, failure } }:
         </View>
       ) : null}
       <View testID="coordinator-chat" role="region" accessibilityLabel={c.name} style={{ flexGrow: 1, flexShrink: 1, flexBasis: tight ? DESK_CHAT_HEIGHT + wants : 0, minHeight: 0, gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
-        {enabled && session ? <SessionContent sessionId={session.id} tight={tight} onWantsHeight={setWants} /> : null}
+        {enabled && session ? <SessionContent sessionId={session.id} tight={tight} onWantsHeight={setWants} onFresh={setFresh} /> : null}
         {reason && c.runtime.state === "failed" ? (
           <View testID="coordinator-composer-disabled" style={{ gap: spacing.sm }}>
             <AppBanner testID="desk-failed" tone="error" text={why} action={action} />

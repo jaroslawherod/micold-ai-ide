@@ -221,6 +221,19 @@ impl PodHands {
         )
     }
 
+    /// Whether the certificate of daemon `id` has expired (#3064); `false` when that cannot be told.
+    pub(super) async fn expired(&self, id: &str) -> bool {
+        let Some(service) = self.enrollment.as_ref().and_then(Weak::upgrade) else {
+            return false;
+        };
+        let (Ok(daemon), Ok(coordination)) = (id.parse(), self.coordination()) else {
+            return false;
+        };
+        let now = coordination.now().max(0).unsigned_abs();
+        let expired = tokio::task::spawn_blocking(move || service.is_expired(&daemon, now)).await;
+        matches!(expired, Ok(Ok(true)))
+    }
+
     /// Remove row `id`, a start in flight on it cancelled first (FR-007, review A M3 F3): whether
     /// it is gone.
     pub(super) async fn release_row(&self, id: &str) -> bool {
