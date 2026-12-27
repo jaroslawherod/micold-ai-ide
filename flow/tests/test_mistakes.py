@@ -58,6 +58,35 @@ class Hostile(unittest.TestCase):
         self.assertEqual([(m.file, m.reason) for m in combine(root).mistakes],
                          [(".micold/flow/steps/mine/?", "has a name that is not UTF-8")])
 
+    def test_a_folder_of_steps_with_a_name_that_is_not_utf_8(self):
+        root = project(self, {FLOW: HEAD + '[actions.check]\nafter = [{ step = "minee" }]\n', **step("x", RUBRIC)})
+        os.mkdir(os.fsencode(root / ".micold/flow/steps") + b"/mine\xff")
+        result = combine(root)
+        self.assertEqual(report(result), [
+            '.micold/flow/flow.toml:4: step "minee" does not exist, did you mean "mine?"?',
+            "warning: .micold/flow/steps/mine?: no action uses this step", "warning: .micold/flow/steps/x: no action uses this step"])
+
+    def test_files_that_are_not_utf_8(self):
+        toml = RUBRIC["step.toml"] + 'harness.mcp = ["t"]\n'
+        servers = '{"mcpServers": {"t": {"command": "t"}}}'
+        good = {FLOW: REPLACED, WORKER: "x", ".mcp.json": servers, **step("mine", {**RUBRIC, "step.toml": toml})}
+        self.assertEqual(reasons(self, good), [])
+        folder = ".micold/flow/steps/mine/"
+        for file, line, reason in [(FLOW, None, "is not UTF-8 text"), (WORKER, None, "is not UTF-8 text"), (".mcp.json", None, "is not UTF-8 text"),
+                                   (folder + "step.toml", None, "is not UTF-8 text"),
+                                   (folder + "rubric.md", 2, 'file "rubric.md" is not UTF-8 text')]:
+            found = combine(project(self, {**good, file: b"\xff"})).mistakes
+            at = folder + "step.toml" if file.endswith("rubric.md") else file
+            self.assertEqual((found[0].file, found[0].line, found[0].reason), (at, line, reason))
+
+    def test_a_number_python_does_not_read(self):
+        number = "9" * 5000
+        reason = "not valid TOML: a number has more than 4300 digits"
+        found = combine(project(self, {FLOW: f'# {number}\nx = "{number}"\ny = [\n  {number},\n]\nz = {number}\n'})).mistakes
+        self.assertEqual([(m.file, m.line, m.reason) for m in found], [(FLOW, 4, reason)])
+        files = {FLOW: REPLACED, **step("mine", {**RUBRIC, "step.toml": RUBRIC["step.toml"] + f"harness.minutes = {number}\n"})}
+        self.assertEqual([(m.file, m.line, m.reason) for m in combine(project(self, files)).mistakes], [(".micold/flow/steps/mine/step.toml", 3, reason)])
+
     def test_servers_that_another_reader_would_refuse(self):
         files = {FLOW: REPLACED, **step("mine", {**RUBRIC, "step.toml": RUBRIC["step.toml"] + 'harness.mcp = ["t"]\n'})}
         for value in ["NaN", '"\\ud800"']:

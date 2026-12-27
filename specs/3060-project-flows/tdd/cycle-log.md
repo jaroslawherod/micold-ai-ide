@@ -91,3 +91,40 @@ The tests of T013 to T016 were written before the modules they import, and commi
   twice, a name that is not UTF-8 and a lone surrogate in `.mcp.json` ended in a traceback, `framework = "1"` was told to need
   version 1. Green: `Ran 88 tests … OK (skipped=1)`
 - 6000 random flow files and steps (not kept as a test) give a bundle or mistakes, never a traceback
+
+### T013 to T016: red per behaviour, re-observed
+
+In a copy of `flow/`, one behaviour taken out at a time, then `python3 -m unittest discover -s flow/tests -t flow`. Each run was red
+only for the tests of that behaviour, and green again after it was put back.
+
+| Task | Taken out | Red |
+|---|---|---|
+| T013 | the line of what holds an inline key | `test_an_inline_key_has_the_line_of_its_statement`, rows `minutes-text`, `nul` |
+| T013 | the line of a syntax error | row `syntax` |
+| T013 | the refusal of a link | `test_a_link_is_refused_wherever_it_stands`, `test_a_link_above_the_files_is_named_once`, row `link` |
+| T013 | the refusal of an absolute path | `test_what_leaves_the_folder`, row `absolute` |
+| T014 | `states no kind` | row `no-kind` |
+| T014 | `is not UTF-8 text`, each of its three places | `test_files_that_are_not_utf_8` |
+| T014 | `must be a table` for `actions`, an action, `harness` | rows `actions-no-table`, `action-no-table`, `harness-no-table` |
+| T014 | `mcpServers must be an object`, the name of a variable | rows `servers-no-object`, `variable-name` |
+| T014 | the upper end of `minutes` | rows `minutes-121`, `minutes-hand-off` |
+| T014 | the limit of the system prompt, of the agents | `test_the_system_prompt` and two more; `test_the_agents` |
+| T015 | the order of the layers | `test_before_and_after_run_framework_preset_project` |
+| T015 | `skip` | `test_skip_keeps_before_and_after` |
+| T015 | the server's own name in the worker | `test_a_review_with_all_of_the_harness` |
+| T015 | the compact JSON | `test_every_byte` |
+| T016 | exit 1 of `check` | `test_a_mistake_from_the_folder_and_with_root` |
+| T016 | `not verified` | `test_warnings_and_what_only_micold_can_know` |
+| T016 | the refusal to overwrite | `test_nothing_is_overwritten` |
+
+### Reviews A and B, round 1
+
+- Tests first: `Ran 93 tests … FAILED (failures=9, errors=1)`: rows `nul`, `nul-step`, `server-form`, `server-name`, `skill-name`,
+  `tool-name`, `tool-server`; `test_a_server_named_twice_gives_no_more_tools`,
+  `test_a_folder_of_steps_with_a_name_that_is_not_utf_8` and `test_a_number_python_does_not_read` (a `ValueError`).
+- Green: `Ran 93 tests … OK (skipped=1)` on Python 3.11, 3.12 and 3.13, and without the skip as a user who is not root.
+- Written for behaviour that was there: rows `no-kind`, `actions-no-table`, `action-no-table`, `harness-no-table`,
+  `servers-no-object`, `variable-name` and `test_files_that_are_not_utf_8`. Their red is in the table above.
+- `test_a_module_of_the_checkout_does_not_take_the_place_of_pythons` holds the call of the user guide, with `-P`; it was never red.
+- M1a, review A round 2: the stub of `flow-plugin-smoke.test.sh` left a folder that a user who is not root cannot remove. The suite
+  now passes as uid 4321 and as root: `all 29 cases passed`.

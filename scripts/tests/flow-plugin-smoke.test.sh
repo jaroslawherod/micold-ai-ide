@@ -97,9 +97,11 @@ check "without the model server it fails, saying how to build it" '[ "$rc" -eq 1
 record "$work/records"
 run "$SCRIPT" good
 check "correct recordings pass" '[ "$rc" -eq 0 ] && grep -q "every check passed" <<<"$out" && ! grep -q "^FAIL" <<<"$out"'
-# The pods' user owns what the image wrote. For another user, as on a CI runner, chmod on it is refused.
+# The pods' user owns what the image wrote. For another user, as on a CI runner, chmod on it is refused. The stub reports that
+# and still changes what the test's own user owns, which that user could not remove otherwise.
 mkdir -p "$work/foreign"
-printf '#!/bin/sh\n[ "$1 $2" = "-R u+w" ] || exec "%s" "$@"\necho "chmod: Operation not permitted" >&2; exit 1\n' "$(command -v chmod)" >"$work/foreign/chmod"
+printf '#!/bin/sh\n[ "$1 $2" = "-R u+w" ] || exec "%s" "$@"\n"%s" "$@"; echo "chmod: Operation not permitted" >&2; exit 1\n' \
+  "$(command -v chmod)" "$(command -v chmod)" >"$work/foreign/chmod"
 chmod +x "$work/foreign/chmod"
 mkdir -p "$work/tmp"
 run env PATH="$work/foreign:$stubs:$PATH" TMPDIR="$work/tmp" "$SCRIPT" good

@@ -1,6 +1,8 @@
 """The line of a key in a TOML file, which `tomllib` does not give."""
 
+import bisect
 import re
+import sys
 import tomllib
 
 _BARE = re.compile(r"[A-Za-z0-9_-]+")
@@ -16,7 +18,22 @@ def syntax_error(text):
         end = text.rstrip("\n").count("\n") + 1
         line = int(found[1]) if found and found[1] else end
         return line, _POSITION.sub("", str(error))
+    except ValueError:
+        # Python's own limit, which has no position: the first line whose text up to there fails in the same way.
+        lines = text.split("\n")
+        first = bisect.bisect_left(range(1, len(lines) + 1), True, key=lambda count: _number_too_long("\n".join(lines[:count])))
+        return first + 1, f"a number has more than {sys.get_int_max_str_digits()} digits"
     return None
+
+
+def _number_too_long(text):
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    except ValueError:
+        return True
+    return False
 
 
 class Lines:

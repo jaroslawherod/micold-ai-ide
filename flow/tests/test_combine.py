@@ -145,6 +145,13 @@ class Steps(unittest.TestCase):
         self.assertEqual(result.bundle["files"]["skills/lint/rules.txt"], {"text": "one\n", "executable": False})
         self.assertEqual(result.variables, [])
 
+    def test_a_server_named_twice_gives_no_more_tools(self):
+        servers = {"t": {"command": "t"}, "t__u": {"command": "u"}}
+        toml = 'kind = "review"\nrubric = "text.md"\n[harness]\ntools = ["mcp__t__a", "mcp__t__u__b", "Read"]\nmcp = ["t", "t__u", "t"]\n'
+        result, _ = self.one(toml, files={".mcp.json": json.dumps({"mcpServers": servers})})
+        self.assertEqual(agent(result)["tools"], ["mcp__flow_t__a", "mcp__flow_t__u__b", "Read"])
+        self.assertEqual(agent(result)["mcpServers"], ["flow_t", "flow_t__u"])
+
     def test_a_skill_in_the_conversation_and_as_an_agent(self):
         _, got = self.one('kind = "skill"\nskill = "lint"\n', files=SKILL)
         self.assertEqual((got["runs"], got["skill"]), ("conversation", "task-flow:lint"))

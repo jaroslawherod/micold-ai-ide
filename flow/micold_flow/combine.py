@@ -9,7 +9,7 @@ import tomllib
 from dataclasses import dataclass, field
 
 from . import text
-from .files import FRAMEWORK, RELEASE, Checkout, Refused, default_step, default_steps, digest, frozen, leaves_folder
+from .files import FRAMEWORK, RELEASE, Checkout, Refused, default_step, default_steps, digest, frozen, leaves_folder, printable
 from .lines import Lines, syntax_error
 
 FORMAT = 1
@@ -51,6 +51,10 @@ TASK_ID = 36
 
 STEP_NAME = re.compile(r"[a-z0-9-]{1,64}")
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+SKILL_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
+SERVER_NAME = re.compile(r"[A-Za-z0-9_-]+")
+# One name, and what of the tool is meant: `Bash(git diff:*)`.
+TOOL = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*)(\([^()]+\))?")
 USED_VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
@@ -132,7 +136,24 @@ def _no_constant(name):
 
 def nearest(name, known):
     close = difflib.get_close_matches(name, known, 1)
-    return f', did you mean "{close[0]}"?' if close else ""
+    return f', did you mean "{printable(close[0])}"?' if close else ""
+
+
+def holding_nul(value, path=()):
+    """The path of each key whose name or value holds a NUL, which no argument of a program can hold."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield from [(*path, key)] if "\0" in key else holding_nul(inner, (*path, key))
+    elif isinstance(value, list):
+        for inner in value:
+            yield from holding_nul(inner, path)
+    elif isinstance(value, str) and "\0" in value:
+        yield path
+
+
+def server_of(tool, servers):
+    """The one of `servers` that a tool belongs to."""
+    return max((name for name in servers if tool == f"mcp__{name}" or tool.startswith(f"mcp__{name}__")), key=len, default=None)
 
 
 def filled_size(worker, project):
@@ -211,10 +232,16 @@ class _Project:
         if error:
             self.add(path, error[0], where, f"not valid TOML: {error[1]}")
             return None, None
-        return tomllib.loads(content), Lines(content)
+        document, lines = tomllib.loads(content), Lines(content)
+        nul = [lines.of(*path) for path in holding_nul(document)]
+        for line in nul:
+            self.add(path, line, where, "holds a NUL character")
+        return (None, None) if nul else (document, lines)
 
     def worker_prompt(self):
         content = self.read(WORKER, "worker.md") or ""
+        if "\0" in content:
+            self.add(WORKER, content.count("\n", 0, content.index("\0")) + 1, "worker.md", "holds a NUL character")
         self.placeholders(content)
         content = content.strip()
         if content.startswith(REPLACES):
@@ -346,7 +373,7 @@ class _Project:
                 self.unknown(file, lines.of(*path, key), where, "key", key, known)
 
     def one_line(self, file, line, where, key, value):
-        if not isinstance(value, str) or not value.strip() or "\n" in value or "\0" in value:
+        if not isinstance(value, str) or not value.strip() or "\n" in value:
             self.add(file, line, where, f"{key} must be one line of text")
             return False
         return True
@@ -464,7 +491,7 @@ class _Project:
         if not isinstance(harness, dict):
             self.add(step.toml, lines.of("harness"), step.name, "harness must be a table")
             return
-        step.harness = harness
+        step.harness = dict(harness)
         step.minutes_line = lines.of("harness", "minutes")
         self.known_keys(step.toml, lines, ("harness",), harness, HARNESS, step.name)
         for key, value in harness.items():
@@ -479,14 +506,24 @@ class _Project:
                 if value not in EFFORTS:
                     self.unknown(step.toml, line, step.name, "effort", value, EFFORTS)
             else:
-                value = self.texts(step.toml, line, step.name, key, value)
+                value = step.harness[key] = list(dict.fromkeys(self.texts(step.toml, line, step.name, key, value)))
                 for name in value:
                     if key == "skills":
                         self.skill(step, name, line)
                     elif key == "mcp":
                         self.server(step, name, line)
-                    elif step.kind == "review" and name.split("(")[0].strip() in EDITING:
-                        self.add(step.toml, line, step.name, f'a review cannot have the editing tool "{name}"')
+        if step.kind != "command":
+            self.tools(step, lines.of("harness", "tools"))
+
+    def tools(self, step, line):
+        for name in step.harness.get("tools", []):
+            tool = TOOL.fullmatch(name)
+            if not tool:
+                self.add(step.toml, line, step.name, f'"{name}" is not the name of a tool')
+            elif step.kind == "review" and tool[1] in EDITING:
+                self.add(step.toml, line, step.name, f'a review cannot have the editing tool "{name}"')
+            elif tool[1].startswith("mcp__") and server_of(tool[1], step.harness.get("mcp", [])) is None:
+                self.add(step.toml, line, step.name, f'mcp does not name the server of the tool "{name}"')
 
     def check_minutes(self, step, limit):
         minutes = step.harness.get("minutes")
@@ -496,6 +533,9 @@ class _Project:
     def skill(self, step, name, line):
         if leaves_folder(name) or "/" in name:
             self.add(step.toml, line, step.name, f'"{name}" reaches outside the step\'s folder')
+            return
+        if not SKILL_NAME.fullmatch(name):
+            self.add(step.toml, line, step.name, f'"{name}" is not the name of a skill')
             return
         if name not in self.skills:
             refused = []
@@ -521,8 +561,19 @@ class _Project:
         if name not in self.servers:
             self.add(step.toml, line, step.name, f'the project has not set up the MCP server "{name}"{nearest(name, self.servers)}')
             return
-        definition = json.dumps(self.servers[name], ensure_ascii=False)
         content = self.checkout.read(SERVERS).decode("utf-8")
+        server = self.servers[name]
+        reason = None
+        if not SERVER_NAME.fullmatch(name):
+            reason = f'"{name}" is not the name of an MCP server'
+        elif not isinstance(server, dict) or not any(isinstance(server.get(key), str) and server[key] for key in ("command", "url")):
+            reason = f'the MCP server "{name}" must be an object with command or url'
+        if reason:
+            # The first place that has the name as a key, below `mcpServers`.
+            found = re.compile(re.escape(json.dumps(name, ensure_ascii=False)) + r"\s*:").search(content, content.find('"mcpServers"') + 1)
+            self.add(SERVERS, content.count("\n", 0, found.start()) + 1 if found else 1, step.name, reason)
+            return
+        definition = json.dumps(server, ensure_ascii=False)
         for variable in USED_VARIABLE.findall(definition):
             place = (SERVERS, content[:content.find(f"${{{variable}}}")].count("\n") + 1, step.name)
             if place not in self.variables.setdefault(variable, []):
@@ -554,7 +605,7 @@ class _Project:
                     self.add(file, line, where, f'a worker has no variable "{name}"')
 
     def warnings(self):
-        return [f"{STEPS}/{name}: {text.NOTHING_USES}" for name in self.checkout.names(STEPS) if name not in self.steps]
+        return [f"{STEPS}/{printable(name)}: {text.NOTHING_USES}" for name in self.checkout.names(STEPS) if name not in self.steps]
 
     # The bundle
 
@@ -606,12 +657,9 @@ class _Project:
         made.update({key: harness[key] for key in ("model", "effort") if key in harness})
         servers = harness.get("mcp", [])
         tools = harness.get("tools", READING if step.kind == "review" else [*READING, "Edit", "Write"])
-        for server in servers:
-            own = f"mcp__{server}"
-            ours = f"mcp__{frozen_server(server)}"
-            named = [tool for tool in tools if tool == own or tool.startswith(own + "__")]
-            tools = [ours + tool[len(own):] if tool in named else tool for tool in tools] + ([] if named else [ours])
-        made["tools"] = tools
+        owners = [server_of(tool.split("(")[0], servers) for tool in tools]
+        made["tools"] = [f"mcp__{frozen_server(owner)}{tool[len(f'mcp__{owner}'):]}" if owner else tool for tool, owner in zip(tools, owners)]
+        made["tools"] += [f"mcp__{frozen_server(server)}" for server in servers if server not in owners]
         if step.skills:
             made["skills"] = [f"task-flow:{name}" for name in step.skills]
         if servers:

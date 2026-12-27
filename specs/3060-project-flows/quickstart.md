@@ -4,7 +4,7 @@ Prerequisites: `mise trust`, Python 3.11 or later; for B also Docker and the kin
 
 ## A. Without a cluster
 
-Before the file is built (M1d), `PYTHONPATH=flow python3 -m micold_flow` stands for `python3 micold-flow.pyz`.
+Before the file is built (M1d), `PYTHONPATH=<micold>/flow python3 -P -m micold_flow` stands for `python3 micold-flow.pyz`.
 
 | # | Run | Expect |
 |---|---|---|

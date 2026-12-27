@@ -34,6 +34,11 @@ def leaves_folder(path):
     return path.startswith("/") or "\\" in path or re.match("[A-Za-z]:", path) is not None or ".." in path.split("/")
 
 
+def printable(name):
+    """The name of a file as a text that can be written; what is not UTF-8 in it becomes `?`."""
+    return name.encode("utf-8", "replace").decode("utf-8")
+
+
 class Checkout:
     """What lies below `root`. A link is refused, because what it leads to is not what was checked."""
 
@@ -72,8 +77,8 @@ class Checkout:
         for name in self.names(path):
             entry = f"{path}/{name}"
             try:
-                if any("\udc80" <= letter <= "\udcff" for letter in name):
-                    raise Refused(entry.encode("utf-8", "replace").decode("utf-8"), "has a name that is not UTF-8")
+                if printable(name) != name:
+                    raise Refused(printable(entry), "has a name that is not UTF-8")
                 state = self._state(entry)
                 if stat.S_ISDIR(state.st_mode):
                     files.update({f"{name}/{below}": file for below, file in self.folder(entry, refused).items()})

@@ -1,0 +1,5 @@
+kind = "review"
+rubric = "rubric.md"
+[harness]
+tools = ["Read", "Bash(git diff:*)", "*", "Read, Write", "Read Write", "Read(a),Write(b)", "mcp__tracker__*"]
+mcp = ["tracker"]

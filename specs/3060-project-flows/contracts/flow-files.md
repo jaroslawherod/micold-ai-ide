@@ -66,6 +66,8 @@ for `prompt` and `skill` also `Edit` and `Write`; no skill; no MCP server; 30 mi
 `effort` is `low`, `medium`, `high`, `xhigh` or `max`. An MCP server named by `mcp` brings all its tools, unless `tools` names
 some of them (`mcp__tracker__lookup`): then those alone.
 
+A tool is one name, such as `Read`, `Bash(git diff:*)` or `mcp__tracker__lookup`.
+
 Editing tools: `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Agent`, `Task`, `Workflow`.
 
 ## Environment of a command step
@@ -103,7 +105,8 @@ Every row stops a start and fails the check.
 
 | Mistake | Reason text (fixed part) |
 |---|---|
-| TOML syntax | `not valid TOML: …` |
+| TOML syntax, or a number of more than 4300 digits, which Python does not read | `not valid TOML: …` |
+| NUL character in `flow.toml`, `step.toml` or `worker.md` (no argument can hold one) | `holds a NUL character` |
 | empty file, no `framework` or no `preset` | `states no framework version` / `states no preset` |
 | version not installed | `needs version <n> of the flow framework, this is version <major> (Micold <release>)` |
 | unknown action, key, kind, preset, flow, effort | `unknown <what> "<name>"`, with the nearest known name |
@@ -117,6 +120,12 @@ Every row stops a start and fails the check.
 | `skip` refused, without reason, or beside `replace` | `<action> cannot be skipped` / `skip needs a reason` / `replace and skip contradict each other` |
 | content or harness key the kind may not state | `a <kind> cannot state <key>` |
 | review with an editing tool | `a review cannot have the editing tool "<name>"` |
+| tool that is not one name, with or without `(…)` (a list, a wildcard) | `"<name>" is not the name of a tool` |
+| tool of an MCP server that `mcp` of the step does not name | `mcp does not name the server of the tool "<name>"` |
+| skill whose name is not 1 to 64 letters, digits, `.`, `_`, `-`, the first no `.` or `-` | `"<name>" is not the name of a skill` |
+| entry of `env` that is no name | `"<name>" is not the name of a variable` |
+| `mcpServers` in another form | `mcpServers must be an object` |
+| used MCP server with other characters than letters, digits, `_`, `-`, or without a `command` or `url` | `"<name>" is not the name of an MCP server` / `the MCP server "<name>" must be an object with command or url`, at `.mcp.json` |
 | MCP server not set up | `the project has not set up the MCP server "<name>"` |
 | variable a worker would not have (start only) | `a worker has no variable "<name>"` |
 | flow file beside a replacing `worker.md` | `replaces the worker's instructions, which a flow file does not allow` |
@@ -132,7 +141,7 @@ A file as a whole (a link, a limit) has none: `<file>: <reason>`.
 The files of the `.claude/skills/<name>/` a step names follow the same rules as those of its folder. Other files under
 `.micold/flow/` are not read.
 
-A step folder that no action uses is a **warning**: shown by the commands, stops nothing.
+A step folder that no action uses is a **warning**: shown by the commands, stops nothing. What is not UTF-8 in its name is shown as `?`.
 
 A variable is named by `env`, or by `${NAME}` without a default in the definition of a used MCP server.
 

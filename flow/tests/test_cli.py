@@ -39,6 +39,13 @@ class Check(unittest.TestCase):
         code = "import runpy; sys.argv = ['micold-flow', 'check']; runpy.run_module('micold_flow', run_name='__main__')"
         self.assertEqual(call(root, code=code)[:2], (1, TEXT))
 
+    def test_a_module_of_the_checkout_does_not_take_the_place_of_pythons(self):
+        root = project(self, {**MISTAKE, "argparse.py": "raise SystemExit(7)\n", "micold_flow/__init__.py": "raise SystemExit(7)\n"})
+        environment = {"PYTHONPATH": str(FLOW_FOLDER), "PYTHONDONTWRITEBYTECODE": "1", "PATH": os.environ["PATH"]}
+        # As docs/user-guide/project-flows.md says.
+        done = subprocess.run([sys.executable, "-P", "-m", "micold_flow", "check"], cwd=root, env=environment, capture_output=True, check=False)
+        self.assertEqual((done.returncode, done.stdout.decode()), (1, TEXT))
+
     def test_warnings_and_what_only_micold_can_know(self):
         files = {**MINE, **step("old", RUBRIC)}
         files[".micold/flow/steps/mine/step.toml"] += 'env = ["TRACKER_URL"]\n'

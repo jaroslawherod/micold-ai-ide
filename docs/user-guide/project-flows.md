@@ -104,10 +104,10 @@ The `[harness]` table is optional:
 - `minutes` is from 1 to 120, on a step of `hand-off` from 1 to 30. Without it a command has 20 minutes and any other step 30.
 - `model` and `effort` are the worker's when you leave them out. `effort` is `low`, `medium`, `high`, `xhigh` or `max`.
 - `tools` are `Read`, `Grep`, `Glob` and `Bash` when you leave them out, for a `prompt` and a `skill` also `Edit` and `Write`. A review
-  cannot have a tool that edits files or starts agents.
+  cannot have a tool that edits files or starts agents. Each entry is one tool, such as `Bash` or `Bash(git diff:*)`; a wildcard is a mistake.
 - `skills` are folders in `.claude/skills/`.
 - `mcp` are servers of the repository's `.mcp.json`, or `micold`. A server brings all its tools, unless `tools` names some of them, such as
-  `mcp__tracker__lookup`.
+  `mcp__tracker__lookup`. A tool of a server that `mcp` does not name is a mistake.
 
 **Never put a secret into a step.** The files are stored with every task and shown to the worker. Name the variable in `env`, or as
 `${NAME}` in `.mcp.json`, and set its value for the project's workers.
@@ -122,8 +122,10 @@ repository, or name one with `--root <folder>`. They read the files as they lie 
 them as one file, run them from a checkout of the Micold repository:
 
 ```sh
-PYTHONPATH=<micold>/flow python3 -m micold_flow check
+PYTHONPATH=<micold>/flow python3 -P -m micold_flow check
 ```
+
+`-P` keeps Python from loading a module of the same name from the checkout.
 
 ### `check`
 
@@ -166,13 +168,23 @@ in use; `--as <name>` gives the copy another name. Until you add those lines the
 | `states no framework version`, `states no preset` | Add `framework = 1` and `preset = "light"` |
 | `needs version … of the flow framework` | The file is for another version of Micold than the one that reads it |
 | `unknown action`, `key`, `kind`, `preset`, `flow` or `effort` | Correct the name; the nearest known one is given |
+| `… must be …` | The value has another form than that key needs, such as a text in place of a list |
+| `an entry names exactly one of step and run` | Give each entry one of the two |
+| `states no kind`, `a … needs …` | Add `kind`, or the key that the table of kinds asks for |
+| `not valid JSON: …` | Correct the syntax of `.mcp.json` |
+| `is not UTF-8 text`, `has a name that is not UTF-8` | Save the file as UTF-8, or rename it |
+| `holds a NUL character` | Take the character out: no program can be started with it |
+| `… is not the name of a tool`, `a skill`, `an MCP server` or `a variable` | One name for each entry. Tools and variables begin with a letter or `_`; a skill has at most 64 letters, digits, `.`, `_` and `-`, a server only letters, digits, `_` and `-` |
 | `… does not exist` | The step, file or skill is not in the repository |
 | `reaches outside the step's folder` | Copy the file into the folder. Links, `..` and absolute paths are refused |
 | `… cannot be skipped`, `skip needs a reason`, `replace and skip contradict each other` | See [The actions](#the-actions) |
 | `a … cannot state …` | That kind of step does not know this key; see the table of kinds |
 | `a review cannot have the editing tool …` | Take the tool out: a reviewer changes nothing |
 | `the project has not set up the MCP server …` | Add the server to `.mcp.json` of the harness repository |
+| `the MCP server … must be an object with command or url` | Correct its entry in `.mcp.json` |
+| `mcp does not name the server of the tool …` | Add the server to `mcp` of the step, or take the tool out |
 | `a worker has no variable …` | Set the variable for the project's workers |
 | `replaces the worker's instructions, …` | Remove the first line of `worker.md`, or `flow.toml` |
 | `unknown placeholder`, `a placeholder is not closed` | `worker.md` knows `{{project}}` and `{{task}}` |
+| `minutes must be …` | A whole number from 1 to 120, on a step of `hand-off` to 30 |
 | `is larger than …`, `at most …` | A file may have 256 KiB, a flow 200 files and 1 MiB. The texts of the steps that run as an agent may have 120 KiB together, and `worker.md` with the list of steps 96 KiB |
