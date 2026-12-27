@@ -26,7 +26,7 @@ One row for each file that `scripts/autopilot/plan-drift.sh <feature-dir> M9 <ba
 | `apps/client/tests/features/coordination/questionNotifier.test.tsx` | T066 | the test of the notification's words |
 | `apps/client/tests/features/workspaces/workerSettings.test.tsx` | T067, T068 | the component tests of `WorkerSettingsGroup` |
 | `apps/client/tests/support/workerTuning.ts` | T066, T067 | a proposal and its question, shared by the three tests above |
-| `apps/client/e2e/worker-tuning.spec.ts` | T069, T073 | the Playwright cases. The one of another window has no second window: the mock lives in the page, so a change of its feed simulates the other window. That a real orchestrator tells a second client is proved by M7's test of the calls over sockets |
+| `apps/client/e2e/worker-tuning.spec.ts` | T069, T073 | the Playwright cases. The one of another window has no second window: the mock lives in the page, so a change of its feed simulates the other window. That a real orchestrator tells a second client of a change and a revert is proved by `another_window_hears_that_the_settings_changed` (`worker_tuning_changes.rs`) |
 | `apps/client/eslint.config.js` | T073 | `dist-e2e`, the export that the browser test serves, is build output and not linted |
 | `packages/protocol/src/api.ts` | T066, T067 | the three requests |
 | `packages/protocol/src/real/RealOrchestratorApi.ts` | T066, T067 | the three requests over the socket |

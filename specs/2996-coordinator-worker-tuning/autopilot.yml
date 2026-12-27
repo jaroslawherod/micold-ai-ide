@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M9 is implemented and pushed on claude/project-thread-sqp5dy; its reviews A and B are due (the orchestrator dispatches them), then M10 on the same branch, then the follow-up PR."
+next_step: "M9: the findings of reviews A and B round 1 are fixed in 529011e0 and pushed. Round 2 on the fix diff is due (the orchestrator dispatches it), then M10 on the same branch, then the follow-up PR."
 prs:
   - pr: 2997
     purpose: Design
@@ -352,7 +352,7 @@ tasks:
     gates:
       - gate: client
         status: run
-        result: "green: typecheck of both packages, eslint, the whole jest run (3099)"
+        result: "green: typecheck of both packages, eslint, the whole jest run (3099); after the fixes of review round 1: typecheck and eslint of the client, the whole jest run (3119)"
       - gate: client-e2e
         status: run
         result: "green in Chromium: worker-tuning, desk, settings-project-card, settings-layout, geometry (94). Firefox and WebKit are not installed here: left to CI, which runs them with the label run-e2e"
@@ -852,6 +852,18 @@ decisions:
     answer: "Only as the detail in a translated sentence, as cause_detail of a worker's pod is. The subject, the options and the reason of a revert are not shown."
     by: agent-resolved
     evidence: "FR-034; WorkerPod.tsx"
+  - id: D81
+    phase: milestones
+    question: "Which of the server's English reasons are translated (review A M9, A4)?"
+    answer: "Every one with fixed words, and the three with values in them (a changed value, a lowered limit, a refusal by the cluster). A test holds the list to the Rust sources. Any other, and what the cluster itself says, is shown as it came: an accepted limit of D80."
+    by: agent-resolved
+    evidence: "apps/client/src/features/coordination/workerTuning.ts reasonText; tests/features/coordination/workerTuning.test.ts"
+  - id: D82
+    phase: milestones
+    question: "Which rule ids of ui-design go into the body of the follow-up PR (review B M9, B2)?"
+    answer: "R-CARD-1, R-BTN-1, R-BTN-2, R-BANNER-1, R-INPUT-1, R-LIST-1, R-SPACE-1 to R-SPACE-3, R-COLOR-2, R-COLOR-4, R-TYPE-1 to R-TYPE-4, R-SHAPE-1, R-STATE-1 to R-STATE-3, R-DENS-1. No deviation was planned; FoldToggle is below R-DENS-1 everywhere (followups)."
+    by: agent-resolved
+    evidence: "plan.md, 7. Client; docs/development/ui-design-rules.md"
 reviews:
   - review: Spec review
     round: 1
@@ -1141,6 +1153,18 @@ reviews:
     snapshot: "1b0ab854c914862e543ce2326d9b2f9eda8b91e5:bf729810e48bd692527b0b84ab8e500bc8ee1fc8"
     head: bf729810e48bd692527b0b84ab8e500bc8ee1fc8
     verdict: "CLEAN: 2 MINOR kept as followups"
+  - review: Review A M9
+    round: 1
+    scope: M9
+    snapshot: "c44a01db2d6b8cc4f144711f99da98d9582f671f:4e279593be2275f4c189fe1d87dae9f831759184"
+    head: 4e279593be2275f4c189fe1d87dae9f831759184
+    verdict: "CHANGES: 1 MAJOR (A1: a card kept saying that the answer is being stored once the proposal was open again), 3 MINOR (A2 to A4); all hold and are fixed in 529011e0 with tests, round 2 on the fix diff is due"
+  - review: Review B M9
+    round: 1
+    scope: M9
+    snapshot: "c44a01db2d6b8cc4f144711f99da98d9582f671f:4e279593be2275f4c189fe1d87dae9f831759184"
+    head: 4e279593be2275f4c189fe1d87dae9f831759184
+    verdict: "CHANGES: 1 MAJOR (B1: drift-M9.md left paths out), 2 MINOR (B2, B3); all fixed: B1 and B3 in 529011e0, B2 as D82. plan-drift.sh M9 reports no drift"
 declined: []
 tokens:
   - phase: M1
@@ -1555,6 +1579,21 @@ tokens:
     effort_level: high
     executes: unit
     input: 380725
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M9
+    kind: unit
+    unit: "Milestone M9 2996 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 352285
     cache_read: 0
     cache_write: 0
     output: 0
