@@ -1,7 +1,7 @@
 # The daemon state's locks
 
-The daemon's state is split into parts that each own their data and their lock. Input for a running
-session takes only the live sessions' and the input queues' locks, so a long section of the core
+The daemon's state is split into parts that each own their data and their lock. Input for a session
+with a running AI process, or for a named shell, takes only the live sessions' and the input queues' locks, so a long section of the core
 lock does not delay it.
 
 ## Order

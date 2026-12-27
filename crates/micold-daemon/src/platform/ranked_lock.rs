@@ -15,6 +15,9 @@ use std::sync::{Mutex, MutexGuard};
 pub struct Rank {
     pub level: u8,
     pub name: &'static str,
+    /// Whether a panic inside a section ends every later use of the lock: its data is the
+    /// daemon's session state, which must not be served half-updated.
+    fail_fast: bool,
 }
 
 /// The ranks of the daemon state's locks, in the order they may be taken.
@@ -22,15 +25,28 @@ pub mod ranks {
     use super::Rank;
 
     const fn rank(level: u8, name: &'static str) -> Rank {
-        Rank { level, name }
+        Rank {
+            level,
+            name,
+            fail_fast: true,
+        }
+    }
+
+    /// A rank whose lock is taken as it is after a panic: every section leaves its data usable.
+    const fn recovering(level: u8, name: &'static str) -> Rank {
+        Rank {
+            level,
+            name,
+            fail_fast: false,
+        }
     }
 
     /// One change of a setting at a time.
-    pub const SETTING_CHANGE: Rank = rank(1, "setting change");
+    pub const SETTING_CHANGE: Rank = recovering(1, "setting change");
     /// One plan-usage offer at a time.
-    pub const PLAN_USAGE_OFFER: Rank = rank(2, "plan usage offer");
+    pub const PLAN_USAGE_OFFER: Rank = recovering(2, "plan usage offer");
     /// The tasks of work orders and what their sessions were given.
-    pub const TASK_CREDENTIALS: Rank = rank(10, "task credentials");
+    pub const TASK_CREDENTIALS: Rank = recovering(10, "task credentials");
     /// The output of the worktrees' setup commands.
     pub const SETUP: Rank = rank(15, "setup runs");
     /// The catalog and the connected clients.
@@ -66,19 +82,19 @@ impl<T> RankedMutex<T> {
         }
     }
 
-    /// Lock. A lock poisoned by a panic elsewhere is taken as it is: every section leaves its
-    /// data usable.
+    /// Lock. A lock poisoned by a panic elsewhere panics here too, unless its rank recovers.
     ///
     /// # Panics
     ///
-    /// In a debug build, when this thread already holds a lock of this rank or a later one.
+    /// When the lock is poisoned and its rank does not recover, and, in a debug build, when this thread already holds a lock of this rank or a later one.
     #[track_caller]
     pub fn lock(&self) -> RankedGuard<'_, T> {
         let held = Held::enter(self.rank);
-        let guard = self
-            .mutex
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let guard = match self.mutex.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) if !self.rank.fail_fast => poisoned.into_inner(),
+            Err(_) => panic!("{} mutex poisoned", self.rank.name),
+        };
         RankedGuard { guard, _held: held }
     }
 }
@@ -179,6 +195,30 @@ mod tests {
         let sessions = RankedMutex::new(ranks::SESSIONS, ());
         let _later = sessions.lock();
         let _earlier = core.lock();
+    }
+
+    #[test]
+    fn a_panic_in_a_section_ends_the_state_locks_and_not_the_recovering_ones() {
+        fn poison<T: Send>(lock: &RankedMutex<T>) {
+            let panicked = std::thread::scope(|s| {
+                s.spawn(|| {
+                    let _held = lock.lock();
+                    panic!("inside the section");
+                })
+                .join()
+            });
+            assert!(panicked.is_err());
+        }
+
+        let recovering = RankedMutex::new(ranks::TASK_CREDENTIALS, ());
+        poison(&recovering);
+        let _still_usable = recovering.lock();
+
+        let core = RankedMutex::new(ranks::CORE, ());
+        poison(&core);
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(core.lock()))).is_err()
+        );
     }
 
     #[test]

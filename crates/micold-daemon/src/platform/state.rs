@@ -10456,12 +10456,12 @@ impl DaemonState {
         }
     }
 
-    /// `session`'s primary process when it is a structured one.
     /// [`Self::structured_primary`] of the live sessions, held only for the look.
     fn structured_child(inner: &Inner, session: SessionId) -> Option<Arc<StructuredSession>> {
         Self::structured_primary(&inner.live.lock(), session).cloned()
     }
 
+    /// `session`'s primary process when it is a structured one.
     fn structured_primary(
         sessions: &HashMap<SessionId, LiveSession>,
         session: SessionId,
@@ -11719,8 +11719,9 @@ mod input_path_tests {
             PtySession::spawn(session, cmd, 1_000, Some((80, 24))).expect("spawn"),
         );
 
-        // What a create in another project holds while git runs, and the core lock, held as long
-        // as a slow section of that work would hold it.
+        // The core lock is what the input must not wait for, held here as long as a slow section
+        // would hold it. The gate only shows what a create in another project holds while git
+        // runs: nothing contends it.
         let gate = state.worktree_gate(Path::new("/another/project"));
         let _create = gate.try_lock().expect("the gate is free");
         let core = state.lock();
