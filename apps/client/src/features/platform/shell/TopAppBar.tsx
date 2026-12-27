@@ -18,15 +18,20 @@ export interface TopAppBarProps {
   title: string;
   /** The Micold mark and the title as one link home (BUG-2231); `label` is its accessible name. */
   home: { label: string; onPress(): void };
-  /** The trailing actions. */
+  /** What follows the home link: the screen's part of the bar and the trailing actions. */
   children?: ReactNode;
+  /** False: the mark alone, where room runs out (3069 FR-011). */
+  showTitle?: boolean;
+  /** The width of the mark and name, so that what follows starts where the content does. */
+  homeWidth?: number;
+  onTitleWidth?(width: number): void;
   scrolled?: boolean;
 }
 
 export const TOP_APP_BAR_HEIGHT = 48;
 const MARK_SIZE = 8;
 
-export function TopAppBar({ navigation, title, home, children, scrolled = false }: TopAppBarProps) {
+export function TopAppBar({ navigation, title, home, children, scrolled = false, showTitle = true, homeWidth, onTitleWidth }: TopAppBarProps) {
   const theme = useTheme() as AppTheme;
   const ring = useFocusRing(theme.colors.primary);
   return (
@@ -40,6 +45,8 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false 
         flexShrink: 0,
         paddingHorizontal: spacing.xs,
         gap: spacing.xs,
+        borderBottomWidth: 1,
+        borderColor: theme.colors.outlineVariant,
         backgroundColor: scrolled ? theme.extraColors.surfaceContainer : theme.colors.surface,
       }}
     >
@@ -51,7 +58,7 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false 
           </View>
         ) : null}
       </View>
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "row" }}>
+      <View style={{ flexShrink: 0, minWidth: homeWidth, flexDirection: "row" }}>
         <Pressable
           testID="home-link"
           accessibilityRole="link"
@@ -66,11 +73,13 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false 
           ]}
         >
           <MicoldMark />
-          <View style={{ flexShrink: 1, minWidth: 0 }}>
-            <AppText role="bodyStrong" numberOfLines={1}>
-              {title}
-            </AppText>
-          </View>
+          {showTitle ? (
+            <View onLayout={(e) => onTitleWidth?.(e.nativeEvent.layout.width + spacing.sm)} style={{ flexShrink: 0 }}>
+              <AppText role="bodyStrong" numberOfLines={1}>
+                {title}
+              </AppText>
+            </View>
+          ) : null}
         </Pressable>
       </View>
       {children}

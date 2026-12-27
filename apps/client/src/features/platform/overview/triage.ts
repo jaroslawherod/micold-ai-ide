@@ -82,3 +82,23 @@ export function triage(snapshot: Snapshot, connection: ConnectionState, open: Se
   cached.set(key, board);
   return board;
 }
+
+/** What All sessions' filters choose (3069 FR-004). */
+export type SessionFilter = "all" | TriageGroup;
+export const SESSION_FILTERS: readonly SessionFilter[] = ["all", ...TRIAGE_ORDER];
+
+/** The counted sessions of all groups. */
+export const sessionTotal = (board: Triage): number => TRIAGE_ORDER.reduce((sum, g) => sum + board.counts[g], 0);
+
+/** The board with the chosen group's sessions alone, on their cards: an offline daemon's too, which stays
+ * out of the counts. */
+export function filterTriage(board: Triage, filter: SessionFilter, open: SessionId | undefined): Triage {
+  if (filter === "all") return board;
+  const cards = board.groups
+    .flatMap((g) => g.cards)
+    .flatMap((card) => {
+      const sessions = card.sessions.filter((r) => triageGroup(r.session, open) === filter);
+      return sessions.length ? [{ ...card, group: filter, sessions }] : [];
+    });
+  return { ...board, groups: cards.length ? [{ id: filter, cards }] : [] };
+}

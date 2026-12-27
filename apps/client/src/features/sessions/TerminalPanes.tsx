@@ -3,7 +3,6 @@
 // on it unchanged; the other pane opens its session when the user presses on it or types into it. Every kept terminal is
 // mounted in one row in kept order, so no xterm moves when the active pane changes. Opening a session
 // pushes a route that mounts the content pane anew, so the pair lives in a store, not in its state.
-import { IconAction } from "../../ui/IconAction";
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
@@ -15,6 +14,7 @@ import type { DaemonId, DaemonStatus, Session, SessionId, Snapshot } from "@mico
 import { create } from "zustand";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import type { OverflowMenuItem } from "../../ui/OverflowMenu";
 import { TerminalPasteAction } from "./terminal/paste";
 import { TerminalView } from "./terminal/TerminalView";
 import type { KeptTerminal } from "./keptTerminals";
@@ -44,43 +44,47 @@ export function companionOf(pair: PanePair | null, open: SessionId, sessions: re
   return terminal(pair[0] === open ? pair[1] : pair[0]);
 }
 
-/** The header's **Side by side**: a dialog of the other terminal sessions, or **One pane** while two are shown. */
-export function SideBySideAction({ others, split, onPick, onClose }: { others: readonly Session[]; split: boolean; onPick: (id: SessionId) => void; onClose: () => void }) {
+/** Choosing the session to put beside the open one (the top bar's menu, 3069 FR-008). */
+export function SideBySideDialog({ visible, others, onPick, onDismiss }: { visible: boolean; others: readonly Session[]; onPick: (id: SessionId) => void; onDismiss: () => void }) {
+  const t = useT();
+  return (
+    <AppDialog
+      visible={visible}
+      onDismiss={onDismiss}
+      title={t("terminal.split.title")}
+      testID="terminal-split-dialog"
+      actions={<AppButton testID="terminal-split-cancel" label={t("common.cancel")} onPress={onDismiss} />}
+    >
+      <AppDialogScroll maxHeight={360}>
+        {others.map((s) => (
+          <View key={s.id} style={{ alignItems: "flex-start" }}>
+            <AppButton
+              testID="terminal-split-choice"
+              label={sessionLabel(s, t)}
+              onPress={() => {
+                onDismiss();
+                onPick(s.id);
+              }}
+            />
+          </View>
+        ))}
+      </AppDialogScroll>
+    </AppDialog>
+  );
+}
+
+/** The menu item that puts two terminals side by side, or takes the second away, and its dialog. */
+export function useSideBySide({ offered, others, split, onPick, onClose }: { offered: boolean; others: readonly Session[]; split: boolean; onPick: (id: SessionId) => void; onClose: () => void }): { items: OverflowMenuItem[]; dialog: React.ReactNode } {
   const t = useT();
   const [open, setOpen] = useState(false);
-  if (split) {
-    return (
-      <IconAction icon="view-split-vertical" selected label={t("terminal.split.close")} onPress={onClose} testID="terminal-split-close" />
-    );
-  }
-  if (others.length === 0) return null;
-  return (
-    <>
-      <IconAction icon="view-split-vertical" label={t("terminal.split.open")} onPress={() => setOpen(true)} testID="terminal-split-open" />
-      <AppDialog
-        visible={open}
-        onDismiss={() => setOpen(false)}
-        title={t("terminal.split.title")}
-        testID="terminal-split-dialog"
-        actions={<AppButton testID="terminal-split-cancel" label={t("common.cancel")} onPress={() => setOpen(false)} />}
-      >
-        <AppDialogScroll maxHeight={360}>
-          {others.map((s) => (
-            <View key={s.id} style={{ alignItems: "flex-start" }}>
-              <AppButton
-                testID="terminal-split-choice"
-                label={sessionLabel(s, t)}
-                onPress={() => {
-                  setOpen(false);
-                  onPick(s.id);
-                }}
-              />
-            </View>
-          ))}
-        </AppDialogScroll>
-      </AppDialog>
-    </>
-  );
+  const items: OverflowMenuItem[] = !offered
+    ? []
+    : split
+      ? [{ id: "terminal-split-close", label: t("terminal.split.close"), icon: "view-split-vertical", onPress: onClose }]
+      : others.length > 0
+        ? [{ id: "terminal-split-open", label: t("terminal.split.open"), icon: "view-split-vertical", onPress: () => setOpen(true) }]
+        : [];
+  return { items, dialog: offered && !split ? <SideBySideDialog visible={open} others={others} onPick={onPick} onDismiss={() => setOpen(false)} /> : null };
 }
 
 interface PanesProps {

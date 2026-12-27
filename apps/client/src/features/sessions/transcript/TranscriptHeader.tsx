@@ -1,52 +1,31 @@
-// The run header (2296 FR-004, FR-006): title, status pill, usage figures and the Raw events switch, kept
-// in view above the scrolling transcript. SubagentList is the subagent runs (#2061 T059): the spawn tree
+// What a run says of itself (2296 FR-004, FR-006): RunDetails in the top bar's details panel; SubagentList is the subagent runs (#2061 T059): the spawn tree
 // from the transcript when it holds any (T268), else the hooks' flat rows.
 import React from "react";
 import { View } from "react-native";
-import { Switch, useTheme } from "react-native-paper";
+import { Switch } from "react-native-paper";
 import type { AgentRow } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppText } from "../../../ui";
 import type { SpawnRun } from "./spawnTree";
-import { StatusPill } from "./StatusPill";
-import type { RunStatus } from "./runStatus";
-import type { SessionActivity, SessionUsage } from "./usage";
 
 /** The runs in tree order, each with its depth. */
 function flatten(runs: readonly SpawnRun[], depth = 0): { run: SpawnRun; depth: number }[] {
   return runs.flatMap((run) => [{ run, depth }, ...flatten(run.children, depth + 1)]);
 }
 
-export function TranscriptHeader({ title, status, usage, activity, showRaw, onShowRaw }: { title?: string; status: RunStatus; usage: SessionUsage | null; activity: SessionActivity; showRaw: boolean; onShowRaw: (on: boolean) => void }) {
-  const t = useT();
-  const theme = useTheme();
+/** The shown run's figures and the Raw events switch, in the top bar's details panel (3069 FR-006).
+ * Plain props: the panel renders in a portal, outside the translator. */
+export function RunDetails({ usage, rawLabel, showRaw, onShowRaw }: { usage: string; rawLabel: string; showRaw: boolean; onShowRaw: (on: boolean) => void }) {
   return (
-    <View testID="transcript-header" style={{ gap: spacing.xs, paddingBottom: spacing.sm, borderBottomWidth: 1, borderBottomColor: theme.colors.outlineVariant }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-        {title ? (
-          <View style={{ flexShrink: 1, minWidth: 0 }}>
-            <AppText testID="transcript-title" role="bodyStrong" numberOfLines={1}>
-              {title}
-            </AppText>
-          </View>
-        ) : null}
-        <StatusPill status={status} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, marginStart: "auto" }}>
-          <Switch value={showRaw} onValueChange={onShowRaw} accessibilityLabel={t("transcript.rawEvents")} />
-          <AppText role="caption">{t("transcript.rawEvents")}</AppText>
-        </View>
-      </View>
+    <View testID="run-details" style={{ gap: spacing.xs }}>
       <AppText testID="transcript-usage" role="caption" tone="muted">
-        {[
-          usage ? t("usage.tokens", { input: usage.inputTokens, output: usage.outputTokens }) : null,
-          usage?.costUsd !== undefined ? t("usage.cost", { cost: usage.costUsd }) : null,
-          t("usage.toolCalls", { count: activity.toolCalls }),
-          t("usage.subagents", { count: activity.subagents }),
-        ]
-          .filter((x) => x !== null)
-          .join(" · ")}
+        {usage}
       </AppText>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+        <Switch value={showRaw} onValueChange={onShowRaw} accessibilityLabel={rawLabel} />
+        <AppText role="caption">{rawLabel}</AppText>
+      </View>
     </View>
   );
 }

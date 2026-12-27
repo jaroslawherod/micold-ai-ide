@@ -8,7 +8,7 @@ import { SessionContent } from "../../../src/features/sessions/SessionContent";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { registerPaste } from "../../../src/features/sessions/terminal/paste";
 import { localeStore } from "../../../src/i18n/localeStore";
-import { SESSION_LOW_HEIGHT } from "../../../src/theme/layout";
+import { WithBar } from "../../support/bar";
 import { renderWithApi } from "../../support/renderWithApi";
 
 async function open(kind: "terminal" | "structured") {
@@ -17,7 +17,9 @@ async function open(kind: "terminal" | "structured") {
   mock.api.orchestrator.readSession = async () => [];
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <SessionContent sessionId={s.id} />
+      <WithBar>
+        <SessionContent sessionId={s.id} />
+      </WithBar>
     </SnapshotProvider>,
     mock,
   );
@@ -29,26 +31,31 @@ async function open(kind: "terminal" | "structured") {
 describe("session header", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
 
-  it("puts a terminal session's Paste action in the header row, pasting into its terminal", async () => {
+  const bar = () => within(screen.getByTestId("top-app-bar"));
+  const menu = () => act(async () => fireEvent.press(bar().getByTestId("session-menu")));
+
+  it("puts a terminal session's Paste action in the bar's menu, pasting into its terminal", async () => {
     const id = await open("terminal");
-    const header = screen.getByTestId("session-header");
-    expect(within(header).getByTestId("session-title")).toBeOnTheScreen();
+    expect(bar().getByTestId("session-title")).toBeOnTheScreen();
     const pasted = jest.fn();
     let off: () => void = () => undefined;
     await act(async () => void (off = registerPaste(id, pasted)));
-    await act(async () => fireEvent.press(within(header).getByRole("button", { name: "Paste" })));
+    await menu();
+    await act(async () => fireEvent.press(screen.getByTestId("terminal-paste")));
     await act(async () => off());
     expect(pasted).toHaveBeenCalledTimes(1);
   });
 
   it("shows no Paste action while the terminal's view registered none", async () => {
     await open("terminal");
-    expect(within(screen.getByTestId("session-header")).queryByRole("button", { name: "Paste" })).toBeNull();
+    await menu();
+    expect(screen.queryByTestId("terminal-paste")).toBeNull();
   });
 
   it("shows no Paste action for an agent session", async () => {
     await open("structured");
-    expect(within(screen.getByTestId("session-header")).queryByRole("button", { name: "Paste" })).toBeNull();
+    await menu();
+    expect(screen.queryByTestId("terminal-paste")).toBeNull();
   });
 
   it("names Paste in Polish", async () => {
@@ -56,12 +63,11 @@ describe("session header", () => {
     const id = await open("terminal");
     let off: () => void = () => undefined;
     await act(async () => void (off = registerPaste(id, jest.fn())));
-    expect(within(screen.getByTestId("session-header")).getByRole("button", { name: "Wklej" })).toBeOnTheScreen();
+    await menu();
+    expect(screen.getByText("Wklej")).toBeOnTheScreen();
     await act(async () => off());
   });
 
-  // 2174 T086 (US8 scenario 1, FR-006, FR-039): a back arrow, a breadcrumb whose parts open what
-  // they name, and End session and Rename in an overflow menu.
   async function withNav(kind: "terminal" | "structured") {
     const mock = createMockApi();
     const snap = await mock.api.orchestrator.getSnapshot();
@@ -71,7 +77,9 @@ describe("session header", () => {
     const onOpenChanges = jest.fn();
     const { view } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={s.id} onBack={onBack} onOpenChanges={onOpenChanges} />
+        <WithBar>
+          <SessionContent sessionId={s.id} onBack={onBack} onOpenChanges={onOpenChanges} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );
@@ -84,7 +92,7 @@ describe("session header", () => {
 
   it("shows a back arrow in place of the Overview text button", async () => {
     const { onBack } = await withNav("structured");
-    const header = within(screen.getByTestId("session-header"));
+    const header = bar();
     expect(header.queryByRole("button", { name: "Overview" })).toBeNull();
     await act(async () => fireEvent.press(header.getByTestId("session-back")));
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -102,31 +110,9 @@ describe("session header", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  const height = (px: number) => act(async () => fireEvent(screen.getByTestId("session-content"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 500, height: px } } }));
-
-  it("leaves very little height on the desk to an agent session's message box (3030 FR-005)", async () => {
-    await open("structured");
-    await height(SESSION_LOW_HEIGHT);
-    expect(screen.getByTestId("session-header")).toBeTruthy();
-    await height(SESSION_LOW_HEIGHT - 1);
-    expect(screen.queryByTestId("session-header")).toBeNull();
-    await height(SESSION_LOW_HEIGHT);
-    expect(screen.getByTestId("session-header")).toBeTruthy();
-  });
-
-  it("stays in little height with a way back, and on a terminal session (3030)", async () => {
+  it("puts Rename and End session in the bar's menu", async () => {
     await withNav("structured");
-    await height(100);
-    expect(screen.getByTestId("session-back")).toBeTruthy();
-    await screen.unmount();
-    await open("terminal");
-    await height(100);
-    expect(screen.getByTestId("session-header")).toBeTruthy();
-  });
-
-  it("puts Rename and End session in an overflow menu, not in the header row", async () => {
-    await withNav("structured");
-    const header = within(screen.getByTestId("session-header"));
+    const header = bar();
     expect(header.queryByRole("button", { name: "End session" })).toBeNull();
     await act(async () => fireEvent.press(header.getByTestId("session-menu")));
     expect(screen.getByTestId("rename-session-action")).toBeOnTheScreen();
@@ -147,12 +133,15 @@ describe("received environment names", () => {
     mock.api.orchestrator.readSession = async () => [];
     const { view } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={s.id} />
+        <WithBar>
+          <SessionContent sessionId={s.id} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );
     await view;
     await act(async () => {});
+    await act(async () => fireEvent.press(screen.getByTestId("bar-details")));
     expect(screen.getByTestId("session-env-received")).toHaveTextContent("Environment received: SECRET_PROBE, OTHER");
   });
 
@@ -164,7 +153,9 @@ describe("received environment names", () => {
     mock.api.orchestrator.readSession = async () => [];
     const { view } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={s.id} />
+        <WithBar>
+          <SessionContent sessionId={s.id} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );
@@ -177,6 +168,6 @@ describe("received environment names", () => {
 
   it("shows nothing for a session that received none", async () => {
     await open("terminal");
-    expect(screen.queryByTestId("session-env-received")).toBeNull();
+    expect(screen.queryByTestId("bar-details")).toBeNull();
   });
 });

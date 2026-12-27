@@ -12,7 +12,7 @@ import { NewWorktreeDialog } from "../../../src/features/workspaces/NewWorktreeD
 import { EndSessionDialog } from "../../../src/features/sessions/EndSessionDialog";
 import { NewSessionDialog } from "../../../src/features/sessions/NewSessionDialog";
 import { RenameDialog } from "../../../src/features/sessions/RenameDialog";
-import { SideBySideAction } from "../../../src/features/sessions/TerminalPanes";
+import { SideBySideDialog } from "../../../src/features/sessions/TerminalPanes";
 import { ProjectSetupDialog } from "../../../src/features/workspaces/setup/ProjectSetupDialog";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { LargeEditor } from "../../../src/features/sessions/transcript/LargeEditor";
@@ -131,9 +131,12 @@ describe("Escape on every dialog", () => {
 
   it("closes the Side by side dialog on Escape", async () => {
     const other: Session = { id: sessionId("s2"), locationId: "l" as Session["locationId"], name: "other", kind: "terminal", state: "idle" };
-    const { view } = renderWithApi(<SideBySideAction others={[other]} split={false} onPick={() => undefined} onClose={() => undefined} />);
+    function Host() {
+      const [open, setOpen] = React.useState(true);
+      return <SideBySideDialog visible={open} others={[other]} onPick={() => undefined} onDismiss={() => setOpen(false)} />;
+    }
+    const { view } = renderWithApi(<Host />);
     await view;
-    await press("Side by side");
     expect(screen.getByTestId("terminal-split-dialog")).toBeTruthy();
     await pressEscape();
     expect(isEmpty()).toBe(true);

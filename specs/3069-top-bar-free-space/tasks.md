@@ -7,11 +7,11 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 ## Phase 1: Foundational (the bar slot)
 
-- [ ] T001 [P] Test the slot store and `ContextBar` (publish, unmount removes, merge order with `details` = screen, session, run, no provider: nothing published and a development warning, publisher not re-rendered, publishing through a real route's `AppShell`) in `tests/features/platform/shell/barSlot.test.tsx`
-- [ ] T002 [P] Table tests for `barState()` (FR-023, `overridesRun`, a worker under a stopped coordinator) and `barFit()` (FR-011 order: product name, figures, globals, path lead, name, filters; needs-you and details never dropped) in `tests/features/platform/shell/barLogic.test.ts`
-- [ ] T003 Implement `src/features/platform/shell/{barSlot.tsx,ContextBar.tsx,barState.ts,barFit.ts}` per contracts/bar-slot.md, with widths from `onLayout` only, and render `ContextBar` in `AppShell.tsx`/`TopAppBar.tsx`
+- [x] T001 [P] Test the slot store and `ContextBar` (publish, unmount removes, merge order with `details` = screen, session, run, no provider: nothing published and a development warning, publisher not re-rendered, publishing through a real route's `AppShell`) in `tests/features/platform/shell/barSlot.test.tsx`
+- [x] T002 [P] Table tests for `barState()` (FR-023, `overridesRun`, a worker under a stopped coordinator) and `barFit()` (FR-011 order: product name, figures, globals, path lead, name, filters; needs-you and details never dropped) in `tests/features/platform/shell/barLogic.test.ts`
+- [x] T003 Implement `src/features/platform/shell/{barSlot.tsx,ContextBar.tsx,barState.ts,barFit.ts}` per contracts/bar-slot.md, with widths from `onLayout` only, and render `ContextBar` in `AppShell.tsx`/`TopAppBar.tsx`
 - [ ] T004 [P] Test `AppPopover` (Escape and outside press close it, focus returns, `role="dialog"` with a label, a `subject` change closes it) in `tests/ui/AppPopover.test.tsx`, and add it to `tests/ui/kit.test.tsx`
-- [ ] T005 Implement `src/ui/AppPopover.tsx` on Paper `Menu` (plan.md, *Popover and status*), export it, width constant in `src/theme/layout.ts`
+- [x] T005 Implement `src/ui/AppPopover.tsx` on Paper `Menu` (plan.md, *Popover and status*), export it, width constant in `src/theme/layout.ts`
 
 ## Phase 2: User Story 1, one top bar (P1)
 

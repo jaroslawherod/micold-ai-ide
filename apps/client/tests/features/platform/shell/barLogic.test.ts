@@ -1,0 +1,39 @@
+// 3069 T002: the bar's one state (FR-023) and what gives way when room runs out (FR-011).
+import { barState } from "../../../../src/features/platform/shell/barState";
+import { barFit, TITLE_MIN, type BarWidths } from "../../../../src/features/platform/shell/barFit";
+
+const state = (label: string) => ({ glyph: "●", tone: "muted" as const, label });
+
+describe("barState", () => {
+  it.each([
+    ["a shown conversation", { screen: { state: state("running") }, session: { state: state("idle") }, run: { state: state("Needs your answer") } }, "Needs your answer"],
+    ["a coordinator that is not running", { screen: { state: state("failed"), overridesRun: true }, run: { state: state("Ended") } }, "failed"],
+    ["a terminal session", { session: { state: state("working") } }, "working"],
+    ["no conversation shown", { screen: { state: state("running") } }, "running"],
+    ["a worker under a stopped coordinator", { screen: {}, session: { state: state("working") }, run: { state: state("Running") } }, "Running"],
+  ])("%s", (_name, parts, label) => {
+    expect(barState(parts)?.label).toBe(label);
+  });
+});
+
+const W: BarWidths = { fixed: 200, title: 200, productName: 60, figures: 120, globals: 96, lead: 150, filters: 400 };
+const all = 200 + 200 + 60 + 120 + 96 + 150 + 400;
+
+describe("barFit", () => {
+  const kept = (available: number) => barFit(available, W);
+  it("drops nothing where all fits", () => {
+    expect(kept(all)).toEqual({ productName: true, figures: true, globals: true, lead: true, filtersCollapsed: false });
+  });
+  it("gives up in order: product name, figures, globals, path lead, the name's room, then the filters", () => {
+    expect(kept(all - 1)).toMatchObject({ productName: false, figures: true });
+    expect(kept(all - 61)).toMatchObject({ figures: false, globals: true });
+    expect(kept(all - 181)).toMatchObject({ globals: false, lead: true });
+    expect(kept(all - 277)).toMatchObject({ lead: false, filtersCollapsed: false });
+    const cut = 200 + TITLE_MIN + 400;
+    expect(kept(cut)).toMatchObject({ filtersCollapsed: false });
+    expect(kept(cut - 1)).toMatchObject({ filtersCollapsed: true });
+  });
+  it("never collapses filters that are not there", () => {
+    expect(barFit(10, { ...W, filters: 0 }).filtersCollapsed).toBe(false);
+  });
+});

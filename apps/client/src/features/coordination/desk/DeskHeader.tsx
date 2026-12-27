@@ -1,79 +1,101 @@
-// The desk's header (#2989 FR-006): the selected coordinator's name, its state in words, its projects,
-// and what it and its new workers run on (#2811 FR-008, #2992 FR-013), which a phone shows too, but not above
-// its chat while something waits: the question needs the height (#2989 SC-002).
-// Where the desk has no right column it also holds the badge of what waits; a phone has neither tabs nor projects.
+// The desk's part of the top bar (#2989 FR-006, 3069 FR-002, FR-005): the coordinator's name, its state
+// in words, the views Chat, Board and Workers, and in the details panel its projects and what it and its
+// new workers run on (#2811 FR-008, #2992 FR-013). One level down, at a worker or a view, the way back
+// and what is shown. Where the desk has no right column, the count of what waits.
 import React from "react";
-import { Pressable, View } from "react-native";
-import { Badge, SegmentedButtons, useTheme } from "react-native-paper";
-import type { CoordinatorView } from "@micold/protocol";
+import { View } from "react-native";
+import type { ChildRow, CoordinatorView } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
+import { useMayChange } from "../../../platform/api/useMayChange";
 import { spacing } from "../../../theme/tokens.generated";
-import { CutText, StateMark } from "../../../ui";
-import { BUTTON_HEIGHT } from "../../../ui/AppButton";
-import { OverflowMenu, type OverflowMenuItem } from "../../../ui/OverflowMenu";
+import { AppText } from "../../../ui/AppText";
+import type { OverflowMenuItem } from "../../../ui/OverflowMenu";
+import { useBarPart, type BarPart } from "../../platform/shell/barSlot";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
 import { needsYouCounts } from "../child";
-import { CoordinatorModels } from "../CoordinatorModels";
+import { useModelLines } from "../CoordinatorModels";
 import { coordinatorMark, projectLabel } from "../coordinatorCauseKey";
 import type { CoordinatorTab } from "../useCoordinatorTab";
-import { ReadOnly } from "./ReadOnly";
-import { StartFailure } from "./StartFailure";
+import { unfinishedWorkers, workerTitle } from "./derive";
 
-export interface DeskHeaderProps {
+export interface DeskBarInput {
   coordinator: CoordinatorView;
+  /** The worker shown in the centre. */
+  worker?: ChildRow;
+  /** The title of the view shown in the chat's place. */
+  view?: string;
+  /** Leaves the worker or the view. */
+  onBack(): void;
   /** The shown tab; none on a phone, which has no tabs. */
   tab?: CoordinatorTab;
   onTab(tab: CoordinatorTab): void;
   /** Opens the "Needs you" view, where no right column shows it. */
   onOpenNeeds?(): void;
-  /** What waits for the user is shown right below, in the height the header leaves: a phone's chat. */
-  sharesHeight?: boolean;
-  /** The overflow menu's items; no menu without one. */
   menu: readonly OverflowMenuItem[];
-  failure: string | null;
 }
 
-export function DeskHeader({ coordinator: c, tab, onTab, onOpenNeeds, sharesHeight = false, menu, failure }: DeskHeaderProps) {
+/** Publishes the desk's part; the desk alone does, whatever it shows. */
+export function useDeskBar({ coordinator: c, worker, view, onBack, tab, onTab, onOpenNeeds, menu }: DeskBarInput): void {
   const t = useT();
-  const { colors } = useTheme();
   const projects = useSnapshot((s) => s.snapshot?.projects);
+  const tasks = useSnapshot((s) => s.snapshot?.tasks);
+  const workers = useSnapshot((s) => unfinishedWorkers(s.snapshot, c.id));
   const waiting = useSnapshot((s) => (onOpenNeeds ? (needsYouCounts(s.snapshot).get(c.id) ?? 0) : 0));
+  const mayChange = useMayChange();
+  const lines = useModelLines(c);
   const mark = coordinatorMark(c.runtime.state);
-  return (
-    <View testID="desk-header" style={{ gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 1, borderColor: colors.outlineVariant }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <View style={{ flexShrink: 1, minWidth: 0 }}>
-          <CutText role="title">{c.name}</CutText>
-        </View>
-        <StateMark {...mark} label={t(mark.label)} textTestID="coordinator-state" />
-        <View style={{ flex: 1 }} />
-        {waiting > 0 ? (
-          <Pressable testID="desk-needs-badge" accessibilityRole="button" accessibilityLabel={t("needsYou.badge", { count: waiting })} onPress={onOpenNeeds} style={{ minWidth: BUTTON_HEIGHT, minHeight: BUTTON_HEIGHT, alignItems: "center", justifyContent: "center" }}>
-            <Badge style={{ alignSelf: "center" }}>{waiting}</Badge>
-          </Pressable>
-        ) : null}
-        {menu.length > 0 ? <OverflowMenu label={t("desk.menu", { name: c.name })} items={menu} testID="desk-menu" /> : null}
-      </View>
-      {tab ? (
-        <CutText role="caption" tone="muted" testID="coordinator-projects">
-          {c.projects.map((identity) => projectLabel(identity, projects)).join(", ")}
-        </CutText>
-      ) : null}
-      {sharesHeight && waiting > 0 ? null : <CoordinatorModels coordinator={c} />}
-      <ReadOnly text="coordinator.page.readOnly" />
-      <StartFailure failure={failure} />
-      {tab ? (
-        <SegmentedButtons
-          density="small"
-          value={tab}
-          onValueChange={(v) => onTab(v as CoordinatorTab)}
-          buttons={[
-            { value: "chat", label: t("needsYou.tabs.chat"), testID: "coordinator-tab-chat" },
-            { value: "kanban", label: t("needsYou.tabs.board"), testID: "coordinator-tab-kanban" },
-            { value: "children", label: t("needsYou.tabs.children"), testID: "coordinator-tab-children" },
-          ]}
-        />
-      ) : null}
-    </View>
-  );
+  const below: BarPart | null = worker
+    ? {
+        subject: worker.unit,
+        back: { label: t("child.backTo", { name: c.name }), testID: "child-back", onPress: onBack },
+        identity: { title: workerTitle(worker, tasks, projects), titleTestID: "worker-title" },
+      }
+    : view !== undefined
+      ? { back: { label: t("desk.view.back"), testID: "desk-view-back", onPress: onBack }, identity: { title: view, titleTestID: "desk-view-title" } }
+      : null;
+  useBarPart("screen", {
+    subject: c.id,
+    identity: { title: c.name, titleTestID: "coordinator-name" },
+    ...below,
+    // A worker's state and details are its session's (contracts/bar-slot.md).
+    ...(worker
+      ? {}
+      : {
+          state: { glyph: mark.glyph, tone: mark.tone, label: t(mark.label), pulse: mark.pulse },
+          stateTestID: "coordinator-state",
+          overridesRun: c.runtime.state !== "running",
+          details: (
+            <View style={{ gap: spacing.xs }}>
+              <AppText role="caption" tone="muted" testID="coordinator-projects">
+                {c.projects.map((identity) => projectLabel(identity, projects)).join(", ")}
+              </AppText>
+              <AppText role="caption" tone="muted" testID="coordinator-choices">
+                {lines.own}
+              </AppText>
+              <AppText role="caption" tone="muted" testID="coordinator-worker-choices-shown">
+                {lines.workers}
+              </AppText>
+            </View>
+          ),
+        }),
+    ...(tab
+      ? {
+          views: {
+            kind: "tabs" as const,
+            value: worker || view !== undefined ? "" : tab,
+            options: [
+              { id: "chat", label: t("needsYou.tabs.chat"), testID: "coordinator-tab-chat" },
+              { id: "kanban", label: t("needsYou.tabs.board"), testID: "coordinator-tab-kanban" },
+              { id: "children", label: t("needsYou.tabs.children"), testID: "coordinator-tab-children", ...(workers > 0 ? { count: workers } : {}) },
+            ],
+            onChange: (id: string) => onTab(id as CoordinatorTab),
+          },
+        }
+      : {}),
+    ...(waiting > 0 && onOpenNeeds ? { needs: { count: waiting, label: t("needsYou.badge", { count: waiting }), onPress: onOpenNeeds } } : {}),
+    notes: mayChange ? [] : [{ testID: "coordinator-read-only", text: t("bar.readOnly"), label: t("coordinator.page.readOnly"), tone: "muted" as const }],
+    menu,
+    menuLabel: t("desk.menu", { name: c.name }),
+    menuTestID: "desk-menu",
+  });
 }

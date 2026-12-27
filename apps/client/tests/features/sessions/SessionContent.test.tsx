@@ -8,6 +8,7 @@ import { SessionContent } from "../../../src/features/sessions/SessionContent";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+import { WithBar } from "../../support/bar";
 
 describe("SessionContent", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
@@ -20,7 +21,9 @@ describe("SessionContent", () => {
     mock.api.orchestrator.readSession = read;
     const { view } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={id} />
+        <WithBar>
+          <SessionContent sessionId={id} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );
@@ -39,7 +42,9 @@ describe("SessionContent", () => {
     const daemon = snap.projects.find((p) => p.id === snap.locations.find((l) => l.id === s.locationId)!.projectId)!.daemonId;
     const { view } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={s.id} />
+        <WithBar>
+          <SessionContent sessionId={s.id} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );
@@ -61,7 +66,9 @@ describe("SessionContent", () => {
     mock.api.orchestrator.readSession = async () => [];
     const { view } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={s.id} />
+        <WithBar>
+          <SessionContent sessionId={s.id} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );
@@ -77,7 +84,9 @@ describe("SessionContent", () => {
     mock.api.orchestrator.readSession = read;
     const { view } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={s.id} />
+        <WithBar>
+          <SessionContent sessionId={s.id} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );
@@ -98,7 +107,9 @@ describe("SessionContent", () => {
     mock.api.orchestrator.restartSession = restart;
     const { view } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={s.id} />
+        <WithBar>
+          <SessionContent sessionId={s.id} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );
@@ -121,7 +132,9 @@ describe("SessionContent", () => {
     });
     const { view, rerender } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={s.id} />
+        <WithBar>
+          <SessionContent sessionId={s.id} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );
@@ -133,7 +146,9 @@ describe("SessionContent", () => {
     await act(async () =>
       rerender(
         <SnapshotProvider>
-          <SessionContent sessionId={other.id} />
+          <WithBar>
+            <SessionContent sessionId={other.id} />
+          </WithBar>
         </SnapshotProvider>,
       ),
     );
@@ -165,7 +180,9 @@ describe("binding notice", () => {
     mock.api.orchestrator.readSession = async () => [];
     const { view } = renderWithApi(
       <SnapshotProvider>
-        <SessionContent sessionId={s.id} />
+        <WithBar>
+          <SessionContent sessionId={s.id} />
+        </WithBar>
       </SnapshotProvider>,
       mock,
     );

@@ -1,26 +1,24 @@
 // The app's frame (2174 FR-007, US5, US11): the 48 px top app bar above the page, then, from 600 px,
 // the MD3 navigation drawer beside the content pane (FR-021, FR-025), in that DOM order, so Tab runs
-// bar, drawer, content (FR-043). The bar holds the navigation icon, the Micold mark and name as one home link, "Go to… Ctrl+K",
+// bar, drawer, content (FR-043). The bar holds the navigation icon, the Micold mark and name as one home link, the screen's part (3069),
 // the Settings icon button and the account menu with Sign out. From 600 px the navigation icon shows
 // collapses the drawer to the navigation rail and back, remembered as `drawerCollapsed`, and the
 // drawer's end edge resizes it, remembered as `drawerWidth` (FR-026); below 600 px it opens the
-// drawer's contents in a modal drawer (FR-005). A page without `drawer` (Settings) keeps the icon's
+// drawer's contents in a modal drawer (FR-005). The bar's middle is the shown screen's (3069, ContextBar). A page without `drawer` (Settings) keeps the icon's
 // state alone. The shell holds the page's one shortcut handler and the "?" sheet (FR-031–FR-033).
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { Button, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { usePathname, useRouter } from "expo-router";
-import { IconAction } from "../../../ui/IconAction";
+import { BarProvider } from "./barSlot";
+import { ContextBar } from "./ContextBar";
 import { ModalDrawer } from "./ModalDrawer";
 import { NavigationDrawer } from "./NavigationDrawer";
 import { NavigationRail, type RailDestination } from "./NavigationRail";
-import { OverflowMenu } from "../../../ui/OverflowMenu";
 import { ShortcutSheet } from "./ShortcutSheet";
-import { TopAppBar } from "./TopAppBar";
 import { useMayChange } from "../../../platform/api/useMayChange";
 import { useShortcuts } from "../../../platform/shortcuts";
 import { useT } from "../../../i18n/IntlProvider";
-import { modKeyLabel } from "../../../platform/keyboard";
 import { usePreferences } from "../../../platform/preferences";
 import { useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
@@ -97,7 +95,6 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
   const onDesk = pathname === "/" || pathname === "/coordinator";
   const home = { label: t("shell.home"), onPress: () => (onDesk ? undefined : router.push(windowDesk() as never)) };
   const navIcon = useRef<React.ComponentRef<typeof View>>(null);
-  const goTo = t("shell.goTo", { mod: modKeyLabel() });
   const modal = drawer && !wide;
   const modalOpen = !!drawer?.modalOpen;
   const view = drawer?.view;
@@ -118,19 +115,17 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
     ? { label: t(drawer.waits ? "shell.nav.openWaits" : "shell.nav.open"), mark: drawer.waits ?? false, onPress: drawer.onModalOpen, expanded: drawer.modalOpen, ref: navIcon }
     : { label: t(collapsed ? "shell.nav.show" : "shell.nav.hide"), onPress: () => setCollapsed(!collapsed), expanded: !collapsed, ref: navIcon };
   return (
+    <BarProvider>
     <View style={{ flex: 1, backgroundColor: theme.colors.surface }}>
-      <TopAppBar title={t("app.title")} home={home} scrolled={scrolled} navigation={navigation}>
-        <Button mode="text" compact testID="quick-switcher-open" onPress={onGoTo} accessibilityLabel={goTo}>
-          {goTo}
-        </Button>
-        <IconAction icon="cog-outline" label={t("settings.open")} onPress={() => router.push("/settings" as never)} testID="settings-open" />
-        <OverflowMenu
-          icon="account-circle-outline"
-          label={t("shell.account")}
-          testID="account-menu"
-          items={[{ id: "sign-out", label: t("shell.signOut"), icon: "logout", onPress: () => void signOut() }]}
-        />
-      </TopAppBar>
+      <ContextBar
+        title={t("app.title")}
+        home={home}
+        scrolled={scrolled}
+        navigation={navigation}
+        {...(drawer && wide && !collapsed ? { leadWidth: Math.min(width, drawer.maxWidth ?? width) } : {})}
+        onSettings={() => router.push("/settings" as never)}
+        onSignOut={() => void signOut()}
+      />
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         {drawer && wide && collapsed ? (
           <NavigationRail label={t("shell.drawer")} expandLabel={t("shell.nav.show")} fab={drawer.railFab} destinations={drawer.destinations} foot={drawer.railFoot} onExpand={() => setCollapsed(false)} />
@@ -165,5 +160,6 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
       ) : null}
       <ShortcutSheet visible={sheet} onDismiss={() => setSheet(false)} />
     </View>
+    </BarProvider>
   );
 }

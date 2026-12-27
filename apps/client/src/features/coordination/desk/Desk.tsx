@@ -24,12 +24,13 @@ import { NewCoordinatorDialog } from "../NewCoordinatorDialog";
 import { useCoordinatorTab, type CoordinatorTab } from "../useCoordinatorTab";
 import { useCoordinatorDrawer } from "./CoordinatorList";
 import { DeskChat } from "./DeskChat";
-import { DeskHeader } from "./DeskHeader";
+import { useDeskBar } from "./DeskHeader";
 import { DeskNotifiers } from "./DeskNotifiers";
 import { DeskView } from "./DeskView";
 import { ItemArea } from "./ItemArea";
 import { NeedsYou, type QuestionFocus } from "./NeedsYou";
 import { ReadOnly } from "./ReadOnly";
+import { StartFailure } from "./StartFailure";
 import { QueueList } from "./QueueList";
 import { createdHere, lastShown, rememberShown, resolveSelection } from "./selection";
 import { useCoordinatorActions } from "./useCoordinatorActions";
@@ -179,9 +180,9 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   // A phone has no tabs: what is not a view is the chat.
   const chat = !worker && !view && (phone || tab === "chat");
   const centre = worker ? (
-    <WorkerTranscript key={worker.unit} worker={worker} coordinator={c.name} onBack={address.closeWorker} />
+    <WorkerTranscript key={worker.unit} worker={worker} />
   ) : view ? (
-    <DeskView key={view} title={t(VIEW[view].label)} onBack={address.closeView}>
+    <DeskView key={view} title={t(VIEW[view].label)}>
       {{ needs, board, workers, queue }[view]}
     </DeskView>
   ) : chat ? (
@@ -200,18 +201,25 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
       {tab === "children" ? workers : board}
     </ScrollView>
   );
+  useDeskBar({
+    coordinator: c,
+    ...(worker ? { worker } : {}),
+    ...(view ? { view: t(VIEW[view].label) } : {}),
+    onBack: worker ? address.closeWorker : address.closeView,
+    ...(phone ? {} : { tab }),
+    onTab: openTab,
+    ...(full ? {} : { onOpenNeeds: () => openView("needs") }),
+    menu: [...VIEWS[layout].map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items],
+  });
+  // The chat says a refused start beside its own Start.
+  const failure = chat && !composerState(c.runtime).enabled ? null : actions.failure;
   return (
     <>
-      <DeskHeader
-        coordinator={c}
-        tab={phone ? undefined : tab}
-        onTab={openTab}
-        onOpenNeeds={full ? undefined : () => openView("needs")}
-        sharesHeight={phone && chat}
-        menu={[...VIEWS[layout].map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items]}
-        // The chat says it beside its own Start.
-        failure={chat && !composerState(c.runtime).enabled ? null : actions.failure}
-      />
+      {failure ? (
+        <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
+          <StartFailure failure={failure} />
+        </View>
+      ) : null}
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         <View testID="desk-centre" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           {centre}

@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-kqxbdw
 started: 2026-12-27
 phase: implement
-next_step: "Implement M1 (T001-T024), then review A and B prompts"
+next_step: "Continue M1 from the handover"
 prs: []
 milestones:
   - id: M1
@@ -76,6 +76,23 @@ reviews:
   - {review: "spec r2 + plan + tasks", round: 1, verdict: CHANGES, note: "F1-F8 folded in by unit M1"}
 # reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
-handover: None.
+handover: |
+  Done (commits): review round 1 folded in (0c2a619). Phase 1 (T001-T003, T005; T004 lacks only the AppPopover line in tests/ui/kit.test.tsx).
+  Code in place for T011, T012, T013 and much of T014-T016: features/platform/shell/{barSlot,ContextBar,barState,barFit}, AppShell renders ContextBar
+  (Go to button gone from the bar; its dialog, shortcut and strings are not yet removed: T022), SessionContent (inDesk), TranscriptView + RunDetails,
+  desk/DeskHeader.tsx is now useDeskBar, CoordinatorModels is useModelLines, DeskView/WorkerTranscript lost their back rows, Overview publishes title and
+  filters (useSessionFilter, filterTriage), StatusPill and its test deleted (the bar draws the state), heights TRANSCRIPT_LOW_HEIGHT 320 and
+  DESK_CHAT_HEIGHT 256 (to be measured). tsc is clean. Test harness tests/support/bar.tsx (WithBar); sessionHeader, SessionContent, Overview, triage,
+  dialogsEscape tests already moved (not all verified).
+  Next:
+  1. pnpm test: move the failing suites to the bar (the removed headers are gone on purpose): coordinatorChoices, coordinatorFlows, coordinatorModels
+     (models are in the details panel: press bar-details), desk/coordinatorList, desk/desk, navigation/home, shell/AppShell (Go to cases go, T021),
+     SessionContent (binding notice etc.), Switching (split/paste are items of session-menu), sessionHeader, transcript/{TranscriptView,attachments,
+     composerLayout,rawEvents,readOnly} (wrap in WithBar; status, usage and raw switch are in the bar). Check for real bugs, not only old selectors.
+     Also the T007-T010 cases still to add (level-down back/title after a child-only re-render; phone filter control; inDesk publishes no path).
+  2. pnpm lint. 3. US2 (T018-T020: DeskStatus one line + AppPopover, remove DESK_PLAN_MAX_*; AppPopover children take plain props).
+  4. US3 (T021-T022). 5. e2e T006, T017, T019; docs T023 (also the ui-design-rules edits, FR-022); screenshots, compare with /tmp/scratch-3069/mock
+     (ContextBar is unseen in a browser: check SegmentedButtons width, heading size, home alignment, popover focus and Escape); ui-review; review prompts,
+     PR title and body; T024.
 escalation: None.
 followups: []
