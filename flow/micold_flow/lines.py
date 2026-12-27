@@ -22,8 +22,12 @@ def syntax_error(text):
         # Python's own limit, which has no position: the first line whose text up to there fails in the same way.
         lines = text.split("\n")
         first = bisect.bisect_left(range(1, len(lines) + 1), True, key=lambda count: _number_too_long("\n".join(lines[:count])))
-        return first + 1, f"a number has more than {sys.get_int_max_str_digits()} digits"
+        return first + 1, number_too_long()
     return None
+
+
+def number_too_long():
+    return f"a number has more than {sys.get_int_max_str_digits()} digits"
 
 
 def _number_too_long(text):

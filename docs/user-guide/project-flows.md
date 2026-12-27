@@ -174,7 +174,7 @@ in use; `--as <name>` gives the copy another name. Until you add those lines the
 | `not valid JSON: …` | Correct the syntax of `.mcp.json` |
 | `is not UTF-8 text`, `has a name that is not UTF-8` | Save the file as UTF-8, or rename it |
 | `holds a NUL character` | Take the character out: no program can be started with it |
-| `… is not the name of a tool`, `a skill`, `an MCP server` or `a variable` | One name for each entry. Tools and variables begin with a letter or `_`; a skill has at most 64 letters, digits, `.`, `_` and `-`, a server only letters, digits, `_` and `-` |
+| `… is not the name of a tool`, `a skill`, `an MCP server` or `a variable` | One name for each entry. Tools and variables begin with a letter or `_`; a skill has at most 64 letters, digits, `.`, `_` and `-` and does not begin with `.` or `-`, a server only letters, digits, `_` and `-` |
 | `… does not exist` | The step, file or skill is not in the repository |
 | `reaches outside the step's folder` | Copy the file into the folder. Links, `..` and absolute paths are refused |
 | `… cannot be skipped`, `skip needs a reason`, `replace and skip contradict each other` | See [The actions](#the-actions) |

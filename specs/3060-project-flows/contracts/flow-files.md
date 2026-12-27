@@ -66,7 +66,8 @@ for `prompt` and `skill` also `Edit` and `Write`; no skill; no MCP server; 30 mi
 `effort` is `low`, `medium`, `high`, `xhigh` or `max`. An MCP server named by `mcp` brings all its tools, unless `tools` names
 some of them (`mcp__tracker__lookup`): then those alone.
 
-A tool is one name, such as `Read`, `Bash(git diff:*)` or `mcp__tracker__lookup`.
+A tool is one name, such as `Read`, `Bash(git diff:*)` or `mcp__tracker__lookup`. Brackets inside the brackets come in pairs, or
+behind a backslash.
 
 Editing tools: `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Agent`, `Task`, `Workflow`.
 
@@ -105,7 +106,7 @@ Every row stops a start and fails the check.
 
 | Mistake | Reason text (fixed part) |
 |---|---|
-| TOML syntax, or a number of more than 4300 digits, which Python does not read | `not valid TOML: …` |
+| TOML syntax, or a number of more than 4300 digits, which Python does not read or write | `not valid TOML: …` |
 | NUL character in `flow.toml`, `step.toml` or `worker.md` (no argument can hold one) | `holds a NUL character` |
 | empty file, no `framework` or no `preset` | `states no framework version` / `states no preset` |
 | version not installed | `needs version <n> of the flow framework, this is version <major> (Micold <release>)` |

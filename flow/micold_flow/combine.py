@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from . import text
 from .files import FRAMEWORK, RELEASE, Checkout, Refused, default_step, default_steps, digest, frozen, leaves_folder, printable
-from .lines import Lines, syntax_error
+from .lines import Lines, number_too_long, syntax_error
 
 FORMAT = 1
 MAJOR = 1
@@ -53,8 +53,8 @@ STEP_NAME = re.compile(r"[a-z0-9-]{1,64}")
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 SKILL_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 SERVER_NAME = re.compile(r"[A-Za-z0-9_-]+")
-# One name, and what of the tool is meant: `Bash(git diff:*)`.
-TOOL = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*)(\([^()]+\))?")
+TOOL_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+HOLDS_NUL = "holds a NUL character"
 USED_VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
@@ -139,16 +139,38 @@ def nearest(name, known):
     return f', did you mean "{printable(close[0])}"?' if close else ""
 
 
-def holding_nul(value, path=()):
-    """The path of each key whose name or value holds a NUL, which no argument of a program can hold."""
+def unusable(value, path=()):
+    """The path of each key whose name or value cannot be used, and why: a NUL, which no argument of a program can hold, and
+    a number that Python reads (as `0xff…`) but does not write."""
     if isinstance(value, dict):
         for key, inner in value.items():
-            yield from [(*path, key)] if "\0" in key else holding_nul(inner, (*path, key))
+            yield from [((*path, key), HOLDS_NUL)] if "\0" in key else unusable(inner, (*path, key))
     elif isinstance(value, list):
         for inner in value:
-            yield from holding_nul(inner, path)
+            yield from unusable(inner, path)
     elif isinstance(value, str) and "\0" in value:
-        yield path
+        yield path, HOLDS_NUL
+    elif isinstance(value, int):
+        try:
+            str(value)
+        except ValueError:
+            yield path, f"not valid TOML: {number_too_long()}"
+
+
+def tool_name(entry):
+    """The name in `Bash` or `Bash(git diff:*)`; None when the entry is anything but one name, with or without one pair of
+    brackets around the rest. Brackets in it are in pairs, or behind a backslash."""
+    name, opened, rest = entry.partition("(")
+    if not TOOL_NAME.fullmatch(name):
+        return None
+    if not opened:
+        return name
+    depth = 1
+    for bracket in re.finditer(r"\\.|[()]", rest, re.DOTALL):
+        depth += {"(": 1, ")": -1}.get(bracket[0], 0)
+        if depth == 0:
+            return name if 0 < bracket.start() == len(rest) - 1 else None
+    return None
 
 
 def server_of(tool, servers):
@@ -233,15 +255,15 @@ class _Project:
             self.add(path, error[0], where, f"not valid TOML: {error[1]}")
             return None, None
         document, lines = tomllib.loads(content), Lines(content)
-        nul = [lines.of(*path) for path in holding_nul(document)]
-        for line in nul:
-            self.add(path, line, where, "holds a NUL character")
-        return (None, None) if nul else (document, lines)
+        found = list(unusable(document))
+        for key, reason in found:
+            self.add(path, lines.of(*key), where, reason)
+        return (None, None) if found else (document, lines)
 
     def worker_prompt(self):
         content = self.read(WORKER, "worker.md") or ""
         if "\0" in content:
-            self.add(WORKER, content.count("\n", 0, content.index("\0")) + 1, "worker.md", "holds a NUL character")
+            self.add(WORKER, content.count("\n", 0, content.index("\0")) + 1, "worker.md", HOLDS_NUL)
         self.placeholders(content)
         content = content.strip()
         if content.startswith(REPLACES):
@@ -517,12 +539,12 @@ class _Project:
 
     def tools(self, step, line):
         for name in step.harness.get("tools", []):
-            tool = TOOL.fullmatch(name)
-            if not tool:
+            tool = tool_name(name)
+            if tool is None:
                 self.add(step.toml, line, step.name, f'"{name}" is not the name of a tool')
-            elif step.kind == "review" and tool[1] in EDITING:
+            elif step.kind == "review" and tool in EDITING:
                 self.add(step.toml, line, step.name, f'a review cannot have the editing tool "{name}"')
-            elif tool[1].startswith("mcp__") and server_of(tool[1], step.harness.get("mcp", [])) is None:
+            elif tool.startswith("mcp__") and server_of(tool, step.harness.get("mcp", [])) is None:
                 self.add(step.toml, line, step.name, f'mcp does not name the server of the tool "{name}"')
 
     def check_minutes(self, step, limit):

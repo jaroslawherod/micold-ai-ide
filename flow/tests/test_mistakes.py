@@ -86,6 +86,30 @@ class Hostile(unittest.TestCase):
         self.assertEqual([(m.file, m.line, m.reason) for m in found], [(FLOW, 4, reason)])
         files = {FLOW: REPLACED, **step("mine", {**RUBRIC, "step.toml": RUBRIC["step.toml"] + f"harness.minutes = {number}\n"})}
         self.assertEqual([(m.file, m.line, m.reason) for m in combine(project(self, files)).mistakes], [(".micold/flow/steps/mine/step.toml", 3, reason)])
+        # Python reads these, and does not write them: no text could name them.
+        for number in ["0x" + "f" * 4000, "0o" + "7" * 5000, "0b" + "1" * 15000]:
+            for line, content in [(1, f'framework = {number}\npreset = "light"\n'), (2, f"framework = 1\npreset = {number}\n"),
+                                  (4, HEAD + f"[actions.review]\nafter = [{{ run = 'x', flow = {number} }}]\n")]:
+                self.assertEqual([(m.file, m.line, m.reason) for m in combine(project(self, {FLOW: content})).mistakes], [(FLOW, line, reason)])
+            for line, content in [(1, f"kind = {number}\n"), (3, RUBRIC["step.toml"] + f"harness.effort = {number}\n")]:
+                files = {FLOW: REPLACED, **step("mine", {**RUBRIC, "step.toml": content})}
+                self.assertEqual([(m.line, m.reason) for m in combine(project(self, files)).mistakes], [(line, reason)])
+
+    def test_the_largest_number_that_can_be_written(self):
+        found = combine(project(self, {FLOW: f'framework = {"9" * 4300}\npreset = "light"\n'})).mistakes
+        self.assertTrue(found[0].reason.startswith("needs version 999"), found)
+
+    def test_what_a_tool_is_limited_to_may_hold_brackets(self):
+        names = r"""['Edit(app/(marketing)/**)', 'Bash(python3 -c "f()")', 'Bash(echo \))', 'Read']"""
+        text = f"kind = 'prompt'\ninstructions = 'rubric.md'\nharness.tools = {names}\n"
+        self.assertEqual(reasons(self, {FLOW: REPLACED, **step("mine", {**RUBRIC, "step.toml": text})}), [])
+        for name in ["Read(a)(b)", "Read(a),Write(b)", "Read(a) Write(b)", "Read((a)", "Read(a))", "Read()", "Read(a"]:
+            text = f"kind = 'prompt'\ninstructions = 'rubric.md'\nharness.tools = ['{name}']\n"
+            found = reasons(self, {FLOW: REPLACED, **step("mine", {**RUBRIC, "step.toml": text})})
+            self.assertEqual([reason for _, reason in found], [f'"{name}" is not the name of a tool'])
+        text = RUBRIC["step.toml"] + "harness.tools = ['Edit(app/(marketing)/**)']\n"
+        found = reasons(self, {FLOW: REPLACED, **step("mine", {**RUBRIC, "step.toml": text})})
+        self.assertEqual([reason for _, reason in found], ['a review cannot have the editing tool "Edit(app/(marketing)/**)"'])
 
     def test_servers_that_another_reader_would_refuse(self):
         files = {FLOW: REPLACED, **step("mine", {**RUBRIC, "step.toml": RUBRIC["step.toml"] + 'harness.mcp = ["t"]\n'})}
