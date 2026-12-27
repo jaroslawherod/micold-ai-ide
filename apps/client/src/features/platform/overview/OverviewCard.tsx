@@ -45,7 +45,7 @@ export interface OverviewCardProps {
 
 export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpenSession, onOpenChanges, runCount = 0, onOpenRuns }: OverviewCardProps) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme<AppTheme>();
   const ring = useFocusRing(theme.colors.primary);
   const { location, project } = row;
   return (
@@ -53,7 +53,8 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
       testID="overview-card"
       role="group"
       accessibilityLabel={t("overview.card", { project: project.name, name: locationTitle(location, t), sessions: row.sessions.length })}
-      style={{ width, opacity: stale ? 0.6 : 1 }}
+      // The card's own tone under it, so the named element is the one that carries the colour.
+      style={{ width, opacity: stale ? 0.6 : 1, backgroundColor: theme.extraColors.surfaceContainerLow, borderRadius: shape.medium }}
     >
       <AppCard fill gap="xs">
         <Pressable

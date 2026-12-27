@@ -51,6 +51,7 @@ describe("All sessions' look (#2381 M5.8)", () => {
   it("draws a worktree as a card with rows of the kit's shape", async () => {
     await show(overview);
     isCard(byId("overview-card"));
+    expect(styleOf(byId("overview-card")).backgroundColor).toBe(c.surfaceContainerLow);
     expect(styleOf(byId("overview-session")).borderRadius).toBe(shape.small);
     expect(styleOf(byId("overview-card-open")).borderRadius).toBe(shape.medium);
     // A card is a group, not a heading of the page's outline.
