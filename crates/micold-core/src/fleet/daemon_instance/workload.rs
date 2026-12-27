@@ -9,6 +9,7 @@ use super::room::quota_refusal;
 use super::spec::{memory_bytes, parse_cpu_milli};
 use super::spec::{AppliedSettings, TemplateEnv};
 use super::worker_settings::{short_hash, PodValues};
+use crate::fleet::provisioning::worker_file::WorkerFile;
 use crate::fleet::provisioning::KubernetesSettings;
 
 /// The pod template annotation holding [`template_hash`] (#2794 M2).
@@ -136,6 +137,7 @@ pub fn settings_in(annotations: &Value, spec: &Value) -> Option<AppliedSettings>
         cpu_milli: parse_cpu_milli(limit("cpu")?)?,
         settings_hash: hash.to_owned(),
         source_hash: String::new(),
+        file: WorkerFile::default(),
     }))
 }
 
@@ -234,6 +236,7 @@ mod tests {
             cpu_milli: 4000,
             settings_hash: "settings".into(),
             source_hash: "source".into(),
+            file: WorkerFile::default(),
         }
     }
 

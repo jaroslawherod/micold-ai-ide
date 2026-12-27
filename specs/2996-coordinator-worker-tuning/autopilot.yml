@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M11 from T082 (T080 and T081 are done), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
+next_step: "M11 from T084 (T080 to T083 are done), then M12 and M13; delivery 2 is one PR (label run-e2e) after M13."
 prs:
   - pr: 2997
     purpose: Design
@@ -412,16 +412,16 @@ tasks:
     gates:
       - gate: fmt-clippy
         status: run
-        result: "pending; so far (T082): fmt green"
+        result: "pending; so far (T083): fmt and clippy of core, orchestrator and daemon green"
       - gate: core-tests
         status: run
-        result: "pending; so far (T082): --lib credential_shape, coordination::worker, text_diff (70)"
+        result: "pending; so far (T082): --lib credential_shape, coordination::worker, text_diff (70), provisioning, worker_settings, workload (80)"
       - gate: daemon-tests
         status: run
-        result: "pending (T083 to T085)"
+        result: "pending (T084, T085); so far (T083): config_load, hold_resume (22)"
       - gate: orchestrator-tests
         status: run
-        result: "pending (T083, T086 to T088); so far (T082): worker_tuning and worker_pod_store (112)"
+        result: "pending (T083, T086 to T088); so far: worker_tuning and worker_pod_store (112, T082), listener_reconcile (51, T083)"
       - gate: client
         status: run
         result: "pending: generated types of T087; those of T082 are written"
@@ -981,6 +981,12 @@ decisions:
     answer: "No worker gets it, and the settings show it as not in effect with the reason and without the value. One rule, Setting::unfit, for the proposal, the view and the pod's config. A change over it keeps `no value` as the one before, so its revert does not bring it back."
     by: agent-resolved
     evidence: "FR-022, FR-039 (resources hold no secret); core/coordination/worker_settings_view.rs"
+  - id: D93
+    phase: milestones
+    question: "Do script and variables go into worker.toml or into files beside it (R12, T083)?"
+    answer: "Into worker.toml. The seed container copies *.toml by name, so another file would need a change of the pod's template, and one file is replaced as a whole."
+    by: agent-resolved
+    evidence: "core/fleet/provisioning/worker_file.rs; pod.rs seed_container"
 reviews:
   - review: Spec review
     round: 1
@@ -1786,20 +1792,19 @@ tokens:
     rebuilds: 0
     review_rounds: "-"
 handover: |
-  Milestone M11, unit part 1. Done: T080 (proof, research.md R12), T081 (core/access/credential_shape.rs), #3058 recorded, drift-M11.md.
-  Next: T082 to T088, then verify.md (scoped gate, review A high, review B). No review of M11 has run. No PR: delivery 2 is one PR after M13.
-  Read for the code, so that the next unit need not look for it again:
-  - T082: `Setting` (core/coordination/worker_settings_view.rs) is a Copy enum with static names. It needs StartupScript and Env(name), so it is Clone and SettingView.setting is a String; list(), written(), applied(), read(), old_value(), change_of() and speaks() in worker_tuning/proposal.rs
-    match on it, and `LATER` there holds what stays not_supported_yet. credential_shape::{of_variable, holds_credential} give the refusal secret_refused; is_valid_name of sessions/session_env.rs the form of a name. The reason of a proposal is text too, and must not be stored when it holds a credential.
-    Orchestrator users: worker_proposals.rs, worker_proposals_store.rs, worker_settings_store.rs, worker_settings.rs, worker_diagnostics.rs. FileDiff is the protocol's.
-  - T083: config_files() in core/fleet/provisioning/pod.rs writes worker.toml (now only hold_resume) when PodInputs.worker; called by orch/fleet/listener/executor.rs with made.values (PodValues), which has no script or variables yet. The seed container copies and removes only *.toml by name:
-    a file with another ending does not reach the daemon unless seed_container is changed. source_hash covers script and variables already; put it in worker.toml too, so that the daemon's report says which values it is about (T087).
-    A value written in the cluster by an administrator has passed no check: a reserved variable has to be left out by the reader and reported as not in effect.
+  Milestone M11, unit part 2. Done: T080 to T083, each committed. Next: T084 to T088, then verify.md (scoped gate, review A high, review B). No review of M11 has run. No PR: delivery 2 is one PR after M13.
+  What T082 and T083 made, to build on:
+  - core/coordination/worker_settings_view.rs: Setting (Clone) has StartupScript and Env(EnvKey), Setting::env(name); unfit(value) is the one rule for a value that nobody may store, show or give to a worker (D92), usable(spec) is written() after it; text() and texts() are the rows of script and variables in list_worker_settings.
+    SettingView.setting and .because are String now, so that T087 can name the repository. The diagnostics of a unit (worker_diagnostics.rs, the array of four before `"settings": settings`) do not show script and variables yet: T086.
+  - core/fleet/provisioning/worker_file.rs: WorkerFile {hold_resume, settings_source, startup_script, env}, made by WorkerFile::of(spec) and written with the pod; the daemon reads it with platform::config_load::worker_file(config). settings_source is the source hash that a report of the daemon has to carry (T087).
+  - orchestrator tests: text(setting, value) of worker_tuning_proposals.rs proposes a script or a variable, stand.confirmed(..) of worker_tuning_write.rs confirms it; listener_reconcile.rs has w.worker_file(name).
+  - A value with a secret that the runtime knows is refused in coordinator_calls.rs (worker_proposals::is_whole), since the gateway masks the arguments before anything sees them.
+  Read for the code before (part 1):
   - T084: server.rs counts the start (count_start), then hold_resume_on_another_start, then runtime::resume_after_restart (awaited). The script has to run before that and before a session is accepted, without holding up the link (10 minutes): a hold of its own beside the one of resume_hold.rs, since the orchestrator's
     WorkerResume must not end it. run_and_diff (core/workspaces/env_include.rs) runs a script with a timeout and is what platform/startup_script.rs uses.
   - T085: supervisor.rs apply_session_base and session_env::build make a session's environment; the repository's settings.json env wins in the CLI by itself (R12), so only the report is needed.
   - T086: DaemonFacts and Measured are Copy; script and not_in_effect are not. StructuralKey decides what is sent at once.
-  - The local CLI is /opt/node22/bin/claude, the pinned 2.1.358.
+  - The local CLI is /opt/node22/bin/claude, the pinned 2.1.358. checkpoint.sh cannot measure the context here (no transcript).
 escalation: None.
 followups:
   - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."

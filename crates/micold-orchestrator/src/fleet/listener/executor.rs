@@ -21,6 +21,7 @@ use micold_core::fleet::daemon_instance::{
     DaemonInstanceStatus, Phase, Reason, TemplateEnv, Termination, WorkerSettingsSpec,
 };
 use micold_core::fleet::provisioning::pod::{self, EnrollInputs, PodInputs};
+use micold_core::fleet::provisioning::worker_file::WorkerFile;
 use micold_core::fleet::provisioning::{FailureCause, KubernetesSettings};
 use serde_json::{json, Value};
 
@@ -569,6 +570,9 @@ impl Executor {
             TokenAnswer::AlreadyEnrolled => None,
         };
         let worker = instance.spec.role == Role::Worker;
+        // Without its values there is still what every worker's daemon does.
+        let file = made.values.map(|values| values.file.clone());
+        let file = file.unwrap_or_else(|| WorkerFile::of(None));
         let mut manifest = pod::build(&PodInputs {
             daemon_id: &instance.spec.daemon_id,
             daemon_name: &instance.spec.display_name,
@@ -577,7 +581,7 @@ impl Executor {
             advertise_url: &self.advertise_url,
             helper_image: &self.helper_image,
             enrollment,
-            worker,
+            worker: worker.then_some(&file),
         });
         if worker {
             // #2915 FR-003. A coordinator's pod still only requests its processor.

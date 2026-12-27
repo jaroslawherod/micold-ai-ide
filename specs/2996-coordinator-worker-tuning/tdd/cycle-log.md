@@ -464,3 +464,8 @@ within the revert reaches it.
 
 - the tests were written with the code (`Setting` had to change first for either to compile), so there is no red run of them. `a_known_secret_is_in_no_diagnostics_message_proposal_audit_entry_or_log` got its case before the code was right: the gateway masks a known secret in the arguments, so a script that holds one would have been proposed with `****` in its place
 - green: `--lib coordination::worker text_diff credential_shape` 70, `worker_tuning worker_pod_store` 112
+
+### Cycle 51: the values reach the daemon's file (T083)
+
+- the types of the file and its tests came together, so there is no red run; a `worker.toml` with a wrong type was the case that showed that the hold then goes too
+- green: `--lib provisioning worker_settings workload` 80, `--test listener_reconcile` 51, daemon `config_load hold_resume` 22

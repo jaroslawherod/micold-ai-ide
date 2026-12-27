@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use super::spec::{memory_bytes, parse_cpu_milli, DaemonTemplateSpec};
 use crate::coordination::coordinator::{NamedPicks, OfProject, SessionPicks, WorkerSession};
 use crate::coordination::worker_settings_view::CLI_DEFAULT;
+use crate::fleet::provisioning::worker_file::WorkerFile;
 use crate::platform::protocol::hashing::sha256_hex;
 
 /// A size, with the limit it was confirmed against when that limit is lower than it.
@@ -292,6 +293,8 @@ pub struct PodValues {
     pub settings_hash: String,
     /// [`source_hash`] of the same values.
     pub source_hash: String,
+    /// What its daemon reads of them.
+    pub file: WorkerFile,
 }
 
 /// The hash of the project's values as they are written, before the cut to the limits: with it a
@@ -339,6 +342,7 @@ pub fn pod_values(
         cpu_milli,
         settings_hash: short_hash(&in_force),
         source_hash: source_hash(settings),
+        file: WorkerFile::of(settings),
     })
 }
 

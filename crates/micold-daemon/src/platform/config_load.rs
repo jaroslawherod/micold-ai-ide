@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use micold_core::fleet::provisioning::worker_file::{WorkerFile, WORKER_FILE};
 use micold_core::platform::daemon_config::{self, ConfigError, DaemonConfig, Kind, Severity};
 use micold_core::platform::protocol::hashing::sha256;
 
@@ -202,14 +203,10 @@ pub fn fingerprint(config_bytes: &[u8], secrets: &[&Path]) -> String {
     sha256(&input).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The file beside the daemon's own that the listener writes for a worker's pod (#2996).
-const WORKER_FILE: &str = "worker.toml";
-
-/// Whether the worker's file beside the configuration file `config` says that a daemon which starts
-/// again in its pod holds its resume. Keys of a later release are passed over: only `daemon.toml`
-/// refuses those.
+/// What the pod of a worker was made with (#2996): the file that the listener writes beside the
+/// configuration file `config`. Without one, or with one that cannot be read, nothing.
 #[must_use]
-pub fn hold_resume(config: &Path) -> bool {
+pub fn worker_file(config: &Path) -> WorkerFile {
     let path = config.with_file_name(WORKER_FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -217,16 +214,13 @@ pub fn hold_resume(config: &Path) -> bool {
             if error.kind() != std::io::ErrorKind::NotFound {
                 tracing::warn!(path = %path.display(), %error, "the worker's file was not read");
             }
-            return false;
+            return WorkerFile::default();
         }
     };
-    match text.parse::<toml_edit::DocumentMut>() {
-        Ok(file) => file.get("hold_resume").and_then(toml_edit::Item::as_bool) == Some(true),
-        Err(error) => {
-            tracing::warn!(path = %path.display(), %error, "the worker's file cannot be understood");
-            false
-        }
-    }
+    WorkerFile::parse(&text).unwrap_or_else(|error| {
+        tracing::warn!(path = %path.display(), %error, "the worker's file cannot be understood");
+        WorkerFile::default()
+    })
 }
 
 /// Reads and validates the file at `path`.

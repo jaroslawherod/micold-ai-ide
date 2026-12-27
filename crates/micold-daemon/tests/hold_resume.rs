@@ -115,8 +115,8 @@ fn say(state: &DaemonState, id: SessionId, text: &str) -> bool {
     at_once
 }
 
-/// FR-037: `worker.toml` beside the daemon's own file says whether a daemon holds, and nothing else
-/// of it is read. An older pair has none.
+/// FR-037: `worker.toml` beside the daemon's own file says whether a daemon holds. An older pair
+/// has none.
 #[test]
 fn a_daemon_holds_from_its_second_start_in_a_pod_when_its_file_says_so() {
     let dir = tempfile::tempdir().unwrap();
