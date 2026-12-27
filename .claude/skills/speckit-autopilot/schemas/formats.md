@@ -81,7 +81,7 @@ only `high` and `low`: `default` and `medium` set no `effort:*` label.
 | `tokens[].tool_calls` | int | yes |  |
 | `tokens[].rebuilds` | int | yes |  |
 | `tokens[].review_rounds` | string | no |  |
-| `phase_times` | list | no | wall time per phase or task, appended at phase end next to the tokens rows; read by time-report.sh. A PR's CI wait is one row of kind ci (merge watcher start to merge) with queued_seconds, the time its first check sat queued |
+| `phase_times` | list | no | wall time per phase or task; checkpoint.sh and handoff-check.sh --close append the work row of each finished phase with its tokens rows, its seconds less the waits that have a row of their own; read by time-report.sh. A PR's CI wait is one row of kind ci (merge watcher start to merge) with queued_seconds, the time its first check sat queued |
 | `phase_times[].phase` | string | yes |  |
 | `phase_times[].kind` | string | yes | work, ci, review, queue, blocked or owner |
 | `phase_times[].started_at` | string | yes |  |
@@ -190,7 +190,7 @@ gates:
 <!-- schema:end gates -->
 
 <!-- schema:begin issue -->
-**issue** (`schema:issue`): The body of an issue the bot or an orchestrator files. `schema.sh render issue <file>` writes the Markdown; labels carry flow and effort.
+**issue** (`schema:issue`): The body of an issue a parent session or an orchestrator files. `schema.sh render issue <file>` writes the Markdown; labels carry flow and effort.
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|
@@ -296,7 +296,7 @@ PostToolUse hook `context-hook.py`) or of the last turn of a background wait loo
 three. `schema.sh validate unit-state <file>` reads the JSON record.
 
 <!-- schema:begin unit-state -->
-**unit-state** (`schema:unit-state`): A unit's durable state record, .autopilot/unit-state.json in its worktree (never /tmp). checkpoint.sh and unit-state.sh write it; the coordinator's tick reads it by worktree path.
+**unit-state** (`schema:unit-state`): A unit's durable state record, .autopilot/unit-state.json in its worktree (never /tmp). checkpoint.sh and unit-state.sh write it; a parent session reads it by worktree path.
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|

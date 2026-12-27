@@ -33,4 +33,4 @@ category 5 or 6, labelled `blocked by work outside my flow`. Do not fix it.
 
 Every escalation goes into the ledger's `escalation` in full: category, question, every option, the recommendation and the
 evidence. A supervised run ([../tasks/ask.md](../tasks/ask.md)) ends its turn on it, and
-`run-status.sh` reads it back, so a field left out is a question the supervisor cannot show.
+`run-status.sh` reads it back, so a field left out is a question the parent session cannot show.

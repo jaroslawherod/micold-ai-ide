@@ -1,5 +1,5 @@
 {
- "_doc": "Shared by scripts/tests/supervisor.test.sh and the Rust memory tests (contracts/memory-budget.md). files: file name -> content written verbatim into the fake cgroup dir; 'meminfo' is the fake /proc/meminfo. All sizes in MiB in expect.",
+ "_doc": "Shared by scripts/tests/memory-lib.test.sh and the Rust memory tests (contracts/memory-budget.md). files: file name -> content written verbatim into the fake cgroup dir; 'meminfo' is the fake /proc/meminfo. All sizes in MiB in expect.",
  "rows": [
   {
    "name": "6gib-5.5gib-used-205mib-reclaimable",

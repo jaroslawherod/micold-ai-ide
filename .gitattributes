@@ -53,8 +53,6 @@ specs/**      micold-docs
 # one exists; the autopilot shell suite builds its own. `docs check` runs scripts/checks/check-doc-set-complete.sh
 # (frontmatter present, linked files exist) instead of any test.
 .claude/agents/** micold-docs
-# The coordinator's task books and ledgers (untracked today; declared so one that is tracked is docs).
-.orchestrator/** micold-docs
 
 # Spec Kit prose the coding agent reads (#2523): the constitution and its history, the document
 # templates, and the extension command and template markdown. Checked for readers: no crate, script,

@@ -16,6 +16,8 @@ import type { AppTheme } from "../../../theme/buildTheme";
 import { spacing } from "../../../theme/tokens.generated";
 import { RunCountBadge } from "../../coordination/runs/RunCountBadge";
 import { stateLabel, StateIndicator } from "../../../ui/StateIndicator";
+import { shownState } from "../../sessions/attention/attention";
+import { useWorkerRow } from "../../sessions/attention/useWorkerRow";
 import { locationTitle } from "../../workspaces/worktreeLabel";
 import { PARALLEL_MIN } from "../../coordination/runs/runs";
 
@@ -99,11 +101,12 @@ function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: Se
   const ring = useFocusRing(theme.colors.primary);
   const { session } = line;
   const name = sessionLabel(session, t);
+  const state = shownState(session, useWorkerRow(session.id));
   return (
     <Pressable
       testID="overview-session"
       accessibilityRole="button"
-      accessibilityLabel={t("overview.openSession", { name, state: t(stateLabel(session.state)) })}
+      accessibilityLabel={t("overview.openSession", { name, state: t(stateLabel(state)) })}
       focusable
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
@@ -114,7 +117,7 @@ function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: Se
         ring.style,
       ]}
     >
-      <StateIndicator state={session.state} />
+      <StateIndicator state={state} />
       <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
         {name}
       </Text>

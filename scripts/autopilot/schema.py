@@ -499,7 +499,7 @@ def scanned():
                 files.append(os.path.join(base, n))
     sd = os.path.join(ROOT, "scripts", "autopilot")
     scripts = [os.path.join(sd, n) for n in sorted(os.listdir(sd)) if n.endswith((".sh", ".py")) and n != "schema.py"]
-    return sorted(f for f in files if os.sep + "speckit-autopilot" + os.sep in f or os.sep + "coordinator" + os.sep in f), scripts
+    return sorted(f for f in files if os.sep + "speckit-autopilot" + os.sep in f), scripts
 
 
 def all_field_names(fields, acc):
@@ -517,6 +517,11 @@ def resolve(kind, path):
             return False
         fields = sub_fields(fields[part]) or {}
     return True
+
+
+def done_kind(doc):
+    """The schema kind of a `msg: DONE` message: a plan unit's is `plan-done`."""
+    return "plan-done" if isinstance(doc, dict) and doc.get("flow") == "plan" else "done"
 
 
 def drift(fix):
@@ -614,7 +619,7 @@ def _key_span(lines, key):
 
 
 def _write_checked(path, lines, key, ok):
-    text = "\n".join(lines)
+    text = "\n".join(lines).rstrip("\n") + "\n"  # a later append must not join the last line (#2724)
     if not ok(parse(text).get(key)):
         raise YamlError("%s did not round-trip" % key)
     tmp = path + ".tmp"
@@ -642,6 +647,31 @@ def list_add(path, key, rows):
         lines[idx] = key + ":"
     lines[end:end] = dump(rows, ind)
     _write_checked(path, lines, key, lambda v: isinstance(v, list) and v[-len(rows):] == rows)
+
+
+def run_ledgers(paths):
+    """(path, ledger) of every run ledger in the files and directories `paths`: `*autopilot.yml` at any
+    depth, so specs/<n>-<slug>/autopilot.yml and specs/quick/*.autopilot.yml. One that cannot be read
+    is skipped with a warning naming it."""
+    for p in paths:
+        if os.path.isdir(p):
+            files = sorted(os.path.join(b, n) for b, _, names in os.walk(p) for n in names if n.endswith("autopilot.yml"))
+        else:
+            files = [p]
+        for f in files:
+            try:
+                doc = parse(open(f).read())
+                for key in ("tokens", "phase_times", "reviews"):
+                    if not all(isinstance(r, dict) for r in doc.get(key) or []):
+                        raise YamlError("%s is not a list of rows" % key)
+            except (YamlError, ValueError, OSError, AttributeError, TypeError) as e:
+                warn_skipped(f, e)
+                continue
+            yield f, doc
+
+
+def warn_skipped(path, why):
+    print("warning: skipped %s: %s" % (path, why), file=sys.stderr)
 
 
 def set_field(path, key, value):
@@ -767,8 +797,8 @@ def main(argv):
             try:
                 d = parse(raw)
                 unit = d.get("unit", "unknown") if isinstance(d, dict) else unit
-                kind = {"Q": "q", "A": "a", "DONE": "plan-done" if isinstance(d, dict) and d.get("flow") == "plan" else "done", "CLEAR": "clear", "ORCHESTRATOR": "orchestrator",
-                        "ASK_DONE": "ask-done", "STATUS": "status", "BLOCKED": "blocked", "ESC": "esc", "RESET_RESUME": "reset-resume"}.get(d.get("msg") if isinstance(d, dict) else None)
+                kind = {"Q": "q", "A": "a", "DONE": done_kind(d), "CLEAR": "clear", "ORCHESTRATOR": "orchestrator",
+                        "STATUS": "status", "BLOCKED": "blocked"}.get(d.get("msg") if isinstance(d, dict) else None)
                 errs = ["invalid msg: not a known message kind"] if kind is None else validate(kind, d)
             except YamlError as e:
                 errs = ["invalid document: %s" % e]

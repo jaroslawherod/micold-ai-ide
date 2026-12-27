@@ -26,8 +26,6 @@ and GitHub's state for each recorded PR.
 - A non-empty `escalation` means the question was never answered: ask it again, then dispatch
   a fresh unit of that kind with the answer.
 - **`resume <answer>`** (a supervised run): run `scripts/autopilot/answer.sh <ledger> "<answer>"` (By `user`).
-  **`resume --by supervisor <answer>`** (the supervisor resolved it from repo evidence): run
-  `scripts/autopilot/answer.sh --by supervisor <ledger> "<answer>"`, so the `decisions` `by` field says `supervisor`.
   Exit 0: dispatch the unit to apply the answer to its source artifact and continue from `next_step`. Exit 2 (a batch answer misses or repeats a question number): send the message it printed,
   end the turn. Exit 3: say `ignored: no open escalation`, change nothing.
 - **`resume` alone**, supervised, with a non-empty `escalation`: send its banner again and end

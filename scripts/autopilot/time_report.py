@@ -6,23 +6,21 @@
 """
 import os
 import sys
-from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import schema  # noqa: E402
 
 
-def ledgers(args):
-    out = []
-    for a in args or ["specs"]:
-        p = Path(a)
-        out += sorted(p.rglob("*.autopilot.yml")) if p.is_dir() else [p]
-    return out
-
-
-def load(path):
-    doc = schema.parse(Path(path).read_text())
-    return doc, [r for r in doc.get("phase_times", [])]
+def load(paths):
+    """(ledger, its phase_times rows) of each ledger that can be read."""
+    for path, doc in schema.run_ledgers(paths):
+        try:
+            rows = [dict(phase=r["phase"], kind=r["kind"], wall=int(r["wall_seconds"]), queued=int(r.get("queued_seconds", 0)))
+                    for r in doc.get("phase_times") or []]
+        except (KeyError, TypeError, ValueError) as e:
+            schema.warn_skipped(path, "bad phase_times row: %r" % e)
+            continue
+        yield doc, rows
 
 
 def fmt(sec):
@@ -37,20 +35,19 @@ def table(title, head, rows):
 def report(paths):
     phase, kind, flow, sink, ci = {}, {}, {}, {}, []
     runs = 0
-    for p in paths:
-        doc, rows = load(p)
+    for doc, rows in load(paths):
         if not rows:
             continue
         runs += 1
         tag = "#%s" % doc.get("issue", "?")
         for r in rows:
-            w = int(r["wall_seconds"])
+            w = r["wall"]
             phase[r["phase"]] = phase.get(r["phase"], 0) + w
             kind[r["kind"]] = kind.get(r["kind"], 0) + w
             flow[doc.get("flow", "?")] = flow.get(doc.get("flow", "?"), 0) + w
             sink[(tag, r["phase"], r["kind"])] = sink.get((tag, r["phase"], r["kind"]), 0) + w
             if r["kind"] == "ci":
-                ci.append((tag, w, int(r.get("queued_seconds", 0))))
+                ci.append((tag, w, r["queued"]))
     total = sum(kind.values())
     out = ["# Autopilot wall time", "", "runs: %d | total: %s" % (runs, fmt(total)), ""]
     by = lambda d: sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -66,9 +63,9 @@ def report(paths):
 
 
 def done_line(path):
-    doc, rows = load(path)
+    doc = schema.parse(open(path).read())
     kinds = {}
-    for r in rows:
+    for r in doc.get("phase_times") or []:
         kinds[r["kind"]] = kinds.get(r["kind"], 0) + int(r["wall_seconds"])
     return "Wall: #%s flow=%s wall_s=%d %s" % (doc.get("issue", "?"), doc.get("flow", "?"), sum(kinds.values()),
                                               " ".join("%s=%d" % kv for kv in sorted(kinds.items())))
@@ -81,7 +78,7 @@ def main(argv):
     if len(argv) > 1 and argv[1].startswith("-"):
         print(__doc__)
         return 2
-    print(report(ledgers(argv[1:])), end="")
+    print(report(argv[1:] or ["specs"]), end="")
     return 0
 
 

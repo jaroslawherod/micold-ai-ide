@@ -5,14 +5,13 @@ import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId, projectId, sessionId, type Project, type Session } from "@micold/protocol";
-import { QuickSwitcher } from "../../../src/features/platform/navigation/QuickSwitcher";
 import { AddProjectDialog } from "../../../src/features/workspaces/AddProjectDialog";
 import { ForgetProjectDialog } from "../../../src/features/workspaces/ForgetProjectDialog";
 import { NewWorktreeDialog } from "../../../src/features/workspaces/NewWorktreeDialog";
 import { EndSessionDialog } from "../../../src/features/sessions/EndSessionDialog";
 import { NewSessionDialog } from "../../../src/features/sessions/NewSessionDialog";
 import { RenameDialog } from "../../../src/features/sessions/RenameDialog";
-import { SideBySideAction } from "../../../src/features/sessions/TerminalPanes";
+import { SideBySideDialog } from "../../../src/features/sessions/TerminalPanes";
 import { ProjectSetupDialog } from "../../../src/features/workspaces/setup/ProjectSetupDialog";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { LargeEditor } from "../../../src/features/sessions/transcript/LargeEditor";
@@ -94,7 +93,6 @@ const cases: Case[] = [
     },
   },
   { name: "LargeEditor", testID: "large-editor", ui: (dismiss) => <LargeEditor initial="draft" onDone={() => undefined} onCancel={dismiss} /> },
-  { name: "QuickSwitcher", testID: "quick-switcher", ui: (dismiss) => <QuickSwitcher visible onDismiss={dismiss} onOpen={() => undefined} /> },
 ];
 
 async function show(c: Case) {
@@ -131,9 +129,12 @@ describe("Escape on every dialog", () => {
 
   it("closes the Side by side dialog on Escape", async () => {
     const other: Session = { id: sessionId("s2"), locationId: "l" as Session["locationId"], name: "other", kind: "terminal", state: "idle" };
-    const { view } = renderWithApi(<SideBySideAction others={[other]} split={false} onPick={() => undefined} onClose={() => undefined} />);
+    function Host() {
+      const [open, setOpen] = React.useState(true);
+      return <SideBySideDialog visible={open} others={[other]} onPick={() => undefined} onDismiss={() => setOpen(false)} />;
+    }
+    const { view } = renderWithApi(<Host />);
     await view;
-    await press("Side by side");
     expect(screen.getByTestId("terminal-split-dialog")).toBeTruthy();
     await pressEscape();
     expect(isEmpty()).toBe(true);

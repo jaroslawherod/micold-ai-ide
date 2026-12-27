@@ -9,6 +9,7 @@ import { SessionContent } from "../../../src/features/sessions/SessionContent";
 import { usePanePair } from "../../../src/features/sessions/TerminalPanes";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
+import { WithBar } from "../../support/bar";
 import { renderWithApi } from "../../support/renderWithApi";
 
 type Fake = { onData: (d: string) => void; written: string[]; on: Record<string, () => void>; blur: jest.Mock };
@@ -93,9 +94,11 @@ async function twoTerminals(count = 2) {
   };
   const opened: SessionId[] = [];
   const ui = (id: SessionId, mount = "first", focus = true, wide = true) => (
-    <SnapshotProvider>
-      <SessionContent key={mount} sessionId={id} focus={focus} wide={wide} onOpenSession={(next) => opened.push(next)} />
-    </SnapshotProvider>
+    <WithBar>
+      <SnapshotProvider>
+        <SessionContent key={mount} sessionId={id} focus={focus} wide={wide} onOpenSession={(next) => opened.push(next)} />
+      </SnapshotProvider>
+    </WithBar>
   );
   const { view, rerender } = renderWithApi(ui(a), mock);
   await view;
@@ -157,9 +160,16 @@ describe("two panes side by side (M5g2 T153)", () => {
   });
   const shownTerminals = () => screen.queryAllByTestId("terminal-view");
 
+  // Side by side is an item of the session's menu in the top bar (FR-008).
+  const openMenu = () => act(async () => void fireEvent.press(screen.getByTestId("session-menu")));
+  const menuPress = async (item: string) => {
+    await openMenu();
+    await act(async () => void fireEvent.press(screen.getByTestId(item)));
+  };
+
   async function sideBySide() {
     const t = await twoTerminals(3);
-    await act(async () => fireEvent.press(screen.getByTestId("terminal-split-open")));
+    await menuPress("terminal-split-open");
     expect(await screen.findAllByTestId("terminal-split-choice")).toHaveLength(2);
     await act(async () => fireEvent.press(screen.getAllByTestId("terminal-split-choice")[0]!));
     return t;
@@ -167,6 +177,7 @@ describe("two panes side by side (M5g2 T153)", () => {
 
   it("is not offered while no other terminal session is listed", async () => {
     await twoTerminals(1);
+    await openMenu();
     expect(screen.queryByTestId("terminal-split-open")).toBeNull();
   });
 
@@ -220,6 +231,7 @@ describe("two panes side by side (M5g2 T153)", () => {
   it("is neither offered nor shown in the narrow layout (review A F3)", async () => {
     const { a, showNarrow } = await sideBySide();
     await showNarrow(a);
+    await openMenu();
     expect(screen.queryByTestId("terminal-split-open")).toBeNull();
     expect(screen.queryByTestId("terminal-split-close")).toBeNull();
     expect(shownTerminals()).toHaveLength(1);
@@ -227,18 +239,20 @@ describe("two panes side by side (M5g2 T153)", () => {
 
   it("goes back to one pane, closing the other's stream", async () => {
     const { a, b, openOf } = await sideBySide();
-    await act(async () => fireEvent.press(screen.getByTestId("terminal-split-close")));
+    await menuPress("terminal-split-close");
     expect(shownTerminals()).toHaveLength(1);
     expect(openOf(a)).toHaveLength(1);
     expect(openOf(b)).toEqual([]);
+    await openMenu();
     expect(screen.getByTestId("terminal-split-open")).toBeTruthy();
   });
 
   it("keeps the pair when the content pane is mounted anew (opening a session pushes a route)", async () => {
     const { b, remount } = await sideBySide();
     await remount(b);
-    expect(screen.getByTestId("terminal-split-close")).toBeTruthy();
     expect(shownTerminals()).toHaveLength(2);
+    await openMenu();
+    expect(screen.getByTestId("terminal-split-close")).toBeTruthy();
   });
 
   it("shows another session alone, and the pair again on coming back to one of it", async () => {
@@ -255,7 +269,8 @@ describe("two panes side by side (M5g2 T153)", () => {
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     await sideBySide();
-    expect(screen.getByTestId("terminal-split-close")).toHaveProp("accessibilityLabel", "Jeden panel");
     expect(screen.getByTestId("terminal-pane-activate")).toHaveTextContent(/^Przełącz na /);
+    await openMenu();
+    expect(screen.getByText("Jeden panel")).toBeTruthy();
   });
 });

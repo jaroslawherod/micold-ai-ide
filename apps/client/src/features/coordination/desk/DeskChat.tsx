@@ -35,7 +35,7 @@ export function DeskChat({ coordinator: c, tight, actions: { start, failure } }:
         </View>
       ) : null}
       <View testID="coordinator-chat" role="region" accessibilityLabel={c.name} style={{ flexGrow: 1, flexShrink: 1, flexBasis: tight ? DESK_CHAT_HEIGHT + wants : 0, minHeight: 0, gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
-        {enabled && session ? <SessionContent sessionId={session.id} tight={tight} onWantsHeight={setWants} onFresh={setFresh} /> : null}
+        {enabled && session ? <SessionContent sessionId={session.id} inDesk tight={tight} onWantsHeight={setWants} onFresh={setFresh} /> : null}
         {reason && c.runtime.state === "failed" ? (
           <View testID="coordinator-composer-disabled" style={{ gap: spacing.sm }}>
             <AppBanner testID="desk-failed" tone="error" text={why} action={action} />

@@ -67,9 +67,7 @@ it("cuts long names with the full text in a tooltip, in the list and the header"
   expect(list.getByText(long).props.numberOfLines).toBe(1);
   await act(async () => void fireEvent(screen.getByTestId(`coordinator-row-${long}`), "hoverIn"));
   expect(screen.getByTestId("tooltip")).toHaveTextContent(long);
-  const header = within(screen.getByTestId("desk-header"));
-  expect(header.getByText(long).props.numberOfLines).toBe(1);
-  expect(header.getByTestId("coordinator-projects").props.numberOfLines).toBe(1);
+  expect(screen.getByTestId("coordinator-name").props.numberOfLines).toBe(1);
 });
 
 it("creates a coordinator and selects it, also before the snapshot lists it", async () => {
@@ -87,7 +85,7 @@ it("creates a coordinator and selects it, also before the snapshot lists it", as
   expect(routerCalls.replace).not.toHaveBeenCalled();
   expect(screen.getByTestId("desk-loading")).toBeTruthy();
   await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "coordinator", value: { id: "coord-9", name: "gamma", projects: [PROJECT], runtime: { state: "not_started", attempts: 0 } } } }));
-  expect(within(screen.getByTestId("desk-header")).getByText("gamma")).toBeTruthy();
+  expect(screen.getByTestId("coordinator-name")).toHaveTextContent("gamma");
 });
 
 it("offers no New coordinator to a viewer", async () => {

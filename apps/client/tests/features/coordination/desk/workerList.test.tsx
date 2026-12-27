@@ -88,3 +88,14 @@ it("cuts a long title and gives its full text", async () => {
   expect(section().getByText(title).props.numberOfLines).toBe(1);
   expect(section().getByLabelText(`Open ${title}, working`)).toBeTruthy();
 });
+
+// 3069 T007: one level down the bar holds the way back and the worker's name, also after a change of the worker alone.
+it("names the shown worker in the bar, following a change of its task", async () => {
+  const { mock, id } = await desk({ worker: "u1" });
+  await push(mock, { type: "child", value: childRow(id, "u1") }, { type: "task", value: taskRow(id, "t1", { unit: "u1", phase: "implement", title: "First name" }) });
+  expect(screen.getByTestId("worker-title")).toHaveTextContent("First name");
+  await push(mock, { type: "task", value: taskRow(id, "t1", { unit: "u1", phase: "implement", title: "Second name" }) });
+  expect(screen.getByTestId("worker-title")).toHaveTextContent("Second name");
+  expect(screen.getByTestId("child-back")).toBeTruthy();
+  expect(screen.queryByTestId("coordinator-name")).toBeNull();
+});

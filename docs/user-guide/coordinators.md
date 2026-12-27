@@ -194,13 +194,14 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   of its workers are not finished, and a badge with the number of things that need you. Press a row to work with
   that coordinator. The desk remembers it: a reload keeps it, two windows can each show their own, and a new
   window opens the one you used last.
-- **The header** names the coordinator, its state, its projects and [the models](#choosing-the-model-and-effort) it and its new workers use. Its tabs are **Chat**, **Board** and
-  **Workers**; each coordinator keeps the tab you chose. The **⋮** menu holds **Start** (never started) or **Start
-  again** (after a failure), **Edit projects and models** and **Remove**.
+- **The top bar** names the coordinator and its state, and holds its views **Chat**, **Board** and **Workers**;
+  each coordinator keeps the view you chose. Its **details** control (ⓘ) shows the projects,
+  [the models](#choosing-the-model-and-effort) it and its new workers use, and the conversation's usage. The
+  **⋮** menu holds **Start** (never started) or **Start again** (after a failure), **Edit projects and models**,
+  **Remove** and the session's rename, restart and end.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
-  conversation is not restored, until you write in the new one. In a very low window, such as a phone on its side, the chat has no session header and no row of
-  workers, so that the message box fits: open the session from **All sessions** to rename, restart or end it, and the workers
-  from the **Workers** tab or the **⋮** menu.
+  conversation is not restored, until you write in the new one. In a very low window the chat has no row of
+  workers, so that the message box fits: open them from **Workers**.
 - **The right column** shows [**Needs you**](#needs-you), the workers in short and the queue: the tasks still in **To do**, in the
   order they are to be taken, marked when they are first, on hold or blocked.
 - **All sessions**, at the foot of the list, says how many sessions there are and how many wait for you, and opens
@@ -220,14 +221,17 @@ with a line that says it is read only, and no action. Everything follows the orc
 
 ### Connection and plan usage
 
-The foot of the list says **Connected** or **Not connected** and how many daemons are online, such as *2 of 2 daemons*. Under
-that is each online daemon's Claude plan usage: its fullest limit window, how much of it is used and when it resets, with
-"near the limit" when it passes the warning threshold; point at it for every window. With several daemons online each is
-named, and when there are many the usage scrolls by itself. While the client is not connected only that is said.
+One line at the foot of the list says **Connected** or **Not connected**, how many daemons are online, such as
+*8 of 27*, and one plan percentage: the highest among the limit windows at or over their warning level, else the
+highest of all. A window at or over its level adds "near the limit". While the client is not connected only that is
+said.
 
-When the list is collapsed, a mark at the foot of the rail stands for the same: connected, near a plan limit, or not
-connected. Point at it, focus it or press it to read the words; a press keeps them until you press again, press elsewhere
-or press **Escape**.
+Press the line for the rest: the connection, the daemons online and the Claude plan usage, with every window and
+when it resets. Daemons that report the same readings share one entry that says how many they are; point at it for
+their names. **Escape** or a press elsewhere closes it.
+
+When the list is collapsed, a mark at the foot of the rail stands for the line: connected, near a plan limit, or not
+connected. Point at it or focus it to read the words; press it to open the same panel.
 
 ### Choosing the model and effort
 
@@ -254,19 +258,18 @@ A worker the coordinator starts takes the workers' default for whatever the star
 itself. A worker started without the structured interface takes neither. A daemon that is too old to
 take them starts the session on the defaults instead.
 
-The header shows what the coordinator runs on, or what its next session starts on while none runs, and
-what new workers start on; on a phone the chat leaves it out while something needs you, and every other
-view has it. Each row under **Workers** shows its worker's model and effort. The model is the one the
+The bar's **details** show what the coordinator runs on, or what its next session starts on while none
+runs, and what new workers start on. Each row under **Workers** shows its worker's model and effort. The model is the one the
 CLI last reported.
 
 ### On a phone and in a narrow window
 
-Below 600 px the desk is one column: the name and state, the first thing that needs you (*1 of 3*), one row that
+Below 600 px the desk is one column: the name and state in the top bar, the first thing that needs you (*1 of 3*), one row that
 sums up the workers, and the chat. Answer the question there and the next one takes its place. The badge and
 *1 of 3* open the whole **Needs you** list, the workers' row opens **Workers**, and the **⋮** menu has all four views:
 **Needs you**, **Board**, **Workers** and **Queue**, beside the coordinator's actions. **Back to chat**, or the
 browser's Back, leaves a view. The navigation icon (☰) opens the list of coordinators, with **New coordinator**,
-**All sessions**, the connection and the plan usage. It has a small mark while another coordinator or a session waits for you.
+**All sessions** and the status line. It has a small mark while another coordinator or a session waits for you.
 
 Between that and a wide window, where there is no room for the right column, the tabs stay, the first thing that
 needs you and the workers' row are above the chat, and the **⋮** menu opens **Needs you** and **Queue**.

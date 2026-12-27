@@ -82,7 +82,7 @@ No violations; Complexity Tracking lists only the one added dependency for the r
 | Requirement | Milestone | Where |
 |---|---|---|
 | FR-001 | M1 | `components/OverviewCard.tsx` pressable card + session lines; `features/overview/Overview.tsx` |
-| FR-002 | M1 | `features/attention/attention.ts` `needsYou`; `navigation/StatusBar.tsx`; `attention/AttentionList.tsx`; data-model *Needs-you set* |
+| FR-002 | M1 | `features/attention/attention.ts` `needsYou` (BUG-3075: one rule for workers and stopped sessions, also for notifications and row marks); `navigation/StatusBar.tsx`; `attention/AttentionList.tsx`; data-model *Needs-you set* |
 | FR-003 | M1 | `StatusBar.tsx` "Need you: N" button → first needs-you session at press time |
 | FR-004 | M1 | `features/overview/triage.ts` (new), `Overview.tsx` counts + groups; data-model *Triage group* |
 | FR-005 | M3 | `features/shell/AppShell.tsx` (new) levels below 600 px; `components/ModalDrawer.tsx`; `navigation/history.ts` `?changes=`; R5 |
