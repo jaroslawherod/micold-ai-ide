@@ -441,6 +441,24 @@ reviews:
     snapshot: "cd4f15e34a0570059b5e71fe92ee0c5b2d331303:9e6c43893252bfc8d457dbbb689034059df4fec2"
     head: 9e6c43893252bfc8d457dbbb689034059df4fec2
     verdict: CLEAN
+  - review: Review A
+    round: 12
+    scope: M1
+    snapshot: "ea1f2b61192d82547badccd909690e992da3e4a1:8107b5feb0bb4c12d5db33a40c28e86dcbb82852"
+    head: 8107b5feb0bb4c12d5db33a40c28e86dcbb82852
+    verdict: CLEAN
+  - review: Review B
+    round: 12
+    scope: M1
+    snapshot: "ea1f2b61192d82547badccd909690e992da3e4a1:8107b5feb0bb4c12d5db33a40c28e86dcbb82852"
+    head: 8107b5feb0bb4c12d5db33a40c28e86dcbb82852
+    verdict: CLEAN
+  - review: ui-review
+    round: 12
+    scope: M1
+    snapshot: "ea1f2b61192d82547badccd909690e992da3e4a1:8107b5feb0bb4c12d5db33a40c28e86dcbb82852"
+    head: 8107b5feb0bb4c12d5db33a40c28e86dcbb82852
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
