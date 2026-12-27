@@ -1,22 +1,4 @@
 {
-  "app/sign-in.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/access/CopyField.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/access/EnrollmentTokens.tsx": {
-    "design-tokens/no-raw-spacing": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
   "src/features/access/OrchestratorUpstreams.tsx": {
     "no-restricted-imports": {
       "count": 3
@@ -305,11 +287,6 @@
   "src/features/workspaces/ProjectSettingsEditor.tsx": {
     "no-restricted-imports": {
       "count": 3
-    }
-  },
-  "src/platform/api/ApiProvider.tsx": {
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "src/platform/spike/SpikeScreen.tsx": {
