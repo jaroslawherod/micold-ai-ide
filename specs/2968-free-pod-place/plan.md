@@ -64,7 +64,7 @@ rules for a linked or unlinked daemon, so no row is marked unreachable or lost f
 
 ### 2. Giving back
 
-Due when, with `resize == None`:
+Due when (a resize in flight does not delay it: it is cleared, *Design* 8):
 
 | Worker | Due |
 |---|---|
@@ -116,7 +116,7 @@ whose pod still starts), its comment no longer says that a run pod stays, and `p
 - **Start session** on such a worker sets `attempts = 0`, clears the cause and sets the unit `Running`; the block goes at the next look,
   and the item asks for slot and place together (or, not asking, comes back by hand).
 - No room (place, node, quota): `suspending`, `wanted_since` and `by_hand` kept, no attempt, the quiet time begins.
-- A new hold or a closed unit: `suspending`, `wanted_since` and `by_hand` cleared. A want that returns while `suspending` waits until
+- A new hold, or a unit that ends during the come-back: `suspending`, `wanted_since` and `by_hand` cleared. A want that returns while `suspending` waits until
   `away`: never two pods on one claim.
 
 **The board (M2).** The place is one more kind of room an item needs, so slot and place are taken together.
@@ -137,7 +137,7 @@ whose pod still starts), its comment no longer says that a run pod stays, and `p
   found no room. A slot is so held only while its pod is `present` or `resuming`. It is the stored state of a resume (`resumed_at`), so
   what reads that applies too, as FR-029 asks: the gate answers `NoSlot`, and input to the worker is refused as `waits_for_room`. A
   BLOCKED item is left as it is.
-- *Writes*, in the tick's own transaction: every `away` row whose task was given its place is written `resuming` with `by_hand = 0`
+- *Writes*, in the tick's own transaction: every `away` row with `by_hand = 0` whose task was given its place is written `resuming`
   (`PodWrite` expecting `pod = away`; a write that finds another value rolls the transaction back, and the next tick decides again). A
   row whose task asks and lacks only the place (`waits_for_host`) gets `wanted_since` if it has none; a row with `by_hand = 0` whose
   task asks no more, or lacks a slot too, has it cleared, so a come-back that waits for its phase keeps no place from new starts.
@@ -221,7 +221,7 @@ The `kept`, `discardBody` and `removeBody` texts stop saying that a pod is kept 
 | core unit (`worker_place`, `worker_pod`, `places`, `board`) | due rules, transitions, attempts, last order, Book counts and reservation (first task exempt, order of come-backs). M2, each with 0 and 1 free places: failed checks, changes asked, conflict, paused, a holding slot with its pod away, slot given up, the wait shown; a hold's `gives_back` of a running worker's place; a starting worker with 0 free places keeps its slot; a **Start session** and an older board return with 1 free place: the first goes; third failed come-back drops the slot; readmitted and still parked is not given back |
 | listener reconcile tests | `podLeft` with a deleting pod on a suspended worker (not free, still counted), counting, limit at scale-up |
 | `crd_provisioner.rs` | at each of the three give-ups: enrolled, revoked and unreadable workers are suspended, a never enrolled one deleted |
-| in-process e2e (`tests/orchestrator/worker_pods/away.rs`, `done.rs`, `hold.rs`) | M1: kept worker gives its place, comes back, saves, goes; discard and merge without a pod; FR-002, FR-003; upgrade rows. M2: hold past certificate expiry, resume; CI failed and green; paused; unreachable held worker; **Start session** on a paused task's worker: the session runs, then the pod goes after 10 idle minutes |
+| in-process e2e (`tests/orchestrator/worker_pods/done.rs`, `hold.rs`, `merged.rs`) | M1: kept worker gives its place, comes back, saves, goes; discard and merge without a pod; FR-002, FR-003; upgrade rows. M2: hold past certificate expiry, resume; CI failed and green; paused; unreachable held worker; **Start session** on a paused task's worker: the session runs, then the pod goes after 10 idle minutes |
 | store migration tests | `0042` on both stores |
 | client tests, geometry gates | the row states, en and pl, 390 px |
 | kind (`e2e-kind-workers.sh`) | the pod goes, the claim stays, the freed place runs another worker under `maxInstances`, the come-back finds the file |

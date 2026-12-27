@@ -11,14 +11,20 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-cngpjj
 started: 2026-12-27
-phase: plan
-next_step: "Plan review round 2 (sonnet; prompt /tmp/scratch-2968/plan-review2-prompt.txt, its snapshot inside); act on it, then tasks unit"
+phase: tasks
+next_step: "Review of plan round 3 and tasks round 1 (prompt /tmp/scratch-2968/tasks-review-prompt.txt); then open the design PR (/tmp/scratch-2968/design-pr-title.txt, design-pr-body.md)"
 prs: []
 milestones:
   - id: M1
-    title: finished workers give their pod back and come back on their files
+    tasks: T001-T034
+    tier: full
+    deliverable: finished workers give their pod back and come back on their files
+    state: queued
   - id: M2
-    title: held and parked workers likewise, slot and place taken together
+    tasks: T035-T056
+    tier: full
+    deliverable: held, paused and waiting workers likewise, slot and place taken together
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2968
@@ -110,6 +116,12 @@ reviews:
     snapshot: "44cf90712ac8c7870a4d8e248e37300ffb11caca:4a7c7a67982633d638fe73f50b2d83d578a25d47"
     head: d08f77d3ae77e19d70205238f1483c994078e3c7
     verdict: "CHANGES: F1-F2 blocker, F3-F6 major, F7-F8 minor; all fixed"
+  - review: plan
+    round: 2
+    scope: design
+    snapshot: "6481905f0488bdcca1fb2e813f6784d20b3f1b5e:9614d1f7f52dd9e240faecd5969e9dbe13fa51c0"
+    head: 7fa99c96f8a8ec86ea94b2b7d0477cbadb7d104b
+    verdict: "CHANGES: F1-F2 blocker, F3-F5 major; all fixed"
 declined: []
 handover: None.
 escalation: None.

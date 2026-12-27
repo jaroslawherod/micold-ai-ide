@@ -32,7 +32,7 @@ failures, and `attempts = 3` with `pod != present` means the come-back gave up. 
 | `away` | unit over, nothing unsaved; or discard | state `Releasing` | `Remove` |
 | `resuming` | linked and session runs; from the board (`by_hand = 0`) also when none is due | `present` (clears `wanted_since`, `attempts`) | |
 | `resuming` | counted failure, `attempts < 3` | `resuming` | `BringBack` |
-| `resuming` | third failure, no room, hold, unit closed | `suspending` | `GiveBack` |
+| `resuming` | third failure, no room, hold, unit ended during the come-back | `suspending` | `GiveBack` |
 | any | instance absent or volume gone | state `Releasing`, lost (#2915 FR-024) | `Remove` |
 
 Places: every row but `away` is a claim. Rows with `wanted_since` hold places back from other starts (plan *Design* 6).
@@ -42,7 +42,8 @@ Places: every row but `away` is a claim. Rows with `wanted_since` hold places ba
 One source of truth for the driver (`worker_place`) and the board (`room.rs`, `host_room.rs`). *Wants* is `wants_session`: PLAN or
 IMPLEMENT, holds a slot, no pending move, report read, no lost cause (`BounceLimit`, `WorkerFailed`, `WorkerStopped`, `WorkspaceLost`).
 *Asks* is: waits for a slot after a hold, pause or return, or wants, and its worker would have something to do once it has the room.
-`-` means any. The first matching line holds.
+`-` means any. The first matching line holds. *Parked* is the unit's parked flag of an open task, nothing else; *ended* is a unit that
+is over, whether or not its task was on hold then; *on hold* is said of an open task only.
 
 | Row | Item and unit | Driver | Board |
 |---|---|---|---|
@@ -64,8 +65,8 @@ IMPLEMENT, holds a slot, no pending move, report read, no lost cause (`BounceLim
 | `away`, `by_hand = 0` | asks, lacks only the place | nothing | sets `wanted_since`; a held slot is given up |
 | `away`, `by_hand = 0` | asks, lacks a slot too | nothing | clears `wanted_since`; a held slot is given up |
 | `away`, `by_hand = 0` | asks, admitted | nothing | writes `resuming` |
-| `resuming` | wants or parked | `BringBack`; never due; failures and no room as above | need `Has`; `bring_back` starts and tells it |
-| `resuming` | on hold, or unit closed | `suspending`, wish cleared | nothing |
+| `resuming` | open and on hold, or the unit ended during the come-back | `suspending`, wish cleared | nothing |
+| `resuming` | otherwise: open (wants or parked), or ended with a **Start session** wish | `BringBack`; never due; failures and no room as above | need `Has`; `bring_back` starts and tells an open one |
 
 ## `DaemonInstance` status (CRD, M1)
 
