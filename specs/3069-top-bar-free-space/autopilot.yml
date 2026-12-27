@@ -1,0 +1,30 @@
+flow: feature
+issue: 3069
+slug: top-bar-free-space
+input: "Use the free space: one top bar that follows the screen, status on click, no Go to (#3069)"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:ui"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-kqxbdw
+started: 2026-12-27
+phase: spec
+next_step: "Dispatch the fresh spec reviewer with /tmp/scratch-3069/spec-review-prompt.txt (opus), act on it, then clarify"
+prs: []
+milestones: []
+tasks: []
+decisions:
+  - id: D1
+    phase: spec
+    question: "How are the two parts delivered?"
+    answer: "M1 = Part 1 (US1-3, asked for). M2 = Part 2 (US4-9, proposed, pending the user's answer on a card; droppable whole; do not escalate it again)"
+    by: agent-resolved
+    evidence: "spec.md#parts-and-approval"
+reviews: []
+declined: []
+handover: "Spec, checklist and design/proposed.md are written and committed. Spec review not yet run (no Agent tool in the unit); prompt at /tmp/scratch-3069/spec-review-prompt.txt. Cloud: do not push or open a PR."
+escalation: None.
+followups: []
