@@ -1,4 +1,4 @@
-# Specification Quality Checklist: A worker's open pull request is attached to its task
+# Specification Quality Checklist: A worker's unreported pull request is monitored
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-27

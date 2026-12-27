@@ -12,13 +12,13 @@ supervised: false
 worktree_branch: task-e2e67d1e
 started: 2026-12-27
 phase: tasks
-next_step: "milestone M1: T001-T021, test-first; one PR with spec, plan, tasks and code; no design PR"
+next_step: "milestone M1: T001-T020, test-first; one PR with spec, plan, tasks and code; no design PR"
 prs: []
 milestones:
   - id: M1
-    tasks: T001-T021
+    tasks: T001-T020
     tier: full
-    deliverable: an unreported ready pull request on a task's branch is attached at the unfinished turn end; a draft is only monitored
+    deliverable: an unreported open pull request on a task's branch is monitored at the unfinished turn end and never moves the task; the worker of a ready one is told once to call report_pr
     state: queued
 tasks:
   - id: SPEC
@@ -106,6 +106,24 @@ decisions:
     answer: "No. US1 alone would attach where US2 and US3 forbid it, and the run asks for one PR."
     by: agent-resolved
     evidence: "tasks/milestones.md rules 3 and 6; the Tasks unit's scope"
+  - id: D10
+    phase: tasks
+    question: "May a ready, unreported pull request be attached as a report?"
+    answer: "No: \"attach a ready PR as monitor only. Never move the task or merge without report_pr. Rule 1 for drafts stands as you wrote it. #2900 also allows telling the worker at turn end that its PR is unreported: include that if it fits your plan, so the task does not sit in IMPLEMENT holding a place.\" Replaces D1 and D7; ends the reason of D4, whose rule stays."
+    by: user
+    evidence: "relayed verbatim by the coordinator on 2026-12-27"
+  - id: D11
+    phase: tasks
+    question: "What bounds the reminders to the worker?"
+    answer: "One per unit and pull request, whatever its head: once per head would wake a worker that pushes every turn again and again and hold the idle notice back each time. An ignored one leads to the idle notice."
+    by: agent-resolved
+    evidence: "research.md R6; the unique request id of a message, migrations/sqlite/0023_coordinator_messages.sql"
+  - id: D12
+    phase: tasks
+    question: "Is the worker reminded of a ready pull request while another repository's is a draft?"
+    answer: "Yes, of the ready one; the text asks for a report only when the work is finished."
+    by: agent-resolved
+    evidence: "D10: every ready one; research.md R10"
 reviews:
   - review: Spec 2900
     round: 1

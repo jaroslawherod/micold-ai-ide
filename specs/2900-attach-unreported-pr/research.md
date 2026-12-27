@@ -1,4 +1,4 @@
-# Research: attach an unreported pull request
+# Research: monitor an unreported pull request
 
 ## R1. Where the turn end is seen
 
@@ -15,26 +15,26 @@
 ## R3. The time limits
 
 **Decision**: 20 s per request, all repositories at once; the notice goes out when the lookup is older than 25 s.
-**Why**: held sessions are observed every 5 s (`UNIT_WATCH_EVERY`), so 25 + 5 keeps the notice within the 30 s of FR-007. An answer that comes after the notice is dropped by the step function. The read of GitHub that a returned task's report needs (up to 30 s) happens before `Attach`, so it is inside the 25 s; after `Attach` only the store is written.
-**Rejected**: a limit of 30 s, which with the 5 s between looks breaks FR-007.
+**Why**: held sessions are observed every 5 s (`UNIT_WATCH_EVERY`), so 25 + 5 keeps the notice within the 30 s of FR-009. An answer that comes after the notice is dropped by the step function.
+**Rejected**: a limit of 30 s, which with the 5 s between looks breaks FR-009.
 
 ## R4. How "only monitored" is kept
 
 **Decision**: a column on the link between monitor and unit, and the board's facts leave marked links out.
-**Why**: it has to survive a restart and belongs to the pair of pull request and worker. With the filter, no board rule changes.
-**Rejected**: "linked, but the task has no `reported_at`": a returned task has no `reported_at` either, and must not be looked up, and one with an old report would move to CI by a draft. The monitor's `draft` field: a draft that is made ready would count as reported. A flag in memory: lost at a restart.
+**Why**: it has to survive a restart and belongs to the pair of pull request and worker. With the filter, no board or merge rule changes, so FR-003 holds by construction.
+**Rejected**: a monitor without a link, which needs no column: `get_pr` would not name the worker, and the user asked for the pull request to be attached to the task. "Linked, but the task has no `reported_at`": a returned task has none either, and one with an old report would move by an unreported pull request. A flag in memory: lost at a restart.
 
-## R5. How attaching equals a report
+## R5. Attach as a report, or monitor only
 
-**Decision**: one use case, `report_pull_requests`, made from `reported_fresh`, for `report_pr`, `report_done` and the lookup.
-**Why**: FR-002 asks for the same outcome; shared code gives it, with the fresh read for a returned task.
-**Rejected**: moving the task to CI directly; calling the tool as the worker, which needs its session's identity.
+**Decision**: monitor only, and remind the worker. Decided by the user on 2026-12-27: "Never move the task or merge without report_pr."
+**Consequence**: the slot is free only once the worker reports. The reminder makes that soon in the usual case.
+**Rejected**: counting the pull request as reported (the first version of this design): it could merge in a project without approval, and it stops a worker that is not finished.
 
-## R6. The check at the moment of attaching
+## R6. What bounds the reminders
 
-**Decision**: read the board again and ask the step function, once before linking and once before counting the report. The few statements between a check and its write are not one transaction.
-**Why**: `report_pr` has the same gap between `worker_may_act` and its write. A report at the same time is harmless: the unique index allows one open monitor, and a second report of a task in CI only waits for the next read.
-**Rejected**: one transaction over the monitor and the board stores: a change of both for a gap of milliseconds that exists today.
+**Decision**: one runtime event per unit and pull request, by its request id; a message under it is looked for before one is sent.
+**Why**: the messages are kept, so the bound holds over turn ends and restarts without new state. A worker that ignores the reminder ends its next turn with nothing new sent to it, so the idle notice goes to the coordinator as today.
+**Rejected**: once per head. A worker that pushes in every turn and never reports would be woken at every turn end, and each reminder would hold back the idle notice, so the coordinator would never hear of it. Once per turn end: the same, without a push.
 
 ## R7. The branch
 
@@ -42,15 +42,20 @@
 **Why**: a started task's unit stores its branch there; `board_sessions.rs` and `merge_gate.rs` compare it with branch names. In the incident it was `task-a9589af7`, the head of PR #2887.
 **Rejected**: asking the daemon for the checked-out branch: one more call, and the spec leaves other branches out.
 
-## R8. A report that fails after the pull request was linked
+## R8. The check when the answer is there
 
-**Decision**: link with the mark first, and clear it only just before the board counts the report. When the board refuses or fails, set it again.
-**Why**: an unmarked open link counts as a report, so the task would never be looked up again, and here no worker sees the error and retries. A pull request that stays only monitored is found and attached at the next unfinished turn end.
-**Accepted**: a crash between clearing the mark and the board's write, two local writes in a row, leaves the task as a crash inside `report_pr` does today.
-**Rejected**: registering first, as `report_pr` does: the gap then holds a GitHub read of up to 30 s; a wider `awaits_report` that also looks at `reported_at`: a returned task has none either (R4).
+**Decision**: read the board again and ask the step function once, before linking and reminding. The few statements after it are not one transaction with it.
+**Why**: the worst results of the gap are harmless: a link beside a report at the same time leaves the report's mark (`monitor_only` never changes a link, `register` clears the mark), and a reminder to a worker that starts to work in that moment is read later. At the 25 s limit the reminder and the idle notice may both go out.
+**Rejected**: one transaction over the monitor, message and board stores for a gap of milliseconds that `report_pr` has too.
 
 ## R9. Where the lookup's course is decided
 
 **Decision**: a step function in `micold-core`; the supervisor keeps the state, the use case does the input and output.
 **Why**: Principle IX, rule 3, and the limits and races are tested without a clock, a store or a thread.
 **Rejected**: transitions written into the supervisor's row, which can be tested only through the whole supervisor.
+
+## R10. Several repositories, one of them with a draft
+
+**Decision**: each pull request is handled by itself: the ready one is reminded of, the draft is not.
+**Why**: nothing moves by itself any more, so a wrong guess costs one message, and the reminder says to report when the work is finished.
+**Rejected**: no reminder while one is a draft: one more rule, and a task whose draft is forgotten would never be reminded.
