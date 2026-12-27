@@ -1,5 +1,9 @@
 # Installing the orchestrator in a Kubernetes cluster
 
+The chart needs **Kubernetes 1.30** or newer: a worker's pod waits at a scheduling gate until it matches the values of its
+project. Apply the CRDs before each install and upgrade
+([Install and upgrade](daemon-templates.md#install-and-upgrade)); Helm does not upgrade them.
+
 The Helm chart `deploy/helm/micold` runs the orchestrator in a cluster. This page covers the
 parts that handle secrets and daemon links; the chart's `README.md` lists every value.
 
@@ -112,6 +116,24 @@ The room must be there per node: a worker needs one node with 4 CPU and 6 GiB fr
 the board says so; nothing fails. For a smaller cluster lower `daemonTemplates.default.roles.worker`, or
 `daemonTemplates.default.maxInstances` to the number of pods that fit. A worker that builds large projects may need more
 memory: raise the limit, not the number. A `ResourceQuota` of the sessions namespace must cover the same sum, and the volumes.
+
+**Limits of a project's own value.** A user can confirm more or less memory and CPU for the workers of one project
+([When a worker needs more](coordinators.md#when-a-worker-needs-more)). `workerLimits` says how far that may go, by default 1 to
+12 GiB and 0.5 to 8 CPU:
+
+```yaml
+workerLimits:
+  memory: {min: 1Gi, max: 12Gi}
+  cpu: {min: 500m, max: "8"}
+```
+
+A user can confirm a value above the largest one, after a warning; when you lower the limit later, that value is cut to it. A
+changed limit restarts no pod. Count the larger size in the table above, and in the `ResourceQuota`. A worker whose
+larger pod finds no room waits for it and is shown as such; its files stay on its volume.
+
+**While the listener is down** a worker's new pod is not scheduled: it stays `Pending` at its gate, since nobody can say
+that it has the project's values. Workers that run go on. The pods start by themselves when a listener is back;
+`listener.replicas: 2` keeps one there during a node's restart.
 
 The Kanban limits of a project ([Board](coordinators.md#board)) say how many tasks may run at once; keep them at or below the
 workers that fit.

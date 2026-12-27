@@ -10,8 +10,9 @@ use micold_core::platform::protocol::messages::SecretText;
 use micold_orchestrator::coordination::reservations_store::{
     Reserve, SqlReservationStore, RESERVATION_SECS,
 };
+use micold_orchestrator::platform::runtime::Services;
 use micold_orchestrator::platform::store::StoreHandle;
-use micold_orchestrator::trackers::tokens::{ChosenToken, TokenService};
+use micold_orchestrator::trackers::tokens::ChosenToken;
 
 fn exec(handle: &StoreHandle, sql: &'static str) -> Result<(), sqlx::Error> {
     handle
@@ -115,7 +116,7 @@ fn an_orchestrator_start_releases_the_reservations_left_behind() {
     reservations(&handle).reserve("d1", "c/a/x", 10).unwrap();
     let clock: Arc<dyn micold_orchestrator::platform::runtime::Clock> =
         super::support::TestClock::new(1);
-    TokenService::open(Arc::clone(&handle), dir.path(), clock).unwrap();
+    Services::open(Arc::clone(&handle), dir.path(), clock).unwrap();
     assert_eq!(reservations(&handle).held("d1", 10).unwrap(), 0);
 }
 
@@ -153,19 +154,35 @@ fn each_repository_resolves_its_token_by_mapping_then_owner() {
     let dir = tempfile::tempdir().unwrap();
     let clock: Arc<dyn micold_orchestrator::platform::runtime::Clock> =
         super::support::TestClock::new(1);
-    let service = TokenService::open(
+    let services = Services::open(
         StoreHandle::open_sqlite(dir.path()).unwrap(),
         dir.path(),
         clock,
     )
     .unwrap();
     let pat = |v: &str| SecretText::new(format!("github_pat_{v}"));
-    service.add("t", "acme", &pat("A"), Some("acme")).unwrap();
-    service.add("t", "web1", &pat("W1"), Some("webco")).unwrap();
-    let rows = service.add("t", "web2", &pat("W2"), Some("webco")).unwrap();
+    services
+        .tokens
+        .add("t", "acme", &pat("A"), Some("acme"))
+        .unwrap();
+    services
+        .tokens
+        .add("t", "web1", &pat("W1"), Some("webco"))
+        .unwrap();
+    let rows = services
+        .tokens
+        .add("t", "web2", &pat("W2"), Some("webco"))
+        .unwrap();
     let mapped = rows.iter().find(|r| r.name == "web1").unwrap().id.clone();
     let project = "remote:github.com/acme/api";
-    let resolve = |url: Option<&str>| chosen(service.resolve_for_repository(project, url).unwrap());
+    let resolve = |url: Option<&str>| {
+        chosen(
+            services
+                .tokens
+                .resolve_for_repository(project, url)
+                .unwrap(),
+        )
+    };
     assert_eq!(
         resolve(Some("https://github.com/acme/api.git")),
         "token acme"
@@ -176,7 +193,7 @@ fn each_repository_resolves_its_token_by_mapping_then_owner() {
     );
     assert_eq!(resolve(Some("https://github.com/other/x.git")), "none");
     assert_eq!(resolve(None), "none", "a NULL-URL repository");
-    service.map("t", project, Some(&mapped)).unwrap();
+    services.projects.map("t", project, Some(&mapped)).unwrap();
     assert_eq!(
         resolve(Some("https://github.com/acme/api.git")),
         "token web1"
@@ -797,6 +814,7 @@ mod calls {
             load1: None,
             cores: 4,
             git_author: false,
+            measured: Default::default(),
         };
         let by_daemon = [("d1".to_owned(), facts(2)), ("d2".to_owned(), facts(0))].into();
         let repo = [PlacedRepository {

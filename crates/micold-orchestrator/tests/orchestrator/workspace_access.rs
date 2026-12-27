@@ -20,8 +20,8 @@ use micold_daemon::platform::state::DaemonState;
 use micold_daemon::trackers::github_http::API_URL_ENV;
 use micold_orchestrator::access::project_access::project_of_location;
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
+use micold_orchestrator::platform::runtime::Services;
 use micold_orchestrator::platform::store::StoreHandle;
-use micold_orchestrator::trackers::tokens::TokenService;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
@@ -418,8 +418,8 @@ fn a_location_belongs_to_the_running_unit_or_else_to_the_last_one() {
         let dir = tempfile::tempdir().unwrap();
         let db = StoreHandle::open_sqlite(dir.path()).unwrap();
         let clock = crate::support::TestClock::new(1);
-        let tokens = TokenService::open(Arc::clone(&db), dir.path(), Arc::clone(&clock) as _);
-        let tokens = tokens.unwrap();
+        let services = Services::open(Arc::clone(&db), dir.path(), Arc::clone(&clock) as _);
+        let services = services.unwrap();
         let projects = SqlProjectStore::new(Arc::clone(&db), TenantId::default());
         for identity in [PROJECT, &lib] {
             assert!(projects.ensure(identity, "d1", "/srv/p").unwrap());
@@ -441,7 +441,7 @@ fn a_location_belongs_to_the_running_unit_or_else_to_the_last_one() {
         let repository = ProjectIdentity::new(lib.clone()).unwrap();
         let of = |daemon: &str, dir: &str| {
             let at = format!("{daemon}:{lib}#{dir}");
-            project_of_location(&tokens, daemon, &repository, &at, dir).unwrap()
+            project_of_location(&services.coordination, daemon, &repository, &at, dir).unwrap()
         };
         assert_eq!(of("d1", "feat-x"), whose, "{units:?}");
         assert_eq!(of("d1", "feat-y"), lib, "another branch");

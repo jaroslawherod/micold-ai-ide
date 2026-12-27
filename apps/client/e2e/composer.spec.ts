@@ -1,8 +1,8 @@
 // 2174 T026 (US8 scenarios 2-3, FR-027, FR-028): in an agent session the composer stays at the bottom
-// of the pane while a long transcript scrolls above it; the effort chip sits in the composer's one row
-// with Send, with the send hint. The mock's first session of a location is an agent session (fixture.ts).
+// of the pane while a long transcript scrolls above it; the controls are in the message box's row (#3030), with the
+// send hint above it. The mock's first session of a location is an agent session (fixture.ts).
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { pickFromComposerMenu, signIn } from "./helpers";
 
 const inViewport = async (page: Page, el: Locator) => {
   const box = await el.boundingBox();
@@ -32,10 +32,8 @@ test("the composer stays in the viewport while a long transcript scrolls", async
   await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight));
   expect(await inViewport(page, composer)).toBe(true);
 
-  // The model and effort chips are always in the composer's row (#2381 M5.4); the hint shows while the field is focused.
-  await expect(page.getByTestId("composer-actions").getByTestId("model-chip")).toBeVisible();
-  await expect(page.getByTestId("composer-actions").getByTestId("effort-chip")).toBeVisible();
-  await expect(page.getByTestId("composer-bar").getByTestId("composer-send")).toBeVisible();
+  // Every control is in the box's row (#2344 FR-001, #3030, #2381 M5.4); the hint shows while the field is focused.
+  for (const id of ["model-chip", "effort-chip", "composer-send"]) await expect(page.getByTestId("composer-box").getByTestId("composer-actions").getByTestId(id)).toBeVisible();
   await page.getByLabel("Prompt", { exact: true }).focus();
   await expect(page.getByTestId("composer-hint")).toHaveText(/^Enter to send, (Alt|Option)\+Enter for a new line$/);
 });
@@ -68,7 +66,7 @@ test("the effort chip opens its choices; Escape closes them", async ({ page }) =
   await expect(chip).toBeFocused();
 });
 
-// #2381 M5.4 (R-COMP-1): every action of the former "+" menu is in the composer's row; today Send has no chevron.
+// #2381 M5.4 (R-COMP-1), #3030: with room for them every action is in the message box's row; today Send has no chevron.
 test("the composer's row holds its actions and Send has no options chevron", async ({ page }) => {
   await signIn(page);
   await page.getByTestId("session-row").first().click();
@@ -76,8 +74,23 @@ test("the composer's row holds its actions and Send has no options chevron", asy
   for (const id of ["model-chip", "mode-chip", "effort-chip", "composer-attach", "composer-commands", "composer-expand", "composer-send"]) await expect(row.getByTestId(id)).toBeVisible();
   await expect(page.getByTestId("composer-menu")).toHaveCount(0);
   await expect(page.getByTestId("composer-send-options")).toHaveCount(0);
-  // The slash button opens the command list.
+  // Commands opens the command list.
   await page.getByTestId("composer-commands").click();
+  await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("/");
+});
+
+// #2296 US4, #3030: a narrow box's "+" menu holds attach, slash commands, mode, effort and expand; Send has no chevron.
+test("the + menu lists the composer's actions and Send has no options chevron", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  await page.getByTestId("composer-menu").click();
+  for (const item of ["attach", "commands", "mode", "effort", "expand"]) await expect(page.getByTestId(`composer-menu-${item}`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-menu-attach")).toHaveCount(0);
+  await expect(page.getByTestId("composer-send-options")).toHaveCount(0);
+  // Slash commands from the menu open the command list.
+  await pickFromComposerMenu(page, "commands");
   await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("/");
 });
 

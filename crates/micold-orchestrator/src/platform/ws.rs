@@ -19,10 +19,11 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{
-    clone_refusal, Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
-    SignedInUser,
+    clone_refusal, Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody,
+    ServerMessage, SignedInUser,
 };
 use micold_core::platform::client_api::origin::OriginAllowList;
+use micold_core::platform::client_api::session_input::QueueChange;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -46,13 +47,15 @@ use crate::fleet::directory::{
     ReviewedFile,
 };
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
+use crate::platform::runtime;
+use crate::platform::runtime::Services;
 use crate::sessions::lifecycle::{
     self, record, LifecycleAudit, LifecycleCommand, Outcome, Refusal,
 };
 use crate::sessions::terminal::{Control, Sent, TerminalHandle};
 use crate::sessions::transcript::TranscriptHandle;
 use crate::sessions::view::ViewHandle;
-use crate::trackers::tokens::{TokenFailure, TokenService};
+use crate::trackers::tokens::TokenFailure;
 use crate::workspaces::setup::SetupHandle;
 use micold_core::access::auth::{Role, UserId};
 use micold_core::platform::client_api::attach::prompt_images;
@@ -977,14 +980,18 @@ impl Connection {
             }
         }
         crate::coordination::worker_loss::refuse_on_hold(
-            self.directory.github_token_store(),
+            self.directory
+                .services()
+                .map(|s| Arc::clone(&s.coordination)),
             &*self.directory,
             &request.body,
         )
         .await
         .map_err(|e| Box::new(e.to_message(id)))?;
         crate::coordination::worker_loss::refuse_on_worker(
-            self.directory.github_token_store(),
+            self.directory
+                .services()
+                .map(|s| Arc::clone(&s.coordination)),
             &*self.directory,
             &request.body,
         )
@@ -1163,9 +1170,16 @@ impl Connection {
                 }
                 match removes {
                     Some(daemon) => {
-                        let tokens = self.directory.github_token_store();
-                        crate::coordination::worker_loss::removed_orphan(tokens, &daemon, answer)
-                            .await
+                        let coordination = self
+                            .directory
+                            .services()
+                            .map(|s| Arc::clone(&s.coordination));
+                        crate::coordination::worker_loss::removed_orphan(
+                            coordination,
+                            &daemon,
+                            answer,
+                        )
+                        .await
                     }
                     None => answer,
                 }
@@ -1363,7 +1377,104 @@ impl Connection {
                     .send_prompt(&daemon, &session, &text, images)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
+                if let Ok(store) = self.services(id) {
+                    // A coordinator may say that a user asked for something (#2996 FR-014).
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store.coordination.user_wrote(&session)
+                    })
+                    .await;
+                }
                 ServerBody::Ok
+            }
+            RequestBody::StopTurn {
+                daemon,
+                session,
+                turn,
+            } => {
+                self.directory
+                    .stop_turn(&daemon, &session, turn)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::StopSession { daemon, session } => {
+                let halted = self.directory.halt_session(&daemon, &session).await;
+                record(&lifecycle, None, Outcome::of(&halted)).await;
+                halted.map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::EditQueued {
+                daemon,
+                session,
+                entry,
+                text,
+                keep,
+                pictures,
+            } => {
+                self.directory
+                    .change_queue(
+                        &daemon,
+                        &session,
+                        QueueChange::Edit {
+                            entry,
+                            text,
+                            keep,
+                            pictures,
+                        },
+                    )
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::RemoveQueued {
+                daemon,
+                session,
+                entry,
+            } => {
+                self.directory
+                    .change_queue(&daemon, &session, QueueChange::Remove(entry))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::ReleaseQueue { daemon, session } => {
+                self.directory
+                    .change_queue(&daemon, &session, QueueChange::Release)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::TakeQueued {
+                daemon,
+                session,
+                entry,
+            } => {
+                let taken = self
+                    .directory
+                    .change_queue(&daemon, &session, QueueChange::Take(entry))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                match taken {
+                    Some(taken) => ServerBody::QueuedTaken(taken),
+                    None => {
+                        let why = "the daemon took no message";
+                        return Err(Box::new(
+                            ApiError::new(ErrorCode::Internal, why).to_message(id),
+                        ));
+                    }
+                }
+            }
+            RequestBody::ReadPermissionInput {
+                daemon,
+                session,
+                prompt,
+            } => {
+                let input = self
+                    .directory
+                    .permission_input(&daemon, &session, prompt)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::PermissionInput(input)
             }
             RequestBody::AnswerPermission {
                 daemon,
@@ -1597,11 +1708,13 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
-            RequestBody::ListGithubTokens => self.tokens(id, |s| s.list()).await?,
+            RequestBody::ListGithubTokens => self.tokens(id, |s| s.tokens.list()).await?,
             RequestBody::AddGithubToken { name, value, owner } => {
                 let actor = self.actor();
-                self.tokens(id, move |s| s.add(&actor, &name, &value, owner.as_deref()))
-                    .await?
+                self.tokens(id, move |s| {
+                    s.tokens.add(&actor, &name, &value, owner.as_deref())
+                })
+                .await?
             }
             RequestBody::ReplaceGithubToken {
                 token,
@@ -1615,7 +1728,7 @@ impl Connection {
                 );
                 let body = self
                     .tokens(id, move |s| {
-                        s.replace(&actor, &token, &value, owner.as_deref())
+                        s.tokens.replace(&actor, &token, &value, owner.as_deref())
                     })
                     .await?;
                 // Work in hand holds the old value: it gets the new one before its next git
@@ -1629,7 +1742,7 @@ impl Connection {
                 let actor = self.actor();
                 let changed = token.clone();
                 let body = self
-                    .tokens(id, move |s| s.remove(&actor, &token, confirm))
+                    .tokens(id, move |s| s.tokens.remove(&actor, &token, confirm))
                     .await?;
                 // Work in hand loses it: its git then fails naming the token (FR-010).
                 self.directory.token_changed(&changed, None).await;
@@ -1642,7 +1755,8 @@ impl Connection {
                 let flag = Arc::clone(&moved);
                 let body = self
                     .tokens(id, move |s| {
-                        let (rows, moved) = s.map_changed(&actor, &project, token.as_deref())?;
+                        let (rows, moved) =
+                            s.projects.map_changed(&actor, &project, token.as_deref())?;
                         flag.store(moved, std::sync::atomic::Ordering::Relaxed);
                         Ok(rows)
                     })
@@ -1735,10 +1849,13 @@ impl Connection {
                 }
                 body
             }
-            RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
+            RequestBody::ListProjectRegistry => {
+                self.registry(id, |s| s.projects.registry()).await?
+            }
             RequestBody::ListCoordinators => {
                 self.token_store(id, |s| {
-                    s.coordinator_views()
+                    s.coordination
+                        .coordinator_views()
                         .map(|coordinators| ServerBody::Coordinators { coordinators })
                 })
                 .await?
@@ -1778,7 +1895,11 @@ impl Connection {
             // has none.
             RequestBody::ListProjectWarnings { project } => {
                 self.token_store(id, move |s| {
-                    let known = s.registry()?.iter().any(|p| p.identity == project.trim());
+                    let known = s
+                        .projects
+                        .registry()?
+                        .iter()
+                        .any(|p| p.identity == project.trim());
                     if !known {
                         return Err(TokenFailure::ProjectRefused {
                             reason: "unknown_project",
@@ -1796,7 +1917,8 @@ impl Connection {
                 status,
             } => {
                 self.messages(id, move |s| {
-                    s.question_views(coordinator.as_deref(), status)
+                    s.coordination
+                        .question_views(coordinator.as_deref(), status)
                         .map(|questions| (ServerBody::Questions { questions }, None))
                 })
                 .await?
@@ -1823,34 +1945,38 @@ impl Connection {
                     })
                     .unwrap_or_default();
                 self.messages(id, move |s| {
-                    s.child_views(Some(&coordinator)).map(|mut rows| {
-                        crate::coordination::messages::mark_prompting(&mut rows, |s| {
-                            prompting.contains(s)
-                        });
-                        let (children, next) =
-                            crate::coordination::messages::child_page(rows, cursor.as_deref());
-                        (ServerBody::Children { children, next }, None)
-                    })
+                    s.coordination
+                        .child_views(Some(&coordinator))
+                        .map(|mut rows| {
+                            crate::coordination::messages::mark_prompting(&mut rows, |s| {
+                                prompting.contains(s)
+                            });
+                            let (children, next) =
+                                crate::coordination::messages::child_page(rows, cursor.as_deref());
+                            (ServerBody::Children { children, next }, None)
+                        })
                 })
                 .await?
             }
             RequestBody::ListQueue { coordinator } => {
                 self.messages(id, move |s| {
-                    s.task_views(Some(&coordinator))
+                    s.coordination
+                        .task_views(Some(&coordinator))
                         .map(|tasks| (ServerBody::Queue { tasks }, None))
                 })
                 .await?
             }
             RequestBody::ListPrs { coordinator } => {
                 self.messages(id, move |s| {
-                    s.pr_views(Some(&coordinator))
+                    s.coordination
+                        .pr_views(Some(&coordinator))
                         .map(|prs| (ServerBody::Prs { prs }, None))
                 })
                 .await?
             }
             RequestBody::GetTaskPlan { task } => {
                 self.messages(id, move |s| {
-                    s.task_plan(&task).map(|(body, recorded_at)| {
+                    s.coordination.task_plan(&task).map(|(body, recorded_at)| {
                         (
                             ServerBody::TaskPlan {
                                 task,
@@ -1865,14 +1991,16 @@ impl Connection {
             }
             RequestBody::ReorderQueueTask { task, position } => {
                 self.messages(id, move |s| {
-                    s.reorder_as_user(&task, position)
+                    s.coordination
+                        .reorder_as_user(&task, position)
                         .map(|task| (ServerBody::Task { task }, None))
                 })
                 .await?
             }
             RequestBody::CancelQueueTask { task } => {
                 self.messages(id, move |s| {
-                    s.cancel_as_user(&task)
+                    s.coordination
+                        .cancel_as_user(&task)
                         .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
                 })
                 .await?
@@ -1880,7 +2008,8 @@ impl Connection {
             RequestBody::HoldTask { task } => {
                 let by = self.decider();
                 self.messages(id, move |s| {
-                    s.hold_as_user(by, &task)
+                    s.coordination
+                        .hold_as_user(by, &task)
                         .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
                 })
                 .await?
@@ -1888,7 +2017,8 @@ impl Connection {
             RequestBody::RunTaskFirst { task, hold } => {
                 let by = self.decider();
                 self.messages(id, move |s| {
-                    s.run_first_as_user(by, &task, &hold)
+                    s.coordination
+                        .run_first_as_user(by, &task, &hold)
                         .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
                 })
                 .await?
@@ -1896,14 +2026,16 @@ impl Connection {
             RequestBody::ClearTaskFirst { task } => {
                 let by = self.decider();
                 self.messages(id, move |s| {
-                    s.clear_first_as_user(by, &task)
+                    s.coordination
+                        .clear_first_as_user(by, &task)
                         .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
                 })
                 .await?
             }
             RequestBody::GetFirstRoom { task } => {
                 self.messages(id, move |s| {
-                    s.first_room_view(&task)
+                    s.coordination
+                        .first_room_view(&task)
                         .map(|room| (ServerBody::FirstRoom { room }, None))
                 })
                 .await?
@@ -1911,14 +2043,16 @@ impl Connection {
             RequestBody::ResumeTask { task } => {
                 let by = self.decider();
                 self.messages(id, move |s| {
-                    s.resume_as_user(by, &task)
+                    s.coordination
+                        .resume_as_user(by, &task)
                         .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
                 })
                 .await?
             }
             RequestBody::RemoveTaskDependency { task } => {
                 self.messages(id, move |s| {
-                    s.remove_dependency_as_user(&task)
+                    s.coordination
+                        .remove_dependency_as_user(&task)
                         .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
                 })
                 .await?
@@ -1935,7 +2069,8 @@ impl Connection {
                 let by = self.decider();
                 let body = self
                     .messages(id, move |s| {
-                        s.decide_as_user(by, &task, decision, heads, note)
+                        s.coordination
+                            .decide_as_user(by, &task, decision, heads, note)
                             .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
                     })
                     .await?;
@@ -1945,7 +2080,8 @@ impl Connection {
             RequestBody::RetryMerge { task } => {
                 let body = self
                     .messages(id, move |s| {
-                        s.retry_as_user(&task)
+                        s.coordination
+                            .retry_as_user(&task)
                             .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
                     })
                     .await?;
@@ -1960,15 +2096,71 @@ impl Connection {
                 let user = self.role().as_str().to_owned();
                 let now = unix_now();
                 self.messages(id, move |s| {
-                    s.answer_as_user(&user, &request_id, text.as_deref(), option.as_deref(), now)
+                    s.coordination
+                        .answer_as_user(&user, &request_id, text.as_deref(), option.as_deref(), now)
                         .map(|(question, pointer)| (ServerBody::Question { question }, pointer))
                 })
                 .await?
             }
+            RequestBody::AnswerWorkerProposal {
+                proposal,
+                answer,
+                note,
+            } => {
+                let user = self.named_user();
+                let confirmed = match answer {
+                    ProposalAnswer::Decline => None,
+                    ProposalAnswer::Confirm => {
+                        let services = self.services(id)?;
+                        let (coordination, id) =
+                            (Arc::clone(&services.coordination), proposal.clone());
+                        Some(
+                            runtime::confirm_proposal(
+                                coordination,
+                                user.clone(),
+                                id,
+                                note.as_deref(),
+                            )
+                            .await,
+                        )
+                    }
+                };
+                self.messages(id, move |s| {
+                    let answered = match confirmed {
+                        Some(came) => s.coordination.answered(&proposal, came?),
+                        None => s
+                            .coordination
+                            .decline_proposal(&user, &proposal, note.as_deref()),
+                    };
+                    answered.map(|(outcome, question, pointer)| {
+                        (
+                            ServerBody::WorkerProposalAnswered { outcome, question },
+                            pointer,
+                        )
+                    })
+                })
+                .await?
+            }
+            RequestBody::WorkerSettings { project, before } => {
+                let coordination = Arc::clone(&self.services(id)?.coordination);
+                let shown = runtime::worker_settings(&coordination, project, before).await;
+                let body = shown.map(|settings| ServerBody::WorkerSettings {
+                    settings: Box::new(settings),
+                });
+                body.map_err(|error| refused_call(id, error))?
+            }
+            RequestBody::RevertWorkerChange { change } => {
+                let coordination = Arc::clone(&self.services(id)?.coordination);
+                let came =
+                    runtime::revert_worker_change(coordination, self.named_user(), change).await;
+                let body = came.map(|outcome| ServerBody::WorkerChangeReverted { outcome });
+                body.map_err(|error| refused_call(id, error))?
+            }
             RequestBody::DismissQuestion { request_id } => {
                 let now = unix_now();
                 self.messages(id, move |s| {
-                    s.dismiss_question(&request_id, now)
+                    s.coordination
+                        .dismiss_question(&request_id, now)
                         .map(|question| (ServerBody::Question { question }, None))
                 })
                 .await?
@@ -2010,7 +2202,8 @@ impl Connection {
             RequestBody::SetProjectJiraToken { project, token } => {
                 let actor = self.actor();
                 self.token_store(id, move |s| {
-                    s.set_project_jira_token(&actor, &project, token.as_ref())
+                    s.projects
+                        .set_project_jira_token(&actor, &project, token.as_ref())
                         .map(|saved| ServerBody::JiraToken { saved })
                 })
                 .await?
@@ -2025,7 +2218,8 @@ impl Connection {
             } => {
                 let actor = self.actor();
                 self.token_store(id, move |s| {
-                    s.create_coordinator(&actor, &name, projects, &choices.unwrap_or_default())
+                    s.coordination
+                        .create_coordinator(&actor, &name, projects, &choices.unwrap_or_default())
                         .map(|coordinator| ServerBody::Coordinator { coordinator })
                 })
                 .await?
@@ -2036,7 +2230,8 @@ impl Connection {
             } => {
                 let actor = self.actor();
                 self.token_store(id, move |s| {
-                    s.set_coordinator_projects(&actor, &coordinator, projects)
+                    s.coordination
+                        .set_coordinator_projects(&actor, &coordinator, projects)
                         .map(|coordinator| ServerBody::Coordinator { coordinator })
                 })
                 .await?
@@ -2047,7 +2242,8 @@ impl Connection {
             } => {
                 let actor = self.actor();
                 self.token_store(id, move |s| {
-                    s.set_coordinator_choices(&actor, &coordinator, &choices)
+                    s.coordination
+                        .set_coordinator_choices(&actor, &coordinator, &choices)
                         .map(|coordinator| ServerBody::Coordinator { coordinator })
                 })
                 .await?
@@ -2055,7 +2251,8 @@ impl Connection {
             RequestBody::SetDefaultModel { role, model } => {
                 let actor = self.actor();
                 self.token_store(id, move |s| {
-                    s.set_default_model(&actor, role, &model)
+                    s.coordination
+                        .set_default_model(&actor, role, &model)
                         .map(|default_models| ServerBody::DefaultModels { default_models })
                 })
                 .await?
@@ -2066,10 +2263,10 @@ impl Connection {
                 coordinator,
                 daemon,
             } => {
-                let tokens = self.coordinator_tokens(id)?;
+                let coordination = Arc::clone(&self.services(id)?.coordination);
                 let started = coordinator_runtime::start_session(
                     &*self.directory,
-                    tokens,
+                    coordination,
                     self.actor(),
                     coordinator,
                     daemon,
@@ -2078,19 +2275,19 @@ impl Connection {
                 runtime_answer(id, started)?
             }
             RequestBody::StartCoordinator { coordinator } => {
-                let tokens = self.coordinator_tokens(id)?;
+                let coordination = Arc::clone(&self.services(id)?.coordination);
                 let restarted =
-                    coordinator_runtime::restart(tokens, self.actor(), coordinator).await;
+                    coordinator_runtime::restart(coordination, self.actor(), coordinator).await;
                 runtime_answer(id, restarted)?
             }
             RequestBody::RemoveCoordinator {
                 coordinator,
                 accept_loss,
             } => {
-                let tokens = self.coordinator_tokens(id)?;
+                let coordination = Arc::clone(&self.services(id)?.coordination);
                 let removed = coordinator_runtime::remove(
                     &*self.directory,
-                    tokens,
+                    coordination,
                     self.actor(),
                     coordinator,
                     &Accept::Shown(accept_loss),
@@ -2102,24 +2299,33 @@ impl Connection {
                 }
             }
             RequestBody::DiscardWorkerPod { unit, seen } => {
-                let tokens = self.coordinator_tokens(id)?;
-                crate::coordination::worker_loss::discard(tokens, self.actor(), unit, seen)
+                let coordination = Arc::clone(&self.services(id)?.coordination);
+                crate::coordination::worker_loss::discard(coordination, self.actor(), unit, seen)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?
             }
             RequestBody::StartWorkerSession { unit } => {
-                let tokens = self.coordinator_tokens(id)?;
-                crate::coordination::worker_loss::start_session(&*self.directory, tokens, unit)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?
+                let coordination = Arc::clone(&self.services(id)?.coordination);
+                crate::coordination::worker_loss::start_session(
+                    &*self.directory,
+                    coordination,
+                    unit,
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?
             }
             RequestBody::GetCoordinatorRuntime { coordinator } => {
-                let tokens = self.coordinator_tokens(id)?;
-                runtime_answer(id, coordinator_runtime::get(tokens, coordinator).await)?
+                let coordination = Arc::clone(&self.services(id)?.coordination);
+                runtime_answer(
+                    id,
+                    coordinator_runtime::get(coordination, coordinator).await,
+                )?
             }
             RequestBody::DismissTrackerNotice { project } => {
                 self.token_store(id, move |s| {
-                    s.dismiss_tracker_notice(&project).map(|()| ServerBody::Ok)
+                    s.projects
+                        .dismiss_tracker_notice(&project)
+                        .map(|()| ServerBody::Ok)
                 })
                 .await?
             }
@@ -2588,11 +2794,20 @@ impl Connection {
         (user, name)
     }
 
+    /// [`Self::decider`], whose name is that of the role where the user has none.
+    fn named_user(&self) -> (String, String) {
+        let mut user = self.decider();
+        if user.1.trim().is_empty() {
+            self.role().as_str().clone_into(&mut user.1);
+        }
+        user
+    }
+
     /// Carries a decision out now rather than at the next tick; the answer does not wait for GitHub.
     fn run_merge_gate(&self, id: u64) {
-        if let Ok(tokens) = self.coordinator_tokens(id) {
+        if let Ok(services) = self.services(id) {
             tokio::task::spawn_blocking(move || {
-                crate::coordination::merge_gate::run_tokens(&tokens)
+                crate::coordination::merge_gate::run_tokens(&services.coordination)
             });
         }
     }
@@ -2619,12 +2834,12 @@ impl Connection {
     /// The writer of this connection's lifecycle rows; `None` where the orchestrator has no audit
     /// trail, which is logged and writes nothing.
     fn lifecycle_audit(&self) -> Option<LifecycleAudit> {
-        let Some(tokens) = self.directory.github_token_store() else {
+        let Some(services) = self.directory.services() else {
             tracing::debug!("no audit trail: lifecycle requests are not recorded");
             return None;
         };
         Some(LifecycleAudit {
-            tokens,
+            log: Arc::clone(&services.log),
             actor: self.lifecycle_actor(),
         })
     }
@@ -2634,7 +2849,7 @@ impl Connection {
     async fn tokens(
         &self,
         id: u64,
-        call: impl FnOnce(&TokenService) -> Result<Vec<GithubTokenRow>, TokenFailure> + Send + 'static,
+        call: impl FnOnce(&Services) -> Result<Vec<GithubTokenRow>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
         self.token_store(id, move |s| {
             call(s).map(|tokens| ServerBody::GithubTokenList { tokens })
@@ -2647,7 +2862,7 @@ impl Connection {
     async fn upstreams(
         &self,
         id: u64,
-        call: impl FnOnce(&TokenService) -> Result<Vec<UpstreamCredentialRow>, TokenFailure>
+        call: impl FnOnce(&Services) -> Result<Vec<UpstreamCredentialRow>, TokenFailure>
             + Send
             + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
@@ -2661,7 +2876,7 @@ impl Connection {
     async fn registry(
         &self,
         id: u64,
-        call: impl FnOnce(&TokenService) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
+        call: impl FnOnce(&Services) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
         let mut body = self
             .token_store(id, move |s| {
@@ -2684,8 +2899,8 @@ impl Connection {
     }
 
     /// The store the coordinator runtime lives on (#2460), or the refusal where there is none.
-    fn coordinator_tokens(&self, id: u64) -> Result<Arc<TokenService>, Box<ServerMessage>> {
-        self.directory.github_token_store().ok_or_else(|| {
+    fn services(&self, id: u64) -> Result<Arc<Services>, Box<ServerMessage>> {
+        self.directory.services().ok_or_else(|| {
             Box::new(ServerMessage::refused(
                 id,
                 "unsupported",
@@ -2698,9 +2913,9 @@ impl Connection {
     async fn token_store(
         &self,
         id: u64,
-        call: impl FnOnce(&TokenService) -> Result<ServerBody, TokenFailure> + Send + 'static,
+        call: impl FnOnce(&Services) -> Result<ServerBody, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        let Some(store) = self.directory.github_token_store() else {
+        let Some(store) = self.directory.services() else {
             return Err(Box::new(ServerMessage::refused(
                 id,
                 "unsupported",
@@ -2731,21 +2946,21 @@ impl Connection {
         &self,
         id: u64,
         call: impl FnOnce(
-                &TokenService,
+                &Services,
             ) -> Result<
                 (ServerBody, Option<crate::coordination::messages::Pointer>),
                 micold_core::platform::protocol::messages::CoordinatorCallError,
             > + Send
             + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        let store = self.coordinator_tokens(id)?;
+        let store = self.services(id)?;
         let directory = Arc::clone(&self.directory);
         let handle = tokio::runtime::Handle::current();
         let done = tokio::task::spawn_blocking(move || {
             let (body, pointer) = call(&store)?;
             if let Some(pointer) = pointer {
                 crate::coordination::coordinator_calls::deliver_or_park(
-                    &store,
+                    &store.coordination,
                     &*directory,
                     &handle,
                     &[pointer],
@@ -2761,15 +2976,7 @@ impl Connection {
                 "the message store failed",
             ))
         })?;
-        done.map_err(
-            |e: micold_core::platform::protocol::messages::CoordinatorCallError| {
-                Box::new(if e.code == "internal" {
-                    ServerMessage::error(Some(id), ErrorCode::Internal, e.message)
-                } else {
-                    ServerMessage::refused(id, e.code, e.message)
-                })
-            },
-        )
+        done.map_err(|error| refused_call(id, error))
     }
 
     /// The directory's list, on its own task so a panic there is an internal failure.
@@ -2826,6 +3033,18 @@ impl Connection {
             }
         }
     }
+}
+
+/// The answer to request `id` that `error` refuses.
+fn refused_call(
+    id: u64,
+    error: micold_core::platform::protocol::messages::CoordinatorCallError,
+) -> Box<ServerMessage> {
+    Box::new(if error.code == "internal" {
+        ServerMessage::error(Some(id), ErrorCode::Internal, error.message)
+    } else {
+        ServerMessage::refused(id, error.code, error.message)
+    })
 }
 
 /// The terminal key of a session named on the wire; `None` for a string that is no session id.

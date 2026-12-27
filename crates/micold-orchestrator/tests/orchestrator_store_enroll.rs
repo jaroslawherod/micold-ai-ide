@@ -5,7 +5,8 @@
 mod store_support;
 
 use micold_core::access::auth::{
-    CertSerial, EnrollmentState, NewEnrollment, RedeemError, RedeemRefusal, Redemption, TokenHash,
+    AuthStore, CertSerial, EnrollmentState, NewEnrollment, RedeemError, RedeemRefusal, Redemption,
+    RenewedFrom, TokenHash,
 };
 use micold_core::fleet::record::TenantId;
 use micold_core::platform::protocol::routing::WireDaemonId;
@@ -164,8 +165,14 @@ fn revoking_a_daemon_revokes_unexpired_serials_and_blocks_renewal(backend: &mut 
     // An older certificate that expired before the revocation.
     auth.record_serial(&serial("0b"), &wire("box"), T - 50, T + 10)
         .unwrap();
-    auth.record_renewal(&wire("box"), &serial("0c"), T + 100, T + 900)
-        .unwrap();
+    auth.record_renewal(
+        &wire("box"),
+        RenewedFrom::Link(&serial("0a")),
+        &serial("0c"),
+        T + 100,
+        T + 900,
+    )
+    .unwrap();
     let daemon = auth.enrolled_daemon(&wire("box")).unwrap().unwrap();
     assert_eq!(
         (daemon.current_serial.as_str(), daemon.current_expires_at),
@@ -186,13 +193,58 @@ fn revoking_a_daemon_revokes_unexpired_serials_and_blocks_renewal(backend: &mut 
     assert!(auth.is_revoked(&serial("0c")).unwrap());
     assert!(!auth.is_revoked(&serial("0b")).unwrap());
     assert!(auth
-        .record_renewal(&wire("box"), &serial("0d"), T + 400, T + 800)
+        .record_renewal(
+            &wire("box"),
+            RenewedFrom::Link(&serial("0c")),
+            &serial("0d"),
+            T + 400,
+            T + 800
+        )
         .is_err());
     assert!(auth.revoke_daemon(&wire("ghost"), T, "x").is_err());
     let polled = auth.revoked_since(T + 200).unwrap();
     assert_eq!(polled.len(), 2);
     assert_eq!(polled[0].daemon_id, Some(wire("box")));
     assert!(auth.revoked_since(T + 201).unwrap().is_empty());
+}
+
+/// #3064: which certificate a daemon may still hold is stored, so a restart does not forget it.
+fn an_expired_certificate_is_followed_until_a_link_shows_the_newest(
+    backend: &mut impl FullBackend,
+) {
+    let auth = backend.auth(&tenant());
+    auth.create_enrollment(&enrollment("a", T + 100)).unwrap();
+    auth.redeem_enrollment_issuing(&hash("a"), &redemption("box", "0a"), T + 1)
+        .unwrap();
+    let id = wire("box");
+    let renew = |auth: &dyn AuthStore, from: RenewedFrom<'_>, to: &str| {
+        auth.record_renewal(&id, from, &serial(to), T + 600, T + 900)
+    };
+    let state = |auth: &dyn AuthStore| {
+        let row = auth.enrolled_daemon(&id).unwrap().unwrap();
+        let previous = row.previous_serial.map(|s| s.as_str().to_owned());
+        (
+            row.current_serial.as_str().to_owned(),
+            previous,
+            row.returned_at,
+        )
+    };
+    let is = |now: &str, before: Option<&str>, at| (now.to_owned(), before.map(str::to_owned), at);
+    assert_eq!(state(&*auth), is("0a", None, None));
+    renew(&*auth, RenewedFrom::Link(&serial("0a")), "0b").unwrap();
+    assert_eq!(state(&*auth), is("0b", Some("0a"), None));
+    renew(&*auth, RenewedFrom::Expired(&serial("0a")), "0c").unwrap();
+    drop(auth);
+    backend.reopen();
+    let auth = backend.auth(&tenant());
+    assert_eq!(state(&*auth), is("0c", Some("0a"), Some(T + 600)));
+    assert!(renew(&*auth, RenewedFrom::Expired(&serial("0b")), "0d").is_err());
+    auth.record_shown(&id, &serial("0a")).unwrap();
+    assert_eq!(state(&*auth), is("0c", Some("0a"), Some(T + 600)));
+    auth.record_shown(&id, &serial("0c")).unwrap();
+    assert_eq!(state(&*auth), is("0c", None, None));
+    assert!(renew(&*auth, RenewedFrom::Expired(&serial("0a")), "0d").is_err());
+    renew(&*auth, RenewedFrom::Expired(&serial("0c")), "0d").unwrap();
 }
 
 fn tenants_do_not_see_each_others_enrollments_or_daemons(backend: &mut impl FullBackend) {
@@ -221,6 +273,7 @@ macro_rules! cases {
                 unknown_expired_revoked_and_mismatched_redeems_are_refused_distinctly,
                 revoking_a_token_is_idempotent_and_refused_once_redeemed,
                 revoking_a_daemon_revokes_unexpired_serials_and_blocks_renewal,
+                an_expired_certificate_is_followed_until_a_link_shows_the_newest,
                 tenants_do_not_see_each_others_enrollments_or_daemons
             );
         }

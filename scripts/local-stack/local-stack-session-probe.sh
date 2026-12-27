@@ -515,10 +515,10 @@ say(`API: list_branches, create_worktree (${wt.location}), a clean worktree, cre
 
 // Settings: read, flip one, read it back, put it back.
 const before = (await call({ type: "get_settings", daemon })).settings;
-const flipped = (await call({ type: "update_settings", daemon, notifications: !before.notifications })).settings;
-expect(flipped.notifications === !before.notifications, `update_settings did not change notifications: ${JSON.stringify(flipped)}`);
-expect((await call({ type: "get_settings", daemon })).settings.notifications === flipped.notifications, "get_settings does not show the change");
-await call({ type: "update_settings", daemon, notifications: before.notifications });
+const flipped = (await call({ type: "update_settings", daemon, worktree_guard: !before.worktree_guard })).settings;
+expect(flipped.worktree_guard === !before.worktree_guard, `update_settings did not change worktree_guard: ${JSON.stringify(flipped)}`);
+expect((await call({ type: "get_settings", daemon })).settings.worktree_guard === flipped.worktree_guard, "get_settings does not show the change");
+await call({ type: "update_settings", daemon, worktree_guard: before.worktree_guard });
 say("API: get_settings, update_settings");
 
 // Changes and review on the cloned root: one edited file, one untracked.

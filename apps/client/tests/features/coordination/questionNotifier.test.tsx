@@ -8,6 +8,7 @@ import { localeStore } from "../../../src/i18n/localeStore";
 import * as notify from "../../../src/platform/notify";
 import { loadPage } from "../../support/mockRouter";
 import { renderWithApi } from "../../support/renderWithApi";
+import { proposalQuestion, proposalRow } from "../../support/workerTuning";
 import { push, questionRow, withCoordinators } from "./desk/support";
 
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
@@ -33,4 +34,18 @@ it.each([
   expect(show).toHaveBeenCalledTimes(1);
   (show.mock.calls[0]![2] as () => void)();
   expect(mockOpened).toHaveBeenLastCalledWith(ids.beta);
+});
+
+it("names a proposal in the user's language, once, not by the server's subject (#2996 FR-010, FR-034)", async () => {
+  localeStore.getState().setLocale("pl");
+  jest.spyOn(notify, "pageHidden").mockReturnValue(true);
+  const show = jest.spyOn(notify, "showNotification").mockImplementation(() => {});
+  show.mockClear();
+  const { mock, ids } = await withCoordinators("alpha");
+  loadPage({ id: ids.alpha! }, "/coordinator");
+  await renderWithApi(<DeskScreen />, mock).view;
+  await act(async () => {});
+  await push(mock, { type: "question", value: proposalQuestion(proposalRow(ids.alpha!, "p1")) });
+  expect(show).toHaveBeenCalledTimes(1);
+  expect(show.mock.calls[0]![1]).toMatch(/^alpha: Zmienić pamięć pracowników projektu /);
 });

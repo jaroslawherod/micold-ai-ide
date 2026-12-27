@@ -759,11 +759,11 @@ fn close_unit(env: &GateEnv<'_>, unit: &UnitId) -> bool {
 }
 
 /// [`run`] over the orchestrator's stores. **Blocking.**
-pub(crate) fn run_tokens(tokens: &crate::trackers::tokens::TokenService) {
-    let rows = tokens.projects.list().unwrap_or_default();
+pub(crate) fn run_tokens(coordination: &crate::coordination::service::CoordinationService) {
+    let rows = coordination.projects().rows.list().unwrap_or_default();
     let base = micold_daemon::trackers::github_http::base_url();
     let target = |project: &str, label: &str| {
-        let source = super::pr_watch::source_in(tokens, &rows, project, label);
+        let source = super::pr_watch::source_in(coordination, &rows, project, label);
         match (source.repo, source.token) {
             (Some(repo), Some(token)) => Ok(Target {
                 repo,
@@ -775,14 +775,14 @@ pub(crate) fn run_tokens(tokens: &crate::trackers::tokens::TokenService) {
         }
     };
     let env = GateEnv {
-        queue: tokens.queue_env(),
-        prs: &tokens.prs,
-        clock: &|| tokens.now(),
+        queue: coordination.queue_env(),
+        prs: &coordination.prs,
+        clock: &|| coordination.now(),
         target: &target,
-        audit: &|actor, action, item, detail| tokens.audit(actor, action, item, detail),
+        audit: &|actor, action, item, detail| coordination.audit(actor, action, item, detail),
     };
-    match run(&env, &tokens.merging) {
-        Ok(true) => tokens.messages_changed(),
+    match run(&env, &coordination.merging) {
+        Ok(true) => coordination.messages_changed(),
         Ok(false) => {}
         Err(error) => tracing::warn!("merge gate: {}", error.message),
     }

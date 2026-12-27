@@ -74,3 +74,4 @@ Changed beside the tasks:
 | docs/development/ci-pipeline.md | the new job list (T051a) |
 | README.md, docs/README.md, docs/daemon.md, docs/install.md, docs/user-guide/daemon-configuration.md, docs/user-guide/kubernetes-daemons.md | T053, T054 |
 | docs/user-guide/orchestrator-mode.md, docs/user-guide/web-client.md | see M12 above (T053) |
+| docs/user-guide/daemon-templates.md, docs/user-guide/kubernetes-install.md | what an upgrade has to change by hand, for the upgrade note (T054); recorded at the close |

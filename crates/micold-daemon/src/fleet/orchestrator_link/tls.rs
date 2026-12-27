@@ -39,6 +39,8 @@ pub struct TlsTarget {
     pub cert_file: PathBuf,
     /// Our private key.
     pub key_file: PathBuf,
+    /// Where to ask for a new certificate once ours expired (#3064).
+    pub enroll_url: Option<String>,
 }
 
 impl TlsTarget {
@@ -55,6 +57,7 @@ impl TlsTarget {
             ca_file: orchestrator.ca_file.as_ref()?.path().to_path_buf(),
             cert_file: orchestrator.cert_file.as_ref()?.path().to_path_buf(),
             key_file: orchestrator.key_file.as_ref()?.path().to_path_buf(),
+            enroll_url: orchestrator.enroll_url.clone(),
         })
     }
 }

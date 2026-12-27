@@ -201,7 +201,9 @@ updates live, as it does for anyone, but there is no composer below it (no promp
 effort or mode chips), the header has no ⋮ menu (no **Rename worktree** or **End session**), and a
 permission prompt or a question shows as information with no **Allow** or **Deny**. A terminal
 session shows the notice *You are a viewer: you can read this session, but not use its terminal*
-instead of the terminal; no terminal is opened for a viewer. Until the client knows the role (just
+instead of the terminal; no terminal is opened for a viewer. A viewer sees that a turn has not
+stopped, the waiting messages and whether they are on hold, and can open a cut permission request
+with **Show all of it**, but has no **Stop**, **Send queued**, edit, take back or remove. Until the client knows the role (just
 after it connects) it shows the session the same way.
 
 The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
@@ -237,8 +239,8 @@ already had keep the kind they were created with.
 - **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
   Your prompts sit in a bubble at the end of the line; the agent's replies start at the other end
   beside one Micold avatar for each run of replies, with no "You" or "Assistant" caption lines
-  (screen readers still hear whose message it is). In a wide window the conversation and the prompt
-  box share one centered column of a readable width; in a narrow one they use the full width. Status
+  (screen readers still hear whose message it is). In a wide window the conversation is one
+  centered column of a readable width; in a narrow one it uses the full width, as the prompt box always does. Status
   lines are muted. A long entry may be shortened, and the client says so.
 - **Formatting**: the agent's replies, your own prompts and the plan on a permission card render
   markdown: headings, bold, italic, strikethrough, inline code, code blocks, quotes, nested and
@@ -268,7 +270,7 @@ already had keep the kind they were created with.
   its own, and a call that never gets a result stays visible.
 - **Prompt**: write in the **Prompt** box under the transcript and press **Enter** or choose
   **Send**; **Alt+Enter** (**Option+Enter** on a Mac) or **Shift+Enter** adds a new line, and the hint
-  beside **Send** names the keys for your system. On a touch-only device Enter adds a new line and only
+  above the box names the keys for your system while the field has the focus. On a touch-only device Enter adds a new line and only
   **Send** sends. The box stays at the bottom of the session pane while the transcript scrolls above
   it, and the transcript follows the newest reply until you scroll up to read (scroll back down, or send,
   to follow again). This holds in a window 600 px or wider whose session pane is 600 px or taller; in a
@@ -300,6 +302,39 @@ already had keep the kind they were created with.
   connection is back, the transcript is read again from the daemon and continues live.
 - **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has
   ended; it opens again when the daemon is back. A session ended elsewhere leaves the list.
+- **Stopping a turn**: while the agent works, the message box has **Stop** beside **Send**. It asks the
+  agent to end its turn; the session, the conversation and the running agent stay. The message box
+  says **Stopping…** until the turn ends, in every window that shows the session, and the transcript then
+  says **The turn was stopped before it finished.**, also after a reload. A permission request the
+  turn was waiting on can no longer be answered. If the turn has not ended after 10 seconds, a notice
+  says **The turn has not stopped yet.** and offers **Stop again** or **Stop the session**. The
+  second ends the agent's process but keeps the session, its conversation and the waiting messages;
+  your next message starts the agent again. Nothing stops the session on its own. In a coordinator's
+  own chat only **Stop again** is offered, because a coordinator whose session ends gets a new one,
+  without the conversation.
+- **Waiting messages**: a message sent while the agent works waits its turn, and is not yet in the
+  transcript. A card above the composer lists the waiting messages in order, with the names of their
+  pictures, in every window that shows the session. Each row has three actions:
+  - **Edit message**: change the text, or drop pictures, then **Save**. The message keeps its place
+    and the agent gets the new text. A save that leaves no text and no picture, or makes a command
+    that cannot be sent, is refused. If the message was sent or removed meanwhile, the card says so
+    and keeps what you typed until you choose **Discard**.
+  - **Take back into the prompt**: the message leaves the queue, and its text and pictures become
+    your draft. This works only while the prompt is empty, so no draft is overwritten; until the
+    message arrives the prompt cannot be sent. If no answer
+    comes and the message has left the queue, its text is put in the prompt with a notice that it may
+    have been sent already, naming any pictures that were not returned.
+  - **Remove message**: it is never sent. You are asked to confirm.
+
+  A long queue scrolls inside the card. On a phone's coordinator desk, and
+  wherever there is little height, the card starts folded to its header, and on a very short screen with a waiting item above the chat its list shows only once the
+  item is answered.
+- **Queue on hold**: stopping a turn, or the agent stopping, puts the waiting messages **On hold**:
+  none is sent on its own. A message you send now is answered first and the queue stays on hold.
+  Press **Send queued** to release it: the waiting messages go out in order, one per turn. While the
+  agent is not running there is no **Send queued**; send a message to start it again first. Editing,
+  taking back and removing work as before. After the background service restarts, waiting messages
+  are shown again, on hold, if **Save terminal history** is on; otherwise the queue is empty.
 - **Permission prompts**: when the agent asks before running a tool, a card shows under that tool
   call with what it wants to run. Choose **Allow**, **Always allow** (when offered; the card says
   which rule it adds for the session) or **Deny**, optionally with a message for the agent. A plan
@@ -309,15 +344,24 @@ already had keep the kind they were created with.
   A card that waits for you is marked **Needs your answer** and has a colored edge, thicker on its
   start side. Its buttons sit at the end of the card, with **Allow**, **Approve and accept
   edits** or **Answer** last.
+  A long input shows as a preview, with **The input is cut.** and **Show all of it** while the
+  request waits. That opens the whole input in a read-only dialog, which you can scroll to its end;
+  closing it leaves your answer and your note as they were. If the request has been answered or
+  withdrawn meanwhile, the dialog says that the input is gone; if it cannot be loaded, it says that
+  the preview is cut and offers **Try again**.
 - **Subagent runs in the transcript**: a subagent the agent starts shows as one group line under its
   call: its type, how many entries it has and its state (running, finished, failed, or ended when
   the CLI exited). **Show the run** opens its entries; **Hide the run** folds them. A permission
   card from inside a subagent shows under the group line even while it is folded.
-- **The composer**: one box under the transcript, with the prompt field above one row of controls: the
-  **Model**, **Mode**, **Effort** and **Attach** chips, the **Slash commands** and **Expand editor** icon
-  buttons, and the round **Send** arrow. While the field has the focus the row also names the send keys. On a phone, or where a waiting question leaves little height,
-  the chips and icon buttons are one line that you can scroll sideways, and the keys are not named.
-- **Effort**: the **Effort** chip names how hard the agent reasons and opens the
+- **The message box**: one box at the foot of the pane, as wide as the pane, with nothing below it; the
+  conversation above keeps its reading width. In a coordinator's session its prompt names the coordinator.
+  Under the field is one row: **Attach**, **Commands**, **Mode**, **Effort** and **Model** at its start, the
+  large editor and the round **Send** arrow at its end; the row wraps where it needs to. Where the box is narrower than
+  600 px the row is **More actions** (+), **Model**, which shows only its value (such as *Default*), and **Send**: the
+  + menu holds the rest, and **Mode** and **Effort** open their choices in its place. What the box has to say (a
+  failed send, a refused file, the pictures you attached, the list of commands, the send keys) is above it and
+  scrolls when there is little room, so the box stays where it is.
+- **Effort**: the **Effort** chip (in the + menu of a narrow box) names how hard the agent reasons and opens the
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
@@ -345,7 +389,7 @@ already had keep the kind they were created with.
     mode** dropdown shows **Auto** with its one-line description; open it to see the five modes and pick
     another to start the session in it (**Bypass** asks first). The list is not shown for a terminal session, which has no
     permission mode.
-  - **Changing it later**: the **Mode** chip names the
+  - **Changing it later**: the **Mode** chip (in the + menu of a narrow box) names the
     session's mode; choose another from its list at any time. The change takes effect for the next
     request without a restart and without losing the conversation, and every window shows it. If the
     change is refused, the chip says the mode was not changed and why.
@@ -403,7 +447,7 @@ already had keep the kind they were created with.
   again. The switch is off each time a session is opened. Subagent runs fold the same way with the
   switch on: a subagent's thinking and raw lines stay under its run. An orchestrator from before
   this switch ignores it: the transcript stays as it was, with nothing more shown.
-- **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
+- **Pictures**: choose **Attach** (in the + menu of a narrow box) to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a
   chip you can remove before sending. A file that does not fit is refused with a line naming it and
@@ -464,9 +508,9 @@ under a worktree are its sessions.
 ## Sessions that need you
 
 A session needs you when it is waiting for you (a permission prompt, a question, a finished turn) or
-the daemon flagged it for your attention. The status bar's **Need you: N**, the Overview's **Needs
+the daemon flagged it for your attention. The status bar's **Need you: N** (on the pages of **All sessions**), the Overview's **Needs
 you** group and the **Needs attention** list above the sidebar all count the same sessions, and the
-session open in your pane is never one of them. Press **Need you: N** to open the first session of
+session open in your pane is never one of them. On the coordinator desk **All sessions** says how many wait. Press **Need you: N** to open the first session of
 the **Needs you** group; it does nothing when no session needs you.
 
 Flagged sessions also carry a **Needs you** flag on their sidebar row. Choose **Allow notifications**
@@ -559,7 +603,9 @@ report their own session.
   back to reopen it.
 - **End**: choose **End session** in the session header's ⋮ menu (**More session actions**) and confirm. The process stops on the
   daemon and the session leaves the list; **Cancel** keeps it running. An ended session takes no more
-  input and shows its exit status.
+  input and shows its exit status. In a very low window the chat of the
+  [coordinator desk](coordinators.md#in-the-web-client) has no session header: open the session from **All sessions** for
+  **Rename worktree**, **Restart and refresh configuration** and **End session**.
 - **Refusals**: when the daemon refuses a request (for example you may not use that daemon, or the
   session has already ended), the client shows why, in your language.
 - **Daemons that need an update**: a daemon older than the orchestrator is listed as **Needs update**.
@@ -813,7 +859,8 @@ and the widest. The client remembers the width in this browser.
 
 The navigation icon collapses the drawer to a rail 80 px wide holding, from the top, **New session**
 as a plus-only button, **Coordinators**, **Overview**, and an expand button (**Show navigation**) at its foot. On the
-desk it holds an icon for each coordinator, with its badge, and **All sessions**. The page
+desk it holds an icon for each coordinator, with its badge, **All sessions** with the number that wait for you, and
+a [mark for the connection](coordinators.md#connection-and-plan-usage). The page
 takes the room the drawer gave up. To reach the filter, the tree or **Add project**, expand the rail
 again with that button or the navigation icon: the drawer comes back at the width you left it.
 
@@ -948,9 +995,10 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
   highlighted in the sidebar.
 - **Where you are.** Above a session's name, its header shows its project and worktree (and daemon,
   with more than one).
-- **Status bar.** The line at the foot of the page shows whether the client is connected and, while
-  it is, how many daemons are online, how many sessions there are, and how many need you.
-- **Claude plan usage.** After the counts, each online daemon shows its Claude plan usage: the
+- **Status bar.** On the pages of **All sessions**, the line at the foot of the page shows whether the client is connected and, while
+  it is, how many daemons are online, how many sessions there are, and how many need you. The coordinator desk has no
+  such line: its [list of coordinators](coordinators.md#connection-and-plan-usage) says it.
+- **Claude plan usage.** After the counts, and on the desk under the list of coordinators, each online daemon shows its Claude plan usage: the
   fullest limit window (for example the 5-hour or the weekly one), its percentage and when it
   resets, checked again every minute. With several daemons online each is named first. A window at
   or over 80 percent turns the label bold and red and adds "near the limit". The usage is always

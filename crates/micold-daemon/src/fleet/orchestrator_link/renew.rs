@@ -11,7 +11,7 @@ use std::time::Duration;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use micold_core::access::ca::renewal_due;
-use micold_core::access::enroll::sign_proof;
+use micold_core::access::enroll::{sign_proof, sign_readmission};
 use micold_core::fleet::announce::{CertChallenge, CertProof};
 use micold_core::platform::daemon_config::DaemonConfig;
 use micold_core::platform::owner_only;
@@ -162,6 +162,15 @@ impl LinkCert {
             cert_pem: material.cert_pem.clone(),
             signature: STANDARD.encode(signature),
         })
+    }
+
+    /// The proof, base64, that this daemon holds the key of its expired certificate, for a return
+    /// with `csr_pem` at `signed_at` (#3064).
+    pub fn sign_return(&self, csr_pem: &str, signed_at: u64) -> io::Result<String> {
+        let key = &self.material().key_pem;
+        let signature =
+            sign_readmission(key, csr_pem, &self.ca_sha256, signed_at).map_err(invalid)?;
+        Ok(STANDARD.encode(signature))
     }
 
     /// A fresh key and a CSR for it, for the next renewal.

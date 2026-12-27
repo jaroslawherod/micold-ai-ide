@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 /// The read-only tools, shipped in milestone M1.
-const READ_TOOLS: [&str; 14] = [
+const READ_TOOLS: [&str; 16] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -29,6 +29,8 @@ const READ_TOOLS: [&str; 14] = [
     "neighbourhood",
     "start_capacity",
     "list_queue",
+    "get_worker_diagnostics",
+    "list_worker_settings",
     "list_prs",
     "get_pr",
     "list_issues",
@@ -36,7 +38,7 @@ const READ_TOOLS: [&str; 14] = [
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 47] = [
+const SHIPPED: [&str; 51] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -66,6 +68,10 @@ const SHIPPED: [&str; 47] = [
     "close_unit",
     "enqueue_task",
     "list_queue",
+    "get_worker_diagnostics",
+    "list_worker_settings",
+    "propose_worker_setting",
+    "withdraw_worker_proposal",
     "start_task",
     "reorder_task",
     "set_task_after",
@@ -1719,4 +1725,48 @@ fn the_coordinators_tools_say_how_a_worker_in_a_pod_answers() {
             );
         }
     }
+}
+
+/// #2996: the two tools a coordinator reads its workers with take one name each, and nothing else.
+#[test]
+fn the_worker_tuning_reads_take_one_name() {
+    for (tool, argument) in [
+        ("get_worker_diagnostics", "unit"),
+        ("list_worker_settings", "project"),
+    ] {
+        assert!(
+            matches!(parse_call(tool, &json!({argument: "x"})), Ok(Operation::Message { tool: name, .. }) if name == tool)
+        );
+        invalid(tool, json!({argument: "x", "other": 1}));
+    }
+}
+
+/// #2996 T039: what a coordinator proposes and takes back; no tool confirms, declines or reverts.
+#[test]
+fn the_worker_proposal_tools_take_their_arguments() {
+    let propose = "propose_worker_setting";
+    let base = json!({"project": "x", "setting": "memory", "reason": "r"});
+    let with = |more: serde_json::Value| {
+        let mut args = base.clone();
+        args.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        args
+    };
+    for args in [
+        with(json!({"value": "8Gi"})),
+        with(json!({"remove": true})),
+        with(json!({"value": "8Gi", "evidence": ["e1"], "user_asked": true})),
+    ] {
+        assert!(
+            matches!(parse_call(propose, &args), Ok(Operation::Message { .. })),
+            "{args}"
+        );
+    }
+    invalid(propose, with(json!({"value": "8Gi", "confirm": true})));
+    let withdraw = parse_call("withdraw_worker_proposal", &json!({"proposal": "p"}));
+    assert!(matches!(withdraw, Ok(Operation::Message { .. })));
+    let answers = |t: &&&str| t.contains("proposal") || t.contains("worker_change");
+    let all: Vec<_> = SHIPPED.iter().filter(answers).collect();
+    assert_eq!(all, [&"withdraw_worker_proposal"]);
 }

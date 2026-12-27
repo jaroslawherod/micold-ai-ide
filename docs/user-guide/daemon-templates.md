@@ -30,7 +30,7 @@ settings.
   with `provisioner.enabled: false`.
 - Installs that used #1957's pod provisioner must pin `provisioner.backend: pod` before upgrading;
   the default backend is now `crd`. The two backends are never mixed.
-- From #2794 each instance runs as a Deployment (`micold-<id>`, one replica, strategy `Recreate`),
+- From #2794 each instance runs as a Deployment (`micold-<id>`, one replica, strategy `Recreate`; a worker's has another one since #2996),
   and the listener may no longer create or delete pods. On upgrade the listener moves an instance
   that still has a bare pod `micold-<id>` once: it deletes that pod first (so two pods never share
   the daemon's identity or its `ReadWriteOnce` claim), then applies the Deployment on the same claim
@@ -40,6 +40,13 @@ settings.
   The first listener of that version rolls every instance once, since earlier Deployments carry no
   template hash. Re-apply the CRDs (step 1) first: the template gains `rolloutConcurrency`, the
   status `templateHash` and the phase `Updating`.
+- From #2996 the chart needs Kubernetes 1.30 and a new CRD, `workersettings.micold.dev`, and a `DaemonInstance` of a
+  worker names its project's `WorkerSettings`. Re-apply the CRDs (step 1) before the upgrade: with the old ones the
+  cluster drops the new fields, and the workers' instances get no name of their project's values. If you applied the CRDs
+  after the upgrade, restart the orchestrator: it adds the name to the instances that lack it when it starts.
+- From #2996 a worker's Deployment has the strategy `RollingUpdate` with no surge and one pod unavailable, not `Recreate`: a
+  pod that hangs on a lost node does not hold up the next one. The new pod waits at its scheduling gate until the old one is gone from the
+  volume and the project's values are in it. The other Deployments stay `Recreate`.
 
 ## Values
 
@@ -54,6 +61,8 @@ settings.
 | `listener.replicas` | `2` | a Lease picks the one replica that reconciles |
 | `listener.caSecret` | `""` | Secret with `ca.crt`; empty uses `orchestrator.ca.secret` |
 | `daemonTemplates.<name>` | `default` | one `DaemonTemplate` per entry |
+| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project's own value may give its workers, at least `64Mi`; in every template. A `min` above its `max` is refused. A changed limit restarts nothing |
+| `workerLimits.cpu.min` / `max` | `500m` / `8` | the same for the processor, between `50m` and `64` |
 
 A template sets the image, the CPU and memory of each role (`coordinator`, `worker`), the
 volume (`storage.size`, `storage.className`, `storage.retention`), the sign-in Secrets a pod may
@@ -93,6 +102,23 @@ daemonTemplates:
 
 Without it a worker's session shows that it needs a sign-in, and its pod waits for you. A sign-in by hand holds for
 that one pod, and the next worker asks again.
+
+## A project's own values
+
+A template says what every worker gets. A project can have a value of its own for the memory and CPU of its workers, and
+for their model and effort. It comes from a coordinator's proposal that a user confirmed
+([When a worker needs more](coordinators.md#when-a-worker-needs-more)), and is kept in the cluster, in the `WorkerSettings` of the
+project.
+
+| | Template | Project value |
+|---|---|---|
+| Who sets it | the administrator, in the chart's values | a user, by confirming a proposal |
+| Whom it reaches | every daemon made from the template | the workers of one project |
+| When | at once, by a rollout that restarts daemons | with a worker's next pod; no rollout |
+| Bounds | none | `workerLimits` of the template |
+
+The project's value goes before the template's. A setting without one follows the template, also when you change it later.
+`kubectl get workersettings` lists them; change them in the web client, so that the change is in the project's list.
 
 ## Template changes
 

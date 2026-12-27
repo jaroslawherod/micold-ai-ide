@@ -66,7 +66,9 @@ The orchestrator watches a running coordinator's daemon. Its pod counts as lost 
 
 - its `DaemonInstance` is gone or failed (the pod and its claim were deleted, the node went away);
 - its daemon stays unlinked longer than the relink bound, `provisioner.crd.relinkSeconds` (180 s),
-  unless `provisioner.crd.onUnlinked` is `keep`;
+  unless `provisioner.crd.onUnlinked` is `keep`. While the daemon's certificate is expired the bound does not run:
+  the cluster was off, and the daemon [gets a new certificate](enrolling-daemons.md) once it runs again. If it
+  does not come back within the bound, its pod and volume stay and the orchestrator logs a warning;
 - its daemon comes back without the state area: its volume is new.
 
 With `provisioner.crd.onUnlinked: keep`, which the [local stack](web-client.md) sets, a pod that is only
@@ -150,8 +152,10 @@ why. Owners and operators can do both; a viewer sees the list.
 
 **A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
 template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
-is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent
-and nobody is told. The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
+is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent.
+The coordinator is told when a turn was cut off, and why the pod failed when it did: for want of memory, with an
+error, or because the cluster evicted it. One that ran out of memory starts again with more once you confirmed a larger
+value, after a turn that still runs ([When a worker needs more](#when-a-worker-needs-more)). The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
 first prompt of the coordinator's new session lists them as running.
 
 **Not reachable.** A worker whose pod does not answer for longer than `provisioner.crd.relinkSeconds` (180 s) is
@@ -185,12 +189,16 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   **Workers**; each coordinator keeps the tab you chose. The **⋮** menu holds **Start** (never started) or **Start
   again** (after a failure), **Edit projects and models** and **Remove**.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
-  conversation is not restored.
+  conversation is not restored, until you write in the new one. In a very low window, such as a phone on its side, the chat has no session header and no row of
+  workers, so that the message box fits: open the session from **All sessions** to rename, restart or end it, and the workers
+  from the **Workers** tab or the **⋮** menu.
 - **The right column** shows [**Needs you**](#needs-you), the workers in short and the queue: the tasks still in **To do**, in the
   order they are to be taken, marked when they are first, on hold or blocked.
 - **All sessions**, at the foot of the list, says how many sessions there are and how many wait for you, and opens
   the [Overview](web-client.md#the-overview) with the tree of projects, worktrees and sessions. **Coordinators**
   there leads back to the desk.
+- **[The connection and the plan usage](#connection-and-plan-usage)** are under it. Nothing is below the chat's
+  [message box](web-client.md#structured-agent-sessions), which fills the chat's width and names the coordinator you talk to.
 
 **New coordinator** asks for a name and the projects it may use; each project shows how many
 repositories it holds. An empty name, no project ticked, or a name already in use is refused in
@@ -200,6 +208,17 @@ While the coordinator is not running, the chat's place says its state and the ca
 ended*, with **Start** or **Start again**; it becomes the chat by itself once the coordinator runs. With no coordinator yet, the desk
 offers **New coordinator**. The desk never names the daemon the coordinator runs on. A viewer sees the same desk
 with a line that says it is read only, and no action. Everything follows the orchestrator's live feed.
+
+### Connection and plan usage
+
+The foot of the list says **Connected** or **Not connected** and how many daemons are online, such as *2 of 2 daemons*. Under
+that is each online daemon's Claude plan usage: its fullest limit window, how much of it is used and when it resets, with
+"near the limit" when it passes the warning threshold; point at it for every window. With several daemons online each is
+named, and when there are many the usage scrolls by itself. While the client is not connected only that is said.
+
+When the list is collapsed, a mark at the foot of the rail stands for the same: connected, near a plan limit, or not
+connected. Point at it, focus it or press it to read the words; a press keeps them until you press again, press elsewhere
+or press **Escape**.
 
 ### Choosing the model and effort
 
@@ -237,8 +256,8 @@ Below 600 px the desk is one column: the name and state, the first thing that ne
 sums up the workers, and the chat. Answer the question there and the next one takes its place. The badge and
 *1 of 3* open the whole **Needs you** list, the workers' row opens **Workers**, and the **⋮** menu has all four views:
 **Needs you**, **Board**, **Workers** and **Queue**, beside the coordinator's actions. **Back to chat**, or the
-browser's Back, leaves a view. The navigation icon (☰) opens the list of coordinators, with **New coordinator**
-and **All sessions**.
+browser's Back, leaves a view. The navigation icon (☰) opens the list of coordinators, with **New coordinator**,
+**All sessions**, the connection and the plan usage. It has a small mark while another coordinator or a session waits for you.
 
 Between that and a wide window, where there is no room for the right column, the tabs stay, the first thing that
 needs you and the workers' row are above the chat, and the **⋮** menu opens **Needs you** and **Queue**.
@@ -447,6 +466,33 @@ task that is **Done**, also when somebody merged the pull request on GitHub, and
 over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
 merged; it becomes *done* when the coordinator closes it.
 
+### When a worker needs more
+
+A coordinator can read how each of its workers is doing: its memory and processor use beside their limits, its free disk,
+how often it was restarted and why it failed last. So it can tell you that a build was killed for want of memory, with the
+numbers, and nobody has to look into the cluster.
+
+It cannot change how workers run. It **proposes** a change to you: the memory, the processor limit, the model or the
+effort of a project's workers. A proposal is a card in **Needs you**, above the chat on a phone, and shows:
+
+- the project, the setting, and the value now and the proposed one,
+- the reason in the coordinator's words, and the evidence: what failed, how often, when last, and under which limit,
+- how many workers it reaches, and whether one is started again for it,
+- a warning when the value is above the administrator's limit. You can confirm it all the same,
+- *no measurement supports it*, when the coordinator says that you asked for the change.
+
+**Confirm** puts the value in force for the project: every worker that starts later has it, of every coordinator. A running
+worker is not stopped for it and gets a new size with its next pod, except one that ran out of memory, which starts
+again after its turn. A model and an effort hold for new workers only. **Decline** changes nothing; you can add a note for the coordinator. A note goes with a decline only.
+
+Nothing changes before you press **Confirm**, and only owners and operators can. What you write in the chat is no answer to
+the card. A proposal waits as long as it takes, also over a restart. A newer one for the same setting takes its place;
+when you answer the older one in that moment, nothing is changed and the card says so. The same holds when the value was
+changed meanwhile. When the value cannot be stored in the cluster, the card says why and stays open.
+
+After a decline the coordinator cannot repeat the proposal until there is new evidence, or you ask it for the change. Every confirmed change is in
+the [worker settings of the project](projects.md#how-a-projects-workers-run), where you can take it back.
+
 ### Needs you
 
 **Needs you** lists what waits for you on this coordinator, the oldest first:
@@ -454,6 +500,8 @@ merged; it becomes *done* when the coordinator closes it.
 - **Questions**: the ones the coordinator escalated, and every question of a coordinator that failed or was
   removed. Each says who asked and when, and its text. Press an option to answer at once. The question about failed
   checks also takes **Answer in your own words**, and a question without options shows the text field.
+- **Proposals** to change how the workers of a project run, answered with **Confirm** or **Decline**
+  ([When a worker needs more](#when-a-worker-needs-more)).
 - **Tasks that wait in Review and ship** longer than the project's *hours in review*, each with what it waits
   for: your approval or, for example, a review on GitHub. **Open the Board** leads to where you decide.
 - **Questions whose asker has stopped**, which can only be dismissed and are not counted.
@@ -463,7 +511,7 @@ first answer wins: if someone answered before you, the card says who and what, a
 question** puts the card away. A viewer
 reads the list but cannot answer.
 
-The badge on the coordinator's row counts the questions and the tasks. The status bar's **Questions: N** and the
+The badge on the coordinator's row counts the questions and the tasks. The **Questions: N** in the status bar of **All sessions** and the
 Overview's **Questions for you** count the questions of all coordinators. A browser notification fires once per
 newly waiting question when the page is hidden or another coordinator or page is open, and pressing it opens that
 coordinator. While the browser has not been asked, **Allow notifications** is at the end of "Needs you". An answer clears the badge in every open window of yours.

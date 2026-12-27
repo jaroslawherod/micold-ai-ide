@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState, Phase};
 use micold_core::coordination::coordinator::SessionPicks;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::coordination::worker_pod::WorkerState;
+use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::platform::client_api::messages::{
     DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
     SessionKind, SessionState, Snapshot,
@@ -105,6 +105,8 @@ struct Held<'a> {
     unit: &'a StoredUnit,
     session: &'a str,
     wants: bool,
+    /// What its worker was started on, when it has a pod of its own.
+    picks: Option<&'a SessionPicks>,
 }
 
 /// The open items whose worker failed or was stopped, with its unit and session.
@@ -122,7 +124,7 @@ fn ended<'a>(
     .collect()
 }
 
-fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec<Held<'a>> {
+fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit], rows: &'a [WorkerRecord]) -> Vec<Held<'a>> {
     board
         .tasks
         .iter()
@@ -130,11 +132,13 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec<Held<'a>> {
         .filter_map(|task| {
             let id = task.unit.as_deref()?;
             let unit = units.iter().find(|u| u.record.id.as_str() == id)?;
+            let row = rows.iter().find(|row| row.unit == id);
             (unit.record.state == UnitState::Running).then_some(Held {
                 task,
                 unit,
                 session: unit.session_id.as_deref()?,
                 wants: board.wants_session(&task.task.id),
+                picks: row.map(|row| &row.session.picks),
             })
         })
         .collect()
@@ -260,7 +264,7 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         }
     }
     let rows = queue.queue.worker_rows().map_err(internal)?;
-    let held = held(&board, &units);
+    let held = held(&board, &units, &rows);
     let mut ended = ended(&board, &units);
     // A worker lost with its pod is stopped, so it is not among the held: its mark stays until its
     // session is there again (#2915 FR-024).
@@ -822,13 +826,14 @@ fn replace(
                 micold_core::sessions::session::AiCli::ClaudeCode,
             );
             // The new session starts on what the replaced one was on (#2811, FR-004); where that is
-            // not known any more, on the model a new worker takes (#2992 FR-005).
+            // not known any more, on what its worker was started on, the project's confirmed values
+            // among it (#2996 FR-020), or else on the model a new worker takes (#2992 FR-005).
             let picks = match session {
                 Some(s) => SessionPicks::stored(s.model.clone(), s.effort.clone()),
-                None => SessionPicks {
+                None => h.picks.cloned().unwrap_or_else(|| SessionPicks {
                     model: (env.worker_model)(&h.task.task.coordinator),
                     ..SessionPicks::default()
-                },
+                }),
             };
             let made = env.handle.block_on(env.directory.create_session(
                 &h.unit.daemon,

@@ -13,7 +13,7 @@ const MIN_HEIGHT = 30;
 export function FoldToggle({ open, label, onToggle }: { open: boolean; label: string; onToggle(): void }) {
   const { colors } = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={label} onPress={onToggle} style={{ alignSelf: "flex-start" }}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} accessibilityLabel={label} onPress={onToggle} style={{ alignSelf: "flex-start" }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, minHeight: MIN_HEIGHT }}>
         <FoldChevron open={open} color={colors.primary} />
         <AppText role="labelMedium" tone="accent">

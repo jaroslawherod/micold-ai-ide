@@ -52,7 +52,7 @@ const paperBan = {
 };
 
 module.exports = tseslint.config(
-  { ignores: ["dist/**", "dist-mock/**", "coverage/**", ".expo/**", "node_modules/**", "src/theme/tokens.generated.ts", "*.config.js", "eslint-rules/**"] },
+  { ignores: ["dist/**", "dist-mock/**", "dist-e2e/**", "coverage/**", ".expo/**", "node_modules/**", "src/theme/tokens.generated.ts", "*.config.js", "eslint-rules/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

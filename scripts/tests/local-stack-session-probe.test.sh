@@ -288,4 +288,12 @@ rec="$(cat /tmp/fake-claude-argv.* 2>/dev/null | tr '\n' ' ')"
 if [ "$rec" = "--session-id abc " ] && printf '%s' "$out" | grep -q "fake-claude: ready in" && ! printf '%s' "$out" | grep -q real-claude; then
   pass "a terminal launch is recorded and stays the stand-in"; else fail "terminal: out=[$out] rec=[$rec]"; fi
 rm -f /tmp/fake-claude-argv.*
+# Every setting the probe changes is one `update_settings` still takes: an unknown field is ignored,
+# and only the kind run (L06) would tell (#2999 removed `notifications`, main went red).
+MESSAGES="$ROOT/crates/micold-core/src/platform/client_api/messages.rs"
+known="$(sed -n '/^pub struct SettingsChange {/,/^}/s/^ *pub \([a-z_]*\):.*/\1/p' "$MESSAGES")"
+used="$(sed -n 's/.*type: "update_settings", daemon, \([a-z_]*\):.*/\1/p' "$PROBE" | sort -u)"
+unknown="$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$known" | sort))"
+if [ -n "$used" ] && [ -z "$unknown" ]; then pass "the probe changes only settings that exist"; else
+  fail "update_settings fields that do not exist: ${unknown:-none found in the probe}"; fi
 exit "$failures"

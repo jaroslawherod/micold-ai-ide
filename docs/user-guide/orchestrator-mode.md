@@ -9,9 +9,9 @@ list of your daemons. It does not run sessions itself.
 micold-daemon orchestrator
 ```
 
-It stays in the foreground and listens on a local socket (`orchestrator.sock`) beside the daemon's own,
-so it can run next to a normal daemon. It starts no terminal, no AI session and no child process.
-Running `micold-daemon` without the argument starts the ordinary daemon, exactly as before.
+It stays in the foreground and listens on a local socket (`orchestrator.sock`). It starts no terminal,
+no AI session and no child process. `micold-daemon` without the argument is the daemon that runs
+sessions, and that one runs only in a Kubernetes pod (see [Kubernetes daemons](kubernetes-daemons.md)).
 
 ## Daemons link to it
 
@@ -267,8 +267,9 @@ What each role may do:
   or a setup run is refused too for now. In the web client a viewer's session view is read only (no
   composer, actions or terminal), and a role change shows there within five seconds without a
   reload: see [Reading a session as a viewer](web-client.md#as-a-viewer).
-- **Who started, stopped or restarted what.** Starting a session, stopping one and restarting an
-  interrupted task each add one audit entry (`session.start`, `session.stop`, `task.restart`)
+- **Who started, stopped or restarted what.** Starting a session, ending one, stopping its agent
+  (**Stop the session** after a stop that did not take effect) and restarting an interrupted task
+  each add one audit entry (`session.start`, `session.stop`, `session.halt`, `task.restart`)
   naming the signed-in user (the role only when no user is known), the daemon and the session or
   task (a started session by its id), and the outcome: `ok`, `refused` (by role, or because the
   daemon is not one you may drive) or `failed` (with the reason the daemon gave). A refused

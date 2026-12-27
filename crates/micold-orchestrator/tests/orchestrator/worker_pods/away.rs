@@ -33,6 +33,24 @@ impl Stand {
         (row, task)
     }
 
+    /// A worker in the turn of its brief, which does not end by itself ([`Turns::Hang`]), with its
+    /// conversation on its volume.
+    pub(super) async fn in_its_turn(&self, office: &Office) -> (WorkerRecord, String) {
+        let task = self.enqueue(office, "one").await;
+        let start = json!({"task": task});
+        self.call(office, "start_task", start).await.unwrap();
+        let row = self.worker_when("it has its brief", |w| w.briefed).await;
+        until("it is in its turn", async || self.in_turn(&row)).await;
+        until("it is shown to work", async || {
+            self.task(office, &task).await["worker"]["state"] == "working"
+        })
+        .await;
+        let session = self.session(&row).await;
+        let at = self.worktree(&row);
+        crate::ws_stateless_restart::leave_conversation(&at, session.parse().unwrap());
+        (row, task)
+    }
+
     pub(super) async fn unit(&self, row: &WorkerRecord) -> StoredUnit {
         let units = self.units().await;
         let unit = units.into_iter().find(|u| u.record.id.as_str() == row.unit);
@@ -70,7 +88,7 @@ impl Stand {
     /// The worker events after its start: each one's type and body. Without `worker_idle`, which the
     /// stand-in is told as whenever the clock moves on after its turn
     /// ([`a_worker_that_ends_its_turn_early_is_told_once`]).
-    async fn told_since(&self, office: &Office) -> Vec<(String, Value)> {
+    pub(super) async fn told_since(&self, office: &Office) -> Vec<(String, Value)> {
         let mut told = self.told(office).await;
         told.retain(|(event, _)| event != "worker_idle");
         assert_eq!(told.remove(0).0, "worker_started");
@@ -109,7 +127,7 @@ impl Stand {
             ..DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::IdentityMissing)
         };
         let daemon = row.instance.as_ref().unwrap();
-        self.listener.play_for(daemon, Play::Refuse(gone));
+        self.listener.play_for(daemon, Play::Refuse(gone.into()));
     }
 }
 
@@ -500,20 +518,11 @@ async fn a_crash_around_each_change_tells_it_exactly_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_cut_off_in_its_turn_is_marked_and_told_once() {
     let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
-    let task = stand.enqueue(&office, "one").await;
-    let start = json!({"task": task});
-    stand.call(&office, "start_task", start).await.unwrap();
-    let row = stand.worker_when("it has its brief", |w| w.briefed).await;
-    until("it is in its turn", async || stand.in_turn(&row)).await;
+    let (row, task) = stand.in_its_turn(&office).await;
     let worker = async |stand: &Stand| stand.task(&office, &task).await["worker"].clone();
-    until("it works", async || {
-        worker(&stand).await["state"] == "working"
-    })
-    .await;
     assert_eq!(worker(&stand).await["interrupted"], false);
     let session = stand.session(&row).await;
     let at = stand.worktree(&row);
-    crate::ws_stateless_restart::leave_conversation(&at, session.parse().unwrap());
     let daemon = row.instance.as_ref().unwrap();
     for starts in [2, 3] {
         stand.goes_away(&row).await;

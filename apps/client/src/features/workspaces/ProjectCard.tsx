@@ -1,5 +1,5 @@
 // One project's card (#2277 US3, FR-013 to FR-015): the project's name and identity in its header,
-// and one titled group per setting it has: repository and branch, token, Git author, Jira, default prompt, MCP servers,
+// and one titled group per setting it has: repository and branch, token, Git author, Jira, default prompt, worker settings, MCP servers,
 // environment allowlist and placements. Each group saves on its own, with its own busy state and failure, so a
 // refused save in one group leaves the unsaved edits of the others as they are (FR-014). The values
 // come from the registry entry as stored (FR-015). A project placed nowhere offers its deletion.
@@ -20,6 +20,7 @@ import { ProjectMcpGroup } from "./ProjectMcpGroup";
 import { ProjectPromptGroup } from "../sessions/ProjectPromptGroup";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { ProjectSettingsEditor } from "./ProjectSettingsEditor";
+import { WorkerSettingsGroup } from "./WorkerSettingsGroup";
 import { useGroupSave } from "./useGroupSave";
 
 export type ProjectCardProps = {
@@ -75,6 +76,9 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
         </SettingsCard>
         <SettingsCard weight={6} testID={group("kanban")} {...named(t("settings.project.kanban.title"))} description={t("settings.project.kanban.hint")}>
           <ProjectKanbanGroup project={p} beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard testID={group("workers")} {...named(t("workerSettings.title"))} description={t("workerSettings.hint")}>
+          <WorkerSettingsGroup project={id} />
         </SettingsCard>
         <SettingsCard testID={group("mcp")} {...named(t("settings.project.mcp.title"))} description={t("settings.project.mcp.hint")}>
           <ProjectMcpGroup project={p} />

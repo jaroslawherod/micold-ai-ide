@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -53,6 +53,12 @@ export interface MockControl {
   /** A question as the orchestrator holds it now: what its answer became (#2989). */
   question(requestId: string): QuestionRow | undefined;
   pushBatch(changes: ChangeInput[]): void;
+  /** Sets how a project's workers run and its changes, and says so in the feed, as an administrator's or another window's change does (#2996). */
+  setWorkerSettings(project: string, view: Partial<Pick<WorkerSettingsView, "settings" | "changes">>): void;
+  /** Puts these changes before the next answer to a proposal, as when another one crosses it (#2996 FR-016). */
+  crossNextAnswer(changes: ChangeInput[]): void;
+  /** While set, a confirmation and a revert answer `not_written` for this reason (#2996); `null` ends it. */
+  failWorkerChanges(why: string | null): void;
   /** A coordinator starts a worker, on `model` when it names one (`"default"`: the AI CLI's own), else as a real start resolves it (#2992). */
   startWorker(coordinator: string, model?: string): void;
   setProviders(providers: AuthProvider[]): void;
@@ -120,6 +126,14 @@ export interface MockControl {
   addPrompts(session: SessionId, texts: string[]): void;
   /** Empties a session's transcript, as that of a session nothing was sent to (2376). */
   clearTranscript(session: SessionId): void;
+  /** Sets a session's turn, hold and waiting messages, and tells its open transcripts (#3001). */
+  setSessionInput(session: SessionId, input: SessionInputView): void;
+  /** Leaves every later stop of a turn asked for, as an agent that does not stop: the test sets `overdue` itself (#3001). */
+  ignoreStops(): void;
+  /** Asks permission for a tool with this input, its preview cut after `cutAt` characters; the prompt's id (#3001). */
+  askPermission(session: SessionId, ask: { tool: string; input: string; cutAt: number }): number;
+  /** Resolves a prompt of `askPermission` as another window's answer does (#3001). */
+  resolvePermission(session: SessionId, prompt: number, resolution: PermissionResolution): void;
   /** Refuses the next prompt of any session: it is not in the transcript (2376). */
   refuseNextPrompt(): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
@@ -143,6 +157,9 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 ];
 
 let tokenCounter = 0;
+
+/** A transparent one-pixel PNG. */
+const MOCK_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 /** What the mock's daemon details report (#2061 M5g3a). */
 export const MOCK_PROTOCOL_VERSION = 116;
@@ -223,6 +240,17 @@ const MOCK_PULL_REQUESTS: Omit<PullRequestBadge, "number" | "url">[] = [
   { title: "Shipped", state: "merged", checks: "none", review: "approved", conflict: false },
 ];
 
+/** What a project's workers get before anything was confirmed (#2996): the template's sizes, the CLI's own model and effort. */
+const MOCK_WORKER_SETTINGS: readonly WorkerSettingRow[] = [
+  { setting: "memory", value: "4Gi", source: "template", allowed: { min: "1Gi", max: "8Gi" } },
+  { setting: "cpu", value: "2", source: "template", allowed: { min: "500m", max: "4" } },
+  { setting: "model", value: "default", source: "default" },
+  { setting: "effort", value: "default", source: "default" },
+];
+
+/** The changes in one answer, as the orchestrator's. */
+const WORKER_CHANGES_PAGE = 50;
+
 /** How many entries `seedLongTranscript` adds. */
 export const LONG_TRANSCRIPT_ENTRIES = 1500;
 
@@ -273,6 +301,36 @@ export function createMockApi(): { api: Api; control: MockControl } {
     held.run = { ...held.run, state, reason, endedAt: held.run.startedAt + 1, outputLines: held.lines.length };
     setupTell(location, { type: "output", run: held.run.id, firstLine: held.lines.length - 1, lines: [reason], dropped: 0 });
     setupTell(location, { type: "changed", run: { ...held.run } });
+  };
+  // How each project's workers run (#2996): the settings and changes that a confirmation or a revert left.
+  const workerTuning = new Map<string, Pick<WorkerSettingsView, "settings" | "changes">>();
+  let proposalFailure: string | null = null;
+  let crossing: ChangeInput[] = [];
+  let workerChanges = 0;
+  const workersOf = (project: string) => {
+    if (!workerTuning.has(project)) workerTuning.set(project, { settings: MOCK_WORKER_SETTINGS.map((s) => ({ ...s })), changes: [] });
+    return workerTuning.get(project)!;
+  };
+  const markWorkers = (project: string) => pushBatch([{ kind: "upsert", entity: { type: "worker-settings", value: { project, revision: `r${++workerChanges}` } } }]);
+  const changeWorkers = (project: string, change: Pick<WorkerChangeRow, "setting" | "new_value" | "reason" | "coordinator" | "reverts">) => {
+    const { settings, changes } = workersOf(project);
+    const base = MOCK_WORKER_SETTINGS.find((s) => s.setting === change.setting)!;
+    const now = settings.find((s) => s.setting === change.setting)!;
+    const row: WorkerChangeRow = { ...change, id: `change-${++workerChanges}`, old_value: now.source === "project" ? now.value : null, by: "you", at: Math.floor(Date.now() / 1000), in_force: true };
+    const value = change.new_value ? { value: change.new_value, source: "project" as const } : { value: base.value, source: base.source };
+    workerTuning.set(project, {
+      settings: settings.map((s) => (s.setting === change.setting ? { ...base, ...value } : s)),
+      changes: [row, ...changes.map((c) => (c.setting === change.setting ? { ...c, in_force: false } : c))],
+    });
+    markWorkers(project);
+  };
+  /** What an answer to a proposal that is not open is told, as the orchestrator's `outcome_of`. */
+  const lateOutcome = (p: WorkerProposal, question: QuestionRow): ProposalOutcome => {
+    if (p.state === "withdrawn") return { outcome: "withdrawn" };
+    if (p.state === "applying") return { outcome: "settling" };
+    if (p.state === "outdated") return { outcome: "outdated", why: p.note ?? "" };
+    if (p.state === "replaced") return { outcome: "replaced", by_proposal: (snap.questions ?? []).filter((q) => q.proposal?.state === "open" && q.proposal.project === p.project && q.proposal.setting === p.setting).at(-1)?.request_id ?? "" };
+    return { outcome: "already_answered", by: question.answered_by?.name ?? "", answer: p.state };
   };
   const labelMappings = new Map<DaemonId, LabelType[]>();
   const envNotices = new Map<DaemonId, string[]>();
@@ -624,8 +682,26 @@ export function createMockApi(): { api: Api; control: MockControl } {
     transcripts.set(id, [...held, entry]);
     return entry;
   };
+  /** Each session's turn, hold and queue (#3001), once a test set one or a turn runs. */
+  const inputs = new Map<SessionId, SessionInputView>();
+  let opens = 0;
+  let stopsIgnored = false;
+  let nextQueued = 1;
+  /** The whole input of each prompt `askPermission` made. */
+  const wholeInputs = new Map<number, string>();
+  /** A waiting message and its session's input, or `queue_gone`. */
+  const queuedOf = (id: SessionId, entry: number) => {
+    const input = inputs.get(id);
+    const found = input?.queue.find((q) => q.id === entry);
+    if (!input || !found) throw new ApiError("refused", "queue_gone");
+    return { input, found, without: { ...input, queue: input.queue.filter((q) => q.id !== entry) } };
+  };
   const tell = (id: SessionId, e: TranscriptEvent) => {
     for (const cb of [...(followers.get(id) ?? [])]) cb(e);
+  };
+  const setInput = (id: SessionId, input: SessionInputView) => {
+    inputs.set(id, input);
+    tell(id, { type: "input", stream: 0, input });
   };
   /** The connection is gone: each open transcript hears it, as the real client tells it. */
   const lose = (s: ConnectionState) => {
@@ -799,12 +875,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       openTranscript(ref, options) {
         const raw = options?.raw === true;
+        const stream = ++opens;
         const listeners = new Set<(e: TranscriptEvent) => void>();
         const deliver = (e: TranscriptEvent) => {
           for (const cb of [...listeners]) cb(e);
         };
         // Live entries as this transcript numbers them; ones it does not show are dropped.
         const follower = (e: TranscriptEvent) => {
+          if (e.type === "input") return deliver({ ...e, stream });
           if (e.type !== "entries") return deliver(e);
           const shown = new Map(shownContent(transcriptOf(ref.session), raw));
           const entries = e.entries.flatMap((x) => shown.get(x.seq) ?? []);
@@ -813,7 +891,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         followers.set(ref.session, new Set([...(followers.get(ref.session) ?? []), follower]));
         queueMicrotask(() => {
           if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", code: "not_found" });
-          else follower({ type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [] });
+          else follower({ type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [], stream, ...(inputs.has(ref.session) ? { input: inputs.get(ref.session)! } : {}) });
         });
         return {
           close: () => followers.get(ref.session)?.delete(follower),
@@ -869,11 +947,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
           onEvent: (cb) => listen(listeners, cb),
         };
       },
-      async sendPrompt(ref, text) {
+      async sendPrompt(ref, text, images) {
         awake((t) => t.session === ref.session);
         if (promptRefused) {
           promptRefused = false;
           throw new ApiError("refused", "mock");
+        }
+        const input = inputs.get(ref.session);
+        if (input?.turn.phase === "busy") {
+          const pictures = (images ?? []).map((i) => ({ name: i.name, size: Math.floor((i.data.length * 3) / 4) }));
+          setInput(ref.session, { ...input, queue: [...input.queue, { id: 1000 + nextQueued++, text, pictures }] });
+          return;
         }
         const said = addEntry(ref.session, "user", "text", text);
         if (/subagent permission/i.test(text)) {
@@ -987,6 +1071,51 @@ export function createMockApi(): { api: Api; control: MockControl } {
             if (found) pushBatch([{ kind: "upsert", entity: { type: "session", value: { ...found, state: "waiting", attention: true } } }]);
           }, 1500);
         }
+      },
+      async stopTurn(ref, turn) {
+        const input = inputs.get(ref.session);
+        if (input?.turn.phase !== "busy" || input.turn.turn !== turn) return;
+        setInput(ref.session, { ...input, turn: { ...input.turn, stop: "asked" } });
+        if (stopsIgnored) return;
+        queueMicrotask(() => {
+          const now = inputs.get(ref.session) ?? input;
+          const end = addEntry(ref.session, "system", "status", "");
+          end.turn_end = true;
+          end.interrupted = true;
+          tell(ref.session, { type: "entries", entries: [end] });
+          setInput(ref.session, { turn: { phase: "idle" }, hold: now.queue.length > 0, queue: now.queue });
+        });
+      },
+      async stopSession(ref) {
+        const queue = inputs.get(ref.session)?.queue ?? [];
+        setInput(ref.session, { turn: { phase: "not_running" }, hold: queue.length > 0, queue });
+      },
+      async editQueued(ref, entry, edit) {
+        const { input, found } = queuedOf(ref.session, entry);
+        if (found.pictures.length !== edit.pictures) throw new ApiError("refused", "queue_pictures_changed");
+        const changed = { ...found, text: edit.text, pictures: found.pictures.filter((_, i) => edit.keep.includes(i)) };
+        setInput(ref.session, { ...input, queue: input.queue.map((q) => (q.id === entry ? changed : q)) });
+      },
+      async removeQueued(ref, entry) {
+        setInput(ref.session, queuedOf(ref.session, entry).without);
+      },
+      async takeQueued(ref, entry) {
+        const { found, without } = queuedOf(ref.session, entry);
+        setInput(ref.session, without);
+        // A one-pixel picture under each name: the mock keeps no bytes.
+        return { text: found.text, images: found.pictures.map((p) => ({ name: p.name, data: MOCK_PIXEL })) };
+      },
+      async releaseQueue(ref) {
+        const input = inputs.get(ref.session);
+        if (!input?.hold) return;
+        const said = input.queue.flatMap((q) => [addEntry(ref.session, "user", "text", q.text), addEntry(ref.session, "assistant", "text", `Echo: ${q.text}`)]);
+        setInput(ref.session, { ...input, hold: false, queue: [] });
+        tell(ref.session, { type: "entries", entries: said });
+      },
+      async readPermissionInput(ref, id) {
+        const prompt = (prompts.get(ref.session) ?? []).find((p) => p.id === id);
+        if (!prompt) throw new ApiError("refused", "prompt_closed");
+        return wholeInputs.get(id) ?? prompt.input_preview;
       },
       onConfirmations(cb) {
         confirmationListeners.add(cb);
@@ -1877,6 +2006,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!isOwner) throw new ApiError("forbidden");
         const question = (snap.questions ?? []).find((q) => q.request_id === requestId);
         if (!question) throw new ApiError("refused", "not_found");
+        if (question.proposal) throw new ApiError("refused", "use_the_proposal");
         if (question.status === "answered") throw new ApiError("refused", "already_answered");
         if (question.status !== "pending") throw new ApiError("refused", "question_closed");
         const text = "text" in answer ? answer.text.trim() : answer.option;
@@ -1899,6 +2029,45 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const next: QuestionRow = { ...question, status: "dismissed" };
         pushBatch([{ kind: "upsert", entity: { type: "question", value: next } }]);
         return structuredClone(next);
+      },
+      async answerWorkerProposal(id, answer, note) {
+        if (role === "viewer" || !isOwner) throw new ApiError("forbidden");
+        if (crossing.length > 0) pushBatch(crossing.splice(0));
+        const question = (snap.questions ?? []).find((q) => q.request_id === id);
+        const proposal = question?.proposal;
+        if (!question || !proposal) throw new ApiError("refused", "not_found");
+        if (note !== undefined && (answer === "confirm" || note.length > 2000)) throw new ApiError("refused", "invalid_answer");
+        if (proposal.state !== "open") return { outcome: lateOutcome(proposal, question), question: structuredClone(question) };
+        const confirmed = answer === "confirm";
+        if (confirmed && proposalFailure !== null) return { outcome: { outcome: "not_written", why: proposalFailure }, question: structuredClone(question) };
+        const closed: QuestionRow = {
+          ...question,
+          status: "answered",
+          answered_by: { kind: "user", name: "you" },
+          answer: confirmed ? "Confirm" : "Decline",
+          proposal: { ...proposal, state: confirmed ? "confirmed" : "declined", affects: { workers: 0, restarts: 0 }, ...(note ? { note } : {}) },
+        };
+        pushBatch([{ kind: "upsert", entity: { type: "question", value: closed } }]);
+        if (confirmed) changeWorkers(proposal.project, { setting: proposal.setting, new_value: proposal.new_value ?? null, reason: proposal.reason, coordinator: proposal.coordinator });
+        return { outcome: { outcome: confirmed ? "confirmed" : "declined" }, question: structuredClone(closed) };
+      },
+      async workerSettings(project, before) {
+        const { settings, changes } = workersOf(project);
+        const from = before === undefined ? 0 : changes.findIndex((c) => c.id === before) + 1;
+        const proposals = (snap.questions ?? []).flatMap((q) => (q.proposal && q.proposal.project === project && ["open", "applying"].includes(q.proposal.state) ? [q.proposal] : []));
+        return structuredClone({ project, settings, proposals, changes: changes.slice(from, from + WORKER_CHANGES_PAGE), more_changes: changes.length > from + WORKER_CHANGES_PAGE });
+      },
+      async revertWorkerChange(id) {
+        if (role === "viewer" || !isOwner) throw new ApiError("forbidden");
+        const found = [...workerTuning].find(([, view]) => view.changes.some((c) => c.id === id));
+        if (!found) throw new ApiError("refused", "not_found");
+        const [project, { changes }] = found;
+        const change = changes.find((c) => c.id === id)!;
+        if (!change.in_force) return { outcome: "not_in_force" };
+        if (proposalFailure !== null) return { outcome: "not_written", why: proposalFailure };
+        const named = (value: string | null | undefined) => value ?? "default";
+        changeWorkers(project, { setting: change.setting, new_value: change.old_value ?? null, reason: `Takes back the change from ${named(change.old_value)} to ${named(change.new_value)}.`, reverts: id });
+        return { outcome: "reverted" };
       },
       async getLabelMapping(daemon) {
         return (labelMappings.get(daemon) ?? DEFAULT_LABEL_MAPPING).map((e) => ({ ...e }));
@@ -1982,6 +2151,16 @@ export function createMockApi(): { api: Api; control: MockControl } {
       done.turn_end = true;
     },
     pushBatch,
+    setWorkerSettings: (project, view) => {
+      workerTuning.set(project, { ...workersOf(project), ...structuredClone(view) });
+      markWorkers(project);
+    },
+    crossNextAnswer: (changes) => {
+      crossing = changes;
+    },
+    failWorkerChanges: (why) => {
+      proposalFailure = why;
+    },
     startWorker: (coordinator, model) => {
       const view = coordinatorOf(coordinator);
       const { id, changes } = startedSession(view, "worker", {
@@ -2112,6 +2291,22 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     clearTranscript: (session) => {
       transcripts.set(session, []);
+    },
+    setSessionInput: (session, input) => setInput(session, input),
+    ignoreStops: () => {
+      stopsIgnored = true;
+    },
+    askPermission: (session, { tool, input, cutAt }) => {
+      const id = nextPrompt++;
+      const prompt: PermissionPrompt = { id, tool_name: tool, input_preview: input.slice(0, cutAt), input_truncated: input.length > cutAt, ask: { kind: "tool" } };
+      wholeInputs.set(id, input);
+      prompts.set(session, [...(prompts.get(session) ?? []), prompt]);
+      tell(session, { type: "permission_requested", prompt });
+      return id;
+    },
+    resolvePermission: (session, prompt, resolution) => {
+      prompts.set(session, (prompts.get(session) ?? []).filter((p) => p.id !== prompt));
+      tell(session, { type: "permission_resolved", prompt, resolution });
     },
     refuseNextPrompt: () => {
       promptRefused = true;

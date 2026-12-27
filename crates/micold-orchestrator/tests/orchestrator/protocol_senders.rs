@@ -18,12 +18,6 @@ const ENUMS: [&str; 3] = ["ClientMsg", "DaemonMsg", "OperationResult"];
 
 /// Messages kept without a sender, each with its reason (C5, contracts/daemon-protocol.md P5).
 const ALLOWED: &[(&str, &str)] = &[
-    ("ClientMsg::TurnInterrupt", "#3001 gives it a screen"),
-    ("ClientMsg::QueueEdit", "#3001 gives it a screen"),
-    ("ClientMsg::QueueRemove", "#3001 gives it a screen"),
-    ("ClientMsg::QueueTake", "#3001 gives it a screen"),
-    ("ClientMsg::QueueRelease", "#3001 gives it a screen"),
-    ("ClientMsg::PermissionInput", "#3001 gives it a screen"),
     (
         "ClientMsg::OrchList",
         "the list request of the orchestrator's route for direct clients",

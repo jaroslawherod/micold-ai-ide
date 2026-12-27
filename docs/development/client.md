@@ -37,6 +37,7 @@ buttons are compact (32 px).
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
+| `mise run client-e2e-real` | the real export, then one Playwright case in Chromium against a real orchestrator and daemon with a played cluster (#2996); on demand, not in CI |
 | `mise run client-visual` | the mock export, then the Chromium pixel diff of the key screens against baselines you captured from the merge base ([UI design rules](ui-design-rules.md#guards-ci)) |
 
 `mise run client-e2e` installs the browsers without their system libraries. On a fresh Linux
@@ -115,26 +116,35 @@ unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the g
 
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then
 the actions), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
-`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border) and the quick switcher.
+`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border; only on `/sessions`) and
+the quick switcher. The desk's status is `features/coordination/desk/DeskStatus.tsx`: under the coordinator list, and as a mark
+in the collapsed rail's `foot`. Both read plan usage through `usePlanUsages`, in `PlanUsageStatus.tsx`.
 
 ### Transcript and tool cards
 
-`features/sessions/transcript/TranscriptView.tsx` puts the conversation and the composer in one centred column of
-`COLUMN_WIDTH` (720 px, R-TCARD-1); the header, and the `AppBanner` that says why a transcript is disconnected or was
-refused, span the pane above it. The start and the end of a transcript stay in the conversation: opening, empty,
+`features/sessions/transcript/TranscriptView.tsx` puts the conversation in a centred column of
+`COLUMN_WIDTH` (720 px, R-TCARD-1); the composer spans the pane, as do the header and the `AppBanner` that says why a
+transcript is disconnected or was refused. The start and the end of a transcript stay in the conversation: opening, empty,
 closed. A `ToolCard` derives its fold from the call's status (a failed one is open) until the reader presses it; from
 then on their choice stands. Markdown text is `AppText`, its emphasis, code and links `AppSpan` inside it.
 `e2e/geometry.spec.ts` pins the column, `e2e/transcript-state.spec.ts` the open failed card and the banner.
 
 ### Composer
 
-`features/sessions/transcript/Composer.tsx` is one `shape.large` box (R-COMP-1): a `bare` `AppTextField` above one
-row of the Model, Mode and Effort chips (`ChoiceChip`, an `AppChip` over an `AppMenu`), Attach as the same
-`AppChip`, the slash-command and large-editor icon buttons, the key hint and Send. The command list, the
-disconnected message and the refusals are below the box. The hint keeps its room while the field is unfocused, so a
-blur moves nothing; with no room left on the line it goes under the chips. On a phone, and on the desk under a waiting item (`tight`),
-the row is one line that scrolls sideways, without the hint.
-`e2e/geometry.spec.ts` pins the row.
+`features/sessions/transcript/Composer.tsx` is one `shape.large` box (R-COMP-1, `composer-box`): a `bare` `AppTextField` above one
+row of controls. Attach, Commands, Mode, Effort and Model are `AppChip`s (a choice is a `ChoiceChip`, an `AppChip` over an `AppMenu`),
+then come the large-editor icon button and Send. In a box narrower than `COMPOSER_ROW_MIN` the row is `+` (an `OverflowMenu`), Model and
+Send. The command list, the pictures, the refusals, the disconnected message and the key hint are above the box. The hint's line keeps its
+height while the field is unfocused, so a blur moves nothing. `e2e/geometry.spec.ts` pins the row.
+While a turn runs, Stop is over the end of the wide row's last line and takes no width of it, so that it wraps nothing in any font or language;
+the model chip gives way to it (`e2e/desk-bottom.spec.ts`).
+
+The composer is two scroll areas: `composer-notes`, what it has to say, above `composer-scroll` with the box. When height is
+short they give way in this order, so that the whole box stays in view: the conversation (no least height while there are notes,
+or in a view under `TRANSCRIPT_LOW_HEIGHT`, which also has no header), then the notes down to `COMPOSER_NOTES_MIN` or what the box
+leaves, then the box, which scrolls in its own area to its row of controls. One whole notice or command (`COMPOSER_NOTICE_MIN`,
+`COMPOSER_COMMAND_MIN`) stays above even then, and a session on the desk under `SESSION_LOW_HEIGHT` has no header. The constants are in `src/theme/layout.ts`, with what they were
+measured from; `e2e/desk-bottom.spec.ts` E12 and E14 pin the result.
 
 ### Changes view
 

@@ -18,6 +18,18 @@
 #       another image name in the template: the worker goes on in its own pod.
 #   W9  a worker's pod deleted in the middle of its turn (#2995, specs/2814-kanban-phase-capacity/bugs/BUG-2995.md): `list_queue`
 #       shows it idle and interrupted, its coordinator is told once, and the next prompt takes the mark away.
+#   T1  the values of a project (#2996): the CRD and its rules, the limits in the template, and the reference on a worker's instance.
+#   T2  a value written while a worker runs: its pod is left alone, and the next one has it.
+#   T3  a worker runs out of memory while another is in its turn (specs/2996-coordinator-worker-tuning/quickstart.md, steps 1 to 4): one
+#       message, a proposal that changes nothing until the user confirms it, then the same conversation in a larger pod; the
+#       other worker ends its turn in its own.
+#   T4  steps 5, 6, 7 and 10: the value and an open proposal over a restart of the orchestrator and the listener, a new worker with the
+#       value, one above the largest limit, its removal, and the revert of that.
+#   T5  step 11: no listener while a worker runs out of memory: it holds, and goes on in its larger pod once there is one.
+#   T6  steps 8 and 9: the pod after a deleted one has the value in force; so has the one after a pod on a node whose kubelet is
+#       stopped, while that one is still listed.
+#
+# CI runs T1 to T6 in a shard of their own, `workers2` (scripts/ci/ci-kube-shards.json).
 #
 #   R1  from the pods of a coordinator, a worker and a daemon a user added: what the network policy names opens, and nothing else (#3015).
 #   R2  the policy off, on and with an exception more, by `helm upgrade`: running pods follow and none restarts.

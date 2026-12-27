@@ -3,6 +3,10 @@
 //! certificate, because the daemon has none yet. Hand-written HTTP/1.1, one request per
 //! connection, `Connection: close`, a 16 KiB body cap.
 //!
+//! `POST /v1/re-enroll` (#3064) is the way back in of a provisioned daemon whose certificate expired
+//! while it was off: the expired certificate, a CSR for a fresh key, the time, and a signature of both by
+//! the expired one's key; `EnrollmentService::readmit` decides. The same reply, caps and failure limit.
+//!
 //! A reply never echoes the token: an error carries one refusal name, a success the certificate
 //! and the CA's public certificate. 10 failed requests from one address in a minute are answered
 //! 429 until the oldest ages out.
@@ -15,9 +19,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use micold_core::access::ca::{CertLifetime, CertificateAuthority};
-use micold_core::access::enroll::{Endpoints, EnrollError, EnrollRefusal, EnrollmentService};
+use micold_core::access::enroll::{
+    Endpoints, EnrollError, EnrollRefusal, Enrolled, EnrollmentService, Readmission,
+};
 use micold_core::fleet::record::TenantId;
+use micold_core::platform::protocol::routing::WireDaemonId;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
@@ -37,6 +46,8 @@ pub const MAX_BODY: usize = 16 * 1024;
 pub const MAX_FAILURES: usize = 10;
 /// The window of [`MAX_FAILURES`].
 pub const FAILURE_WINDOW: Duration = Duration::from_secs(60);
+/// Where a daemon asks to come back after its certificate expired (#3064).
+const REENROLL_PATH: &str = micold_daemon::access::enroll::REENROLL_PATH;
 /// How long a peer may take for the TLS handshake and for the whole request.
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often the server certificate is checked for renewal (it is reissued in the last third of
@@ -47,6 +58,16 @@ const REFRESH_EVERY: Duration = Duration::from_secs(600);
 struct EnrollRequest {
     token: String,
     csr_pem: String,
+}
+
+#[derive(Deserialize)]
+struct ReenrollRequest {
+    certificate_pem: String,
+    csr_pem: String,
+    /// Unix seconds.
+    signed_at: u64,
+    /// Base64.
+    signature: String,
 }
 
 #[derive(Serialize)]
@@ -106,11 +127,18 @@ pub struct EnrollContext {
     pub clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// The listener's `/listener/v1` endpoint (#2689), set only when the listener is enabled.
     pub listener: ListenerSlot,
+    /// Who may come back after an expiry (#3064); nobody until it is set.
+    pub returning: ReturningSlot,
     limiter: FailureLimiter,
 }
 
 /// Where the `/listener/v1` endpoint is attached once its minter exists (#2689).
 pub type ListenerSlot = Arc<std::sync::OnceLock<Arc<ListenerApi>>>;
+
+/// Whether this orchestrator provisioned the daemon and wants it to run (#3064). It may block.
+pub type Returning = dyn Fn(&str) -> bool + Send + Sync;
+/// Where [`Returning`] is attached once the provisioned rows are there.
+pub type ReturningSlot = Arc<std::sync::OnceLock<Arc<Returning>>>;
 
 impl EnrollContext {
     /// A context over `service`, reading time from `clock`.
@@ -119,6 +147,7 @@ impl EnrollContext {
             service,
             clock,
             listener: ListenerSlot::default(),
+            returning: ReturningSlot::default(),
             limiter: FailureLimiter::default(),
         }
     }
@@ -252,7 +281,8 @@ where
             return Ok(api.handle(&head.method, head.path(), auth, &body).await);
         }
     }
-    if (head.method.as_str(), head.path()) != ("POST", "/v1/enroll") {
+    let back = head.path() == REENROLL_PATH;
+    if head.method != "POST" || !(back || head.path() == "/v1/enroll") {
         return Ok(error_reply(404, "not_found"));
     }
     if ctx.limiter.blocked(peer) {
@@ -263,22 +293,46 @@ where
         Err(http_min::Refused::TooLarge) => return Ok(error_reply(413, "too_large")),
         Err(http_min::Refused::Malformed) => return Ok(error_reply(400, "malformed_request")),
     };
+    let service = Arc::clone(&ctx.service);
+    let now = (ctx.clock)();
+    if back {
+        let request = serde_json::from_slice::<ReenrollRequest>(&body).ok();
+        let Some((request, signature)) = request.and_then(|request| {
+            let signature = STANDARD.decode(&request.signature).ok()?;
+            Some((request, signature))
+        }) else {
+            return Ok(error_reply(400, "malformed_request"));
+        };
+        let returning = ctx.returning.get().cloned();
+        let readmit = move || {
+            let request = Readmission {
+                certificate_pem: &request.certificate_pem,
+                csr_pem: &request.csr_pem,
+                signed_at: request.signed_at,
+                signature: &signature,
+            };
+            let returning = |id: &WireDaemonId| returning.is_some_and(|may| may(id.as_str()));
+            service.readmit(request, returning, now)
+        };
+        return Ok(issue(ctx, peer, "daemon enrolled again after its expiry", readmit).await);
+    }
     let Ok(request) = serde_json::from_slice::<EnrollRequest>(&body) else {
         return Ok(error_reply(400, "malformed_request"));
     };
-    Ok(enroll(ctx, peer, request).await)
+    let enroll = move || service.enroll(&request.token, request.csr_pem.as_bytes(), now);
+    Ok(issue(ctx, peer, "daemon enrolled", enroll).await)
 }
 
-async fn enroll(ctx: &EnrollContext, peer: IpAddr, request: EnrollRequest) -> (u16, String) {
-    let service = Arc::clone(&ctx.service);
-    let now = (ctx.clock)();
-    let outcome = tokio::task::spawn_blocking(move || {
-        service.enroll(&request.token, request.csr_pem.as_bytes(), now)
-    })
-    .await;
-    match outcome {
+/// Run `ask` on a blocking thread and answer with the certificate, logged as `done`, or why not.
+async fn issue(
+    ctx: &EnrollContext,
+    peer: IpAddr,
+    done: &'static str,
+    ask: impl FnOnce() -> Result<Enrolled, EnrollError> + Send + 'static,
+) -> (u16, String) {
+    match tokio::task::spawn_blocking(ask).await {
         Ok(Ok(enrolled)) => {
-            tracing::info!(daemon = %enrolled.daemon_id, "daemon enrolled");
+            tracing::info!(daemon = %enrolled.daemon_id, "{done}");
             let ca = ctx.service.ca();
             let reply = EnrollReply {
                 daemon_id: enrolled.daemon_id.as_str(),
@@ -316,14 +370,18 @@ fn status_of(refusal: EnrollRefusal) -> u16 {
         | EnrollRefusal::TokenExpired
         | EnrollRefusal::TokenRevoked => 403,
         EnrollRefusal::IdMismatch => 409,
-        // Link refusals: the enrollment endpoint never produces them.
+        // Refusals of a return after an expiry (#3064), or of the link alone.
         EnrollRefusal::CertExpired
         | EnrollRefusal::Revoked
         | EnrollRefusal::BadIdentity
         | EnrollRefusal::BadChain
         | EnrollRefusal::BadProof
         | EnrollRefusal::UnknownDaemon
-        | EnrollRefusal::NotDue => 403,
+        | EnrollRefusal::NotDue
+        | EnrollRefusal::NotExpired
+        | EnrollRefusal::Superseded
+        | EnrollRefusal::Stale
+        | EnrollRefusal::NotProvisioned => 403,
     }
 }
 
@@ -370,6 +428,7 @@ pub struct EnrollListener {
     listener: TcpListener,
     settings: EnrollSettings,
     listener_api: ListenerSlot,
+    returning: ReturningSlot,
 }
 
 impl EnrollListener {
@@ -385,12 +444,18 @@ impl EnrollListener {
             listener,
             settings,
             listener_api: ListenerSlot::default(),
+            returning: ReturningSlot::default(),
         })
     }
 
     /// Where the `/listener/v1` endpoint is attached; unset, those paths are `404`.
     pub fn listener_slot(&self) -> ListenerSlot {
         Arc::clone(&self.listener_api)
+    }
+
+    /// Where it is attached who may come back after an expiry (#3064); unset, nobody may.
+    pub fn returning_slot(&self) -> ReturningSlot {
+        Arc::clone(&self.returning)
     }
 
     /// The address bound.
@@ -431,6 +496,7 @@ impl EnrollListener {
         );
         let mut ctx = EnrollContext::new(Arc::clone(&service), Arc::new(unix_now));
         ctx.listener = Arc::clone(&self.listener_api);
+        ctx.returning = Arc::clone(&self.returning);
         let ctx = Arc::new(ctx);
         tracing::info!(addr = ?self.listener.local_addr().ok(), "enrollment listener serving");
         tokio::spawn(async move {

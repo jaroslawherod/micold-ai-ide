@@ -591,7 +591,7 @@ A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and 
 tasks that could start and the phase each would enter. Only a coordinator refused for capacity
 is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
-`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost` or `pr_closed`. When a pull request still has no check
+`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable` or `waiting_for_room`. When a pull request still has no check
 after 10 minutes, one `no_checks` event says so.
 
 A task on hold is refused `on_hold` by `start_task`, and by `start_session` for its worker. What a coordinator sends to such
@@ -627,7 +627,8 @@ several is told as `worker_unreachable` and `worker_back` too.
 | Event | Means |
 |---|---|
 | `worker_unreachable` | the pod does not answer; the work is kept there and the worker goes on when it is back. Do not start its task again and do not close its unit |
-| `worker_back` | the pod answers again and the worker goes on, from where it was; `worker_interrupted` follows when its turn was cut off |
+| `worker_waiting_for_room` | the pod has to start again with a larger size that a user confirmed, and the cluster has no room for it. It comes instead of `worker_unreachable`, and the same holds |
+| `worker_back` | the pod answers again, also a new one with another size, and the worker goes on, from where it was; `worker_interrupted` follows when its turn was cut off |
 | `worker_lost` | the pod's volume is gone, or a user discarded it: what was not pushed is lost, the unit is stopped and the task is blocked with `workspace_lost`. Look at what is on the `branch`, close the unit, and enqueue the rest again |
 
 After the loss of the coordinator's own pod, the first prompt of its new session lists the workers in pods of their own as running.
@@ -647,6 +648,7 @@ review or room, and no process runs), and whether it is `interrupted`, since `in
 | `idle` | it is in no turn and asks nothing |
 | `starting` | its pod or its session starts |
 | `unreachable` | its pod or its daemon does not answer |
+| `waiting_for_room` | its next pod is larger than the last one and the cluster has no room for it |
 | `stopped` | its session does not run: it is parked, was stopped or failed |
 | `lost` | its workspace is gone |
 
@@ -658,7 +660,7 @@ Beside the messages above these are:
 
 | Event | Means |
 |---|---|
-| `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input` |
+| `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input`. When the pod failed, it has the `reason`, as `worker_failed` has it, and the time of the failure in `at`, and no `worker_failed` comes beside it |
 | `worker_idle` | the worker ended its turn, its task in PLAN or IMPLEMENT is unfinished and it has no question open: read its last output, then answer it or send it on |
 | `worker_waiting` | the worker stands at a permission prompt or a question for the user |
 | `stuck` | the worker was silent in its turn for 15 minutes |
@@ -667,6 +669,26 @@ Beside the messages above these are:
 
 The first three come when the state lasted 30 seconds and nobody sent the worker anything meanwhile. `compacted`, which says that a worker
 shortened its context, wakes nobody.
+
+### How workers are doing, and what they run with
+
+A coordinator reads why a worker failed, and proposes a change of how the workers of a project run. Only a user can
+confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more).
+
+| Tool | Does |
+|---|---|
+| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, and each setting with its source. `unknown` was never measured, `unavailable` cannot be told here |
+| `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
+| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model` or `effort` before the user and returns at once. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
+| `withdraw_worker_proposal {proposal}` | takes back its own open proposal |
+
+| Event | Means |
+|---|---|
+| `worker_failed` | a worker's pod failed; `reason` is `out_of_memory`, `error`, `evicted` or `could_not_start`. The worker comes back by itself. When the failure cut off a turn and the worker is back within 50 seconds, `worker_interrupted` tells it instead. It is not the `worker_failed` that `item_blocked` names as a cause |
+| `worker_proposal_answered` | what became of a proposal: `confirmed`, `declined` with the user's `note`, `outdated` with why, or `replaced` by another coordinator's |
+
+No tool confirms, declines or reverts. When a project has a confirmed model or effort, `create_worktree` and
+`create_session` that ask for another one are refused `project_value`: leave the field out, or propose the change.
 
 ### Pull requests the runtime watches
 
@@ -790,7 +812,14 @@ refused `worker_queue`.
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
-| `worker_queue` | a worker called a queue tool |
+| `worker_queue` | a worker called a tool that only a coordinator has: one of the queue, of the diagnostics or of the worker settings |
+| `not_found` (a worker's diagnostics) | the unit is another coordinator's, or its pod is released |
+| `needs_evidence` | a larger size without evidence of a worker that had the value in force |
+| `out_of_range` | below the smallest limit or above double the value in force; the message has the range |
+| `declined_before` | a user declined this change, and nothing newer speaks for it |
+| `unknown_value`, `not_changeable`, `not_supported_yet` | no such value; a setting that no proposal can change; one that comes later |
+| `no_change` | the value is already in force |
+| `project_value` | the project has a confirmed model or effort, and the start asks for another |
 
 You answer only from the web client: no daemon and no tool can answer or dismiss a question on your
 behalf.

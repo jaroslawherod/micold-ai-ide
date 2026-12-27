@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2492
-- **Worktree branch**: claude/project-thread-7p7rd2
+- **Worktree branch**: claude/project-thread-g2iazg
 - **Started**: 2026-12-13
-- **Phase**: milestone M11 and M12 (one PR)
-- **Next step**: M11 and M12 PR open: wait for CI and merge, then M13 (three `main` runs, close PR)
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -28,6 +28,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2853 | M5b (issue #2838) | merged | fadcc0e604c75e5d7881c10242927b06ac382b77 |
 | #3013 | M6 (owner approved the merge by card) | merged | cf7db6380cc663176de5efe22c46f2769955ba58 |
 | #3023 | M8 to M10 (owner approved the merge by card) | merged | a6bff5c9b |
+| #3040 | M11 and M12 | merged | 7b3eb2d4f5be5687a4a05400f941efba49ab3ff0 |
+| #3055 | M13, close | open | - |
 
 ## Milestones
 
@@ -45,9 +47,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | #3023 | merged |
 | M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | #3023 | merged |
 | M10 | T046-T048, T047a-b | full | remove provision/, kube/ | #3023 | merged |
-| M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | running |
-| M12 | T052-T055 | docs | docs, upgrade note | - | running |
-| M13 | T056-T057 | docs | close-out measurement (close unit) | - | todo |
+| M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | #3040 | merged |
+| M12 | T052-T055 | docs | docs, upgrade note | #3040 | merged |
+| M13 | T056-T057 | docs | close-out measurement (close unit) | #3055 | review |
 
 ## Tasks
 
@@ -73,6 +75,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T039a | M7 unit | opus, high | unit | done | - | `mise run client-e2e` here: 742 failed, every one `browserType.launch` (headless shell exit 127: no browser libraries on this host), not the diff; user guide Runs note updated | client-e2e: CI job `client-e2e` |
 | T049-T051, T050a-b, T051a (with T042, T042a) | M11 unit | opus, default | unit | done | - | micold-core clippy, `ci_gate`, `release_publishes` tests; `cargo fmt --check`; suites classify-change, ci-plan, ci-plan-select, ci-plan-miss, ci-complete-verdict, e2e-images, guide-own-image, image-smoke, check-ci-paths, chart-secrets green | own-image build: no container daemon here, CI `kube-chart` runs it; full gate, kind jobs: CI |
 | T052-T055 | M12 unit | opus, default | unit | done | - | SC-006 grep over docs, README, site, CLAUDE.md, .specify/memory: nothing starts a daemon outside Kubernetes; internal links and anchors ok (script); page-set, media-references, check-ci-paths, guide-own-image, local-stack-docs, documentation-set, classify-change, e2e-images, check-doc-set-complete, shared-build-doc, chart-secrets green; core `protocol_auth` 10 ok | `links.sh`: lychee is not installed here, CI's docs check runs it; full gate, kube jobs: CI |
+| T056-T057 | close unit | opus, medium | unit | done | #3055 | `--list` counts of the four crates; core `runtime_variants` 4 ok and `every_runtime_is_listed` ok; clippy `-p micold-core --all-targets -D warnings`; fmt; daemon `config_load` 21 ok; check-doc-set-complete; plan-drift of every milestone: none left | full gate, kind and web jobs: CI |
 
 ## Decisions
 
@@ -85,6 +88,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 6 | tasks | R8 release between pod default flip and sidecar deletion | release required between M5a and M5b (G3) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 4 |
 | 7 | M6 | G2: release tag before M6 | Waived: the owner picked "Clean up, then pilot use cases" on the architecture review card, 2026-12-25 13:58 UTC. No release tag needed; old config files are migrated by hand with `micold-daemon config --migrate`. Replaces decision 5 and tasks.md rule 3 | owner | https://claude.ai/artifact/5E2mGUK9bBBvtQd6Vu1FZs, relayed by the orchestrator |
 | 8 | M5b | T028-T031 | Done by issue #2838 (PR #2853), which also removed the fixed daemons and the static-pod mode | orchestrator | merge fadcc0e604 |
+| 9 | close | SC-002, SC-004, SC-005 not met: close #2492? | Close and accept the misses | user | decision card in the close thread, 2026-12-27 10:32 UTC |
 | 3 | clarify | constitution | Separate issue #2502; first removal milestone waits for it (FR-016, A6) | user | Q3 |
 
 ## Review rounds
@@ -168,7 +172,6 @@ None.
 
 ## Follow-ups not done
 
-- #2459 and #2457 are still open on GitHub although #2853 merged the sidecar removal: check and close them at the latest in M13 (T057).
 - M4 local only: orchestrator binary `restart::the_orchestrator_hosts_no_session_and_writes_only_its_registry`, `ws_review::an_unchanged_file_cannot_be_marked...`, `ws_review_pr::a_comment_is_anchored...` fail locally on the M4 base and branch alike, but PASS on origin/main in CI (run 49505676001, 70c51dcf7): a local-environment failure, not M4's and not main's. 4 client-spawn tests fail locally only with MICOLD_DAEMON_CONFIG set in the session env.
 
 - Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
@@ -187,6 +190,11 @@ None.
 - M12: `[ssh] dir` in `daemon.toml` is accepted and used for nothing; remove the key.
 - After M11: a pod the orchestrator creates runs `/micold-daemon`, but the published `micold-daemon` image has it only in `/usr/local/bin`, so `daemons.image` cannot name that image as it is. Put the daemon at both paths, or publish `packaging/orchestrator/Dockerfile --target daemon`.
 - After M11: neither daemon image has `git-lfs`, which the basic image had.
+
+- Close: SC-002, SC-004 and SC-005 are not met as written (`ci-baseline.md`). The owner accepted this on 2026-12-27 (decision 9): close #2492.
+- Close, `tdd/verification.md` finding 2 (HIGH, open): no test fails when the relink of the AI CLI sign-in at a session's start is removed (`relink_ai_cli_sign_ins_before_launch` in the daemon's `state.rs`). A test needs the delivery root `/run/micold` to be injectable, so it is a source change.
+- Close, finding 4: the same dead write paths as the `startup_edit` and `env_allowlist_edit` note above.
+- Close: `ssh_resolved_hostname` and its callers still have comments about a "host-process daemon" and a "container daemon".
 
 ## Tokens
 

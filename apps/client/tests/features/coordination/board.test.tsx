@@ -386,7 +386,7 @@ describe("every phase, cause and wait has words in both languages (#2814 SC-007)
     worker_failed: true,
     worker_stopped: true,
     workspace_lost: true,
-    pr_closed: true, unreachable: true,
+    pr_closed: true, unreachable: true, waiting_for_room: true,
   };
   const waits: Record<WaitCause["cause"], WaitCause> = {
     phase: { cause: "phase", phase: "ci" },

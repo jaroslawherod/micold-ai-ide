@@ -5,10 +5,10 @@ import type { Change, Snapshot } from "./types";
 /** A row's identity: `daemon/project/location` for a location, `.../session` for a session. */
 export type RowKey = string;
 
-type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators" | "projectRepositories" | "projectBoards" | "questions" | "children" | "tasks" | "prs">;
+type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators" | "projectRepositories" | "projectBoards" | "questions" | "children" | "tasks" | "prs" | "workerSettings">;
 type ListName = keyof Lists;
 
-const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator" | "project-repositories" | "project-board" | "question" | "child" | "task" | "pr", ListName> = {
+const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator" | "project-repositories" | "project-board" | "question" | "child" | "task" | "pr" | "worker-settings", ListName> = {
   daemon: "daemons",
   project: "projects",
   location: "locations",
@@ -21,9 +21,10 @@ const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned"
   child: "children",
   task: "tasks",
   pr: "prs",
+  "worker-settings": "workerSettings",
 };
 
-/** A row's key in its list: `request_id` for a question (#2778 M3), `unit` for a child (M4), `key` for a PR (M6), `project` for a project's board (#2814), else `id`. */
+/** A row's key in its list: `request_id` for a question (#2778 M3), `unit` for a child (M4), `key` for a PR (M6), `project` for a project's board (#2814) and its workers' settings (#2996), else `id`. */
 export const keyOf = (row: object): string => {
   const r = row as { id?: string; request_id?: string; unit?: string; key?: string; number?: number; project?: string };
   if (r.request_id !== undefined) return r.request_id;

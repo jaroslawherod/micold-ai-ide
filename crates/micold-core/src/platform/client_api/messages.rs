@@ -4,6 +4,9 @@
 
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
+use crate::platform::client_api::worker_tuning::{
+    Cited, Mark, ProposalState, SettingView, SizeRange, Source,
+};
 use crate::platform::mcp::binding::BindingNotice;
 use crate::workspaces::unsaved::UnsavedWork;
 use schemars::JsonSchema;
@@ -323,6 +326,79 @@ pub enum RequestBody {
         /// limits (#2061 M3d).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<PromptImage>,
+    },
+    /// Stop turn `turn` of a structured session; answered `ok` once the daemon read it, also when
+    /// that turn is over: nothing is interrupted then (#3001 FR-002).
+    StopTurn {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The turn, from the session's input.
+        turn: u64,
+    },
+    /// Stop a structured session's agent; its conversation and queue are kept, unlike with
+    /// `end_session` (#3001 FR-003). Answered `ok`, `not_structured` for
+    /// a terminal session, `coordinator_session` for a coordinator's own.
+    StopSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
+    /// Change a message that waits: its text, and which of its pictures stay. Answered `ok`, or
+    /// `refused`: `queue_gone`, `queue_pictures_changed`, `queue_edit_outdated`, `blank_prompt`,
+    /// `app_handled`, `needs_terminal` (#3001 FR-009, FR-012, FR-013).
+    EditQueued {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The entry, from the session's input.
+        entry: u64,
+        /// Its new text.
+        text: String,
+        /// The indexes of the pictures that stay.
+        keep: Vec<u32>,
+        /// How many pictures it had when the edit began.
+        pictures: u32,
+    },
+    /// Remove a message that waits; answered `ok`, or refused `queue_gone` (#3001 FR-010).
+    RemoveQueued {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The entry, from the session's input.
+        entry: u64,
+    },
+    /// Take a message that waits out of the queue; answered `queued_taken`, or refused
+    /// `queue_gone` (#3001 FR-011).
+    TakeQueued {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The entry, from the session's input.
+        entry: u64,
+    },
+    /// Send the messages of a queue on hold; answered `ok`, also when nothing was held (#3001
+    /// FR-015).
+    ReleaseQueue {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
+    /// The whole input of a pending permission prompt, whose preview may be cut; answered
+    /// `permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).
+    ReadPermissionInput {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The prompt's id, from `permission_requested`.
+        prompt: u64,
     },
     /// Answer a pending permission prompt; answered `ok` once it reached the agent, or `refused`
     /// when it is no longer pending or the choice does not fit it (#2061 M3c).
@@ -957,6 +1033,33 @@ pub enum RequestBody {
         /// One of the question's options.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         option: Option<String>,
+    },
+    /// Answer a coordinator's proposal to change how the workers of a project run (#2996 FR-008,
+    /// FR-010); answered `worker_proposal_answered`. The only answer to one: `answer_question`
+    /// refuses it. Refused `not_found` or `invalid_answer`.
+    AnswerWorkerProposal {
+        /// The proposal's id.
+        proposal: String,
+        /// The user's decision.
+        answer: ProposalAnswer,
+        /// A note to the coordinator, up to 2,000 characters.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    /// How the workers of a project run: its values, the open proposals and the changes (#2996
+    /// FR-031); answered `worker_settings`. Refused `not_found`. Every role.
+    WorkerSettings {
+        /// The project's registry identity.
+        project: String,
+        /// The id of the last change that is shown already: the changes before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
+    /// Take a change of how a project's workers run back: the value before it applies again (#2996
+    /// FR-032); answered `worker_change_reverted`. Refused `not_found`.
+    RevertWorkerChange {
+        /// The change's id.
+        change: String,
     },
     /// Dismiss an `asker gone` question (#2778 M3, FR-036); answered `question`. Refused
     /// `not_found` or `question_closed`.
@@ -1940,6 +2043,13 @@ impl RequestBody {
             | Self::AnswerConfirmation { daemon, .. }
             | Self::SendPrompt { daemon, .. }
             | Self::AnswerPermission { daemon, .. }
+            | Self::StopTurn { daemon, .. }
+            | Self::StopSession { daemon, .. }
+            | Self::EditQueued { daemon, .. }
+            | Self::RemoveQueued { daemon, .. }
+            | Self::TakeQueued { daemon, .. }
+            | Self::ReleaseQueue { daemon, .. }
+            | Self::ReadPermissionInput { daemon, .. }
             | Self::SetEffort { daemon, .. }
             | Self::SetModel { daemon, .. }
             | Self::SetPermissionMode { daemon, .. }
@@ -2020,6 +2130,9 @@ impl RequestBody {
             | Self::GetTaskPlan { .. }
             | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
+            | Self::AnswerWorkerProposal { .. }
+            | Self::WorkerSettings { .. }
+            | Self::RevertWorkerChange { .. }
             | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
@@ -2393,7 +2506,28 @@ pub enum ServerBody {
         /// FR-015); absent before it has.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resolved_model: Option<String>,
+        /// This open's number, as its `session_input` pushes carry it: a client drops one of an
+        /// earlier open (#3001 R2). `0`, from an orchestrator that sends none, is left out.
+        #[serde(default, skip_serializing_if = "no_stream")]
+        stream: u64,
+        /// Its turn, hold and waiting messages (#3001); absent when the daemon holds none, which
+        /// is an agent that is not running and nothing that waits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input: Option<super::session_input::SessionInputView>,
     },
+    /// A followed session's turn, hold or queue changed, unsolicited: the whole new state (#3001).
+    SessionInput {
+        /// The session.
+        session: String,
+        /// The `stream` of the open whose relay sent it.
+        stream: u64,
+        /// The state.
+        input: super::session_input::SessionInputView,
+    },
+    /// The answer to `take_queued` (#3001).
+    QueuedTaken(super::session_input::TakenMessage),
+    /// The answer to `read_permission_input` (#3001).
+    PermissionInput(super::session_input::WholeInput),
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
         /// The session.
@@ -2658,6 +2792,23 @@ pub enum ServerBody {
     Question {
         /// The question as stored now.
         question: QuestionRow,
+    },
+    /// The answer to `answer_worker_proposal` (#2996).
+    WorkerProposalAnswered {
+        /// What came of it.
+        outcome: ProposalOutcome,
+        /// The proposal's question as stored now.
+        question: QuestionRow,
+    },
+    /// The answer to `worker_settings` (#2996).
+    WorkerSettings {
+        /// How the project's workers run.
+        settings: Box<WorkerSettingsView>,
+    },
+    /// The answer to `revert_worker_change` (#2996).
+    WorkerChangeReverted {
+        /// What came of it.
+        outcome: RevertOutcome,
     },
     /// The answer to `start_coordinator_session`, `remove_coordinator` and
     /// `get_coordinator_runtime` (#2460).
@@ -3084,6 +3235,223 @@ pub struct QuestionRow {
     /// The answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
+    /// What a coordinator proposes to change, when that is the question (#2996):
+    /// `answer_worker_proposal` answers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<Box<WorkerProposal>>,
+}
+
+/// A user's answer to a proposal (#2996 FR-010).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalAnswer {
+    /// The change is stored for the project's workers.
+    Confirm,
+    /// Nothing changes.
+    Decline,
+}
+
+/// What came of a user's answer to a proposal (#2996 FR-016).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum ProposalOutcome {
+    /// Its value is in the cluster: every next pod of the project's workers has it.
+    Confirmed,
+    /// It is declined.
+    Declined,
+    /// A user answered it before.
+    AlreadyAnswered {
+        /// Who.
+        by: String,
+        /// How.
+        answer: ProposalState,
+    },
+    /// A newer one took its place, which this answer does not count for.
+    Replaced {
+        /// The newer one's id.
+        by_proposal: String,
+    },
+    /// Its coordinator took it back, was removed, or lost the project.
+    Withdrawn,
+    /// What it was made for no longer holds: it changes nothing any more.
+    Outdated {
+        /// What is different now.
+        why: String,
+    },
+    /// The value could not be stored. Nothing changed and it stays open.
+    NotWritten {
+        /// Why not.
+        why: String,
+    },
+    /// A confirmation of it is being stored, and it is not known yet whether it was: it shows as
+    /// `applying` until that is settled. It takes no other answer meanwhile.
+    Settling,
+}
+
+/// The workers that a proposed change reaches (#2996 FR-009).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProposalAffects {
+    /// The workers of the project now: each has the new value from its next pod on.
+    pub workers: u32,
+    /// How many of them ran out of memory and are started again for it.
+    pub restarts: u32,
+}
+
+/// A coordinator's proposal to change one setting of a project's workers (#2996 FR-009).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerProposal {
+    /// Its id, which is its question's request id.
+    pub id: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// `memory`, `cpu`, `model` or `effort`.
+    pub setting: String,
+    /// The value in force when it was made; absent for the default of the CLI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_value: Option<String>,
+    /// The new value; absent to go back to the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_value: Option<String>,
+    /// Why, in the coordinator's words: plain text.
+    pub reason: String,
+    /// The measurements it rests on, as they were then.
+    pub evidence: Vec<Cited>,
+    /// No measurement supports it: the coordinator says that a user asked for it.
+    pub user_asked: bool,
+    /// The administrator's largest limit, when the new value is above it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above_limit: Option<String>,
+    /// The new value of the open proposal whose place it took; `default` when that removed one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces_value: Option<String>,
+    /// Whom it reaches; nobody once it is not open.
+    pub affects: ProposalAffects,
+    /// The coordinator that made it.
+    pub coordinator: String,
+    /// How far it is.
+    pub state: ProposalState,
+    /// The user's note; of an outdated one, why it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Unix seconds.
+    pub created_at: i64,
+}
+
+/// One setting of a project's workers as the client shows it (#2996 FR-031).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerSettingRow {
+    /// `memory`, `cpu`, `model` or `effort`.
+    pub setting: String,
+    /// The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot
+    /// be read now; `unavailable`: this installation makes no pods for workers.
+    pub value: String,
+    /// Where it comes from; `cluster` when it was changed there. Absent when that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    /// How the project's value stands to the administrator's limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Mark>,
+    /// Why the project's value is not in effect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub because: Option<String>,
+    /// The administrator's limits, of a size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<SizeRange>,
+}
+
+impl From<SettingView> for WorkerSettingRow {
+    fn from(view: SettingView) -> Self {
+        Self {
+            setting: view.setting.to_owned(),
+            value: view.value,
+            source: view.source,
+            mark: view.mark,
+            because: view.because.map(str::to_owned),
+            allowed: view.allowed,
+        }
+    }
+}
+
+/// A change of how a project's workers run, which a user confirmed or made by a revert (#2996
+/// FR-031).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerChangeRow {
+    /// Its id.
+    pub id: String,
+    /// `memory`, `cpu`, `model` or `effort`.
+    pub setting: String,
+    /// The project's value before it; absent when it had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_value: Option<String>,
+    /// The limit that `old_value` was confirmed above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_above_limit: Option<String>,
+    /// The project's value after it; absent when it removed the value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_value: Option<String>,
+    /// The limit that `new_value` was confirmed above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_above_limit: Option<String>,
+    /// The coordinator that proposed it; absent for a revert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator: Option<String>,
+    /// The change that this one took back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverts: Option<String>,
+    /// The user who confirmed or reverted.
+    pub by: String,
+    /// Why, in the coordinator's words: plain text. Of a revert, what it took back.
+    pub reason: String,
+    /// Unix seconds.
+    pub at: i64,
+    /// Its value is still in force: `revert_worker_change` takes it.
+    pub in_force: bool,
+}
+
+/// The most changes one `worker_settings` answer carries (contracts/client-api.md).
+pub const WORKER_CHANGES_PAGE: usize = 50;
+
+/// How the workers of a project run, and how that came about (#2996 FR-031).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerSettingsView {
+    /// The project's registry identity.
+    pub project: String,
+    /// What its next worker gets: memory, cpu, model, effort.
+    pub settings: Vec<WorkerSettingRow>,
+    /// The open proposals, the oldest first.
+    pub proposals: Vec<WorkerProposal>,
+    /// The changes, the newest first: at most [`WORKER_CHANGES_PAGE`].
+    pub changes: Vec<WorkerChangeRow>,
+    /// There are older ones: ask with the last one's id as `before`.
+    pub more_changes: bool,
+}
+
+/// What came of a user's revert of a change (#2996 FR-032).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum RevertOutcome {
+    /// The value before the change is in the cluster: every next pod has it. It is a change itself.
+    Reverted,
+    /// The change is not what the cluster has any more: a later one, or an edit in the cluster, took
+    /// its place. Nothing changed.
+    NotInForce,
+    /// The value could not be stored. Nothing changed.
+    NotWritten {
+        /// Why not.
+        why: String,
+    },
+    /// Another change of the setting is being stored, or it is not known yet whether this one was.
+    Settling,
+}
+
+/// That how a project's workers run is not what it was (#2996): a window that shows it asks for
+/// `worker_settings` again. Keyed by `project`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerSettingsMark {
+    /// The project's registry identity.
+    pub project: String,
+    /// Another one for other values, limits or changes; it says nothing else.
+    pub revision: String,
 }
 
 /// The most rows one `list_children` answer carries (contracts/client-api.md).
@@ -3543,6 +3911,12 @@ pub struct TaskDecisionRow {
     pub error: Option<String>,
 }
 
+/// Whether an open has no number.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference.
+fn no_stream(stream: &u64) -> bool {
+    *stream == 0
+}
+
 /// Whether `n` is left out of a row.
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference.
 fn is_zero(n: &u32) -> bool {
@@ -3895,6 +4269,9 @@ pub struct Snapshot {
     /// The boards of the registry's projects (#2814).
     #[serde(default)]
     pub project_boards: Vec<ProjectBoard>,
+    /// The projects whose workers' settings were changed or looked at (#2996).
+    #[serde(default)]
+    pub worker_settings: Vec<WorkerSettingsMark>,
     /// The default models of Settings (#2992, FR-012, FR-013); absent until they were read once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_models: Option<DefaultModelsWire>,
@@ -4663,6 +5040,8 @@ pub enum Entity {
     Pr(PrRow),
     /// The board of a registry project (#2814).
     ProjectBoard(ProjectBoard),
+    /// How the workers of a registry project run was changed (#2996).
+    WorkerSettings(WorkerSettingsMark),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -4693,6 +5072,8 @@ pub enum EntityRef {
     Pr(String),
     /// The board of a registry project, by its identity (#2814).
     ProjectBoard(String),
+    /// The settings of a registry project's workers, by its identity (#2996).
+    WorkerSettings(String),
 }
 
 /// Who wrote a [`ContentEntry`].
@@ -4767,6 +5148,10 @@ pub struct ContentEntry {
     /// started, a background one included, ended with it (#2198 FR-010).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cli_exited: bool,
+    /// The turn ended because it was stopped (#3001 FR-004): `text` is empty, the client says so
+    /// in its user's language. Only with `turn_end`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interrupted: bool,
     /// A tool result the agent marked as an error, such as a refused call: the client ends the
     /// call's subagent run as failed (#2232 FR-002).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -4799,6 +5184,7 @@ impl ContentEntry {
             usage: None,
             sign_in_needed: false,
             cli_exited: false,
+            interrupted: false,
             is_error: false,
             model: None,
         }
@@ -5234,6 +5620,42 @@ mod tests {
             "prompts":[{"id":7,"tool_name":"ExitPlanMode","input_preview":"{}",
             "ask":{"kind":"plan_approval","plan":"1. fix"}}]}),
         );
+    }
+
+    /// #3001 (contracts/client-api.md): the turn and queue requests and their answers round-trip,
+    /// and no answer's `Debug` holds a message, a picture's name or a permission input.
+    #[test]
+    fn the_turn_and_queue_contract_round_trips_and_is_never_printed() {
+        for value in [
+            json!({"id":1,"type":"stop_turn","daemon":"d1","session":"s9","turn":7}),
+            json!({"id":2,"type":"stop_session","daemon":"d1","session":"s9"}),
+            json!({"id":3,"type":"edit_queued","daemon":"d1","session":"s9","entry":4,
+                "text":"secret","keep":[0,2],"pictures":3}),
+            json!({"id":4,"type":"remove_queued","daemon":"d1","session":"s9","entry":4}),
+            json!({"id":5,"type":"take_queued","daemon":"d1","session":"s9","entry":4}),
+            json!({"id":6,"type":"release_queue","daemon":"d1","session":"s9"}),
+            json!({"id":7,"type":"read_permission_input","daemon":"d1","session":"s9","prompt":7}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+            assert_eq!(request.body.daemon(), Some("d1"), "{value}");
+        }
+        let taken = json!({"id":5,"type":"queued_taken","text":"secret",
+            "images":[{"name":"secret.png","data":"c2VjcmV0"}]});
+        let input = json!({"id":7,"type":"permission_input","text":"{\"command\":\"secret\"}"});
+        for (value, lengths) in [
+            (taken, ["text_len: 6", "name_len: 10"]),
+            (input, ["text_len: 20"; 2]),
+        ] {
+            round_trips_server(value.clone());
+            let message: ServerMessage = serde_json::from_value(value).unwrap();
+            let printed = format!("{message:?}");
+            assert!(!printed.contains("secret"), "{printed}");
+            for length in lengths {
+                assert!(printed.contains(length), "{printed}");
+            }
+        }
     }
 
     /// #2344 T001: `set_model` names a model, or none for the CLI's default (FR-009).

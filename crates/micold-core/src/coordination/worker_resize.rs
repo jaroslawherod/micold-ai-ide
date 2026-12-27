@@ -1,0 +1,520 @@
+//! A worker whose pod changes its size (#2996, FR-028 to FR-030, research R4 and R5): whether the
+//! sessions of a daemon that started again in its pod may resume there, how a worker that ran out of
+//! memory gets a pod with the memory in force after its turn, and when its next pod waits for room.
+//! Pure, as the rest of [`super::worker_pod::step`], which asks here first.
+
+use super::coordinator_pod::text_enum;
+use super::worker_pod::{
+    relinked, unlinked, Bounds, Change, Effect, InstanceSeen, Seen, SessionSeen, Stepped,
+    WorkerCause, WorkerRecord, WorkerState,
+};
+use super::worker_tuning::{cpu_value, memory_mib_of, memory_value};
+use crate::fleet::daemon_instance::spec::parse_cpu_milli;
+use crate::fleet::daemon_instance::{
+    AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason,
+};
+
+/// How far a worker's change to a pod of another size is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Resize {
+    /// None is under way.
+    #[default]
+    None,
+    /// Its daemon started again in its pod and holds what ran there: nobody can say yet whether it
+    /// may resume in this pod.
+    Held,
+    /// Its daemon is asked to begin no turn: the one that runs goes on to its end.
+    Holding,
+    /// Its instance is suspended; its pod is not gone yet.
+    Suspending,
+    /// Its next pod is on its way, and is told as back.
+    Starting,
+    /// Its next pod asks for more than the last one and finds no room.
+    WaitingForRoom,
+}
+
+text_enum!(Resize {
+    None => "none",
+    Held => "held",
+    Holding => "holding",
+    Suspending => "suspending",
+    Starting => "starting",
+    WaitingForRoom => "waiting_for_room",
+});
+
+/// The size of a worker's pod.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    /// Its memory: whole MiB, which is all that a daemon can tell of its limit.
+    pub memory_mib: u64,
+    /// Its processor, in thousandths of a core.
+    pub cpu_milli: u64,
+}
+
+impl Size {
+    /// The size that the listener wrote.
+    #[must_use]
+    pub fn of(applied: &AppliedSettings) -> Option<Self> {
+        Some(Self {
+            memory_mib: memory_mib_of(&applied.memory)?,
+            cpu_milli: parse_cpu_milli(applied.cpu.trim())?.into(),
+        })
+    }
+
+    /// Whether it asks for more memory or more processor than `other`.
+    #[must_use]
+    pub fn asks_more_than(self, other: Self) -> bool {
+        self.memory_mib > other.memory_mib || self.cpu_milli > other.cpu_milli
+    }
+
+    /// Its memory as a quantity.
+    #[must_use]
+    pub fn memory(self) -> String {
+        memory_value(self.memory_mib)
+    }
+
+    /// Its processor as a quantity.
+    #[must_use]
+    pub fn cpu(self) -> String {
+        cpu_value(self.cpu_milli)
+    }
+}
+
+/// How the container of the pod that is there ended last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EndSeen {
+    /// It was killed for want of memory.
+    pub out_of_memory: bool,
+    /// How often its container had started again by then, this time included.
+    pub restarts: u32,
+}
+
+/// Which sizes in force are values that the project confirmed; the template decides the others.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Confirmed {
+    /// The memory.
+    pub memory: bool,
+    /// The processor.
+    pub cpu: bool,
+}
+
+/// What the cluster says of the sizes of a worker's pods.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SizesSeen {
+    /// What a pod made now gets; `None` when the template or the values were not read.
+    pub in_force: Option<Size>,
+    /// Which of it the project confirmed; nothing while its values were not read.
+    pub confirmed: Confirmed,
+    /// What the pod that was last bound to a node has.
+    pub applied: Option<Size>,
+    /// The memory limit that the daemon reads, for a pod whose size the listener does not say.
+    pub limit_mib: Option<u64>,
+    /// What the next one asks for, while none is bound.
+    pub wanted: Option<Size>,
+    /// A pod is there and bound to a node.
+    pub bound: bool,
+    /// The next one finds no node, or the quota refused it.
+    pub no_room: bool,
+    /// The next one is kept away by something that room does not change.
+    pub fails: bool,
+    /// The instance is to have no pod.
+    pub suspended: bool,
+    /// It has none, for that.
+    pub gone: bool,
+    /// Its container ends again and again.
+    pub crash_loop: bool,
+    /// The last end of the container of the pod that is there.
+    pub end: Option<EndSeen>,
+}
+
+impl SizesSeen {
+    /// What `status` says of an instance that is `suspended` or not, with the size `in_force` now.
+    #[must_use]
+    pub fn of(
+        in_force: Option<Size>,
+        suspended: bool,
+        status: Option<&DaemonInstanceStatus>,
+    ) -> Self {
+        let Some(status) = status else {
+            return Self {
+                in_force,
+                suspended,
+                ..Self::default()
+            };
+        };
+        let pod = status.pod_name.as_ref();
+        let end = status.last_termination.as_ref();
+        let reason = status.reason;
+        Self {
+            in_force,
+            confirmed: Confirmed::default(),
+            suspended,
+            limit_mib: None,
+            applied: status.applied.as_ref().and_then(Size::of),
+            wanted: status.wanted.as_ref().and_then(Size::of),
+            bound: pod.is_some() && status.wanted.is_none() && status.phase != Phase::Suspended,
+            no_room: match reason {
+                Some(Reason::Unschedulable) => true,
+                Some(Reason::QuotaExceeded) => pod.is_none(),
+                _ => false,
+            },
+            // The last two are said beside a pod that comes.
+            fails: reason.is_some_and(|reason| {
+                !reason.is_room()
+                    && !matches!(reason, Reason::RolloutPending | Reason::StorageDrift)
+            }),
+            gone: suspended && status.phase == Phase::Suspended && pod.is_none(),
+            crash_loop: reason == Some(Reason::CrashLoop),
+            end: end
+                .filter(|end| pod == Some(&end.pod_name))
+                .map(|end| EndSeen {
+                    out_of_memory: end.reason == EndReason::OutOfMemory,
+                    restarts: end.restart_count,
+                }),
+        }
+    }
+}
+
+/// Its daemon keeps its sessions from working.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldSeen {
+    /// How often it started in its pod.
+    pub starts: Option<u64>,
+}
+
+/// The answer of a daemon that was asked to begin no turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoldSeen {
+    /// None runs and none begins.
+    Held,
+    /// One runs.
+    Busy,
+}
+
+/// Why a daemon goes on holding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Because {
+    /// More memory is in force than its pod has, and nobody said yet why its daemon started again.
+    ReasonUnknown,
+    /// The project's values or the state of its pod were not read.
+    NotRead,
+}
+
+impl Because {
+    /// It in plain words.
+    #[must_use]
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::ReasonUnknown => {
+                "a larger memory value waits, and it is not known yet why the workspace started \
+                 again: it goes on when that is known, or when the value is taken back"
+            }
+            Self::NotRead => {
+                "the project's values could not be read, so it is not known whether the workspace \
+                 has the right size"
+            }
+        }
+    }
+}
+
+/// What a daemon that holds is told (research R5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// Its sessions may work in this pod.
+    Go,
+    /// They get a new pod with the memory in force.
+    Restart,
+    /// Nothing yet, without a time limit.
+    Wait(Because),
+}
+
+/// What the daemon that is `held` is told, by what is known now of the `sizes`.
+#[must_use]
+pub fn answer(held: HeldSeen, sizes: Option<&SizesSeen>) -> Answer {
+    // Its first start in this pod: it holds because it was asked to, for a restart that came to
+    // nothing.
+    if held.starts.is_none_or(|starts| starts <= 1) {
+        return Answer::Go;
+    }
+    let Some((in_force, pod_mib)) = sizes.and_then(SizesSeen::memory) else {
+        return Answer::Wait(Because::NotRead);
+    };
+    if in_force.memory_mib <= pod_mib {
+        return Answer::Go;
+    }
+    let of_this_start = |end: &EndSeen| {
+        held.starts
+            .is_some_and(|starts| u64::from(end.restarts) + 1 >= starts)
+    };
+    match sizes.and_then(|sizes| sizes.end).filter(of_this_start) {
+        Some(end) if end.out_of_memory => Answer::Restart,
+        Some(_) => Answer::Go,
+        None => Answer::Wait(Because::ReasonUnknown),
+    }
+}
+
+/// Whether a worker whose last failure was a kill for want of memory under `killed_mib`, in a pod
+/// with `pod_mib`, starts again for the memory `in_force_mib` (FR-028). Not while the size of its
+/// pod is unknown: its next pod would be started again, too.
+#[must_use]
+pub fn restarts_for(killed_mib: u64, pod_mib: Option<u64>, in_force_mib: u64) -> bool {
+    killed_mib < in_force_mib && pod_mib.is_some_and(|pod| pod < in_force_mib)
+}
+
+impl SizesSeen {
+    /// The size in force and the memory of the pod; `None` while one of them is unknown.
+    fn memory(&self) -> Option<(Size, u64)> {
+        let pod = self.applied.map(|pod| pod.memory_mib).or(self.limit_mib);
+        Some((self.in_force?, pod?))
+    }
+
+    /// The size of a next pod that asks for more than the last one.
+    fn larger(&self) -> Option<Size> {
+        let wanted = self.wanted?;
+        wanted.asks_more_than(self.applied?).then_some(wanted)
+    }
+
+    /// [`Self::larger`], when it is larger by a value that the project confirmed.
+    fn larger_as_confirmed(&self) -> Option<Size> {
+        let (wanted, applied) = (self.larger()?, self.applied?);
+        let memory = self.confirmed.memory && wanted.memory_mib > applied.memory_mib;
+        let cpu = self.confirmed.cpu && wanted.cpu_milli > applied.cpu_milli;
+        (memory || cpu).then_some(wanted)
+    }
+}
+
+/// Whether the worker is to get a pod with the memory in force; `None` while that is not known.
+fn wants_restart(seen: &Seen) -> Option<Size> {
+    let sizes = seen.sizes.as_ref()?;
+    let (in_force, pod) = sizes.memory()?;
+    let killed_here = sizes.end.filter(|end| end.out_of_memory).map(|_| pod);
+    let killed = seen.killed_mib.or(killed_here)?;
+    restarts_for(killed, Some(pod), in_force.memory_mib).then_some(in_force)
+}
+
+/// The transition of a worker that ran, where its size decides it; `None` leaves it to the rest.
+pub(super) fn running(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Option<Stepped> {
+    let linked = seen.linked == Some(true);
+    match record.resize {
+        Resize::Holding if linked => return Some(holding(record, seen, bounds)),
+        Resize::Suspending => return Some(suspending(record, seen, bounds)),
+        _ => {}
+    }
+    if let Some(held) = seen.held.filter(|_| linked) {
+        return Some(held_back(record, seen, held));
+    }
+    let sizes = seen.sizes.as_ref();
+    match (record.resize, seen.linked) {
+        (Resize::None | Resize::Held | Resize::Holding, Some(false)) => {
+            if sizes.is_some_and(|sizes| sizes.crash_loop) {
+                if let Some(size) = wants_restart(seen) {
+                    return Some(suspend(record, seen, size));
+                }
+            }
+            Some(waiting_or_away(record, seen, bounds))
+        }
+        (Resize::None, Some(true)) if record.unlinked_since.is_none() => {
+            wants_restart(seen)?;
+            let holding = WorkerRecord {
+                resize: Resize::Holding,
+                ..record.clone()
+            };
+            Some(ask_to_hold(&holding, seen))
+        }
+        (Resize::Held, Some(true)) => {
+            let goes_on = without_resize(record.clone());
+            Some(relinked(&goes_on, seen, bounds))
+        }
+        (Resize::Starting, _) if sizes.is_some_and(|sizes| sizes.suspended) => {
+            Some(Stepped::ask(record, Effect::Unsuspend))
+        }
+        (Resize::Starting, Some(false)) => Some(waiting_or_away(record, seen, bounds)),
+        (Resize::Starting | Resize::WaitingForRoom, Some(true)) => Some(back(record, seen, bounds)),
+        (Resize::WaitingForRoom, Some(false)) => Some(waiting(record, seen)),
+        _ => None,
+    }
+}
+
+/// Its daemon starts nothing by itself. For as long as that takes the worker is away, which is no
+/// absence of its daemon.
+fn held_back(record: &WorkerRecord, seen: &Seen, held: HeldSeen) -> Stepped {
+    let answer = answer(held, seen.sizes.as_ref());
+    if answer == Answer::Restart {
+        if let Some((size, _)) = seen.sizes.as_ref().and_then(SizesSeen::memory) {
+            return suspend(record, seen, size);
+        }
+    }
+    let waits = WorkerRecord {
+        unlinked_since: Some(record.unlinked_since.unwrap_or(seen.now)),
+        online_at: None,
+        resize: match record.resize {
+            Resize::None => Resize::Held,
+            under_way => under_way,
+        },
+        ..record.clone()
+    };
+    match answer {
+        Answer::Go => Stepped::ask(&waits, Effect::Resume),
+        Answer::Restart | Answer::Wait(_) => Stepped::stay(&waits),
+    }
+}
+
+/// The turn that runs goes on to its end; the daemon says when none does.
+fn holding(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    if record.unlinked_since.is_some() {
+        return relinked(record, seen, bounds);
+    }
+    if seen.sizes.as_ref().and_then(SizesSeen::memory).is_none() {
+        return Stepped::stay(record);
+    }
+    match (wants_restart(seen), seen.hold_answer) {
+        (None, _) => Stepped::ask(&without_resize(record.clone()), Effect::Resume),
+        (Some(size), Some(HoldSeen::Held)) => suspend(record, seen, size),
+        (Some(_), Some(HoldSeen::Busy)) => Stepped::stay(record),
+        (Some(_), None) => ask_to_hold(record, seen),
+    }
+}
+
+fn ask_to_hold(record: &WorkerRecord, seen: &Seen) -> Stepped {
+    if seen.session == Some(SessionSeen::InTurn) {
+        Stepped::stay(record)
+    } else {
+        Stepped::ask(record, Effect::Hold)
+    }
+}
+
+/// No turn runs in its pod, which ends now: the next one has the `size` in force.
+fn suspend(record: &WorkerRecord, seen: &Seen, size: Size) -> Stepped {
+    let record = WorkerRecord {
+        resize: Resize::Suspending,
+        resize_memory: Some(size.memory()),
+        resize_cpu: Some(size.cpu()),
+        unlinked_since: Some(seen.now),
+        online_at: None,
+        ..record.clone()
+    };
+    Stepped::ask(&record, Effect::Suspend)
+}
+
+fn suspending(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    let away = seen.linked == Some(false);
+    let mut stepped = if away {
+        unlinked(record, seen, bounds)
+    } else {
+        Stepped::stay(record)
+    };
+    match &seen.sizes {
+        Some(sizes) if !sizes.suspended => stepped.effects.push(Effect::Suspend),
+        Some(sizes) if sizes.gone && away => {
+            stepped.record.resize = Resize::Starting;
+            stepped.record.unlinked_since = Some(seen.now);
+            stepped.effects.push(Effect::Unsuspend);
+        }
+        _ => {}
+    }
+    stepped
+}
+
+/// Its pod is away: unreachable after the bound, or without room if that is why.
+fn waiting_or_away(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    let away = unlinked(record, seen, bounds);
+    let larger = seen
+        .sizes
+        .as_ref()
+        .filter(|sizes| sizes.no_room)
+        .and_then(SizesSeen::larger_as_confirmed);
+    match larger {
+        Some(size) if away.record.state == WorkerState::Unreachable => Stepped {
+            change: Some(Change::WaitingForRoom),
+            ..Stepped::stay(&no_room_for(&away.record, size))
+        },
+        _ => away,
+    }
+}
+
+fn no_room_for(record: &WorkerRecord, size: Size) -> WorkerRecord {
+    let words = format!("{}, {} CPU", size.memory(), size.cpu());
+    WorkerRecord {
+        resize: Resize::WaitingForRoom,
+        resize_memory: Some(size.memory()),
+        resize_cpu: Some(size.cpu()),
+        ..record.with_cause(WorkerCause::WaitingForRoom, Some(words))
+    }
+}
+
+/// Its next pod waits for room for as long as it takes. Placed, no larger than the last one any
+/// more, or kept away by something else, it is on its way like any other.
+fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
+    let Some(sizes) = &seen.sizes else {
+        return Stepped::stay(record);
+    };
+    let not_larger = sizes.wanted.is_some() && sizes.applied.is_some() && sizes.larger().is_none();
+    let fails = sizes.fails && !sizes.no_room;
+    if sizes.bound || not_larger || fails {
+        return Stepped::stay(&WorkerRecord {
+            state: WorkerState::Running,
+            cause: None,
+            cause_detail: None,
+            resize: Resize::Starting,
+            unlinked_since: Some(seen.now),
+            ..record.clone()
+        });
+    }
+    match sizes.larger() {
+        Some(size) => Stepped::stay(&no_room_for(record, size)),
+        None => Stepped::stay(record),
+    }
+}
+
+/// Its new pod is linked. It is told as back also when nobody was told that it was away: its
+/// session went on in another pod.
+fn back(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    let mut stepped = relinked(record, seen, bounds);
+    if stepped.record.unlinked_since.is_none() {
+        stepped.record = without_resize(stepped.record);
+        stepped.change = Some(Change::Back {
+            resumed: seen.resumed(),
+        });
+    }
+    stepped
+}
+
+fn without_resize(record: WorkerRecord) -> WorkerRecord {
+    WorkerRecord {
+        resize: Resize::None,
+        resize_memory: None,
+        resize_cpu: None,
+        ..record
+    }
+}
+
+/// The transition of a worker whose unit is over in the middle of a resize: its instance is not left
+/// suspended, since what is unsaved in it is still to be read.
+pub(super) fn over(record: &WorkerRecord, seen: &Seen) -> Option<Stepped> {
+    let under_way = matches!(record.resize, Resize::Suspending | Resize::Starting);
+    if !under_way || seen.instance == Some(InstanceSeen::Absent) {
+        return None;
+    }
+    Some(match &seen.sizes {
+        None => Stepped::stay(record),
+        Some(sizes) if sizes.suspended => Stepped::ask(record, Effect::Unsuspend),
+        Some(_) => Stepped::stay(&without_resize(record.clone())),
+    })
+}
+
+/// `stepped` of a worker that starts or is over, with the go for its daemon when that holds: nothing
+/// is decided about its size any more, and nothing that it has to do begins before.
+pub(super) fn released(mut stepped: Stepped, was: &WorkerRecord, seen: &Seen) -> Stepped {
+    if matches!(was.resize, Resize::Suspending | Resize::Starting) {
+        return stepped;
+    }
+    if matches!(was.resize, Resize::Held | Resize::Holding) {
+        stepped.record = without_resize(stepped.record);
+    }
+    if seen.linked == Some(true) && seen.held.is_some() {
+        let begins = |effect: &Effect| matches!(effect, Effect::StartSession | Effect::SendPrompt);
+        stepped.effects.retain(|effect| !begins(effect));
+        stepped.effects.push(Effect::Resume);
+    }
+    stepped
+}

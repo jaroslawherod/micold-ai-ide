@@ -52,7 +52,12 @@ fn rig_with(availability: Availability) -> Rig {
     let cluster = Arc::new(FakeCluster::new());
     let minter = FakeMinter::new();
     let links = Arc::new(LinkOutcomeSink::new());
-    let mut config = PodConfig::new("sessions", "https://link.micold.svc:7443", availability);
+    let mut config = PodConfig::new(
+        "sessions",
+        "https://link.micold.svc:7443",
+        "https://enroll.micold.svc:8444/v1/enroll",
+        availability,
+    );
     config.bounds = bounds();
     let provisioner = PodProvisioner::new(cluster.clone(), config);
     let supervisor = Supervisor::new(

@@ -7,12 +7,14 @@ use super::spec::Reason;
 
 /// Why a pod of `status` has no node, with the scheduler's own words: no node can take it
 /// ([`Reason::Unschedulable`], a wait), or its claim cannot be bound ([`Reason::StorageFailed`], a
-/// failure). `None` while the scheduler has not looked at it and once it is placed.
+/// failure). `None` while the scheduler has not looked at it, also at a
+/// scheduling gate (#2996), and once it is placed.
 pub fn unscheduled(status: &Value) -> Option<(Reason, String)> {
     let conditions = status["conditions"].as_array()?;
     let refused = conditions
         .iter()
-        .find(|c| c["type"] == "PodScheduled" && c["status"] == "False")?;
+        .find(|c| c["type"] == "PodScheduled" && c["status"] == "False")
+        .filter(|c| c["reason"] != "SchedulingGated")?;
     let message = refused["message"].as_str().unwrap_or_default();
     let lower = message.to_ascii_lowercase();
     let storage = [
@@ -115,5 +117,13 @@ mod tests {
             assert_eq!(quota_refusal(&failure(other)), None, "{other}");
         }
         assert_eq!(quota_refusal(&json!({"observedGeneration": 1})), None);
+    }
+
+    /// #2996: a pod at its scheduling gate has not been looked at; it does not lack room.
+    #[test]
+    fn a_pod_at_its_gate_is_not_without_a_node() {
+        let mut gated = pending("Scheduling is blocked due to non-empty scheduling gates");
+        gated["conditions"][0]["reason"] = json!("SchedulingGated");
+        assert_eq!(unscheduled(&gated), None);
     }
 }

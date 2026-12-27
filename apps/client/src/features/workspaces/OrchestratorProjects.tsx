@@ -20,6 +20,7 @@ import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { ProjectCard } from "./ProjectCard";
 import { ProjectRepositories } from "./ProjectRepositories";
+import { WorkerSettingsGroup } from "./WorkerSettingsGroup";
 
 /** How often the open list reloads (FR-005: a change shows within 5 s). */
 export const REGISTRY_POLL_MS = 5_000;
@@ -132,7 +133,7 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
 
 /**
  * A viewer's Settings › Projects (#2778 US12 s6, D20): each registry project's repositories group
- * only, the harness marked and no control (`ProjectRepositories` hides them for a viewer).
+ * and how its workers run (#2996 FR-031), the harness marked and no control (both hide them for a viewer).
  */
 export function ViewerProjectRepositories() {
   const t = useT();
@@ -154,9 +155,14 @@ export function ViewerProjectRepositories() {
   return (
     <View testID="settings-viewer-projects" style={{ gap: spacing.md }}>
       {projects.map((p) => (
-        <SettingsCard key={p.identity} testID={`project-group-repositories-${p.identity}`} title={p.name} subtitle={p.identity} description={t("settings.project.repositories.title")}>
-          <ProjectRepositories project={p} beginSave={beginSave} />
-        </SettingsCard>
+        <React.Fragment key={p.identity}>
+          <SettingsCard testID={`project-group-repositories-${p.identity}`} title={p.name} subtitle={p.identity} description={t("settings.project.repositories.title")}>
+            <ProjectRepositories project={p} beginSave={beginSave} />
+          </SettingsCard>
+          <SettingsCard testID={`project-group-workers-${p.identity}`} title={t("workerSettings.title")} label={t("settings.card.inSection", { title: t("workerSettings.title"), section: p.name })} subtitle={p.name} description={t("workerSettings.hint")}>
+            <WorkerSettingsGroup project={p.identity} />
+          </SettingsCard>
+        </React.Fragment>
       ))}
     </View>
   );

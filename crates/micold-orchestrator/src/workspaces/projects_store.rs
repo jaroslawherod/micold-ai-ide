@@ -2,7 +2,9 @@
 //! 0004): one row per project identity, its placements, and its token mapping (kept in
 //! `project_tokens`, migration 0002); its Jira settings since #2126 M8 (migration 0011) and its default prompt since #2277 (0012).
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use micold_core::fleet::record::{TenantId, UNOWNED};
 use micold_core::fleet::store::StoreError;
@@ -88,11 +90,64 @@ pub enum RowUpdate {
 /// its row is not empty whatever its columns say.
 type Holds = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
+/// The projects whose rows went since the start, however they went, for whoever keeps something of
+/// them outside the database (#2996: their workers' values in the cluster). In memory only.
+#[derive(Default)]
+pub struct GoneProjects {
+    /// With each, when it was told last: a [`Self::done`] is for what was told before it.
+    waiting: Mutex<BTreeMap<String, u64>>,
+    told: AtomicU64,
+    added: tokio::sync::Notify,
+}
+
+impl GoneProjects {
+    fn waiting(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, u64>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether something of `identity` may be left: what is stored for it now would go with that.
+    pub fn holds(&self, identity: &str) -> bool {
+        self.waiting().contains_key(identity)
+    }
+
+    /// Something of `identities` is left.
+    pub(crate) fn add(&self, identities: Vec<String>) {
+        if !identities.is_empty() {
+            let told = self.told.fetch_add(1, Ordering::Relaxed);
+            let identities = identities.into_iter().map(|identity| (identity, told));
+            self.waiting().extend(identities);
+            self.added.notify_one();
+        }
+    }
+
+    /// Those that are not [`Self::done`], once there are any, each with what [`Self::done`] takes.
+    /// For one caller at a time.
+    pub async fn next(&self) -> Vec<(String, u64)> {
+        loop {
+            let waiting: Vec<_> = self.waiting().clone().into_iter().collect();
+            if !waiting.is_empty() {
+                return waiting;
+            }
+            self.added.notified().await;
+        }
+    }
+
+    /// Nothing is left of what `identity` had when [`Self::next`] gave it with `told`; it stays when
+    /// it was told again since.
+    pub fn done(&self, identity: &str, told: u64) {
+        let mut waiting = self.waiting();
+        if waiting.get(identity) == Some(&told) {
+            waiting.remove(identity);
+        }
+    }
+}
+
 /// The registry rows of one tenant.
 pub struct SqlProjectStore {
     db: Arc<StoreHandle>,
     tenant: TenantId,
     holds: Holds,
+    gone: Arc<GoneProjects>,
 }
 
 impl SqlProjectStore {
@@ -102,7 +157,13 @@ impl SqlProjectStore {
             db,
             tenant,
             holds: Arc::new(|_| false),
+            gone: Arc::default(),
         }
+    }
+
+    /// The projects whose rows went.
+    pub fn gone(&self) -> Arc<GoneProjects> {
+        Arc::clone(&self.gone)
     }
 
     /// The same store, keeping every row for which `holds` answers `true` when it would otherwise
@@ -415,7 +476,8 @@ pub enum RowDelete {
 
 /// The rows that hold nothing but their identity (data-model.md, *Entry is "empty"*): no token or
 /// upstream mapping, repository URL, default branch, git author, Jira settings, issue tracker, default
-/// prompt, allowlist or board limits, and that no coordinator selects.
+/// prompt, allowlist or board limits, that no coordinator selects, and whose workers have no value
+/// that a user confirmed (#2996).
 const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND (r.default_branch IS NULL OR r.default_branch = '') \
      AND r.git_author_name IS NULL AND r.jira_settings IS NULL AND r.issue_tracker IS NULL \
@@ -429,7 +491,11 @@ const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND NOT EXISTS (SELECT 1 FROM project_repositories x \
        WHERE x.tenant_id = r.tenant_id AND x.project = r.identity AND x.url IS NOT NULL) \
      AND NOT EXISTS (SELECT 1 FROM coordinator_projects c \
-       WHERE c.tenant_id = r.tenant_id AND c.project = r.identity)";
+       WHERE c.tenant_id = r.tenant_id AND c.project = r.identity) \
+     AND NOT EXISTS (SELECT 1 FROM worker_changes h \
+       WHERE h.tenant_id = r.tenant_id AND h.project = r.identity) \
+     AND NOT EXISTS (SELECT 1 FROM worker_settings_writes h \
+       WHERE h.tenant_id = r.tenant_id AND h.project = r.identity)";
 
 /// No placement of the row, and no worker's pod that is to have one (#2915).
 const UNPLACED: &str = "NOT EXISTS (SELECT 1 FROM project_placements p \
@@ -458,17 +524,14 @@ impl SqlProjectStore {
         path: &str,
     ) -> Result<bool, StoreError> {
         self.db.run(async {
+            let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
-            let gone = drop_in(
-                &mut tx,
-                &self.tenant(),
-                identity,
-                daemon,
-                path,
-                &*self.holds,
-            )
-            .await?;
+            lock_deletion_in(&mut tx, &tenant).await?;
+            let gone = drop_in(&mut tx, &tenant, identity, daemon, path, &*self.holds).await?;
             tx.commit().await?;
+            if gone {
+                self.gone.add(vec![identity.to_owned()]);
+            }
             Ok(gone)
         })
     }
@@ -487,9 +550,13 @@ impl SqlProjectStore {
         self.db.run(async {
             let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
+            if mode == Reconcile::Full {
+                lock_deletion_in(&mut tx, &tenant).await?;
+            }
             for (identity, path) in listed {
                 ensure_in(&mut tx, &tenant, identity, daemon, path).await?;
             }
+            let mut gone = Vec::new();
             if mode == Reconcile::Full {
                 let placed = sqlx::query(
                     "SELECT identity, path FROM project_placements \
@@ -503,12 +570,15 @@ impl SqlProjectStore {
                     let (identity, path): (String, String) =
                         (row.try_get("identity")?, row.try_get("path")?);
                     let kept = listed.iter().any(|(i, p)| *i == identity && *p == path);
-                    if !kept {
-                        drop_in(&mut tx, &tenant, &identity, daemon, &path, &*self.holds).await?;
+                    if !kept
+                        && drop_in(&mut tx, &tenant, &identity, daemon, &path, &*self.holds).await?
+                    {
+                        gone.push(identity);
                     }
                 }
             }
             tx.commit().await?;
+            self.gone.add(gone);
             Ok(())
         })
     }
@@ -538,6 +608,7 @@ impl SqlProjectStore {
         self.db.run(async {
             let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
+            lock_deletion_in(&mut tx, &tenant).await?;
             let sql = format!(
                 "SELECT p.identity, p.daemon_id, p.path FROM project_placements p \
                  WHERE p.tenant_id = $1 AND ({stale})"
@@ -547,13 +618,17 @@ impl SqlProjectStore {
                 query = query.bind(daemon.to_owned());
             }
             let found = query.fetch_all(&mut *tx).await?;
+            let mut gone = Vec::new();
             for row in &found {
                 let identity: String = row.try_get("identity")?;
                 let daemon: String = row.try_get("daemon_id")?;
                 let path: String = row.try_get("path")?;
-                drop_in(&mut tx, &tenant, &identity, &daemon, &path, &*self.holds).await?;
+                if drop_in(&mut tx, &tenant, &identity, &daemon, &path, &*self.holds).await? {
+                    gone.push(identity);
+                }
             }
             tx.commit().await?;
+            self.gone.add(gone);
             Ok(found.len() as u64)
         })
     }
@@ -562,6 +637,7 @@ impl SqlProjectStore {
     pub fn prune_empty_unplaced(&self) -> Result<u64, StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
+            lock_deletion_in(&mut tx, &self.tenant()).await?;
             let empty = sqlx::query(&format!(
                 "SELECT r.identity FROM project_registry r WHERE r.tenant_id = $1 \
                  AND {EMPTY} AND {UNPLACED}"
@@ -569,15 +645,19 @@ impl SqlProjectStore {
             .bind(self.tenant())
             .fetch_all(&mut *tx)
             .await?;
-            let mut gone = 0;
+            let mut gone = Vec::new();
             for row in empty {
                 let identity: String = row.try_get("identity")?;
-                if !(self.holds)(&identity) {
-                    gone += delete_row(&mut tx, &self.tenant(), &identity).await?;
+                if !(self.holds)(&identity)
+                    && delete_row(&mut tx, &self.tenant(), &identity).await? > 0
+                {
+                    gone.push(identity);
                 }
             }
             tx.commit().await?;
-            Ok(gone)
+            let count = gone.len() as u64;
+            self.gone.add(gone);
+            Ok(count)
         })
     }
 
@@ -587,8 +667,7 @@ impl SqlProjectStore {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             let (tenant, identity) = (self.tenant(), identity.to_owned());
-            // The start of a worker reads the project under the same lock.
-            crate::coordination::board_store::lock_board_in(&mut tx, &tenant).await?;
+            lock_deletion_in(&mut tx, &tenant).await?;
             let found: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM project_registry WHERE tenant_id = $1 AND identity = $2",
             )
@@ -611,10 +690,15 @@ impl SqlProjectStore {
             if placed > 0 {
                 return Ok(RowDelete::StillPlaced);
             }
+            crate::coordination::worker_proposals_store::delete_of_project_in(
+                &mut tx, &tenant, &identity,
+            )
+            .await?;
             for statement in [
                 "DELETE FROM project_tokens WHERE tenant_id = $1 AND project_identity = $2",
                 "DELETE FROM project_upstreams WHERE tenant_id = $1 AND project_identity = $2",
                 "DELETE FROM project_repositories WHERE tenant_id = $1 AND project = $2",
+                EVIDENCE_DELETE,
                 "DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2",
             ] {
                 sqlx::query(statement)
@@ -624,6 +708,7 @@ impl SqlProjectStore {
                     .await?;
             }
             tx.commit().await?;
+            self.gone.add(vec![identity]);
             Ok(RowDelete::Done)
         })
     }
@@ -632,6 +717,12 @@ impl SqlProjectStore {
 /// A project's kept allowlist. A row that is not a list of names yields none (so no variable is
 /// passed on), and the project is named in the log, never the row's contents.
 type WriteTx = sqlx::Transaction<'static, sqlx::Any>;
+
+/// Takes, first in a transaction that can delete a project, the lock under which the start of a
+/// worker and a proposal for its workers read that there is one (#2915, #2996).
+async fn lock_deletion_in(tx: &mut WriteTx, tenant: &str) -> Result<(), sqlx::Error> {
+    crate::coordination::board_store::lock_board_in(tx, tenant).await
+}
 
 /// [`SqlProjectStore::ensure`] inside `tx`.
 async fn ensure_in(
@@ -698,8 +789,18 @@ async fn drop_in(
     Ok(delete_row(tx, tenant, identity).await? > 0)
 }
 
+/// What its workers failed of goes with the project (#2996 FR-040).
+const EVIDENCE_DELETE: &str = "DELETE FROM worker_evidence WHERE tenant_id = $1 AND project = $2";
+
 /// Delete row `identity` of `tenant`; how many went (0 or 1).
 async fn delete_row(tx: &mut WriteTx, tenant: &str, identity: &str) -> Result<u64, sqlx::Error> {
+    crate::coordination::worker_proposals_store::delete_of_project_in(&mut *tx, tenant, identity)
+        .await?;
+    sqlx::query(EVIDENCE_DELETE)
+        .bind(tenant.to_owned())
+        .bind(identity.to_owned())
+        .execute(&mut **tx)
+        .await?;
     sqlx::query("DELETE FROM project_repositories WHERE tenant_id = $1 AND project = $2")
         .bind(tenant.to_owned())
         .bind(identity.to_owned())
@@ -1099,8 +1200,9 @@ fn kept_json<T: serde::de::DeserializeOwned>(
 
 #[cfg(test)]
 mod tests {
-    use super::{allowlist_of, jira_of, tracker_of, SqlProjectStore};
+    use super::{allowlist_of, jira_of, tracker_of, Reconcile, SqlProjectStore};
     use crate::platform::store::StoreHandle;
+    use futures_util::FutureExt;
     use micold_core::fleet::record::TenantId;
 
     fn store(dir: &std::path::Path) -> SqlProjectStore {
@@ -1144,6 +1246,39 @@ mod tests {
         let (placements, rows) = kept(&store);
         assert_eq!(placements, [("remote:h/o/shared".into(), "live".into())]);
         assert_eq!(rows, ["remote:h/o/shared"]);
+    }
+
+    /// #2996: a daemon that links and no longer lists a project takes its row, and whoever keeps
+    /// something of it elsewhere is told; one that is still placed or listed is not.
+    #[test]
+    fn a_project_that_a_full_catalog_no_longer_lists_is_told_as_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        store.ensure("remote:h/o/unlisted", "d1", "/u").unwrap();
+        store.ensure("remote:h/o/elsewhere", "d1", "/e").unwrap();
+        store.ensure("remote:h/o/elsewhere", "d2", "/e").unwrap();
+        let listed = [("remote:h/o/listed".to_owned(), "/l".to_owned())];
+        store.reconcile("d1", &listed, Reconcile::AddOnly).unwrap();
+        assert_eq!(store.gone().next().now_or_never(), None);
+        store.reconcile("d1", &listed, Reconcile::Full).unwrap();
+        let gone = store.gone().next().now_or_never();
+        assert_eq!(gone, Some(vec![("remote:h/o/unlisted".to_owned(), 0)]));
+    }
+
+    /// #2996: what is left of a project while what was left before is being deleted is not taken for
+    /// deleted with it.
+    #[test]
+    fn a_project_that_is_gone_again_meanwhile_is_not_done() {
+        let gone = super::GoneProjects::default();
+        gone.add(vec!["p".to_owned()]);
+        let (project, told) = gone.next().now_or_never().unwrap().remove(0);
+        gone.add(vec!["p".to_owned()]);
+        gone.done(&project, told);
+        assert!(gone.holds("p"));
+        let (project, told) = gone.next().now_or_never().unwrap().remove(0);
+        gone.done(&project, told);
+        assert!(!gone.holds("p"));
+        assert_eq!(gone.next().now_or_never(), None);
     }
 
     #[test]

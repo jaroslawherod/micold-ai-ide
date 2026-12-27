@@ -490,10 +490,25 @@ pub struct EnrolledDaemon {
     pub current_serial: CertSerial,
     /// When that certificate expires, Unix seconds.
     pub current_expires_at: u64,
+    /// The certificate the newest was asked for with, while no link has shown the newest: its reply
+    /// may have been lost, and the daemon then still holds this one (#3064).
+    pub previous_serial: Option<CertSerial>,
+    /// From when the newest is valid, Unix seconds, when it was given for an expired one and until a
+    /// link has shown it (#3064).
+    pub returned_at: Option<u64>,
     /// Unix seconds it was revoked; permanent once set.
     pub revoked_at: Option<u64>,
     /// Why.
     pub revoke_reason: Option<String>,
+}
+
+/// The certificate a daemon asked for its next one with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenewedFrom<'a> {
+    /// The one its link is on (FR-011).
+    Link(&'a CertSerial),
+    /// An expired one (#3064).
+    Expired(&'a CertSerial),
 }
 
 /// A revoked certificate with the daemon it was issued to.
@@ -669,15 +684,20 @@ pub trait AuthStore: Send + Sync {
     ) -> Result<Vec<CertSerial>, StoreError>;
     /// The certificates revoked at or after `since`, oldest first: the cross-replica poll.
     fn revoked_since(&self, since: u64) -> Result<Vec<RevokedCert>, StoreError>;
-    /// Record a renewed certificate as the daemon's newest; refused for an unknown or revoked
-    /// daemon or an existing serial.
+    /// Record a renewed certificate, issued at `issued`, as the daemon's newest and `from` as its
+    /// [`previous`](EnrolledDaemon::previous_serial); refused for an unknown or revoked daemon, an
+    /// existing serial, or an expired `from` that is neither the newest nor the previous one.
     fn record_renewal(
         &self,
         id: &WireDaemonId,
+        from: RenewedFrom<'_>,
         serial: &CertSerial,
         issued: u64,
         expires: u64,
     ) -> Result<(), StoreError>;
+    /// A link has shown certificate `serial` of the daemon: when it is the newest one, the daemon
+    /// holds it, and the previous one is over (#3064).
+    fn record_shown(&self, id: &WireDaemonId, serial: &CertSerial) -> Result<(), StoreError>;
 }
 
 #[derive(Debug, Clone)]
@@ -1470,6 +1490,8 @@ impl AuthStore for MemoryAuthStore {
                     token_id,
                     current_serial: redemption.serial.clone(),
                     current_expires_at: redemption.expires_at,
+                    previous_serial: None,
+                    returned_at: None,
                     revoked_at: None,
                     revoke_reason: None,
                 },
@@ -1545,8 +1567,9 @@ impl AuthStore for MemoryAuthStore {
     fn record_renewal(
         &self,
         id: &WireDaemonId,
+        from: RenewedFrom<'_>,
         serial: &CertSerial,
-        _issued: u64,
+        issued: u64,
         expires: u64,
     ) -> Result<(), StoreError> {
         self.with(|rows| {
@@ -1559,6 +1582,18 @@ impl AuthStore for MemoryAuthStore {
             if rows.serials.contains_key(serial) {
                 return refused("the certificate serial exists");
             }
+            let (from, returned_at) = match from {
+                RenewedFrom::Link(from) => (from, None),
+                RenewedFrom::Expired(from) => (from, Some(issued)),
+            };
+            if returned_at.is_some()
+                && from != &daemon.current_serial
+                && Some(from) != daemon.previous_serial.as_ref()
+            {
+                return refused("the certificate is superseded");
+            }
+            daemon.previous_serial = Some(from.clone());
+            daemon.returned_at = returned_at;
             daemon.current_serial = serial.clone();
             daemon.current_expires_at = expires;
             rows.serials.insert(
@@ -1568,6 +1603,18 @@ impl AuthStore for MemoryAuthStore {
                     expires_at: expires,
                 },
             );
+            Ok(())
+        })
+    }
+
+    fn record_shown(&self, id: &WireDaemonId, serial: &CertSerial) -> Result<(), StoreError> {
+        self.with(|rows| {
+            if let Some(daemon) = rows.daemons.get_mut(id) {
+                if &daemon.current_serial == serial {
+                    daemon.previous_serial = None;
+                    daemon.returned_at = None;
+                }
+            }
             Ok(())
         })
     }
@@ -1925,7 +1972,13 @@ mod tests {
             .record_serial(&CertSerial::new("0b").unwrap(), &box_id, 250, 400)
             .unwrap();
         store
-            .record_renewal(&box_id, &CertSerial::new("0c").unwrap(), 500, 1_400)
+            .record_renewal(
+                &box_id,
+                RenewedFrom::Link(&CertSerial::new("0a").unwrap()),
+                &CertSerial::new("0c").unwrap(),
+                500,
+                1_400,
+            )
             .unwrap();
         let revoked = store.revoke_daemon(&box_id, 600, "lost").unwrap();
         // 0b expired at 400, so only the two live serials are revoked.
@@ -1951,7 +2004,13 @@ mod tests {
             Some(box_id.clone())
         );
         assert!(store
-            .record_renewal(&box_id, &CertSerial::new("0d").unwrap(), 700, 800)
+            .record_renewal(
+                &box_id,
+                RenewedFrom::Link(&CertSerial::new("0a").unwrap()),
+                &CertSerial::new("0d").unwrap(),
+                700,
+                800
+            )
             .is_err());
         assert!(store
             .revoke_daemon(&WireDaemonId::new("ghost").unwrap(), 1, "x")
@@ -1969,7 +2028,13 @@ mod tests {
             .redeem_enrollment_issuing(&TokenHash::hash_of("t"), &redemption("box", "0a"), 300)
             .unwrap();
         store
-            .record_renewal(&box_id, &CertSerial::new("0c").unwrap(), 500, 1_400)
+            .record_renewal(
+                &box_id,
+                RenewedFrom::Link(&CertSerial::new("0a").unwrap()),
+                &CertSerial::new("0c").unwrap(),
+                500,
+                1_400,
+            )
             .unwrap();
         let daemon = store.enrolled_daemon(&box_id).unwrap().unwrap();
         assert_eq!(

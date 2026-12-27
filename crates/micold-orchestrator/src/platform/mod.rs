@@ -11,6 +11,4 @@ pub(crate) mod save;
 pub mod shutdown;
 pub(crate) mod state_lock;
 pub mod store;
-#[cfg(test)]
-pub(crate) mod test_world;
 pub mod ws;

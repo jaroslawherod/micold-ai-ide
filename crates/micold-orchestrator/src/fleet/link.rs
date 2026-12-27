@@ -689,7 +689,7 @@ where
                 // #2614: the location tokens first, so a session the daemon resumes once its
                 // project is listed starts with its project's token.
                 let directory = super::directory::InProcess::new(Arc::clone(&shared))
-                    .with_tokens(shared.token_store().cloned());
+                    .with_services(shared.services().cloned());
                 let reheld = directory.rehold_locations(&daemon).await;
                 // Then the sessions over several repositories, which no project's list brings back.
                 directory.hold_workspaces(Some(&daemon), None).await;
@@ -799,11 +799,11 @@ where
                         // Joined on this link, then handed to the one writer, never waited on: the
                         // store decides whether this daemon's bundle is kept (FR-023).
                         let received_at = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
-                        let tokens = shared.token_store().filter(|_| default_tenant);
-                        let joined = tokens.map(|_| joining.part(daemon.as_str(), part, received_at));
-                        if let (Some(tokens), Some(Some(received))) = (tokens, joined) {
+                        let services = shared.services().filter(|_| default_tenant);
+                        let joined = services.map(|_| joining.part(daemon.as_str(), part, received_at));
+                        if let (Some(services), Some(Some(received))) = (services, joined) {
                             let writer: Arc<dyn crate::coordination::area_backups::BackupWriter> =
-                                Arc::clone(tokens) as _;
+                                Arc::clone(&services.coordination) as _;
                             let coordinator = received.coordinator.clone();
                             if !shared.area_backups().offer(&writer, received) {
                                 tracing::warn!(
@@ -925,12 +925,12 @@ where
 /// location orders sent first, #2614) are listed anyway, which restores their sessions. It may not
 /// answer at once, so the first tries wait for it.
 async fn relist_placed(shared: Arc<Shared>, daemon: String, ordered: Vec<String>) {
-    let Some(store) = shared.token_store().cloned() else {
+    let Some(store) = shared.services().cloned() else {
         return;
     };
     let id = daemon.clone();
     let placed = tokio::task::spawn_blocking(move || {
-        store.projects.list().map(|rows| {
+        store.projects.rows.list().map(|rows| {
             rows.into_iter()
                 .flat_map(|row| row.placements)
                 .filter(|(d, _)| *d == id)
@@ -960,7 +960,7 @@ async fn relist_placed(shared: Arc<Shared>, daemon: String, ordered: Vec<String>
 /// Reconcile the registry with `daemon`'s catalog (#2277, FR-004): add-only after a restart,
 /// in full otherwise. It may not answer at once, so the first tries wait for it.
 async fn follow_catalog(shared: Arc<Shared>, daemon: String, restarted: bool) {
-    if shared.token_store().is_none() {
+    if shared.services().is_none() {
         return;
     }
     let mode = if restarted {
@@ -1196,6 +1196,7 @@ mod tests {
             load1: Some(0.5),
             cores: 4,
             git_author: false,
+            measured: Default::default(),
         }
     }
 

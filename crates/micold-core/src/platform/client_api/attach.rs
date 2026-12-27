@@ -7,6 +7,14 @@ use base64::Engine;
 use super::messages::PromptImage;
 use crate::sessions::structured::attachment::{admit, ImageAttachment, MAX_IMAGE_BYTES};
 
+/// `image` as a client takes it back into its prompt (#3001).
+pub fn prompt_image(image: &ImageAttachment) -> PromptImage {
+    PromptImage {
+        name: image.name.clone(),
+        data: STANDARD.encode(&image.bytes),
+    }
+}
+
 /// The pictures of `images`, in order, or the sentence saying why the first that fails was not
 /// attached: base64 that does not decode, a file that is not a picture, or a limit passed.
 pub fn prompt_images(images: &[PromptImage]) -> Result<Vec<ImageAttachment>, String> {

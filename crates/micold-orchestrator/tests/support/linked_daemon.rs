@@ -62,6 +62,16 @@ impl Daemon {
         Self::dial(&orchestrator.socket, id, state, edit)
     }
 
+    /// [`Self::link_announcing`], dialling `socket`: the orchestrator's, or one in front of it.
+    pub fn link_at(
+        socket: &Path,
+        id: &str,
+        state: Arc<DaemonState>,
+        edit: impl FnOnce(&mut LinkAnnouncement),
+    ) -> Self {
+        Self::dial(socket, id, state, edit)
+    }
+
     /// [`Self::link_announcing`], as an older daemon whose `Welcome` says `settings`: this build
     /// reports fixed values (#2999), an older one what its settings file holds. The frames pass
     /// through a relay that writes each of `settings` over the value the daemon sent.

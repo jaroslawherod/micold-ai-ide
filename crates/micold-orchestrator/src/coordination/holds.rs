@@ -27,7 +27,7 @@ use super::messages::{event, Pointer};
 use super::queue::{internal, loaded, one_value, phase_row, refusal, waiting, QueueEnv, Sessions};
 use super::queue_store::{SqlQueueStore, StoredTask};
 use super::worker_pods_store::PodWrite;
-use crate::trackers::tokens::TokenService;
+use crate::coordination::service::CoordinationService;
 
 /// The event of a coordinator whose task a user put on hold (FR-023).
 pub const TASK_ON_HOLD_EVENT: &str = "task_on_hold";
@@ -737,7 +737,7 @@ pub fn first_room(
     })
 }
 
-impl TokenService {
+impl CoordinationService {
     /// A user runs `task` before all others (`run_task_first`). Wakes the feed. **Blocking.**
     pub fn run_first_as_user(
         &self,
@@ -825,6 +825,9 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::RestartSession { session, .. }
         | RequestBody::OpenTerminal { session, .. }
         | RequestBody::TerminalInput { session, .. }
+        // They put waiting messages, or a new text for one, into the session (#3001).
+        | RequestBody::ReleaseQueue { session, .. }
+        | RequestBody::EditQueued { session, .. }
         | RequestBody::AnswerPermission { session, .. } => Some(Named::Session(session)),
         RequestBody::StartWorkerSession { unit } => Some(Named::Unit(unit)),
         // The daemon types the drafts into the session of the location, and starts it for that.
@@ -858,6 +861,11 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ListProviders { .. }
         | RequestBody::CreateSession { .. }
         | RequestBody::EndSession { .. }
+        | RequestBody::StopTurn { .. }
+        | RequestBody::StopSession { .. }
+        | RequestBody::RemoveQueued { .. }
+        | RequestBody::TakeQueued { .. }
+        | RequestBody::ReadPermissionInput { .. }
         | RequestBody::DismissLostToOom { .. }
         | RequestBody::RenameSession { .. }
         | RequestBody::CloseTerminal { .. }
@@ -933,6 +941,9 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
+        | RequestBody::AnswerWorkerProposal { .. }
+        | RequestBody::WorkerSettings { .. }
+        | RequestBody::RevertWorkerChange { .. }
         | RequestBody::DismissQuestion { .. }
         | RequestBody::UpdateProject { .. }
         | RequestBody::DeleteProject { .. }
