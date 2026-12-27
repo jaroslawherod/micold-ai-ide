@@ -6,8 +6,8 @@
 //! A daemon that takes work orders gets one built from the registry (#2126 M5a, FR-019, FR-025); an
 //! older daemon is driven the old way. An order is idempotent: when the link is cut before the
 //! daemon answered and the daemon comes back as a new process, it is sent again once, with a fresh
-//! token (#2126 M9, FR-023); any other end of the link is the answer, and the order's task ends with
-//! it.
+//! token (#2126 M9, FR-023); any other end of the link is the answer. The daemon's answer ends the
+//! order's task; a resend that cannot be prepared returns before that.
 
 use std::future::Future;
 
@@ -257,7 +257,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_order_is_sent_again_once_when_the_daemon_restarted_and_its_task_always_ends() {
+    async fn an_order_is_sent_again_once_when_the_daemon_restarted_and_the_task_then_ends() {
         let again = ordered(1, true);
         create(&again, "fix/cart").await.unwrap();
         let begun = "begin fix-cart";

@@ -97,10 +97,11 @@ fn a_worktrees_changes_are_made_read_commented_and_marked() {
     let added = json!({"kind":"added","new":2,"text":"a second line"});
     assert_eq!(lines[1], added, "{diff}");
 
-    // A comment and a mark are kept with the worktree; with no session to take it, the review is
-    // not sent and the comment stays a draft.
-    let comment = json!({"kind":"add","path":"README.md","side":"new","start":2,"end":2,
-        "quote":["a second line"],"text":"why?"});
+    // With no comment yet there is nothing to send, so the daemon refuses and starts no session.
+    let refused = send(ws, "send_review", at(json!({})));
+    assert_eq!(refused["type"], "error", "nothing to send: {refused}");
+
+    // A comment and a mark are kept with the worktree.
     done(&api, ws, "edit_review", at(json!({"edit":comment})));
     done(
         &api,
@@ -108,8 +109,6 @@ fn a_worktrees_changes_are_made_read_commented_and_marked() {
         "set_reviewed",
         at(json!({"path":"README.md","reviewed":true})),
     );
-    let refused = send(ws, "send_review", at(json!({})));
-    assert_eq!(refused["type"], "error", "no session takes it: {refused}");
     let review = done(&api, ws, "get_review", at(json!({})));
     assert_eq!(review["comments"][0]["text"], "why?", "{review}");
     assert_eq!(review["comments"][0]["status"], "draft", "{review}");
