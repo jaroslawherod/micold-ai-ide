@@ -47,6 +47,8 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
   // Kept with the answer's request: it can come while the card is gone.
   const [came, setCame] = useDraft<Came | null>(`proposal-came:${proposal.id}`, null);
   const [stored, setStored] = useDraft(`proposal-stored:${proposal.id}`, false);
+  // An answer that came while the card was gone: the feed is past what it said by now.
+  const [cameBefore] = useState(came);
   useEffect(() => {
     if (proposal.state === "applying") setStored(true);
   }, [proposal.state, setStored]);
@@ -62,7 +64,7 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
   const long = p.reason.length > REASON_FOLDS_AT;
   const to = valueText(t, p.setting, p.new_value);
   const change = t("proposal.change", { setting: settingName(t, p.setting), value: to });
-  const said = closedText(t, question, p) ?? (came ? keptOpenText(t, came.outcome, stored || came.question.proposal?.state === "open") : undefined);
+  const said = closedText(t, question, p) ?? (came ? keptOpenText(t, came.outcome, stored || came === cameBefore || came.question.proposal?.state === "open") : undefined);
   const answer = (value: ProposalAnswer) => {
     setAsked(value);
     setCame(null);

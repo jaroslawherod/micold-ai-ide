@@ -155,3 +155,16 @@ it.each(AWAY)("keeps a proposal's buttons off while its answer is on its way: %s
   expect(screen.getByTestId("proposal-confirm-p1")).toBeDisabled();
   expect(screen.getByTestId("proposal-decline-p1")).toBeDisabled();
 });
+
+it.each(AWAY)("says an answer was not taken when its write came and failed while the card was gone: %s", async (_name, leave, back) => {
+  const { id, propose, sent } = await desk();
+  await propose();
+  const call = deferred<{ outcome: ProposalOutcome; question: QuestionRow }>();
+  sent.mockImplementationOnce(() => call.promise);
+  await press("proposal-confirm-p1");
+  await go(leave);
+  // Being stored by the answer, open again by the feed when the card is back.
+  await act(async () => call.resolve({ outcome: { outcome: "settling" }, question: proposalQuestion(proposalRow(id, "p1", { state: "applying" })) }));
+  await go(back);
+  expect(screen.getByTestId("proposal-outcome-p1")).toHaveTextContent(en["proposal.outcome.notTaken"]);
+});
