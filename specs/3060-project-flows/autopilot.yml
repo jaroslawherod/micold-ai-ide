@@ -308,6 +308,12 @@ reviews:
     snapshot: "43f2681d47a3ed192a403a102fd8fd479ce2321d:ea0b5f695fe6529888fae8de5c39b9ef846fbf07"
     head: ea0b5f695fe6529888fae8de5c39b9ef846fbf07
     verdict: "pending: reviewer not dispatched yet"
+  - review: Tasks 3060
+    round: 1
+    scope: design
+    snapshot: "43f2681d47a3ed192a403a102fd8fd479ce2321d:ea0b5f695fe6529888fae8de5c39b9ef846fbf07"
+    head: 55faa6e43ef56f7f3696f1d1fc5fead316b0a255
+    verdict: "CHANGES: 6 MAJOR, 2 MINOR, all applied (F1 to F8); no second round needed"
 declined: []
 handover: None.
 escalation: None.
