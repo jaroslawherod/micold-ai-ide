@@ -2,8 +2,8 @@
 // issue (`fix/42_...`). Rows are edited here and saved together; the first label an issue has wins.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
 import type { DaemonId, LabelType } from "@micold/protocol";
+import { AppButton, AppText, AppTextField } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -63,60 +63,40 @@ export function LabelMappingEditor({ daemon }: { daemon: DaemonId }) {
     );
   return (
     <View style={{ gap: spacing.sm }}>
-      <Text variant="titleSmall">{t("settings.labels.title")}</Text>
-      <Text variant="bodySmall">{t("settings.labels.hint")}</Text>
+      <AppText role="bodyStrong">{t("settings.labels.title")}</AppText>
+      <AppText role="caption" tone="muted">{t("settings.labels.hint")}</AppText>
       {loadFailure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </Text>
+        </AppText>
       ) : null}
       {rows?.map((r, i) => (
         <View key={i} style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}>
-          <TextInput
-            style={{ flex: 1 }}
-            dense
-            label={t("settings.labels.label")}
-            accessibilityLabel={t("settings.labels.labelN", { n: i + 1 })}
-            value={r.label}
-            onChangeText={(label) => edit(rows.map((x, j) => (j === i ? { ...x, label } : x)))}
-            autoCapitalize="none"
-            disabled={busy}
-          />
-          <TextInput
-            style={{ width: 120 }}
-            dense
-            label={t("settings.labels.type")}
-            accessibilityLabel={t("settings.labels.typeN", { n: i + 1 })}
-            value={r.type}
-            onChangeText={(type) => edit(rows.map((x, j) => (j === i ? { ...x, type } : x)))}
-            autoCapitalize="none"
-            disabled={busy}
-          />
-          <Button compact disabled={busy} onPress={() => edit(rows.filter((_, j) => j !== i))} accessibilityLabel={t("settings.labels.remove", { n: i + 1 })}>
-            {t("common.remove")}
-          </Button>
+          <View style={{ flex: 1 }}>
+            <AppTextField label={t("settings.labels.label")} accessibilityLabel={t("settings.labels.labelN", { n: i + 1 })} value={r.label} onChangeText={(label) => edit(rows.map((x, j) => (j === i ? { ...x, label } : x)))} autoCapitalize="none" disabled={busy} />
+          </View>
+          <View style={{ width: 120 }}>
+            <AppTextField label={t("settings.labels.type")} accessibilityLabel={t("settings.labels.typeN", { n: i + 1 })} value={r.type} onChangeText={(type) => edit(rows.map((x, j) => (j === i ? { ...x, type } : x)))} autoCapitalize="none" disabled={busy} />
+          </View>
+          <AppButton label={t("common.remove")} disabled={busy} onPress={() => edit(rows.filter((_, j) => j !== i))} accessibilityLabel={t("settings.labels.remove", { n: i + 1 })} />
         </View>
       ))}
       {rows ? (
         <View style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}>
-          <Button compact disabled={busy} onPress={() => edit([...rows, { label: "", type: "feat" }])} accessibilityLabel={t("settings.labels.add")}>
-            {t("settings.labels.add")}
-          </Button>
-          <Button compact mode="contained-tonal" disabled={busy || problem !== null} onPress={save} accessibilityLabel={t("settings.labels.save")}>
-            {t("settings.save")}
-          </Button>
-          {saved ? <Text variant="labelSmall">{t("settings.saved")}</Text> : null}
+          <AppButton label={t("settings.labels.add")} disabled={busy} onPress={() => edit([...rows, { label: "", type: "feat" }])} />
+          <AppButton label={t("settings.save")} emphasis="tonal" disabled={busy || problem !== null} onPress={save} accessibilityLabel={t("settings.labels.save")} />
+          {saved ? <AppText role="caption" tone="muted">{t("settings.saved")}</AppText> : null}
         </View>
       ) : null}
       {problem ? (
-        <Text variant="bodySmall" testID="settings-labels-problem">
+        <AppText role="caption" tone="muted" testID="settings-labels-problem">
           {t(problem)}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );
