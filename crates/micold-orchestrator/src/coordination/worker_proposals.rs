@@ -25,10 +25,12 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
 use super::coordinator_calls::{
-    args_of, authorize, deliver_or_park, display_name, internal, row_of, text_arg, CallRefusal,
-    CallerRole, ProjectKey,
+    args_of, authorize, deliver_or_park, display_name, internal, text_arg, CallRefusal, CallerRole,
+    ProjectKey,
 };
+use super::daemons::SendPrompt;
 use super::messages::{Pointer, WORKER_SETTING};
+use super::placing::row_of;
 use super::worker_diagnostics::{blocking, Cluster};
 use super::worker_pods::WorkerPods;
 use super::worker_proposals_store::{standing, Barred, End, With};
@@ -36,7 +38,6 @@ use super::worker_resize::killed_mib;
 use super::worker_settings::Stored;
 use super::worker_settings_store::{self, Begun, Write};
 use crate::coordination::service::CoordinationService;
-use crate::fleet::directory::LinkDirectory;
 use crate::workspaces::projects_store::ProjectRow;
 
 /// The tools that this file serves.
@@ -74,7 +75,7 @@ fn refused(refused: Refused) -> CoordinatorCallError {
 /// Serve `tool`, one of [`TOOLS`], for `caller` in `session`; `rows` are the registry's projects.
 pub(super) async fn answer(
     coordination: Arc<CoordinationService>,
-    directory: Arc<dyn LinkDirectory>,
+    directory: Arc<dyn SendPrompt>,
     caller: CallerRole,
     session: String,
     rows: Vec<ProjectRow>,

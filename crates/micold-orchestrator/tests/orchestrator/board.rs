@@ -37,18 +37,23 @@ use micold_orchestrator::coordination::coordinator_runtime_store::{
 };
 use micold_orchestrator::coordination::holds::{self, OrderedBy};
 use micold_orchestrator::coordination::host_room::{Look, Machine};
-use micold_orchestrator::coordination::messages::{
-    serve as serve_message, user_answer, Caller, MessageEnv,
-};
+use micold_orchestrator::coordination::messages::{serve as serve_message, Caller, MessageEnv};
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
+use micold_orchestrator::coordination::operations::auto_start::{
+    auto_start_next, first_start_next, tell_auto_start,
+};
+use micold_orchestrator::coordination::operations::start_task::{admit, claim, link_start};
+use micold_orchestrator::coordination::operations::{
+    answer_question, cancel_task, clear_task_first, hold_task, remove_dependency, resume_task,
+    run_task_first, watch_pr, Asker,
+};
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::plan_comment::{marker, post_due, Target};
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
-use micold_orchestrator::coordination::pr_watch::{apply_read, check_watched, PrEnv, ProjectRepos};
+use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv, ProjectRepos};
 use micold_orchestrator::coordination::queue::{
-    admit, auto_start_next, boot, cancel, claim, close_coordinator, emit_capacity_free,
-    first_start_next, kept_host_room, link_start, remove_dependency, serve, settle, task_branch,
-    tell_auto_start, QueueEnv,
+    boot, close_coordinator, emit_capacity_free, kept_host_room, serve, settle, task_branch,
+    QueueEnv,
 };
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
@@ -1039,7 +1044,7 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
             claim(&w.env(), "c1", &[], third, false).unwrap_err();
         }),
         ("a refused cancel", |w, _| {
-            cancel(&w.env(), "c1", "no-such-task").unwrap_err();
+            cancel_task::run(&w.env(), Asker::Coordinator("c1"), "no-such-task").unwrap_err();
         }),
         ("a removed coordinator", |w, _| {
             close_coordinator(&w.env(), "c2").unwrap();
@@ -1343,10 +1348,8 @@ fn a_watched_pull_request_is_of_the_units_project_and_repositories() {
             labels: vec!["repo".to_owned(), "other".to_owned()],
         })
     };
-    let selection = ["a".to_owned(), "b".to_owned()];
     let check = |project: &str, repository: &str| {
-        let args = json!({"project": project, "repository": repository, "number": 5});
-        check_watched(&unit, &selection, &project_of, &args).map_err(|e| e.code)
+        watch_pr::belongs(&unit, &project_of, project, repository).map_err(|e| e.code)
     };
     assert_eq!(check("a", "repo"), Ok(()));
     assert_eq!(check("b", "repo"), Err("not_in_unit".to_owned()));
@@ -1651,11 +1654,11 @@ fn the_dependency_of_a_started_item_is_changed_by_its_coordinator_and_removed_by
         let set = |after: Value| w.call("c1", "set_task_after", json!({"task": b, "after": after}));
         assert_eq!(set(json!(a)).unwrap()["after"], json!(a));
         assert_eq!(
-            remove_dependency(&w.env(), &b).unwrap_err().code,
+            remove_dependency::run(&w.env(), &b).unwrap_err().code,
             "not_blocked"
         );
         assert_eq!(
-            remove_dependency(&w.env(), "none").unwrap_err().code,
+            remove_dependency::run(&w.env(), "none").unwrap_err().code,
             "not_found"
         );
         let first = w.queue.get(&a).unwrap().unwrap().unit.unwrap();
@@ -1665,7 +1668,7 @@ fn the_dependency_of_a_started_item_is_changed_by_its_coordinator_and_removed_by
         w.advance();
         assert_eq!(w.phase(&a), "failed");
         assert_eq!(w.blocks(&b), ["dependency"]);
-        remove_dependency(&w.env(), &b).unwrap();
+        remove_dependency::run(&w.env(), &b).unwrap();
         assert_eq!(w.blocks(&b), Vec::<&str>::new());
         assert_eq!(w.queue.get(&b).unwrap().unwrap().task.after, None);
         w.units
@@ -1711,7 +1714,7 @@ fn a_dependency_goes_together_with_the_mark_it_made() {
                 .change(reads, |_| {
                     s.spawn(|| {
                         gate.wait();
-                        remove_dependency(&other.env(), &b).unwrap()
+                        remove_dependency::run(&other.env(), &b).unwrap()
                     });
                     let read = s.spawn(|| {
                         gate.wait();
@@ -1808,18 +1811,18 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
             session: "cs".to_owned(),
         };
         let args = json!({"request_id": request, "text": "go on"}).to_string();
-        let refused = serve_message(&menv, &coordinator, "answer_question", &args).unwrap_err();
+        let refused = serve_message(&env, &coordinator, "answer_question", &args).unwrap_err();
         assert_eq!(refused.code, "user_only");
         for place in ["Chat", "Needs you"] {
             assert!(refused.message.contains(place), "{refused:?}");
         }
         let args = json!({"request_id": request}).to_string();
-        let (flagged, _) = serve_message(&menv, &coordinator, "escalate_question", &args).unwrap();
+        let (flagged, _) = serve_message(&env, &coordinator, "escalate_question", &args).unwrap();
         assert!(
             flagged["next"].as_str().unwrap().contains("Needs you"),
             "{flagged}"
         );
-        let (inbox, _) = serve_message(&menv, &coordinator, "read_inbox", "{}").unwrap();
+        let (inbox, _) = serve_message(&env, &coordinator, "read_inbox", "{}").unwrap();
         let listed = &inbox["questions"][0];
         assert_eq!(
             (&listed["user_only"], &listed["options"]),
@@ -1827,7 +1830,7 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
         );
         assert!(listed["next"].as_str().unwrap().contains("Needs you"));
         let asked = ["c1".to_owned()];
-        user_answer(&menv, &asked, request, "jo", Some("go on"), None).unwrap();
+        answer_question::by_user(&menv, &asked, request, "jo", Some("go on"), None).unwrap();
         w.advance();
         let t = w.queue.get(&task).unwrap().unwrap();
         assert_eq!((t.bounces, t.blocks().len()), (0, 0));
@@ -1868,18 +1871,13 @@ fn an_item_whose_worker_was_stopped_ends_when_its_coordinator_closes_the_listed_
         let before = w.queue.capacity().unwrap().of("c1");
 
         let env = w.env();
-        let menv = MessageEnv {
-            messages: env.messages,
-            units: env.units,
-            now: w.now,
-        };
         let close = |id: &str| {
             let coordinator = Caller::Coordinator {
                 id: id.to_owned(),
                 session: "cs".to_owned(),
             };
             let args = json!({ "session": unit }).to_string();
-            serve_message(&menv, &coordinator, "close_unit", &args)
+            serve_message(&env, &coordinator, "close_unit", &args)
         };
         assert_eq!(close("c2").unwrap_err().code, "not_found");
         close("c1").unwrap();
@@ -1954,7 +1952,7 @@ fn a_blocked_item_is_told_once_per_cause_and_the_mark_goes_with_its_cause() {
         // A dependency that ended without its work: also for a task in TODO.
         let first = w.add("b", "dep", None);
         let next = w.add("b", "next", Some(&first));
-        cancel(&w.env(), "c1", &first).unwrap();
+        cancel_task::run(&w.env(), Asker::Coordinator("c1"), &first).unwrap();
         assert_eq!(w.blocks(&next), ["dependency"]);
         // A later change of the item is no second mark (M1 re-review, F2).
         w.call("c1", "reorder_task", json!({"task": next, "position": 0}))
@@ -2259,18 +2257,18 @@ fn an_order_is_stored_with_its_event_and_its_audit_entry() {
     each(|w| {
         let a = w.add("a", "A", None);
         w.start(&a);
-        assert_eq!(holds::hold(&w.env(), &jaro(), &a).unwrap().len(), 1);
+        assert_eq!(hold_task::run(&w.env(), &jaro(), &a).unwrap().len(), 1);
         let told = format!("task_on_hold:{a}:1");
         assert_eq!(w.events("task_on_hold"), [(None, told)]);
         // A hold of a held task and a resume of one that is not held say and store nothing.
-        assert_eq!(holds::hold(&w.env(), &jaro(), &a).unwrap(), []);
-        holds::resume(&w.env(), &jaro(), &a).unwrap();
-        holds::resume(&w.env(), &jaro(), &a).unwrap();
+        assert_eq!(hold_task::run(&w.env(), &jaro(), &a).unwrap(), []);
+        resume_task::run(&w.env(), &jaro(), &a).unwrap();
+        resume_task::run(&w.env(), &jaro(), &a).unwrap();
         assert_eq!(w.events("task_on_hold").len(), 1);
         let told = format!("task_resumed:{a}:2");
         assert_eq!(w.events("task_resumed"), [(None, told)]);
         // What the coordinator ordered itself is audited and not told.
-        holds::hold(&w.env(), &crew(), &a).unwrap();
+        hold_task::run(&w.env(), &crew(), &a).unwrap();
         assert_eq!(w.events("task_on_hold").len(), 1);
         let entry = |who: &str, what: &str| vec![who.to_owned(), what.to_owned(), a.clone()];
         let all = [
@@ -2286,8 +2284,8 @@ fn an_order_is_stored_with_its_event_and_its_audit_entry() {
 fn an_order_for_a_task_that_is_over_or_unknown_is_refused() {
     each(|w| {
         let a = w.add("a", "A", None);
-        cancel(&w.env(), "c1", &a).unwrap();
-        for order in [holds::hold, holds::resume] {
+        cancel_task::run(&w.env(), Asker::Coordinator("c1"), &a).unwrap();
+        for order in [hold_task::run, resume_task::run] {
             let refused = |task: &str| order(&w.env(), &jaro(), task).unwrap_err().code;
             assert_eq!(refused(&a), "task_finished");
             assert_eq!(refused("nope"), "not_found");
@@ -2306,14 +2304,14 @@ fn a_hold_frees_the_phase_for_the_next_and_two_at_once_are_one_order() {
         assert_eq!(refused.code, "no_capacity");
         std::thread::scope(|s| {
             for _ in 0..2 {
-                s.spawn(|| holds::hold(&w.env(), &jaro(), &a).unwrap());
+                s.spawn(|| hold_task::run(&w.env(), &jaro(), &a).unwrap());
             }
         });
         assert_eq!(w.stored(&a).orders, 1);
         assert_eq!(w.events("task_on_hold").len(), 1);
         w.start(&b);
         // Its place is taken: the resumed task waits, with the time it asked.
-        holds::resume(&w.env(), &jaro(), &a).unwrap();
+        resume_task::run(&w.env(), &jaro(), &a).unwrap();
         assert_eq!(slot(&w.stored(&a)), Slot::AfterHold { since: 1_000 });
         assert_eq!(slot(&w.stored(&b)), Slot::Taken);
     });
@@ -2591,9 +2589,9 @@ fn run_first_holds_the_picked_tasks_and_marks_the_chosen_one_in_one_step() {
         w.queue.set_kanban(limits(1, 5, 5, 5));
         let [a, b, c, gone] = ["A", "B", "C", "D"].map(|t| w.add("a", t, None));
         w.start(&a);
-        cancel(&w.env(), "c1", &gone).unwrap();
+        cancel_task::run(&w.env(), Asker::Coordinator("c1"), &gone).unwrap();
         let picks = [a.clone(), gone.clone(), "unknown".to_owned()];
-        holds::run_first(&w.env(), &jaro(), &c, &picks).unwrap();
+        run_task_first::run(&w.env(), &jaro(), &c, &picks).unwrap();
         let held = w.stored(&a);
         assert_eq!(slot(&held), Slot::OnHold);
         assert_eq!(held.hold.unwrap().for_task.as_deref(), Some(&*c));
@@ -2612,14 +2610,14 @@ fn run_first_holds_the_picked_tasks_and_marks_the_chosen_one_in_one_step() {
         assert_eq!(details[0], [format!("for={c}")]);
 
         // Marked again it is the last one marked; the coordinator hears of no order of its own.
-        holds::run_first(&w.env(), &crew(), &b, &[]).unwrap();
-        holds::run_first(&w.env(), &crew(), &c, &[]).unwrap();
+        run_task_first::run(&w.env(), &crew(), &b, &[]).unwrap();
+        run_task_first::run(&w.env(), &crew(), &c, &[]).unwrap();
         let orders = [&b, &c].map(|t| first_order(&w.stored(t)));
         assert_eq!(orders, [Some(2), Some(3)]);
         assert_eq!(w.bodies("task_first", None).len(), 1);
 
         // On a task on hold it takes the hold away.
-        holds::run_first(&w.env(), &jaro(), &a, &[]).unwrap();
+        run_task_first::run(&w.env(), &jaro(), &a, &[]).unwrap();
         let a = w.stored(&a);
         assert!(a.hold.is_none() && a.first.is_some());
     });
@@ -2632,7 +2630,7 @@ fn run_first_refuses_what_it_cannot_hold_and_changes_nothing() {
         let b = w.add("a", "B", Some(&a));
         let c = w.add("a", "C", Some(&b));
         let refused = |task: &str, hold: &[String]| {
-            let refused = holds::run_first(&w.env(), &jaro(), task, hold);
+            let refused = run_task_first::run(&w.env(), &jaro(), task, hold);
             refused.unwrap_err().code
         };
         assert_eq!(refused(&c, std::slice::from_ref(&a)), "held_dependency");
@@ -2649,10 +2647,10 @@ fn run_first_refuses_what_it_cannot_hold_and_changes_nothing() {
         assert!(w.stored(&d).hold.is_none() && w.stored(&c).first.is_none());
         assert!(w.events("task_first").is_empty());
 
-        cancel(&w.env(), "c1", &a).unwrap();
+        cancel_task::run(&w.env(), Asker::Coordinator("c1"), &a).unwrap();
         for order in [
-            holds::clear_first,
-            |env: &QueueEnv<'_>, by: &OrderedBy, id: &str| holds::run_first(env, by, id, &[]),
+            clear_task_first::run,
+            |env: &QueueEnv<'_>, by: &OrderedBy, id: &str| run_task_first::run(env, by, id, &[]),
         ] {
             assert_eq!(
                 order(&w.env(), &jaro(), &a).unwrap_err().code,
@@ -2671,7 +2669,7 @@ fn run_first_forgets_a_failed_start() {
             "UPDATE queue_tasks SET auto_start_held = 1, last_start = 'failed', start_cause = 'x'";
         text_rows(&w.db, failed);
         assert_eq!(w.stored(&a).start_cause.as_deref(), Some("x"));
-        holds::run_first(&w.env(), &jaro(), &a, &[]).unwrap();
+        run_task_first::run(&w.env(), &jaro(), &a, &[]).unwrap();
         let a = w.stored(&a);
         assert!(!a.held && a.last_start.is_none() && a.start_cause.is_none());
     });
@@ -2688,15 +2686,15 @@ fn what_is_still_on_hold_for_a_first_task_is_told_once_it_is_over() {
                 &w.db,
                 &format!("UPDATE queue_tasks SET coordinator_id = 'c2' WHERE id = '{c}'"),
             );
-            holds::hold(&w.env(), &jaro(), &other).unwrap();
+            hold_task::run(&w.env(), &jaro(), &other).unwrap();
             let picks = [a.clone(), b.clone(), c.clone()];
-            holds::run_first(&w.env(), &jaro(), &first, &picks).unwrap();
-            holds::resume(&w.env(), &jaro(), &b).unwrap();
+            run_task_first::run(&w.env(), &jaro(), &first, &picks).unwrap();
+            resume_task::run(&w.env(), &jaro(), &b).unwrap();
             assert!(w.bodies("still_on_hold", None).is_empty());
             match lose {
-                "clears" => holds::clear_first(&w.env(), &jaro(), &first).map(|_| ()),
-                "holds" => holds::hold(&w.env(), &jaro(), &first).map(|_| ()),
-                _ => cancel(&w.env(), "c1", &first).map(|_| ()),
+                "clears" => clear_task_first::run(&w.env(), &jaro(), &first).map(|_| ()),
+                "holds" => hold_task::run(&w.env(), &jaro(), &first).map(|_| ()),
+                _ => cancel_task::run(&w.env(), Asker::Coordinator("c1"), &first).map(|_| ()),
             }
             .unwrap();
             let told = w.bodies("still_on_hold", None);
@@ -2748,7 +2746,7 @@ impl World {
     }
 
     fn first(&self, task: &str) {
-        holds::run_first(&self.env(), &jaro(), task, &[]).unwrap();
+        run_task_first::run(&self.env(), &jaro(), task, &[]).unwrap();
     }
 
     fn next_first(&self) -> Option<String> {
@@ -2868,7 +2866,7 @@ fn a_hold_ends_the_start_of_its_task_in_a_pod_and_of_no_other() {
             claim(&w.env(), "c1", &selection, task, false).unwrap();
             w.pod(unit, Some(task), WorkerState::Starting);
         }
-        holds::hold(&w.env(), &jaro(), &ids[0]).unwrap();
+        hold_task::run(&w.env(), &jaro(), &ids[0]).unwrap();
         let pods = SqlWorkerPodStore::new(w.db.clone(), TenantId::default());
         let states = || ["u1", "u2"].map(|u| pods.get(u).unwrap().unwrap().state);
         assert_eq!(states(), [WorkerState::Releasing, WorkerState::Starting]);
@@ -2880,7 +2878,7 @@ fn a_hold_ends_the_start_of_its_task_in_a_pod_and_of_no_other() {
         // On a shared machine the task keeps its phase: its start is over in seconds.
         let c = w.add("a", "C", None);
         claim(&w.env(), "c1", &selection, &c, false).unwrap();
-        holds::hold(&w.env(), &jaro(), &c).unwrap();
+        hold_task::run(&w.env(), &jaro(), &c).unwrap();
         assert!(w.stored(&c).place_in(Phase::Plan));
     });
 }

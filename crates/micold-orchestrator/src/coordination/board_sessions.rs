@@ -20,13 +20,14 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::sessions::structured::model::ModelChoice;
 
 use super::board::{advance, change, tell_resumed, Projects};
+use super::daemons::BoardHost;
 use super::holds::HoldNote;
 use super::merge_gate::carried_out;
 use super::messages::{unread_pointer, Pointer};
 use super::queue::{internal, QueueEnv};
 use crate::coordination::board_store::Loaded;
 use crate::coordination::queue_store::StoredTask;
-use crate::fleet::directory::{CreateOptions, LinkDirectory};
+use crate::fleet::directory::CreateOptions;
 
 /// How long a claimed resume may take, in seconds: then it counts as failed.
 const RESUME_SECS: i64 = 60;
@@ -74,7 +75,7 @@ pub struct SessionsEnv<'a> {
     /// The board.
     pub queue: QueueEnv<'a>,
     /// The daemons.
-    pub directory: &'a dyn LinkDirectory,
+    pub directory: &'a dyn BoardHost,
     /// Runs the directory's calls.
     pub handle: &'a tokio::runtime::Handle,
     /// The last look.
@@ -667,9 +668,7 @@ fn send_go_on(
     session: &str,
 ) -> Result<(), CoordinatorCallError> {
     let text = go_on(task);
-    let sent = env
-        .directory
-        .send_prompt(&unit.daemon, session, &text, Vec::new());
+    let sent = env.directory.send_prompt(&unit.daemon, session, &text);
     if let Err(error) = env.handle.block_on(sent) {
         tracing::warn!(task = task.task.id, error = %error.message, "board: a worker was not told to go on");
         return Ok(());
@@ -727,9 +726,7 @@ fn bring_back(
         } else {
             words(queue, h.task, h.session)?.text
         };
-        let sent = env
-            .directory
-            .send_prompt(&h.unit.daemon, h.session, &text, Vec::new());
+        let sent = env.directory.send_prompt(&h.unit.daemon, h.session, &text);
         if let Err(error) = env.handle.block_on(sent) {
             tracing::warn!(task, error = %error.message, "board: a worker was not told to go on");
             return Ok(());

@@ -14,12 +14,12 @@ use serde_json::json;
 
 use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, Projects};
+use super::daemons::SendPrompt;
 use super::messages::{event, Pointer};
 use super::queue::{candidate, internal, loaded, running_coordinators};
 use super::worker_pods::WorkerPods;
 use super::worker_pods_store::Cluster;
 use crate::coordination::service::CoordinationService;
-use crate::fleet::directory::LinkDirectory;
 
 /// Seconds between two looks.
 const EVERY: i64 = 10;
@@ -42,7 +42,7 @@ impl Looks {
         &mut self,
         pods: &WorkerPods,
         coordination: &Arc<CoordinationService>,
-        directory: &Arc<dyn LinkDirectory>,
+        directory: Arc<dyn SendPrompt>,
     ) {
         let now = coordination.now();
         if !self.due(now) {
@@ -62,7 +62,7 @@ impl Looks {
             TemplateSeen::Keep | TemplateSeen::Missing => None,
         };
         self.last = Some(now);
-        let (store, directory) = (Arc::clone(coordination), Arc::clone(directory));
+        let (store, directory) = (Arc::clone(coordination), directory);
         let handle = tokio::runtime::Handle::current();
         let told = tokio::task::spawn_blocking(move || {
             let room = || -> Result<bool, CoordinatorCallError> {

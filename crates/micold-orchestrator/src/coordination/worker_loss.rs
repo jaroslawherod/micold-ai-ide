@@ -17,11 +17,12 @@ use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why};
 use super::beside_store::Beside;
 use super::board::{change_beside, Projects};
 use super::coordinator_runtime::{blocking, internal};
+use super::daemons::{ListSessions, Provisioning, RestartSession};
 use super::holds::{guard, units_at, wakes, Named};
 use super::worker_pods::WorkerPods;
 use super::worker_pods_store::PodWrite;
 use crate::coordination::service::CoordinationService;
-use crate::fleet::directory::{ApiError, LinkDirectory};
+use crate::fleet::directory::ApiError;
 use crate::fleet::provisioned_store::MadeFor;
 
 /// Audit action of the workers' pods that went with their coordinator.
@@ -327,7 +328,7 @@ pub(crate) async fn discard(
 /// `start_worker_session`: the session of `unit` runs again, in a kept pod too, so that its work
 /// can be saved (FR-019).
 pub(crate) async fn start_session(
-    directory: &dyn LinkDirectory,
+    directory: &dyn RestartSession,
     coordination: Arc<CoordinationService>,
     unit: String,
 ) -> Result<ServerBody, ApiError> {
@@ -358,11 +359,11 @@ pub(crate) async fn start_session(
 /// `request` refused when it starts, or puts input into, the session of a worker whose task is on hold
 /// or waits for room after it (#2956 FR-005). Only a request about a location asks the daemons.
 pub(crate) async fn refuse_on_hold(
-    coordination: Option<Arc<CoordinationService>>,
-    directory: &dyn LinkDirectory,
+    coordination: &Arc<CoordinationService>,
+    directory: &dyn ListSessions,
     request: &RequestBody,
 ) -> Result<(), ApiError> {
-    let (Some(named), Some(coordination)) = (wakes(request), coordination) else {
+    let Some(named) = wakes(request) else {
         return Ok(());
     };
     let snapshot = match named {
@@ -370,6 +371,7 @@ pub(crate) async fn refuse_on_hold(
         Named::Session(_) | Named::Unit(_) => None,
     };
     let request = request.clone();
+    let coordination = Arc::clone(coordination);
     blocking(move || {
         let units = snapshot.as_ref().map(|_| coordination.units.units());
         let units = units.unwrap_or_else(|| Ok(Vec::new()));
@@ -397,17 +399,17 @@ pub(crate) async fn refuse_on_hold(
 /// `request` refused when it changes a daemon that was made for one worker (FR-028): what a user
 /// put there would go with the pod, and the pod's end is decided by its work.
 pub(crate) async fn refuse_on_worker(
-    coordination: Option<Arc<CoordinationService>>,
-    directory: &dyn LinkDirectory,
+    coordination: &Arc<CoordinationService>,
+    directory: &dyn Provisioning,
     request: &RequestBody,
 ) -> Result<(), ApiError> {
-    let (Some(changes), Some(coordination)) = (changes_daemon(request), coordination) else {
+    let Some(changes) = changes_daemon(request) else {
         return Ok(());
     };
     let named: Vec<String> = match changes {
         Changes::Daemon(daemon) => vec![daemon.to_owned()],
         Changes::Placements(project, wanted) => {
-            let (coordination, project) = (Arc::clone(&coordination), project.to_owned());
+            let (coordination, project) = (Arc::clone(coordination), project.to_owned());
             let wanted: BTreeSet<String> = wanted.iter().map(|p| p.daemon.clone()).collect();
             blocking(move || {
                 let rows = coordination.projects().rows.list().map_err(internal)?;
@@ -422,6 +424,7 @@ pub(crate) async fn refuse_on_worker(
     if named.is_empty() {
         return Ok(());
     }
+    let coordination = Arc::clone(coordination);
     let rows = blocking(move || coordination.worker_pods.list().map_err(internal)).await?;
     let removes = matches!(request, RequestBody::RemoveProvisionedDaemon { .. });
     for daemon in named {

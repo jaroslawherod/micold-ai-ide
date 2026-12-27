@@ -26,8 +26,9 @@ use serde_json::json;
 
 use super::beside_store::Beside;
 use super::board::{change_beside, Projects};
-use super::coordinator_calls::{display_name, names_project, placed_of};
+use super::coordinator_calls::{display_name, names_project};
 use super::messages::Pointer;
+use super::placing::placed_of;
 use super::queue::{internal, refusal, start_refusal};
 use super::worker_pods::{clone_source, give_back, start_failed, WorkerPods};
 use super::worker_pods_store::{Inserted, PodWrite};
@@ -328,7 +329,7 @@ pub(super) fn untold(
 }
 
 /// The places as a coordinator's question about a project reads them.
-pub(super) struct Room {
+pub(crate) struct Room {
     template: TemplateSeen,
     /// `None` when they could not be read.
     book: Option<Book>,
