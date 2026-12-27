@@ -1,4 +1,5 @@
-// The Overview (2174 US1, FR-004): a triage board. Counts per group on top, then the groups in the
+// The Overview (2174 US1, FR-004): a triage board. Its title and the filters, each with its count, are
+// the top bar's (3069 FR-004); then the groups in the
 // order needs you, errors, working, idle, each a header and its worktree cards. Headers and cards
 // share one wrapping container, keyed, so a card that changes group moves without remounting and its
 // focused line keeps focus. Card widths follow the column rule (FR-012, research R13).
@@ -20,17 +21,18 @@ import { parallelCount } from "../../coordination/runs/runs";
 import { questionTitle } from "../../coordination/workerTuning";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import type { LocationRowModel } from "../sidebar/store";
-import { TRIAGE_ORDER, triage, type TriageGroup } from "./triage";
+import { useBarPart } from "../shell/barSlot";
+import { useSessionFilter } from "../sidebar/sidebarState";
+import { EmptyState } from "../../../ui";
+import { filterTriage, SESSION_FILTERS, sessionTotal, triage, type SessionFilter, type TriageGroup } from "./triage";
 
-const GROUP: Record<TriageGroup, { title: MessageId; count: MessageId }> = {
-  "needs-you": {
-    title: "overview.group.needsYou",
-    count: "overview.count.needsYou",
-  },
-  errors: { title: "overview.group.errors", count: "overview.count.errors" },
-  working: { title: "overview.group.working", count: "overview.count.working" },
-  idle: { title: "overview.group.idle", count: "overview.count.idle" },
+const GROUP: Record<TriageGroup, MessageId> = {
+  "needs-you": "overview.group.needsYou",
+  errors: "overview.group.errors",
+  working: "overview.group.working",
+  idle: "overview.group.idle",
 };
+const FILTER: Record<SessionFilter, MessageId> = { all: "overview.filter.all", ...GROUP };
 
 export interface OverviewProps {
   wide: boolean;
@@ -68,31 +70,28 @@ export function Overview({
   );
   const board = snapshot ? triage(snapshot, connection, open) : undefined;
   const empty = board !== undefined && board.groups.length === 0;
+  const { filter, pick } = useSessionFilter();
+  const shown = board ? filterTriage(board, filter, open) : undefined;
+  // Coordinators' questions are listed under All and Needs you, and counted in neither.
+  const asks = filter === "all" || filter === "needs-you";
+  const questions = needsYouQuestions(snapshot);
+  // No count before the first snapshot: never a 0 that is not one (R-STATE-2).
+  const count = (f: SessionFilter) => (board ? { count: f === "all" ? sessionTotal(board) : board.counts[f] } : {});
+  const options = SESSION_FILTERS.map((f) => ({ id: f, label: t(FILTER[f]), testID: `session-filter-${f}`, ...count(f) }));
+  const chosen = options.find((o) => o.id === filter)!;
+  useBarPart("screen", {
+    identity: { title: t("desk.allSessions.title"), titleTestID: "sessions-title" },
+    views: {
+      kind: "filters",
+      value: filter,
+      options,
+      onChange: (id) => pick(id as SessionFilter),
+      collapsedLabel: t("overview.filter.chosen", { name: chosen.count === undefined ? chosen.label : `${chosen.label} ${chosen.count}` }),
+    },
+  });
+  const nothing = filter !== "all" && shown !== undefined && shown.groups.length === 0 && !(asks && questions.length > 0);
   return (
     <View style={{ gap: spacing.sm }}>
-      <Text variant="titleLarge" accessibilityRole="header">
-        {t("overview.title")}
-      </Text>
-      {board ? (
-        <View
-          testID="triage-counts"
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            columnGap: spacing.lg,
-          }}
-        >
-          {TRIAGE_ORDER.map((g) => (
-            <Text
-              key={g}
-              variant="labelLarge"
-              style={{ color: theme.colors.onSurfaceVariant }}
-            >
-              {t(GROUP[g].count, { count: board.counts[g] })}
-            </Text>
-          ))}
-        </View>
-      ) : null}
       {board && board.offline > 0 ? (
         <Text
           testID="triage-offline"
@@ -137,7 +136,8 @@ export function Overview({
           </WhenMayChange>
         </View>
       ) : null}
-      <QuestionsGroup />
+      {asks ? <QuestionsGroup /> : null}
+      {nothing && !empty ? <EmptyState testID="filter-empty" icon="filter-off-outline" title={t("overview.filter.empty")} text={t("overview.filter.emptyHint")} /> : null}
       <View
         testID="overview-grid"
         onLayout={(e: LayoutChangeEvent) =>
@@ -145,14 +145,14 @@ export function Overview({
         }
         style={{ flexDirection: "row", flexWrap: "wrap", gap: CARD_GAP }}
       >
-        {board?.groups.flatMap((group) => [
+        {shown?.groups.flatMap((group) => [
           <View
             key={`group-${group.id}`}
             testID={`triage-group-${group.id}`}
             style={{ width: "100%" }}
           >
             <Text variant="titleMedium" accessibilityRole="header">
-              {t(GROUP[group.id].title)}
+              {t(GROUP[group.id])}
             </Text>
           </View>,
           ...group.cards.map((card) => (

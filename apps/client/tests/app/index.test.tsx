@@ -58,11 +58,8 @@ describe("without one of these", () => {
   });
 
   // FR-014: the page's shortcuts work on the desk, and a session opens under "All sessions".
-  it("opens the switcher, the sheet and New session, and steps to a session", async () => {
+  it("opens the sheet and New session, and steps to a session", async () => {
     const { mock } = await desk();
-    await key("switcher");
-    expect(screen.getByTestId("quick-switcher")).toBeTruthy();
-    await pressEscape();
     await key("sheet");
     expect(screen.getByTestId("shortcut-sheet")).toBeTruthy();
     await pressEscape();

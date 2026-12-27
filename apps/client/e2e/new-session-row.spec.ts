@@ -17,7 +17,7 @@ test("start from a worktree row: two interactions, in exactly that worktree", as
   await expect(dialog.getByTestId("new-session-next")).toHaveCount(0);
   await expect(dialog.getByText("project-11 / feature-2")).toBeVisible();
   await dialog.getByTestId("new-session-start").click();
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("session-title")).toBeVisible();
   await expect(dialog).toHaveCount(0);
   const created = worktree(page, "feature-2");
   await expect(created).toHaveAttribute("aria-expanded", "true");
@@ -103,5 +103,5 @@ test("at phone width the Details step stays inside the screen and Start works", 
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(400);
   await dialog.getByTestId("new-session-start").click();
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("session-title")).toBeVisible();
 });

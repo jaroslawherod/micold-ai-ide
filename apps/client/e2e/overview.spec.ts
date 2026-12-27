@@ -52,8 +52,9 @@ test("Enter on a session line opens the session, Space on a card opens its Chang
 test("Need you: N equals the needs-you group and opens its first session", async ({ page }) => {
   await signIn(page);
   const jump = page.getByTestId("need-you-jump");
-  const counts = page.getByTestId("triage-counts");
-  const n = Number(/Needs you: (\d+)/.exec((await counts.textContent()) ?? "")?.[1]);
+  const counts = page.getByTestId("session-filter-needs-you");
+  await expect(counts).toHaveText(/^Needs you \d+$/);
+  const n = Number(/(\d+)$/.exec((await counts.textContent()) ?? "")?.[1]);
   expect(n).toBeGreaterThan(0);
   await expect(jump).toHaveText(`Need you: ${n}`);
   const first = page.getByTestId("overview-card").first().getByTestId("overview-session").first();
