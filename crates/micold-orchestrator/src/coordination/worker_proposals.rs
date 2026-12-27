@@ -494,21 +494,24 @@ impl TokenService {
             let message = format!("the note has at most {MAX_NOTE_CHARS} characters");
             return Err(refusal("invalid_answer", message));
         }
+        // What a user types into it may hold a token too (SC-007).
+        let mask = self.files.mask();
+        let note = note.map(|note| mask.apply(note).into_owned());
         let asked = self.proposal(id)?;
         let now = self.now();
         let mut said = json!({"outcome": "declined"});
-        if let Some(note) = note {
+        if let Some(note) = &note {
             said["note"] = json!(note);
         }
         let project = micold_core::workspaces::repository::identity_label(&asked.project);
         let with = With {
             tell: vec![told(&asked, &project, said)],
             audits: vec![audit(now, user, "declined", &asked)?],
-            mask: self.files.mask(),
+            mask,
         };
         let end = End::Declined {
             by: name.clone(),
-            note: note.map(str::to_owned),
+            note,
         };
         let ended = self.worker_proposals.end(id, &end, &with, now);
         let came = match ended.map_err(internal)? {

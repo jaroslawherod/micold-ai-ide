@@ -175,7 +175,8 @@ A pull request runs two shards of `scripts/ci/ci-kube-shards.json` (#2852), abou
 
 The full set runs them too, and the shards of what they leave out: `auth2` and `tokens2` (the tests declared `full` of `auth`,
 and of `tokens`, `coordinator` and `access`), `listener`, `listener2` and `coordinator` (every step of their scripts, since the
-steps build on each other).
+steps build on each other), and `workers` and `workers2` (the `workers` suite, split by `workers_args`: its `tuning::` tests
+have a cluster of their own).
 
 A suite can also be split with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `cargo test` (a filter in one
 shard, its `--skip` complement in another). `restart`'s pod-recovery case runs on the

@@ -966,7 +966,7 @@ jobs:
       && needs.classify.outputs.run_e2e == 'true'
       && needs.classify.outputs.e2e_kube == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35 # a shard runs ~10 to 17 min with the images and the suites prebuilt; `workers` ~28 (#3015, #2996)
+    timeout-minutes: 35 # a shard runs ~10 to 17 min with the images and the suites prebuilt; `workers` ~25 (#3015), `workers2` about as long (#2996, not measured yet)
     strategy:
       fail-fast: false
       matrix:
@@ -992,6 +992,7 @@ jobs:
           MICOLD_E2E_UNITS: ${{ matrix.units || '0' }}
           # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
           MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
+          MICOLD_E2E_ARGS_workers: ${{ matrix.workers_args }}
           # #2850: `pr` or `full`, the half of a suite scripts/ci/ci-kind-checks.txt declares; empty runs all of it.
           MICOLD_E2E_SET: ${{ matrix.set }}
         run: scripts/e2e/e2e-kind.sh

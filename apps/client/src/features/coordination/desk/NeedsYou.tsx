@@ -28,23 +28,27 @@ export interface WaitingCards {
   kept: WaitingItem[];
   gone: QuestionRow[];
   count: number;
-  hold(question: string): void;
+  /** Keeps a question that is no longer waiting; `now`: as the answer to it has it. */
+  hold(now: QuestionRow): void;
   release(question: string): void;
 }
 
 export function useWaitingCards(coordinator: string): WaitingCards {
   const snapshot = useSnapshot((s) => s.snapshot);
-  const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
+  const [held, setHeld] = useState<ReadonlyMap<string, QuestionRow>>(new Map());
   return useMemo(() => {
     const { items, gone, count } = needsYouItems(snapshot, coordinator);
-    const kept = (snapshot?.questions ?? []).filter((q) => held.has(q.request_id) && q.status === "answered");
+    // A proposal can be over without an answer (#2996), and then leave the feed: what the user pressed on stays.
+    const over = (q: QuestionRow) => q.status === "answered" || (!!q.proposal && q.status === "dismissed");
+    const now = (id: string) => snapshot?.questions?.find((q) => q.request_id === id);
+    const kept = [...held.values()].map((q) => now(q.request_id) ?? q).filter((q) => over(q) || (!!q.proposal && !now(q.request_id)));
     return {
       items,
       kept: kept.map((question) => ({ kind: "question" as const, id: question.request_id, question })),
       gone,
       count,
-      hold: (id) => setHeld((h) => new Set([...h, id])),
-      release: (id) => setHeld((h) => new Set([...h].filter((x) => x !== id))),
+      hold: (q) => setHeld((h) => new Map([...h, [q.request_id, q]])),
+      release: (id) => setHeld((h) => new Map([...h].filter(([x]) => x !== id))),
     };
   }, [snapshot, coordinator, held]);
 }
@@ -63,9 +67,11 @@ function Question({ question: q, cards, focus }: { question: QuestionRow; cards:
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const worker = q.asker_unit ? snapshot?.children?.find((c) => c.unit === q.asker_unit) : undefined;
-  const asker = worker ? workerTitle(worker, snapshot?.tasks, snapshot?.projects) : q.asker_unit ? (snapshot?.tasks?.find((x) => x.unit === q.asker_unit)?.title ?? q.asker_unit) : t("desk.asker.coordinator");
+  const asker = worker ? workerTitle(worker, snapshot?.tasks, snapshot?.projects) : q.asker_unit ? (snapshot?.tasks?.find((x) => x.unit === q.asker_unit)?.title ?? q.asker_unit) : q.proposal
+      ? t("proposal.from", { name: snapshot?.coordinators?.find((c) => c.id === q.coordinator)?.name ?? "" })
+      : t("desk.asker.coordinator");
   return (
-    <QuestionCard question={q} asker={asker} focus={focus?.question === q.request_id ? focus : undefined} onTry={() => cards.hold(q.request_id)} onTaken={() => cards.release(q.request_id)} onSeen={() => cards.release(q.request_id)} />
+    <QuestionCard question={q} asker={asker} focus={focus?.question === q.request_id ? focus : undefined} onTry={() => cards.hold(q)} onLate={cards.hold} onTaken={() => cards.release(q.request_id)} onSeen={() => cards.release(q.request_id)} />
   );
 }
 

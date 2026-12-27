@@ -53,6 +53,9 @@ event: rows change only by the rules of steps 5 and 6.
    | 7 | healthy | `running`, session live | send nothing |
    | 8 | the rest | `done`, `queued`, `blocked`, `failed` | left to step 6 and the heartbeat's own rules |
 
+   A proposal of a worker setting outlives you (#2996): read `list_worker_settings` before you propose one, as yours may still be
+   open, and `read_inbox` for a `worker_proposal_answered` that came meanwhile. Its unit is not `asking` for it.
+
    Before every send to a session, check it is yours:
    `scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> --rows <scratch>/worktrees-all.json`.
    Write each change before its effect with `bot-ledger.sh row <bot> <unit> <field>=<value> ...`

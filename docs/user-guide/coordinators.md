@@ -150,8 +150,10 @@ why. Owners and operators can do both; a viewer sees the list.
 
 **A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
 template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
-is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent
-and nobody is told. The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
+is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent.
+The coordinator is told when a turn was cut off, and why the pod failed when it did: for want of memory, with an
+error, or because the cluster evicted it. One that ran out of memory starts again with more once you confirmed a larger
+value, after a turn that still runs ([When a worker needs more](#when-a-worker-needs-more)). The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
 first prompt of the coordinator's new session lists them as running.
 
 **Not reachable.** A worker whose pod does not answer for longer than `provisioner.crd.relinkSeconds` (180 s) is
@@ -462,6 +464,33 @@ task that is **Done**, also when somebody merged the pull request on GitHub, and
 over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
 merged; it becomes *done* when the coordinator closes it.
 
+### When a worker needs more
+
+A coordinator can read how each of its workers is doing: its memory and processor use beside their limits, its free disk,
+how often it was restarted and why it failed last. So it can tell you that a build was killed for want of memory, with the
+numbers, and nobody has to look into the cluster.
+
+It cannot change how workers run. It **proposes** a change to you: the memory, the processor limit, the model or the
+effort of a project's workers. A proposal is a card in **Needs you**, above the chat on a phone, and shows:
+
+- the project, the setting, and the value now and the proposed one,
+- the reason in the coordinator's words, and the evidence: what failed, how often, when last, and under which limit,
+- how many workers it reaches, and whether one is started again for it,
+- a warning when the value is above the administrator's limit. You can confirm it all the same,
+- *no measurement supports it*, when the coordinator says that you asked for the change.
+
+**Confirm** puts the value in force for the project: every worker that starts later has it, of every coordinator. A running
+worker is not stopped for it and gets a new size with its next pod, except one that ran out of memory, which starts
+again after its turn. A model and an effort hold for new workers only. **Decline** changes nothing; you can add a note for the coordinator. A note goes with a decline only.
+
+Nothing changes before you press **Confirm**, and only owners and operators can. What you write in the chat is no answer to
+the card. A proposal waits as long as it takes, also over a restart. A newer one for the same setting takes its place;
+when you answer the older one in that moment, nothing is changed and the card says so. The same holds when the value was
+changed meanwhile. When the value cannot be stored in the cluster, the card says why and stays open.
+
+After a decline the coordinator cannot repeat the proposal until there is new evidence, or you ask it for the change. Every confirmed change is in
+the [worker settings of the project](projects.md#how-a-projects-workers-run), where you can take it back.
+
 ### Needs you
 
 **Needs you** lists what waits for you on this coordinator, the oldest first:
@@ -469,6 +498,8 @@ merged; it becomes *done* when the coordinator closes it.
 - **Questions**: the ones the coordinator escalated, and every question of a coordinator that failed or was
   removed. Each says who asked and when, and its text. Press an option to answer at once. The question about failed
   checks also takes **Answer in your own words**, and a question without options shows the text field.
+- **Proposals** to change how the workers of a project run, answered with **Confirm** or **Decline**
+  ([When a worker needs more](#when-a-worker-needs-more)).
 - **Tasks that wait in Review and ship** longer than the project's *hours in review*, each with what it waits
   for: your approval or, for example, a review on GitHub. **Open the Board** leads to where you decide.
 - **Questions whose asker has stopped**, which can only be dismissed and are not counted.

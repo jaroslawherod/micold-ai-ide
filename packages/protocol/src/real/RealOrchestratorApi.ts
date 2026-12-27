@@ -16,8 +16,12 @@ import {
   type PrRow,
   type CoordinatorChoicesWire,
   type DefaultModelRole, CoordinatorRow,
+  type ProposalAnswer,
+  type ProposalOutcome,
   type QuestionAnswer,
   type QuestionRow,
+  type RevertOutcome,
+  type WorkerSettingsView,
   type CoordinatorView,
   type ProjectWarning,
   type PendingConfirmation,
@@ -1260,6 +1264,24 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async dismissQuestion(requestId: string): Promise<QuestionRow> {
     return this.questionRow({ type: "dismiss_question", request_id: requestId });
+  }
+
+  async answerWorkerProposal(proposal: string, answer: ProposalAnswer, note?: string): Promise<{ outcome: ProposalOutcome; question: QuestionRow }> {
+    const reply = await this.request({ type: "answer_worker_proposal", proposal, answer, ...(note === undefined ? {} : { note }) });
+    if (reply.type !== "worker_proposal_answered") throw new ApiError("internal");
+    return { outcome: reply.outcome, question: reply.question };
+  }
+
+  async workerSettings(project: string, before?: string): Promise<WorkerSettingsView> {
+    const reply = await this.request({ type: "worker_settings", project, ...(before === undefined ? {} : { before }) });
+    if (reply.type !== "worker_settings") throw new ApiError("internal");
+    return reply.settings;
+  }
+
+  async revertWorkerChange(change: string): Promise<RevertOutcome> {
+    const reply = await this.request({ type: "revert_worker_change", change });
+    if (reply.type !== "worker_change_reverted") throw new ApiError("internal");
+    return reply.outcome;
   }
 
   private async questionRow(ask: Record<string, unknown>): Promise<QuestionRow> {

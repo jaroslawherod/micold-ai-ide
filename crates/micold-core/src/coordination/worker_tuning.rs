@@ -10,6 +10,7 @@ pub use crate::platform::client_api::worker_tuning::EvidenceKind;
 use serde::{Deserialize, Serialize};
 
 use super::worker_pod::{WorkerRecord, WorkerState};
+use super::worker_resize::Resize;
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::{DaemonInstanceStatus, EndReason, Phase, Reason};
 use crate::fleet::facts::DaemonFacts;
@@ -26,6 +27,12 @@ pub const MEASURED_SECS: i64 = 30;
 /// How long the new pod of a worker that ran may find no node or no image before that is a failure:
 /// a pull that is tried again and a node that is being made are none.
 pub const STUCK_SECS: i64 = 30;
+/// How long the end of a container that cut off a turn is left to the message of that turn, which goes
+/// 30 seconds after the session is back (#2995): short enough for the minute of FR-005.
+pub const CUT_OFF_SECS: i64 = 50;
+
+/// What the source of the end of a container begins with.
+const ENDED: &str = "end:";
 
 /// One thing that was seen of a worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +135,10 @@ pub struct WorkerFailure {
     /// What kept its pod off, for one that did not start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<Reason>,
+    /// Until when, in Unix seconds, the message of the turn that it cut off may tell it (#2995);
+    /// `None` for one that has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_until: Option<i64>,
 }
 
 impl WorkerFailure {
@@ -193,8 +204,9 @@ pub struct Measurements {
     /// Why its pod does not start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stuck: Option<Stuck>,
-    /// The failures of the start that goes on, the last one of each kind over all its attempts: they
-    /// are told once the worker runs.
+    /// The failures that are not told yet: of the start that goes on the last one of each kind over all
+    /// its attempts, which are told once the worker runs, and those with a time in
+    /// [`WorkerFailure::waits_until`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untold: Vec<WorkerFailure>,
 }
@@ -226,6 +238,13 @@ pub struct Health {
 }
 
 impl Health {
+    /// The last failure that waits for the message of the turn it cut off.
+    #[must_use]
+    pub fn of_cut_off(&self) -> Option<&WorkerFailure> {
+        let mut waits = self.measurements.untold.iter().rev();
+        waits.find(|failure| failure.waits_until.is_some())
+    }
+
     /// It with what the worker's daemon reports, received at `at`, when that is newer: for a
     /// reader between two looks, which store it only now and then.
     #[must_use]
@@ -276,6 +295,18 @@ pub struct Sources<'a> {
     /// Since when a failure belongs to the absence that `worker_unreachable` tells in this look;
     /// `None` when it tells none.
     pub told_away: Option<i64>,
+    /// Whether the worker was in a turn when last heard of, or its cut-off turn is still to be told.
+    pub in_turn: bool,
+}
+
+impl Sources<'_> {
+    /// Until when `failure` waits for the message of the turn that it cut off: only the end of the whole
+    /// container cuts one off, and a worker that gets another pod first is not back in time.
+    fn waits(&self, failure: &WorkerFailure) -> Option<i64> {
+        let ended = failure.source.starts_with(ENDED);
+        let cut_off = self.in_turn && self.row.state == WorkerState::Running && ended;
+        cut_off.then(|| failure.at.min(self.now) + CUT_OFF_SECS)
+    }
 }
 
 /// What one look came to.
@@ -365,15 +396,24 @@ pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
     } else {
         // A start that waited for its pod and got it has nothing to say.
         untold.retain(|f| f.kind != EvidenceKind::CouldNotStart);
-        untold.extend(failures);
+        untold.extend(failures.into_iter().map(|failure| WorkerFailure {
+            waits_until: sources.waits(&failure),
+            ..failure
+        }));
         // No room is the matter of `worker_unreachable`, which names the last failure, too.
         untold.retain(|failure| failure.kind != EvidenceKind::NoRoom);
         for failure in untold {
             let of_absence = sources.told_away.is_some_and(|since| failure.at >= since);
+            let waits = failure.waits_until.is_some_and(|until| sources.now < until);
+            if waits && row.resize == Resize::None && !of_absence {
+                health.measurements.untold.push(failure);
+                continue;
+            }
             let last = health.failure.as_ref();
             if !(of_absence && last.is_some_and(|last| last.source == failure.source)) {
                 tell.push(WorkerFailure {
                     told: true,
+                    waits_until: None,
                     ..failure
                 });
             }
@@ -410,6 +450,7 @@ fn failure(seen: &Sighting, row: &WorkerRecord, stuck: Option<Stuck>) -> WorkerF
         attempt: attempt_of(row),
         told: false,
         why: stuck.filter(|_| kept_off).map(|stuck| stuck.reason),
+        waits_until: None,
     }
 }
 
@@ -511,7 +552,7 @@ fn ended(
         value_in_force: memory_of(&end.memory_limit).unwrap_or_default(),
         exit_code: end.exit_code,
         at,
-        source: format!("end:{at}"),
+        source: format!("{ENDED}{at}"),
     })
 }
 
@@ -658,6 +699,7 @@ mod tests {
         now: i64,
         linked: bool,
         told_away: Option<i64>,
+        in_turn: bool,
     }
 
     impl Watched {
@@ -668,6 +710,7 @@ mod tests {
                 now: NOW,
                 linked: false,
                 told_away: None,
+                in_turn: false,
             }
         }
 
@@ -687,6 +730,7 @@ mod tests {
                     now: self.now,
                     linked: self.linked,
                     told_away: self.told_away,
+                    in_turn: self.in_turn,
                 },
             );
             let Some(found) = found else {
@@ -851,6 +895,51 @@ mod tests {
             let next = w.look(None, Some(&status), Some(NOW + 50));
             assert_eq!(next.0.len(), usize::from(kind.is_some()), "a later one");
         }
+    }
+
+    /// FR-005: the end that cut off a turn is left to the message of #2995 for a while, and is told
+    /// within the minute whatever comes of that.
+    #[test]
+    fn an_end_that_cuts_off_a_turn_waits_for_the_message_of_that_turn() {
+        let status = end_of(EndReason::OutOfMemory, 137);
+        let waiting = || {
+            let mut w = Watched::new();
+            w.in_turn = true;
+            let seen = w.look(None, Some(&status), Some(NOW - 5));
+            assert_eq!(seen, (vec![OutOfMemory], vec![]));
+            assert_eq!(w.health.of_cut_off(), w.health.measurements.untold.last());
+            assert!(w.health.of_cut_off().is_some());
+            // The session is back, and idle.
+            w.in_turn = false;
+            w
+        };
+        let mut w = waiting();
+        w.now = NOW - 5 + CUT_OFF_SECS - 1;
+        assert_eq!(w.look(None, Some(&status), Some(NOW - 5)), NOTHING);
+        w.now += 1;
+        let (_, told) = w.look(None, Some(&status), Some(NOW - 5));
+        assert_eq!(told, [OutOfMemory]);
+        assert_eq!(w.health.of_cut_off(), None);
+        assert_eq!(w.look(None, Some(&status), Some(NOW - 5)), NOTHING);
+
+        let mut w = waiting();
+        w.row.resize = Resize::Suspending;
+        let (_, told) = w.look(None, Some(&status), Some(NOW - 5));
+        assert_eq!(told, [OutOfMemory], "it gets another pod first");
+
+        // A clock of the cluster that is ahead does not put it off.
+        let mut w = Watched::new();
+        w.in_turn = true;
+        w.look(None, Some(&status), Some(NOW + 40));
+        w.now = NOW + CUT_OFF_SECS;
+        let (_, told) = w.look(None, Some(&status), Some(NOW + 40));
+        assert_eq!(told, [OutOfMemory]);
+
+        // A killed process leaves the session its turn.
+        let mut w = Watched::new();
+        w.in_turn = true;
+        let one = facts(|m| m.oom_kills = Some(1));
+        assert_eq!(w.measure(&one).1, [OutOfMemory]);
     }
 
     /// One look finds a kill of a child and the end of its container: two events, each once, and
