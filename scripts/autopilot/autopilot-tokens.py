@@ -344,15 +344,18 @@ def read_ledger(text):
     """A YAML ledger (schemas/ledger.yml) as the view the report reads."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import schema
-    doc = schema.parse(text)
+    return ledger_view(schema.parse(text))
+
+
+def ledger_view(doc):
     rows = []
-    for t in doc.get("tokens", []):
+    for t in doc.get("tokens") or []:
         r = {c: t.get(YAML_TOKEN_FIELDS.get(c, c.lower().replace(" ", "_")), "-") for c in TOKEN_COLS}
         for k in NUM:
             r[k] = int(r[k]) if isinstance(r[k], int) else 0
         rows.append(r)
     return dict(rows=rows, flow=doc.get("flow", ""), issue="#%s" % doc["issue"] if "issue" in doc else "",
-                started=str(doc.get("started", "")), reviews=doc.get("reviews", []))
+                started=str(doc.get("started", "")), reviews=doc.get("reviews") or [])
 
 
 def option(argv, name, default=None):
@@ -409,6 +412,9 @@ def append_ledger(ledger, phase, effort, paths):
         if not any(d[k] for k in ("Input", "Cache read", "Cache write", "Output")):
             continue
         new.append(dict(r, **d, Phase=phase, Kind="unit", Effort=effort, **{"Review rounds": "-"}))
+    if not new:
+        print(f"{ledger}: no new usage for phase {phase}")
+        return
     allunits = [r for r in before + new if r["Kind"] == "unit"]
     rounds = len(y["reviews"])
     tot = dict.fromkeys(NUM, 0)
@@ -438,9 +444,13 @@ def sums(rows):
 def done_line(ledger):
     text = Path(ledger).read_text()
     y = read_ledger(text)
-    t = sums(r for r in y["rows"] if r["Kind"] == "unit")
+    units = [r for r in y["rows"] if r["Kind"] == "unit"]
+    t = sums(units)
     issue = y["issue"] or "#?"
     flow = y["flow"] or "?"
+    if not units:  # never measured (no transcripts): not a run that cost nothing
+        print(f"Tokens: {issue} flow={flow} unknown")
+        return
     print(f"Tokens: {issue} flow={flow} input={t['Input']} "
           f"cache_read={t['Cache read']} cache_write={t['Cache write']} output={t['Output']} "
           f"cost_eq={t['Cost eq']}")
@@ -459,24 +469,25 @@ def family(model):
     return model
 
 
+def iso_week(day):
+    try:
+        return date.fromisoformat(day[:10]).strftime("%G-W%V")
+    except ValueError:
+        return "-"
+
+
 def load_runs(paths, done_texts):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import schema
     runs = []
-    files = []
-    for p in map(Path, paths):
-        files += sorted(set(p.rglob("*autopilot.yml"))) if p.is_dir() else [p]
-    for f in files:
-        text = f.read_text()
-        y = read_ledger(text)
+    for _, doc in schema.run_ledgers(paths):
+        y = ledger_view(doc)
         rows = y["rows"]
         if not rows:
             continue
-        try:
-            week = date.fromisoformat(y["started"]).strftime("%G-W%V")
-        except ValueError:
-            week = "-"
         reviews = [{k.capitalize(): str(v) for k, v in r.items()} for r in y["reviews"]]
         runs.append(dict(flow=y["flow"] or "?", issue=y["issue"] or "#?",
-                         week=week, rows=[r for r in rows if r["Kind"] == "unit"], reviews=reviews))
+                         week=iso_week(y["started"]), rows=[r for r in rows if r["Kind"] == "unit"], reviews=reviews))
     have = {r["issue"] for r in runs}
     for text in done_texts:
         for m in DONE_RE.finditer(text):

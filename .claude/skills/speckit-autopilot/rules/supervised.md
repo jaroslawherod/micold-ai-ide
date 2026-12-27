@@ -12,7 +12,8 @@ is created.
 Who notifies: a supervised run sends no `PushNotification`; the parent session sends the one notification for a batch of questions. An unsupervised run notifies as before.
 
 A run under a parent session is managed by its one worker end to end: the worker merges its own
-PR on green (`wait-merge.sh <n>`, squash), confirms the issue is closed, marks the ledger done, then
+PR on green (`wait-merge.sh <n>`, squash), confirms the issue is closed, marks the ledger done, runs
+`handoff-check.sh <ledger> --close` for the `tokens` and `wall` lines of its message, then
 sends its parent the `done` message of [messages.md](../schemas/messages.md): `result: merged`, `prs` with each PR number and
 merge `sha`, `issue`. It runs `scripts/autopilot/schema.sh validate done <file>` first; the parent
 answers an invalid one with `A <unit>: invalid <field>`. The parent does not merge for it.

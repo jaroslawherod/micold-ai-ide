@@ -212,6 +212,8 @@ check "plan handoff fails with no milestone" 1 'lists no milestone' "$S/handoff-
 mk 'task 101'; "$S/schema.sh" new plan-done | awk '/^prs:/ { print "prs: []"; skip = 1; next } skip && /^ / { next } { skip = 0; print }' >"$tmp/pd.yml"
 check "a plan-done message validates" 0 '^valid plan-done$' "$S/schema.sh" validate plan-done "$tmp/pd.yml"
 check "plan handoff reads a plan-done message without a SHA" 0 '^OK$' "$S/handoff-check.sh" "$ledger" --done "$tmp/pd.yml"
+printf 'tokens: "Tokens: #900 flow=plan input=1"\nwall: "Wall: #900 flow=plan wall_s=60 work=60"\n' >>"$tmp/pd.yml"
+check "a plan-done message carries both measurement lines" 0 '^OK$' "$S/handoff-check.sh" "$ledger" --done "$tmp/pd.yml"
 sed -i 's/^epic_open: true/epic_open: false/' "$tmp/pd.yml"
 check "plan handoff fails on a done message that closed the epic" 1 'epic_open is not true' "$S/handoff-check.sh" "$ledger" --done "$tmp/pd.yml"
 check "receive picks plan-done by flow" 0 '^ok plan-done u2485$' "$S/schema.sh" receive "$tmp/pd.yml"
