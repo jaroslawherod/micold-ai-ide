@@ -492,6 +492,8 @@ crates/micold-daemon/src/platform/state.rs crate::access::mcp_relay::Relay
 crates/micold-daemon/src/platform/state.rs crate::access::secrets::Leaving
 crates/micold-daemon/src/platform/state.rs crate::access::secrets::Leaving::of
 crates/micold-daemon/src/platform/state.rs crate::access::secrets::Secrets
+crates/micold-daemon/src/platform/state.rs crate::access::task_credentials::TaskCredentials
+crates/micold-daemon/src/platform/state.rs crate::access::task_credentials::TaskOrder
 crates/micold-daemon/src/platform/state.rs crate::access::task_tokens::Answer::Denied
 crates/micold-daemon/src/platform/state.rs crate::access::task_tokens::Answer::Token
 crates/micold-daemon/src/platform/state.rs crate::access::task_tokens::TASK_SOCK_ENV
@@ -542,12 +544,15 @@ crates/micold-daemon/src/platform/state.rs crate::sessions::hooks::GuardState::O
 crates/micold-daemon/src/platform/state.rs crate::sessions::hooks::HookReceiver
 crates/micold-daemon/src/platform/state.rs crate::sessions::hooks::StatusContext
 crates/micold-daemon/src/platform/state.rs crate::sessions::hooks::shell_quoted
+crates/micold-daemon/src/platform/state.rs crate::sessions::input_queues::InputQueues
+crates/micold-daemon/src/platform/state.rs crate::sessions::input_queues::Queues
+crates/micold-daemon/src/platform/state.rs crate::sessions::live::LiveSessions
+crates/micold-daemon/src/platform/state.rs crate::sessions::permission
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Decided
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Endings
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Opened
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Opened::Pending
-crates/micold-daemon/src/platform/state.rs crate::sessions::permission::PromptRegistry
-crates/micold-daemon/src/platform/state.rs crate::sessions::permission::PromptRegistry::default
+crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Prompts
 crates/micold-daemon/src/platform/state.rs crate::sessions::plan_usage::Feed
 crates/micold-daemon/src/platform/state.rs crate::sessions::plan_usage::Feed::default
 crates/micold-daemon/src/platform/state.rs crate::sessions::plan_usage::Rejections
@@ -618,6 +623,7 @@ crates/micold-daemon/src/platform/state.rs crate::workspaces::workspace_root::Wo
 crates/micold-daemon/src/platform/state.rs crate::workspaces::workspace_root::WorkspaceRefusal::NoDataDir
 crates/micold-daemon/src/platform/state.rs crate::workspaces::workspace_root::provision_workspace
 crates/micold-daemon/src/platform/state.rs crate::workspaces::workspace_root::workspace_plan
+crates/micold-daemon/src/platform/state.rs crate::workspaces::worktrees::Worktrees
 crates/micold-daemon/src/platform/state.rs micold_core::access::scoped_credential::SecretToken
 crates/micold-daemon/src/platform/state.rs micold_core::access::scoped_credential::git_env::SessionGit
 crates/micold-daemon/src/platform/state.rs micold_core::access::scoped_credential::git_env::identity_env
@@ -628,7 +634,6 @@ crates/micold-daemon/src/platform/state.rs micold_core::coordination::role_promp
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::role_prompt::RoleFacts
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::unit_ladder::backoff
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::work_order::HandedToken
-crates/micold-daemon/src/platform/state.rs micold_core::coordination::work_order::LEASE_SECS
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::work_order::TaskId
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::work_order::WorkspaceAccess
 crates/micold-daemon/src/platform/state.rs micold_core::review::Side::Old
