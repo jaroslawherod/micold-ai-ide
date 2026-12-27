@@ -13,8 +13,8 @@ model: sonnet
 supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
-phase: clarify
-next_step: "plan unit: plan.md from the clarified spec.md. Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
+phase: plan
+next_step: "plan unit (continued): plan review round 1, then record it. Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
 prs: []
 milestones: []
 tasks:
@@ -38,6 +38,12 @@ tasks:
       - gate: clarify
         status: run
         result: "clean in round 3; 9 questions, all agent-resolved"
+  - id: plan
+    unit: Plan 3072
+    model: opus
+    effort: high
+    executes: unit
+    state: running
 decisions:
   - id: D1
     phase: spec
@@ -57,6 +63,12 @@ decisions:
     answer: "All six confirmed; added: earlier approval kept while held, audit entries (FR-032), held time not counted by the review reminder, a held task keeps its place"
     by: agent
     evidence: "spec.md Clarifications, Session 2026-12-27"
+  - id: D4
+    phase: plan
+    question: How does the user reach the task override in three presses on a phone (SC-004)?
+    answer: "Inline three-choice control on the board card instead of a dropdown; switch row in the header"
+    by: agent
+    evidence: "research.md R11; ui-design result"
 reviews:
   - review: Spec
     round: 1
@@ -77,7 +89,11 @@ reviews:
     head: 4a34e958e1d0f102e1040573a73c473aaacd4e19
     verdict: "CLEAN (1 MINOR, fixed)"
 declined: []
-handover: None.
+handover: >-
+  Plan unit, over the context cap. Done: plan.md, research.md, data-model.md, contracts/, quickstart.md
+  written and committed; ui-design quoted in plan.md Design 5; no reviewer has seen them. Next:
+  tasks/review.md with rubrics/plan.md, round 1 on opus; fix; record the verdict; then set the task plan
+  to done and next_step to "tasks unit". Open findings: none. No PR.
 escalation: None.
 followups: []
 tokens:
