@@ -1,5 +1,4 @@
-// The quick switcher on the home screen (#2061 US4 scenario 2): the header button opens it, and the
-// picked session opens in the pane.
+// All sessions as a page (#2061): a session picked in the tree opens in the pane.
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
@@ -14,19 +13,6 @@ jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter
 beforeEach(() => {
   loadPage();
   resetSidebarState();
-});
-
-it("opens from the header and shows the picked session", async () => {
-  localeStore.getState().setLocale("en");
-  const { view } = renderWithApi(<Index />);
-  await view;
-  await act(async () => {});
-  expect(screen.getAllByTestId("overview-card").length).toBeGreaterThan(0);
-  await fireEvent.press(screen.getByTestId("quick-switcher-open"));
-  await fireEvent.changeText(screen.getByTestId("quick-switcher-field"), "default");
-  await fireEvent(screen.getByTestId("quick-switcher-field"), "submitEditing");
-  await act(async () => {});
-  expect(screen.queryByTestId("overview-card")).toBeNull();
 });
 
 // #2061 T089, T090: the open session's row is selected, its header shows where it is, and the status
@@ -77,8 +63,8 @@ it("does not replace to the Overview for a ?session id not yet in the snapshot",
   expect(routerCalls.replace).not.toHaveBeenCalled();
 });
 
-// #2098 review A3: any route to a session (here the quick switcher) replaces the Changes view.
-it("closes the Changes view when the switcher opens a session", async () => {
+// #2098 review A3: any route to a session (here its row in the tree) replaces the Changes view.
+it("closes the Changes view when a session is opened", async () => {
   localeStore.getState().setLocale("en");
   const { view } = renderWithApi(<Index />);
   await view;
@@ -87,9 +73,7 @@ it("closes the Changes view when the switcher opens a session", async () => {
   await act(async () => {});
   expect(screen.getByTestId("changes-view")).toBeTruthy();
   expect(screen.getByText("Changes of default worktree")).toBeTruthy();
-  await fireEvent.press(screen.getByTestId("quick-switcher-open"));
-  await fireEvent.changeText(screen.getByTestId("quick-switcher-field"), "default");
-  await fireEvent(screen.getByTestId("quick-switcher-field"), "submitEditing");
+  await fireEvent.press(screen.getAllByTestId("session-row")[0]!);
   await act(async () => {});
   expect(screen.queryByTestId("changes-view")).toBeNull();
 });

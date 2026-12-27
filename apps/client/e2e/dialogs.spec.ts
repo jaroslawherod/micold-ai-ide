@@ -55,15 +55,6 @@ for (const d of dialogs) {
   });
 }
 
-test("Escape closes the quick switcher from its field, and only the topmost overlay", async ({ page }) => {
-  await signIn(page);
-  await page.getByTestId("quick-switcher-open").click();
-  await expect(page.getByTestId("quick-switcher-field")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("quick-switcher")).toHaveCount(0);
-  await expect(page.getByTestId("sidebar")).toBeVisible();
-});
-
 test("New session from a selected worktree starts the default kind there with Start alone", async ({ page }) => {
   await signIn(page);
   const row = page.getByTestId("location-row").nth(2);

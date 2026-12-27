@@ -10,6 +10,7 @@ import { CLAUDE_SETUP_DOCS_URL } from "../../../../src/platform/docs";
 import { openExternalLink } from "../../../../src/platform/openLink";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { enterSends } from "../../../../src/platform/composerKeys";
+import { WithBar } from "../../../support/bar";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 // Components run as native, where Enter is a new line; the web rule is the default under test.
@@ -52,7 +53,7 @@ const toolPrompt = (id: number, toolUseId: string, alwaysAllow?: string): Permis
 });
 
 async function show(mock = createMockApi()) {
-  const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
+  const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} /></WithBar>, mock);
   await view;
   await act(async () => {});
 }
@@ -71,14 +72,14 @@ describe("TranscriptView", () => {
     jest.mocked(enterSends).mockReturnValue(true);
   });
 
-  // BUG-2514: the header pill says Running only while the session reports `working`.
+  // BUG-2514: the bar says Running only while the session reports `working`.
   it.each([
     ["working", "Running"],
     ["idle", "Idle"],
     [undefined, "Idle"],
-  ] as const)("shows the pill of a session whose state is %s as %s", async (sessionState, word) => {
+  ] as const)("shows the state of a session whose state is %s as %s", async (sessionState, word) => {
     const { mock, send } = scripted();
-    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} {...(sessionState ? { sessionState } : {})} />, mock);
+    const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} {...(sessionState ? { sessionState } : {})} /></WithBar>, mock);
     await view;
     await send({ type: "opened", entries: [e(1, "text", "restored history")] });
     expect(within(screen.getByTestId("status-pill")).getByText(word)).toBeTruthy();
@@ -252,8 +253,8 @@ describe("TranscriptView", () => {
     expect(banner.props.accessibilityRole).toBe("alert");
     expect(banner).toHaveTextContent(/Connection lost\. The transcript continues when it is back\./);
     expect(within(screen.getByTestId("transcript-scroll")).queryByTestId("transcript-banner")).toBeNull();
-    const order = screen.getAllByTestId(/^transcript-(header|banner|scroll)$/).map((n) => n.props.testID);
-    expect(order).toEqual(["transcript-header", "transcript-banner", "transcript-scroll"]);
+    const order = screen.getAllByTestId(/^transcript-(banner|scroll)$/).map((n) => n.props.testID);
+    expect(order).toEqual(["transcript-banner", "transcript-scroll"]);
     expect(screen.getByText("hello")).toBeTruthy();
   });
 
@@ -392,7 +393,7 @@ describe("TranscriptView", () => {
   it("sends through the mock agent and shows its echo (the mock API end to end)", async () => {
     const mock = createMockApi();
     const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "structured")!;
-    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} />, mock);
+    const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} /></WithBar>, mock);
     await view;
     await act(async () => {});
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "ping"));
@@ -638,7 +639,7 @@ describe("TranscriptView", () => {
 
   it("switches the effort, and back to the default", async () => {
     const { mock, send, efforts } = scripted();
-    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} effort="high" />, mock);
+    const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} effort="high" /></WithBar>, mock);
     await view;
     await act(async () => {});
     await send({ type: "opened", entries: [] });
@@ -659,7 +660,7 @@ describe("TranscriptView", () => {
   it("shows a subagent as a group line and its prompt while folded, attention-styled", async () => {
     const mock = createMockApi();
     const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "structured")!;
-    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} />, mock);
+    const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} /></WithBar>, mock);
     await view;
     await act(async () => {});
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "subagent permission"));
@@ -689,7 +690,7 @@ describe("TranscriptView", () => {
   it("asks for permission and continues once allowed (the mock API end to end)", async () => {
     const mock = createMockApi();
     const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "structured")!;
-    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} />, mock);
+    const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} /></WithBar>, mock);
     await view;
     await act(async () => {});
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "run tests, ask permission"));

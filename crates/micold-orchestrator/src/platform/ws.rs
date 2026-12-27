@@ -5,8 +5,9 @@
 //! with the connection kept (FR-008), never a binary frame (FR-006), an application-level `pong`
 //! (FR-005), and the change feed with exact resume (FR-003). A client silent for
 //! [`IDLE`] is released; five malformed frames in a row close with 1008, an internal failure with
-//! 1011. Every request is classified (FR-011) before it is served. Requests go through the
-//! [`LinkDirectory`] only (FR-007).
+//! 1011. Every request is classified (FR-011) before it is served. A review, tracker or
+//! workspace request is handed to its domain ([`runtime::Operations`]); the others go through the
+//! [`LinkDirectory`] (FR-007).
 
 use std::collections::HashMap;
 use std::io;
@@ -19,8 +20,8 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{
-    clone_refusal, Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody,
-    ServerMessage, SignedInUser,
+    Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody, ServerMessage,
+    SignedInUser,
 };
 use micold_core::platform::client_api::origin::OriginAllowList;
 use micold_core::platform::client_api::session_input::QueueChange;
@@ -39,10 +40,7 @@ use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use crate::access::authz;
 use crate::access::enroll_api;
 use crate::access::user_ops::wire_role;
-use crate::fleet::directory::{
-    ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
-    ReviewedFile,
-};
+use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::platform::runtime::Services;
 use crate::platform::runtime::{self, Coordinating};
@@ -128,6 +126,9 @@ pub struct ApiOptions {
     pub facts: Option<crate::fleet::facts::FactsProbe>,
     /// How often a starting coordinator's dedicated pod is looked at (#2460 M2); tests shorten it.
     pub pod_poll: Duration,
+    /// The review, tracker and workspace operations; the orchestrator sets them when it starts.
+    /// Without them their requests are refused `unsupported`.
+    pub operations: Option<runtime::Operations>,
 }
 
 impl Default for ApiOptions {
@@ -150,6 +151,7 @@ impl Default for ApiOptions {
             shutdown: super::shutdown::Shutdown::default(),
             facts: None,
             pod_poll: crate::coordination::coordinator_hooks::POLL,
+            operations: None,
         }
     }
 }
@@ -191,6 +193,7 @@ pub async fn serve(
         };
         let connection = Connection {
             directory: Arc::clone(&directory),
+            operations: options.operations.clone(),
             feed: Arc::clone(&feed),
             idle: options.idle,
             role: std::sync::Mutex::new(Role::Viewer),
@@ -379,6 +382,8 @@ async fn upgrade(
 /// What one socket needs.
 struct Connection {
     directory: Arc<dyn LinkDirectory>,
+    /// The review, tracker and workspace operations.
+    operations: Option<runtime::Operations>,
     feed: Arc<Feed>,
     idle: Duration,
     /// The role of the user now, refreshed before every request (#1733, FR-003).
@@ -1556,114 +1561,40 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
-            RequestBody::AddProject { daemon, path, url } => match (path, url) {
-                (Some(path), None) => {
-                    self.directory
-                        .add_project(&daemon, &path)
-                        .await
-                        .map_err(|e| Box::new(e.to_message(id)))?;
-                    ServerBody::Ok
-                }
-                (None, Some(url)) => {
-                    let repo = micold_core::trackers::github_url::parse_github_url(&url).map_err(
-                        |_| {
-                            Box::new(ServerMessage::refused(
-                                id,
-                                clone_refusal::INVALID_URL,
-                                "not a GitHub repository URL",
-                            ))
-                        },
-                    )?;
-                    let project = self
-                        .directory
-                        .add_project_url(&daemon, &repo)
-                        .await
-                        .map_err(|e| Box::new(e.to_message(id)))?;
-                    ServerBody::ProjectAdded { project }
-                }
-                _ => {
-                    return Err(Box::new(ServerMessage::refused(
-                        id,
-                        clone_refusal::BAD_REQUEST,
-                        "give exactly one of `path` and `url`",
-                    )))
-                }
-            },
-            RequestBody::ForgetProject { daemon, project } => {
-                self.directory
-                    .forget_project(&daemon, &project)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Ok
+            body @ (RequestBody::ReviewStatus { .. }
+            | RequestBody::ListChanges { .. }
+            | RequestBody::ListPrChanges { .. }
+            | RequestBody::FileDiff { .. }
+            | RequestBody::PrFileDiff { .. }
+            | RequestBody::GetReview { .. }
+            | RequestBody::EditReview { .. }
+            | RequestBody::SetReviewed { .. }
+            | RequestBody::SendReview { .. }) => {
+                let answer = self.operations(id)?.review(body).await;
+                answer.map_err(|e| Box::new(e.to_message(id)))?
             }
-            RequestBody::ListBranches { daemon, project } => {
-                let rows = self
-                    .directory
-                    .list_branches(&daemon, &project)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Branches { rows }
+            body @ (RequestBody::ListIssues { .. }
+            | RequestBody::ListTickets { .. }
+            | RequestBody::GetLabelMapping { .. }
+            | RequestBody::SetLabelMapping { .. }
+            | RequestBody::GetJiraToken { .. }
+            | RequestBody::SetJiraToken { .. }
+            | RequestBody::GetGithubTokens { .. }
+            | RequestBody::SetGithubTokens { .. }
+            | RequestBody::SetGithubToken { .. }
+            | RequestBody::GetHeldTokens { .. }) => {
+                let answer = self.operations(id)?.tracker(body).await;
+                answer.map_err(|e| Box::new(e.to_message(id)))?
             }
-            RequestBody::ListIssues {
-                daemon,
-                project,
-                search,
-            } => {
-                let (issues, total_open, complete) = self
-                    .directory
-                    .list_issues(&daemon, &project, search.as_deref())
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Issues {
-                    issues,
-                    total_open,
-                    complete,
-                }
-            }
-            RequestBody::GetJiraToken { daemon, project } => ServerBody::JiraToken {
-                saved: self
-                    .directory
-                    .jira_token(&daemon, &project, None)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?,
-            },
-            RequestBody::SetJiraToken {
-                daemon,
-                project,
-                token,
-            } => ServerBody::JiraToken {
-                saved: self
-                    .directory
-                    .jira_token(&daemon, &project, Some(token.as_ref()))
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?,
-            },
-            RequestBody::GetGithubTokens { daemon } => {
-                github_tokens(
-                    self.directory.as_ref(),
-                    id,
-                    &daemon,
-                    GithubTokensChange::Read,
-                )
-                .await?
-            }
-            RequestBody::SetGithubTokens { daemon, enabled } => {
-                github_tokens(
-                    self.directory.as_ref(),
-                    id,
-                    &daemon,
-                    GithubTokensChange::Enable(enabled),
-                )
-                .await?
-            }
-            RequestBody::SetGithubToken { daemon, token } => {
-                github_tokens(
-                    self.directory.as_ref(),
-                    id,
-                    &daemon,
-                    GithubTokensChange::Token(token.as_ref()),
-                )
-                .await?
+            body @ (RequestBody::AddProject { .. }
+            | RequestBody::ForgetProject { .. }
+            | RequestBody::ListBranches { .. }
+            | RequestBody::GetProjectSetup { .. }
+            | RequestBody::SetProjectSetup { .. }
+            | RequestBody::RunSetup { .. }
+            | RequestBody::StopSetup { .. }) => {
+                let answer = self.operations(id)?.workspace(body).await;
+                answer.map_err(|e| Box::new(e.to_message(id)))?
             }
             RequestBody::ListInterruptedTasks => ServerBody::InterruptedTasks {
                 tasks: self
@@ -1678,13 +1609,6 @@ impl Connection {
                 restarted.map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
-            RequestBody::GetHeldTokens { daemon } => ServerBody::HeldTokens {
-                tokens: self
-                    .directory
-                    .held_tokens(&daemon)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?,
-            },
             RequestBody::ListGithubTokens => self.tokens(id, |s| s.tokens.list()).await?,
             RequestBody::AddGithubToken { name, value, owner } => {
                 let actor = self.actor();
@@ -1698,51 +1622,32 @@ impl Connection {
                 value,
                 owner,
             } => {
-                let actor = self.actor();
-                let (changed, new_value) = (
-                    token.clone(),
-                    micold_core::access::scoped_credential::SecretToken::new(value.expose().trim()),
-                );
-                let body = self
-                    .tokens(id, move |s| {
-                        s.tokens.replace(&actor, &token, &value, owner.as_deref())
-                    })
-                    .await?;
-                // Work in hand holds the old value: it gets the new one before its next git
-                // command (#2126 M5b, FR-010).
-                self.directory
-                    .token_changed(&changed, Some(new_value))
+                let store = self.stored(id)?;
+                let rows = store
+                    .replace_token(&self.actor(), token, value, owner)
                     .await;
-                body
+                stored_answer(
+                    id,
+                    rows.map(|tokens| ServerBody::GithubTokenList { tokens }),
+                )?
             }
             RequestBody::RemoveGithubToken { token, confirm } => {
-                let actor = self.actor();
-                let changed = token.clone();
-                let body = self
-                    .tokens(id, move |s| s.tokens.remove(&actor, &token, confirm))
-                    .await?;
-                // Work in hand loses it: its git then fails naming the token (FR-010).
-                self.directory.token_changed(&changed, None).await;
-                body
+                let store = self.stored(id)?;
+                let rows = store.remove_token(&self.actor(), &token, confirm).await;
+                stored_answer(
+                    id,
+                    rows.map(|tokens| ServerBody::GithubTokenList { tokens }),
+                )?
             }
             RequestBody::MapProjectToken { project, token } => {
-                let actor = self.actor();
-                let changed = project.trim().to_owned();
-                let moved = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let flag = Arc::clone(&moved);
-                let body = self
-                    .tokens(id, move |s| {
-                        let (rows, moved) =
-                            s.projects.map_changed(&actor, &project, token.as_deref())?;
-                        flag.store(moved, std::sync::atomic::Ordering::Relaxed);
-                        Ok(rows)
-                    })
-                    .await?;
-                // Work in hand holds the old mapping (#2614).
-                if moved.load(std::sync::atomic::Ordering::Relaxed) {
-                    self.directory.project_changed(&changed).await;
-                }
-                body
+                let store = self.stored(id)?;
+                let rows = store
+                    .map_project_token(&self.actor(), &project, token)
+                    .await;
+                stored_answer(
+                    id,
+                    rows.map(|tokens| ServerBody::GithubTokenList { tokens }),
+                )?
             }
             RequestBody::ListUpstreamCredentials => {
                 self.upstreams(id, |s| s.upstreams.list()).await?
@@ -2138,19 +2043,10 @@ impl Connection {
                     Some(_) => self.decider().0,
                     None => self.actor(),
                 };
-                let changed = project.trim().to_owned();
-                // What a running session's order carries: the token, the git author, the
-                // environment names. Placements, prompts and the like leave it alone (#2614).
-                let order_changed = patch.token.is_some()
-                    || patch.git_identity.is_some()
-                    || patch.env_allowlist.is_some();
-                let body = self
-                    .registry(id, move |s| s.update_project(&actor, &project, &patch))
-                    .await?;
-                if order_changed {
-                    self.directory.project_changed(&changed).await;
-                }
-                body
+                let store = self.stored(id)?;
+                let projects = store.update_project(&actor, &project, *patch).await;
+                let registry = |projects| ServerBody::ProjectRegistry { projects };
+                self.with_lagging(stored_answer(id, projects.map(registry))?)
             }
             RequestBody::DeleteProject {
                 project,
@@ -2279,20 +2175,6 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::StartupScript { editable, script }
             }
-            RequestBody::GetLabelMapping { daemon } => ServerBody::LabelMapping {
-                entries: self
-                    .directory
-                    .label_mapping(&daemon, None)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?,
-            },
-            RequestBody::SetLabelMapping { daemon, entries } => ServerBody::LabelMapping {
-                entries: self
-                    .directory
-                    .label_mapping(&daemon, Some(&entries))
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?,
-            },
             RequestBody::GetSettings { daemon } => ServerBody::Settings {
                 settings: self
                     .directory
@@ -2347,232 +2229,14 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
-            RequestBody::ListTickets {
-                daemon,
-                project,
-                search,
-            } => {
-                let (tickets, total_open, complete) = self
-                    .directory
-                    .list_tickets(&daemon, &project, search.as_deref())
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Tickets {
-                    tickets,
-                    total_open,
-                    complete,
-                }
-            }
-            RequestBody::ReviewStatus { daemon, project } => {
-                let (rows, pull_requests, issues) = self
-                    .directory
-                    .review_status(&daemon, &project)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::ReviewStatus {
-                    rows,
-                    pull_requests,
-                    issues,
-                }
-            }
-            RequestBody::ListChanges {
-                daemon,
-                project,
-                location,
-            } => {
-                let l = self
-                    .directory
-                    .list_changes(&daemon, &project, &location)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::ChangeList {
-                    branch: l.branch,
-                    base: l.base,
-                    ahead: l.ahead,
-                    behind: l.behind,
-                    files: l.files,
-                    total: l.total,
-                    omitted: l.omitted,
-                }
-            }
-            RequestBody::ListPrChanges {
-                daemon,
-                project,
-                pr,
-            } => {
-                let (files, total, omitted) = self
-                    .directory
-                    .list_pr_changes(&daemon, &project, pr)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::PrChangeList {
-                    files,
-                    total,
-                    omitted,
-                }
-            }
-            RequestBody::FileDiff {
-                daemon,
-                project,
-                location,
-                path,
-                from,
-                force_large,
-            } => {
-                let file = FileDiffRequest {
-                    path,
-                    from,
-                    force_large,
-                };
-                let diff = self
-                    .directory
-                    .file_diff(&daemon, &project, &location, &file)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::FileDiff { diff }
-            }
-            RequestBody::PrFileDiff {
-                daemon,
-                project,
-                location,
-                pr,
-                path,
-                force_large,
-            } => {
-                let file = PrFileRequest {
-                    pr,
-                    path,
-                    force_large,
-                };
-                let (diff, pr) = self
-                    .directory
-                    .pr_file_diff(&daemon, &project, &location, &file)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::PrFileDiff { diff, pr }
-            }
-            RequestBody::GetReview {
-                daemon,
-                project,
-                location,
-            } => {
-                let (comments, sending, marks) = self
-                    .directory
-                    .get_review(&daemon, &project, &location)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Review {
-                    comments,
-                    sending,
-                    marks,
-                }
-            }
-            RequestBody::EditReview {
-                daemon,
-                project,
-                location,
-                edit,
-            } => {
-                let (comments, sending, marks) = self
-                    .directory
-                    .edit_review(&daemon, &project, &location, &edit)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Review {
-                    comments,
-                    sending,
-                    marks,
-                }
-            }
-            RequestBody::SetReviewed {
-                daemon,
-                project,
-                location,
-                path,
-                reviewed,
-                pr,
-            } => {
-                let file = ReviewedFile {
-                    path: &path,
-                    reviewed,
-                    pr,
-                };
-                let (comments, sending, marks) = self
-                    .directory
-                    .set_reviewed(&daemon, &project, &location, file)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Review {
-                    comments,
-                    sending,
-                    marks,
-                }
-            }
-            RequestBody::SendReview {
-                daemon,
-                project,
-                location,
-                pr,
-            } => {
-                let (comments, sending, marks) = self
-                    .directory
-                    .send_review(&daemon, &project, &location, pr)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Review {
-                    comments,
-                    sending,
-                    marks,
-                }
-            }
-            RequestBody::GetProjectSetup { daemon, project } => ServerBody::ProjectSetup {
-                command: self
-                    .directory
-                    .project_setup(&daemon, &project, None)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?,
-            },
-            RequestBody::SetProjectSetup {
-                daemon,
-                project,
-                command,
-            } => ServerBody::ProjectSetup {
-                command: self
-                    .directory
-                    .project_setup(&daemon, &project, Some(command.as_deref()))
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?,
-            },
-            RequestBody::RunSetup {
-                daemon,
-                project,
-                location,
-            } => {
-                self.directory
-                    .drive_setup(&daemon, &project, &location, false)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Ok
-            }
-            RequestBody::StopSetup {
-                daemon,
-                project,
-                location,
-            } => {
-                self.directory
-                    .drive_setup(&daemon, &project, &location, true)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
-                ServerBody::Ok
-            }
             RequestBody::OpenSetup {
                 daemon,
                 project,
                 location,
             } => {
                 let (opened, handle) = self
-                    .directory
-                    .open_setup(&daemon, &project, &location, terminals.sink.clone())
+                    .operations(id)?
+                    .follow_setup(&daemon, &project, &location, terminals.sink.clone())
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 terminals.setups.insert(location, handle);
@@ -2588,12 +2252,7 @@ impl Connection {
                     ))),
                 };
             }
-            RequestBody::CreateWorktree {
-                daemon,
-                project,
-                branch,
-                from,
-            } => {
+            body @ RequestBody::CreateWorktree { .. } => {
                 // A worktree's setup can run for minutes: answer from a task of its own, so this
                 // socket keeps reading, answering pings and relaying output meanwhile.
                 while terminals.creates.try_join_next().is_some() {}
@@ -2604,16 +2263,11 @@ impl Connection {
                         "this connection already creates worktrees; wait for one to finish",
                     )));
                 }
-                let directory = Arc::clone(&self.directory);
+                let operations = self.operations(id)?.clone();
                 let sink = terminals.sink.clone();
                 terminals.creates.spawn(async move {
-                    let reply = match directory
-                        .create_worktree(&daemon, &project, &branch, &from)
-                        .await
-                    {
-                        Ok(location) => {
-                            ServerMessage::reply(id, ServerBody::WorktreeCreated { location })
-                        }
+                    let reply = match operations.workspace(body).await {
+                        Ok(created) => ServerMessage::reply(id, created),
                         Err(e) => e.to_message(id),
                     };
                     if sink.send(reply).await.is_err() {
@@ -2810,24 +2464,37 @@ impl Connection {
         id: u64,
         call: impl FnOnce(&Services) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        let mut body = self
+        let body = self
             .token_store(id, move |s| {
                 call(s).map(|projects| ServerBody::ProjectRegistry { projects })
             })
             .await?;
-        // #2341: a project with a tracker lists the daemons placing it that cannot follow it.
-        if let ServerBody::ProjectRegistry { projects } = &mut body {
-            for project in projects.iter_mut().filter(|p| p.tracker.is_some()) {
-                project.tracker_lagging = project
-                    .placements
-                    .iter()
-                    .filter(|p| self.directory.follows_issue_tracker(&p.daemon) == Some(false))
-                    .map(|p| p.daemon.clone())
-                    .collect();
-                project.tracker_lagging.dedup();
-            }
+        Ok(self.with_lagging(body))
+    }
+
+    /// #2341: in a `project_registry` answer, a project with a tracker lists the daemons placing it
+    /// that cannot follow it.
+    fn with_lagging(&self, mut body: ServerBody) -> ServerBody {
+        if let (ServerBody::ProjectRegistry { projects }, Some(operations)) =
+            (&mut body, &self.operations)
+        {
+            operations.mark_lagging(projects);
         }
-        Ok(body)
+        body
+    }
+
+    /// The review, tracker and workspace operations, or the refusal where there are none.
+    fn operations(&self, id: u64) -> Result<&runtime::Operations, Box<ServerMessage>> {
+        self.operations.as_ref().ok_or_else(|| {
+            let why = "this request is not served here";
+            Box::new(ServerMessage::refused(id, "unsupported", why))
+        })
+    }
+
+    /// Those that change the token store, or the refusal where there is none.
+    fn stored(&self, id: u64) -> Result<runtime::Stored, Box<ServerMessage>> {
+        let stored = self.operations.as_ref().and_then(|o| o.stored());
+        stored.ok_or_else(|| Box::new(no_token_store(id)))
     }
 
     /// The store the coordinator runtime lives on (#2460), or the refusal where there is none.
@@ -2842,11 +2509,7 @@ impl Connection {
         call: impl FnOnce(&Services) -> Result<ServerBody, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
         let Some(store) = self.directory.services() else {
-            return Err(Box::new(ServerMessage::refused(
-                id,
-                "unsupported",
-                "this orchestrator keeps no GitHub tokens",
-            )));
+            return Err(Box::new(no_token_store(id)));
         };
         let done = tokio::task::spawn_blocking(move || call(&store))
             .await
@@ -2857,13 +2520,7 @@ impl Connection {
                     "the token store failed",
                 ))
             })?;
-        match done {
-            Ok(body) => Ok(body),
-            Err(TokenFailure::ConfirmRequired(projects)) => {
-                Ok(ServerBody::ConfirmRequired { projects })
-            }
-            Err(failure) => Err(Box::new(failure.to_message(id))),
-        }
+        stored_answer(id, done)
     }
 
     /// The coordinators' operations, or the refusal where there are none.
@@ -3098,22 +2755,24 @@ fn parse(text: &str) -> Result<ClientRequest, Box<ServerMessage>> {
     })
 }
 
-/// The answer to a GitHub tokens request: the opt-in and whether a token is stored, never the
-/// token (#2061 M5d2).
-async fn github_tokens(
-    directory: &dyn LinkDirectory,
+/// The answer to a request on the token store that came to `done`: `confirm_required` is a reply,
+/// not an error.
+fn stored_answer(
     id: u64,
-    daemon: &str,
-    change: GithubTokensChange<'_>,
+    done: Result<ServerBody, TokenFailure>,
 ) -> Result<ServerBody, Box<ServerMessage>> {
-    directory
-        .github_tokens(daemon, change)
-        .await
-        .map(|state| ServerBody::GithubTokens {
-            enabled: state.enabled,
-            saved: state.saved,
-        })
-        .map_err(|e| Box::new(e.to_message(id)))
+    match done {
+        Err(TokenFailure::ConfirmRequired(projects)) => {
+            Ok(ServerBody::ConfirmRequired { projects })
+        }
+        done => done.map_err(|failure| Box::new(failure.to_message(id))),
+    }
+}
+
+/// The refusal of a token store request where there is no store.
+fn no_token_store(id: u64) -> ServerMessage {
+    let why = "this orchestrator keeps no GitHub tokens";
+    ServerMessage::refused(id, "unsupported", why)
 }
 
 /// Unix seconds now.

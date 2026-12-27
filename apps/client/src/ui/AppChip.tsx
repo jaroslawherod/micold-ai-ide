@@ -20,6 +20,8 @@ export interface AppChipProps {
   disabled?: boolean;
   /** For a chip that opens something: whether that is shown. */
   expanded?: boolean;
+  /** For a chip that picks one of several: whether it is the chosen one (R-CHIP-1). */
+  selected?: boolean;
   onClose?(): void;
   /** The close button's accessible name. */
   closeLabel?: string;
@@ -31,7 +33,7 @@ const HEIGHT = 30;
 const HEIGHT_NARROW = 40;
 
 export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>(function AppChip(
-  { label, accessibilityLabel = label, onPress, disabled = false, expanded, onClose, closeLabel = "", testID },
+  { label, accessibilityLabel = label, onPress, disabled = false, expanded, selected, onClose, closeLabel = "", testID },
   ref,
 ) {
   const { colors, extraColors } = useTheme<AppTheme>();
@@ -43,14 +45,14 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
   }, [disabled]);
   const wide = isWide(useWindowDimensions().width);
   const height = wide ? HEIGHT : HEIGHT_NARROW;
-  const ink = disabled ? colors.onSurfaceDisabled : expanded ? colors.onPrimaryContainer : colors.onSurface;
+  const ink = disabled ? colors.onSurfaceDisabled : expanded || selected ? colors.onPrimaryContainer : colors.onSurface;
   const box = {
     minHeight: height,
     maxWidth: "100%" as const,
     flexShrink: 1,
     justifyContent: "center" as const,
     borderRadius: shape.small,
-    backgroundColor: expanded ? colors.primaryContainer : extraColors.surfaceContainer,
+    backgroundColor: expanded || selected ? colors.primaryContainer : extraColors.surfaceContainer,
   };
   const text = (
     <Text variant="labelMedium" numberOfLines={1} style={{ color: ink, flexShrink: 1 }}>
@@ -76,8 +78,9 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
         onBlur={ring.onBlur}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
-        accessibilityState={{ disabled, expanded }}
+        accessibilityState={{ disabled, expanded, ...(selected === undefined ? {} : { selected }) }}
         aria-expanded={expanded}
+        aria-pressed={selected}
         rippleColor={ink}
         style={[box, { paddingHorizontal: spacing.sm }, ring.style]}
       >

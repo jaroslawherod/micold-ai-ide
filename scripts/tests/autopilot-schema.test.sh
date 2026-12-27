@@ -42,7 +42,7 @@ ok "unknown kind" "$("$S" validate nokind "$tmp/done.yml" 2>&1; echo "exit $?")"
 exit 2"
 ok "unparsable document" "$(printf 'a: [1, 2\n' | "$S" validate done - | head -1 | cut -c1-24)" "invalid document: line 1"
 
-# the receiver: a good message, and a fault answered as the bot answers it
+# the receiver: a good message, and a fault answered as the parent answers it
 ok "receive ok" "$("$S" receive "$FX/done-valid.yml")" "ok done u2484"
 out="$("$S" receive "$FX/done-bad-sha.yml" 2>/dev/null)"; rc=$?
 ok "receive A line" "$out" "A u2484: invalid prs[0].sha"
@@ -72,13 +72,10 @@ ok "new override" "$("$S" new orchestrator bot=b9 depth=2 | sed -n '2p;5p' | tr 
 ok "render pr ends with Refs" "$("$S" render pr "$tmp/pr.yml" | tail -1)" "Refs #2484"
 ok "render issue" "$("$S" new issue | "$S" render issue - | grep -c '^## \(Goal\|Scope\|Acceptance\)')" "3"
 ok "doc has an example that validates" "$("$S" doc q | sed -n '/^```yaml/,/^```/p' | sed '1d;$d' | "$S" validate q -)" "valid q"
-for k in status blocked esc; do
+for k in status blocked; do
   ok "new $k validates" "$("$S" new $k | "$S" validate $k -)" "valid $k"
   ok "$k rejects a missing unit" "$("$S" new $k | grep -v '^unit:' | "$S" validate $k - | head -1 | cut -d: -f1)" "invalid unit"
 done
 ok "receive status" "$("$S" new status | "$S" receive -)" "ok status u2484"
 ok "receive bad blocked" "$("$S" new blocked | sed 's/^blocker:.*//' | "$S" receive - 2>/dev/null)" "A u2484: invalid blocker"
-# bot-ledger owner (#2632): an optional string, the session id of the bot acting on the ledger
-ok "bot-ledger: owner validates" "$("$S" new bot-ledger owner=6b0f2c9e-sess | "$S" validate bot-ledger -)" "valid bot-ledger"
-ok "bot-ledger: a non-string owner is refused" "$("$S" new bot-ledger | sed 's/^bot: .*/&\nowner: [a, b]/' | "$S" validate bot-ledger - | head -1 | cut -d: -f1)" "invalid owner"
 exit $fail

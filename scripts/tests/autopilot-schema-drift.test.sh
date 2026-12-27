@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The drift check of #2484 over the speckit-autopilot and coordinator skill files and
+# The drift check of #2484 over the speckit-autopilot skill files and
 # scripts/autopilot: clean in the repo, and it fails when a doc or script uses a field, state or kind
 # the schemas lack, a schema field is used nowhere, a quoted block is stale or an example is invalid.
 set -uo pipefail
@@ -10,10 +10,10 @@ ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$3] go
 
 ok "the repo has no drift" "$("$ROOT/scripts/autopilot/schema.sh" drift)" "no drift"
 
-# A copy of what the check reads: the schemas, both skills, scripts/autopilot.
+# A copy of what the check reads: the schemas, the skill, scripts/autopilot.
 copy() {
   rm -rf "$tmp/r"; mkdir -p "$tmp/r/.claude/skills" "$tmp/r/scripts"
-  cp -r "$ROOT/.claude/skills/speckit-autopilot" "$ROOT/.claude/skills/coordinator" "$tmp/r/.claude/skills/"
+  cp -r "$ROOT/.claude/skills/speckit-autopilot" "$tmp/r/.claude/skills/"
   cp -r "$ROOT/scripts/autopilot" "$tmp/r/scripts/"
   rm -rf "$tmp/r/scripts/autopilot/__pycache__"
 }
@@ -23,8 +23,8 @@ R="$tmp/r/.claude/skills"
 copy; echo 'Set `state: sleeping` on the row.' >>"$R/speckit-autopilot/tasks/dispatch.md"
 ok "a state the schema lacks" "$(drift | grep -c 'dispatch.md: state: sleeping is not in the schema')" "1"
 
-copy; echo 'The unit keeps `flow: epic`.' >>"$R/coordinator/SKILL.md"
-ok "a flow the schema lacks, in the bot skill" "$(drift | grep -c 'SKILL.md: flow: epic is not')" "1"
+copy; echo 'The unit keeps `flow: epic`.' >>"$R/speckit-autopilot/SKILL.md"
+ok "a flow the schema lacks, in SKILL.md" "$(drift | grep -c 'SKILL.md: flow: epic is not')" "1"
 
 copy; echo 'Run `scripts/autopilot/schema.sh validate nokind f`; see `schema:done.nosuch`.' >>"$R/speckit-autopilot/tasks/pr.md"
 out="$(drift)"

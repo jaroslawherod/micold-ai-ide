@@ -3,7 +3,7 @@
 // content; axe passes on the rail and the resize handle in light and dark.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn, startNewSession } from "./helpers";
+import { signIn, startNewSession, openFromOverview } from "./helpers";
 
 /** Reloads the page; the mock's session is in memory only, so it signs in again. */
 async function reload(page: Page) {
@@ -91,11 +91,11 @@ test("the navigation icon collapses the drawer to the rail and back; the rail su
 test("the rail's FAB opens New session and its Overview destination shows the Overview", async ({ page }) => {
   await signIn(page);
   await page.getByTestId("session-row").first().click();
-  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("session-title")).toBeVisible();
   await page.getByTestId("nav-toggle").click();
   await expect(page.getByTestId("rail-destination-overview")).not.toHaveAttribute("aria-current", "page");
   await page.getByTestId("rail-destination-overview").click();
-  await expect(page.getByTestId("session-header")).toHaveCount(0);
+  await expect(page.getByTestId("session-title")).toHaveCount(0);
   await page.getByTestId("rail").getByTestId("new-session-fab").click();
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
 });
@@ -136,9 +136,7 @@ for (const scheme of ["light", "dark"] as const) {
 // the open session's worktree (FR-010), not on a worktree selected out of sight.
 test("New session from the rail starts on the open session's worktree, not one selected in the hidden tree", async ({ page }) => {
   await signIn(page);
-  await page.keyboard.press("Control+k");
-  await page.getByTestId("quick-switcher-field").fill("project-11 default");
-  await page.keyboard.press("Enter");
+  await openFromOverview(page, "default worktree");
   // Selected after the session opened: a new history entry would start the page afresh.
   const picked = page.getByTestId("location-row").filter({ hasText: "feature-5" }).first();
   await picked.click();
@@ -162,5 +160,7 @@ test("a worktree selected in the wide drawer is not used once the window narrows
   await page.getByTestId("new-session-fab").click();
   await startNewSession(page);
   await expect(page.getByTestId("session-title")).toHaveText(/^claude_code \d+$/);
+  // A phone's bar has no path (3069 FR-012): read it wide again.
+  await page.setViewportSize({ width: 1280, height: 844 });
   await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("default worktree");
 });

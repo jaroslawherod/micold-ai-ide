@@ -1,0 +1,32 @@
+# Cycle log, M1
+
+## The milestone itself (T001-T024)
+
+No red run is claimed for it: the unit's runs were not logged, and they cannot be rebuilt from here. Its
+commits mix tests and code. The full audit is left to `speckit-tdd-verify` at close.
+
+## Review round 1 fixes
+
+Red: the new tests over the reviewed `src/` (`23a5fb8`), before any fix was written; browser tests on a mock
+export of that source, Chromium. Green: the same tests after the fixes. Jest: `npx jest`; browser:
+`playwright test --project=chromium --workers=4`.
+
+| Finding | Red | Green |
+|---|---|---|
+| A1, a dropped path | `contextBar`: no `bar-details`; `contextbar.spec` A1: no `bar-path` | both pass |
+| A2, a count closes the filter menu | `contextBar`: `session-filters` was back (the first form of the test passed on the old code and was tightened) | passes |
+| A3, collapsed control with no matching view | `contextBar`, both rows: "Chat" for "Queue" and "Views" | pass |
+| A4, state announced from a new node | `contextBar`: another node after the label changed | passes |
+| A5, what a drop really frees | `barLogic`: "brings the overflow button" and "details button a dropped path lead brings" failed, run again with the old `barFit.ts` (2 failed) after the case's width was corrected | pass |
+| A6, popover and resize | `contextbar.spec` A6: the panel stayed. Its first form, resizing before the panel had faded in, passed on the old build and was tightened | passes |
+| A6, popover whose content grows | `desk-bottom.spec` A6: foot at 1039 of 900 | passes; the first fix still failed it (1113), the anchor was measured before Paper remounted it |
+| A7, needs badge measured again | `contextBar`: no `onLayout` while the word is dropped | passes |
+| B1, Settings at 599 px | none: the spec was the fault (`settings-open` is in the menu there); not run before the change | `settings-layout.spec` passes |
+| B2, phone's desk views | `deskNarrow`, four views: no state, no details; `contextbar.spec` B2 at 320 and 390: not found | pass. The first fix overflowed 320 px (a target 71% in view); the phone's row lost its gaps |
+| B3, chosen view's fill | `contextbar.spec` B3, light and dark: `surfaceContainer`'s colour | pass |
+| B6, "Workers 1" | none: it held before; the assertion was missing | `contextbar.spec` B6 |
+| U4, empty filter | `Overview.test`: "Nothing here." alone | passes |
+| Round 2: filter lists what its chip counts (3075's workers) | `triage.test`: failed, run again with the old call | passes; `needs-you-workers.spec` passes |
+| Round 2: status panel stands on its line; collapsed control on Queue | none: not run before the change (panel), it held before (control) | `desk-bottom.spec` A6, `deskNarrow` pass |
+
+U3 and U5 are words and captures: no test.

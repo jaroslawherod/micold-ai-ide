@@ -1,4 +1,4 @@
-// The run's status as the header's pill names it (2296 FR-004). Pure; the first that holds wins.
+// The run's status as the top bar names it (2296 FR-004, 3069 FR-023). Pure; the first that holds wins.
 import type { TranscriptConnection } from "./stream";
 
 export type RunStatus = "disconnected" | "needsAnswer" | "ended" | "running" | "idle";
@@ -10,3 +10,12 @@ export function runStatus({ connected, connection, pendingPrompts, working }: { 
   // A turn is in progress only while the session reports `working` (BUG-2514).
   return working ? "running" : "idle";
 }
+
+/** A run's status as the bar's state mark: a glyph and a tone, never colour alone. */
+export const RUN_MARK: Record<RunStatus, { glyph: string; tone: "muted" | "attention" | "success" | "error"; pulse?: boolean }> = {
+  running: { glyph: "●", tone: "success", pulse: true },
+  idle: { glyph: "○", tone: "muted" },
+  needsAnswer: { glyph: "◆", tone: "attention" },
+  ended: { glyph: "✓", tone: "muted" },
+  disconnected: { glyph: "✕", tone: "error" },
+};

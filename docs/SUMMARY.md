@@ -43,7 +43,6 @@
 - [The daemon state's locks](development/daemon-state-locks.md)
 - [Orchestrator roles: Orca analysis](design/orchestrator-roles-orca-analysis.md)
 - [Orchestrator roles: decisions log](design/orchestrator-roles-decisions.md)
-- [Orchestrator process: gap list](design/orchestrator-process-gaps.md)
 - [The documentation site](development/docs-site.md)
 - [The client theme tokens](development/client-theme.md)
 - [UI design rules](development/ui-design-rules.md)

@@ -48,6 +48,8 @@ export const ICON_TARGET = 48;
 
 /** The compact touch target, in px (inside a field, #2340). */
 export const COMPACT_TARGET = 32;
+/** The least width of a touch target in a phone's bar (R-DENS-1). */
+export const TOUCH_TARGET = 40;
 
 export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconActionProps>(function IconAction(
   { icon, label, onPress, disabled = false, disabledReason, selected, expanded, mirrored = false, shortcut, tabbable = true, compact = false, plain = false, tone = "default", tipOnPress = false, testID },
