@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M12: review round 1 (A and B), its fixes; then M13 and the delivery 2 PR."
+next_step: "M13: fix the 3 minors of M12 review round 2 first, then T094-T097; then the delivery 2 PR (label run-e2e) and close."
 prs:
   - pr: 2997
     purpose: Design
@@ -88,7 +88,7 @@ milestones:
     tasks: T089-T093
     tier: full
     deliverable: "confirmed instructions, skills, hooks and MCP servers are in the next worker's session, beside the repository's own."
-    state: running
+    state: done
   - id: M13
     tasks: T094-T097
     tier: full
@@ -1409,6 +1409,12 @@ reviews:
     snapshot: "dceddba72295bba6a6db9f2d31d0de4208d98e0f:d56b0e777ae931dc31ec7ed9a5ae9c8835bbb587"
     head: 26eb96c9b4608acfcf7902577fc00d32093e6731
     verdict: "CHANGES: 5 MAJOR, 3 MINOR (prompts A and B, numbered 1 to 8 together), all fixed, tests first (cycles 70 to 72)"
+  - review: Review M12
+    round: 2
+    scope: M12
+    snapshot: "a80add15f7d810ad9418532a1bcd0add79c82ee7:cd3e150801dd593d01fd5c989eabbab770cbbf79"
+    head: cd3e150801dd593d01fd5c989eabbab770cbbf79
+    verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 3 MINOR (credential_shape.rs, fixed at the start of M13)"
 declined: []
 tokens:
   - phase: M1
