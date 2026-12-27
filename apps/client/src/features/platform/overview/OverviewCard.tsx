@@ -76,7 +76,7 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
             <AppText role="labelMedium" tone="muted" numberOfLines={1}>
               {project.name}
             </AppText>
-            <AppText role="heading" numberOfLines={1}>
+            <AppText role="heading" accessibilityRole="text" numberOfLines={1}>
               {locationTitle(location, t)}
             </AppText>
             <AppText role="caption" tone="muted" numberOfLines={1}>

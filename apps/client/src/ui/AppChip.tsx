@@ -3,7 +3,7 @@
 // Its tooltip says its whole name, of which it may show less (#3030: "Default" for "Model: Default").
 // It has no translator: a chip also renders in a dialog's portal, outside the intl provider.
 import React, { forwardRef, useEffect } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { Text, TouchableRipple, useTheme } from "react-native-paper";
 import { useFocusRing } from "../platform/focusRing";
 import type { AppTheme } from "../theme/buildTheme";
@@ -35,6 +35,16 @@ export interface AppChipProps {
 const HEIGHT = 30;
 const HEIGHT_NARROW = 40;
 const ICON_SIZE = 16;
+
+/** Hears the pointer for the tooltip and claims no press: a chip that is only text stays a part of
+ * whatever it sits in (a Pressable here would take the press from the row around it). */
+function Hover({ onHoverIn, onHoverOut, children }: { onHoverIn?: (e: unknown) => void; onHoverOut?: (e: unknown) => void; children: React.ReactNode }) {
+  return (
+    <View onPointerEnter={onHoverIn} onPointerLeave={onHoverOut}>
+      {children}
+    </View>
+  );
+}
 
 export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>(function AppChip(
   { label, accessibilityLabel = label, onPress, disabled = false, expanded, onClose, closeLabel = "", testID, role = "button", icon },
@@ -74,11 +84,11 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
   if (role === "text") {
     return (
       <Tooltip title={accessibilityLabel} fit>
-        <Pressable accessible={false} focusable={false}>
+        <Hover>
           <View ref={ref} testID={testID} accessibilityRole="text" accessibilityLabel={accessibilityLabel} style={[box, { paddingHorizontal: spacing.sm }]}>
             {content}
           </View>
-        </Pressable>
+        </Hover>
       </Tooltip>
     );
   }

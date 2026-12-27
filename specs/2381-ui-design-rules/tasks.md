@@ -120,7 +120,7 @@ Each area PR: tests first (geometry or e2e and spec 019 assertions for the L1 st
 
 ### M5.8 overview (US5)
 
-- [X] T064 [US5] Write failing assertions for the overview card grid and its empty and no-daemon states (`e2e/overview.spec.ts`).
+- [X] T064 [US5] Write failing assertions for the overview card grid and its empty and no-daemon states (`e2e/overview.spec.ts`). The empty state is asserted in Jest (`restyle.test.tsx`).
 - [X] T065 [US5] Convert `apps/client/src/features/overview/`, `components/OverviewCard.tsx`, `StatusPill.tsx`, `StateIndicator.tsx` to primitives and theme A.
 - [X] T066 [US5] Prune suppressions; update the e2e and spec 019 assertions; document in `docs/development/client.md`; user guide or `docs-not-needed`.
 

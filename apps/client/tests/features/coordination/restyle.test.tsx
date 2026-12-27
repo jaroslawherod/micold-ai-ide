@@ -1,7 +1,7 @@
 // #2381 M5.8: the board, All sessions, the Runs screen and the desk's waiting cards on the kit and theme A.
 import React from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
-import { act, screen } from "@testing-library/react-native";
+import { act, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { locationId, type TaskRow } from "@micold/protocol";
 import { Desk } from "../../../src/features/coordination/desk/Desk";
@@ -53,6 +53,8 @@ describe("All sessions' look (#2381 M5.8)", () => {
     isCard(byId("overview-card"));
     expect(styleOf(byId("overview-session")).borderRadius).toBe(shape.small);
     expect(styleOf(byId("overview-card-open")).borderRadius).toBe(shape.medium);
+    // A card is a group, not a heading of the page's outline.
+    expect(within(screen.getAllByTestId("overview-card")[0]!).queryByRole("header")).toBeNull();
   });
 
   it("says that there is nothing to show as the kit's empty state", async () => {
