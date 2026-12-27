@@ -71,8 +71,8 @@ for (const scheme of ["light", "dark"] as const) {
     expect(content).not.toBe(drawer);
     await expect(page.getByTestId("overview-card-open").first().locator("..")).toHaveCSS("border-top-width", "1px");
     // #2381 M5.9: menus and dialogs take the card surface, as the approved mockup draws them (the
-    // drawer's tone in theme A), and are set apart by a 1 px border and a shadow, not by a tone of
-    // their own.
+    // drawer's and the cards' tone in theme A), and are set apart from the page by their tone, and by a
+    // 1 px border and a shadow.
     const floating = (testId: string) =>
       page.getByTestId(testId).first().evaluate((el) => {
         const s = getComputedStyle(el);
@@ -84,7 +84,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByTestId("new-session-fab").click();
     const dialog = await floating("new-session-dialog-surface");
     for (const surface of [menu, dialog]) {
-      expect([content, card]).not.toContain(surface.fill);
+      expect(surface.fill).not.toBe(content);
       expect(surface.border).toBe("1px");
       expect(surface.shadow).not.toBe("none");
     }
