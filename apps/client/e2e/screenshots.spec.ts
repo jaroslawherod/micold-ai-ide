@@ -272,3 +272,19 @@ for (const scheme of ["light", "dark"] as const) {
     });
   }
 }
+
+// #2381 M5.6: Settings wide and narrow, light and dark, for the pull request's before and after.
+for (const scheme of ["light", "dark"] as const) {
+  for (const width of [1280, 390]) {
+    test(`settings at ${width} px, ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 900 });
+      await signIn(page);
+      await openSettings(page, "appearance");
+      await page.screenshot({ path: `e2e/screenshots-out/settings-${width}-${scheme}.png` });
+      await page.getByTestId("settings-section-projects").click();
+      await expect(page.getByTestId("settings-body-projects")).toBeInViewport();
+      await page.screenshot({ path: `e2e/screenshots-out/settings-projects-${width}-${scheme}.png` });
+    });
+  }
+}
