@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M9: the findings of reviews A and B round 1 are fixed in 529011e0 and pushed. Round 2 on the fix diff is due (the orchestrator dispatches it), then M10 on the same branch, then the follow-up PR."
+next_step: "M10 (T074-T079) on claude/project-thread-sqp5dy, then the follow-up PR with label run-e2e."
 prs:
   - pr: 2997
     purpose: Design
@@ -1165,6 +1165,18 @@ reviews:
     snapshot: "c44a01db2d6b8cc4f144711f99da98d9582f671f:4e279593be2275f4c189fe1d87dae9f831759184"
     head: 4e279593be2275f4c189fe1d87dae9f831759184
     verdict: "CHANGES: 1 MAJOR (B1: drift-M9.md left paths out), 2 MINOR (B2, B3); all fixed: B1 and B3 in 529011e0, B2 as D82. plan-drift.sh M9 reports no drift"
+  - review: Review A M9
+    round: 2
+    scope: M9
+    snapshot: "8a46092cd51e9dab091f1aca73698f9371def73b:5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2"
+    head: 5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2
+    verdict: "CLEAN: round 2 found 1 MAJOR (a settling answer with the question still open), fixed test first and checked by the orchestrator: 27 jest tests and typecheck green"
+  - review: Review B M9
+    round: 2
+    scope: M9
+    snapshot: "8a46092cd51e9dab091f1aca73698f9371def73b:5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2"
+    head: 5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2
+    verdict: "CLEAN: round 2 found 1 MAJOR (a settling answer with the question still open), fixed test first and checked by the orchestrator: 27 jest tests and typecheck green"
 declined: []
 tokens:
   - phase: M1
