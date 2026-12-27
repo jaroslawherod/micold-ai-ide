@@ -1,0 +1,340 @@
+//! A worker's turn ended without a report (#2900): the open pull requests of its task's branch are
+//! monitored, and the worker of a ready one is told once to report it. Nothing here reports, moves a
+//! task, makes a pull request ready or merges it.
+
+use std::time::Duration;
+
+use micold_core::access::scoped_credential::SecretToken;
+use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::review::pull_request::{
+    list_args, newest_open, read_list_outcome, BranchPrState, ReadingFailure,
+};
+use micold_core::trackers::github::GhRunner;
+use serde_json::json;
+
+use crate::coordination::messages::{asks, pointer_again, store_event_for, MessageEnv, Pointer};
+use crate::coordination::pr_monitors_store::Registered;
+use crate::coordination::pr_watch::{unit_labels, PrEnv, Source};
+use crate::coordination::queue::{loaded, QueueEnv};
+use crate::coordination::unit_supervision::is_event;
+
+/// The event type a worker reads.
+pub const UNREPORTED_EVENT: &str = "unreported_pr";
+
+/// How long one repository is waited for.
+const READ_LIMIT: Duration = Duration::from_secs(20);
+
+/// What a lookup needs beside the stores.
+pub struct Lookup<'a> {
+    /// The repository and token of a repository label of the unit's project.
+    pub source_of: &'a dyn Fn(&str) -> Source,
+    /// The runner of a token.
+    pub runner_of: &'a (dyn Fn(SecretToken) -> Box<dyn GhRunner> + Sync),
+    /// Whether the unit still stands at the turn end the lookup was started for. Asked once.
+    pub fit: &'a dyn Fn() -> bool,
+    /// The time now, Unix seconds.
+    pub now: &'a dyn Fn() -> i64,
+}
+
+/// What a lookup did.
+#[derive(Debug, Default)]
+pub struct Looked {
+    /// Whether a pull request was linked, so that the poller and the views are told.
+    pub monitored: bool,
+    /// The pointers to type.
+    pub pointers: Vec<Pointer>,
+}
+
+struct Found {
+    repository: String,
+    number: u64,
+    ready: bool,
+}
+
+/// Look up `unit`'s unreported pull requests. `prs.now` is when the lookup began. A repository that
+/// cannot be read is logged and left out.
+pub fn run(
+    prs: &PrEnv<'_>,
+    env: &QueueEnv<'_>,
+    unit: &StoredUnit,
+    lookup: &Lookup<'_>,
+) -> Result<Looked, micold_core::platform::protocol::messages::CoordinatorCallError> {
+    let id = unit.record.id.as_str();
+    let found = list(unit, lookup);
+    let mut looked = Looked::default();
+    if found.is_empty() || !still_waits(prs, env, unit, lookup)? {
+        return Ok(looked);
+    }
+    let coordinator = unit.record.coordinator.as_str();
+    let task = loaded(env)?
+        .tasks
+        .iter()
+        .find(|t| t.is_open() && t.unit.as_deref() == Some(id))
+        .map(|t| t.task.id.clone());
+    let menv = MessageEnv {
+        messages: prs.messages,
+        units: prs.units,
+        now: (lookup.now)(),
+    };
+    for pr in found {
+        let registered = prs.prs.monitor_only(
+            coordinator,
+            &unit.record.project,
+            &pr.repository,
+            pr.number,
+            id,
+            menv.now,
+        );
+        match registered {
+            Ok(Registered::Monitor(_)) => looked.monitored = true,
+            // Another coordinator's: it is left alone.
+            Ok(Registered::Elsewhere) => continue,
+            Err(error) => {
+                tracing::warn!(unit = id, %error, "unreported pull request: not stored");
+                continue;
+            }
+        }
+        if !pr.ready {
+            continue;
+        }
+        // One event for each pull request, for good.
+        let key = format!("{id}:unreported:{}#{}", pr.repository, pr.number);
+        let all = match menv.messages.list(coordinator) {
+            Ok(all) => all,
+            Err(error) => {
+                tracing::warn!(unit = id, %error, "unreported pull request: messages not read");
+                continue;
+            }
+        };
+        if let Some(earlier) = all.iter().find(|(m, _)| is_event(&m.message, &key)) {
+            looked.pointers.extend(pointer_again(&menv, earlier)?);
+            continue;
+        }
+        let body = json!({
+            "task": task,
+            "repository": pr.repository,
+            "number": pr.number,
+            "next": "call report_pr with this repository and number when your work is finished; \
+                     until then the task stays in IMPLEMENT and nothing is merged. Go on when it is \
+                     not finished: this is said once",
+        });
+        let (_, pointer) = store_event_for(
+            &menv,
+            coordinator,
+            unit.session_id.as_deref(),
+            Some(id),
+            &key,
+            UNREPORTED_EVENT,
+            "your pull request is not reported",
+            &body.to_string(),
+        )?;
+        looked.pointers.extend(pointer);
+    }
+    Ok(looked)
+}
+
+/// The newest open pull request of the unit's branch in each of its repositories, all asked at once.
+fn list(unit: &StoredUnit, lookup: &Lookup<'_>) -> Vec<Found> {
+    let id = unit.record.id.as_str();
+    let branches = [unit.record.worktree.clone()];
+    let sources: Vec<(String, Source)> = unit_labels(unit)
+        .into_iter()
+        .map(|label| {
+            let source = (lookup.source_of)(&label);
+            (label, source)
+        })
+        .collect();
+    let (runner_of, branches) = (lookup.runner_of, &branches);
+    let now = u64::try_from((lookup.now)()).unwrap_or(0);
+    std::thread::scope(|scope| {
+        let asked: Vec<_> = sources
+            .into_iter()
+            .map(|(label, source)| {
+                scope.spawn(move || {
+                    let (Some(repo), Some(token)) = (source.repo, source.token) else {
+                        tracing::warn!(
+                            unit = id,
+                            repository = label,
+                            failure = ?ReadingFailure::Unavailable,
+                            "unreported pull request: no repository or token"
+                        );
+                        return None;
+                    };
+                    let args = list_args(&repo, branches);
+                    let outcome = runner_of(token).run(args, READ_LIMIT);
+                    match read_list_outcome(&outcome, branches, now) {
+                        Ok(list) => newest_open(&list, &branches[0]).map(|pr| Found {
+                            repository: label,
+                            number: pr.number,
+                            ready: pr.state == BranchPrState::Open,
+                        }),
+                        Err(failure) => {
+                            tracing::warn!(
+                                unit = id,
+                                repository = label,
+                                ?failure,
+                                "unreported pull request: not read"
+                            );
+                            None
+                        }
+                    }
+                })
+            })
+            .collect();
+        asked
+            .into_iter()
+            .filter_map(|read| read.join().ok().flatten())
+            .collect()
+    })
+}
+
+/// Whether what was found still counts: the unit runs, its task awaits a report, it asks nothing,
+/// nothing was sent to it since the lookup began, and it stands at the same turn end.
+fn still_waits(
+    prs: &PrEnv<'_>,
+    env: &QueueEnv<'_>,
+    unit: &StoredUnit,
+    lookup: &Lookup<'_>,
+) -> Result<bool, micold_core::platform::protocol::messages::CoordinatorCallError> {
+    let id = unit.record.id.as_str();
+    let (Ok(units), Ok(all)) = (
+        prs.units.units(),
+        prs.messages.list(unit.record.coordinator.as_str()),
+    ) else {
+        return Ok(false);
+    };
+    let runs = units.iter().any(|u| {
+        u.record.id.as_str() == id && u.record.state == UnitState::Running && !u.is_parked()
+    });
+    let session = unit.session_id.as_deref();
+    let sent = all
+        .iter()
+        .any(|(m, _)| m.message.to_session.as_deref() == session && m.created_at > prs.now);
+    if !runs || sent || asks(&all, id) {
+        return Ok(false);
+    }
+    let board = loaded(env)?;
+    let awaits = board
+        .tasks
+        .iter()
+        .find(|t| t.is_open() && t.unit.as_deref() == Some(id))
+        .is_some_and(|t| board.awaits_report(&t.task.id));
+    // Last, so that the time limit is judged just before the write.
+    Ok(awaits && (lookup.fit)())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coordination::operations::fixtures::Board;
+    use crate::coordination::operations::record_plan;
+    use micold_core::coordination::message::MessageStore as _;
+    use micold_core::fleet::store::UnitStore as _;
+    use micold_core::platform::process::RunOutcome;
+    use micold_core::trackers::github::GithubRepo;
+
+    /// Answers every list with one pull request of branch `one`, or with a failure.
+    #[derive(Debug, Clone, Copy)]
+    struct Gh(Option<bool>);
+
+    impl GhRunner for Gh {
+        fn run(&self, _: Vec<String>, _: Duration) -> RunOutcome {
+            let Some(draft) = self.0 else {
+                return RunOutcome::TimedOut {
+                    stderr: String::new(),
+                };
+            };
+            let node = json!({
+                "number": 5, "title": "t", "url": "u", "state": "OPEN", "isDraft": draft,
+                "createdAt": "2026-01-01T00:00:00Z", "isCrossRepository": false,
+                "baseRefName": "main", "headRefName": "one", "headRefOid": "0a",
+                "commits": { "nodes": [] },
+            });
+            let body = json!({ "data": { "repository": {
+                "defaultBranchRef": { "name": "main" }, "p0": { "nodes": [node] },
+            }}});
+            RunOutcome::Exited {
+                code: 0,
+                stdout: format!("HTTP/2.0 200 OK\r\n\r\n{body}").into_bytes(),
+                stderr: String::new(),
+            }
+        }
+    }
+
+    fn look(board: &Board, unit: &str, gh: Gh, fit: bool) -> Looked {
+        let coordination = &board.coordination;
+        let now = coordination.now();
+        let prs = PrEnv {
+            prs: &coordination.prs,
+            messages: &*coordination.messages,
+            units: &*coordination.units,
+            now,
+        };
+        let units = coordination.units.units().unwrap();
+        let unit = units.iter().find(|u| u.record.id.as_str() == unit).unwrap();
+        let lookup = Lookup {
+            source_of: &|_| Source {
+                repo: GithubRepo::from_remote_url("https://github.com/octo/repo"),
+                token: Some(SecretToken::new("token")),
+            },
+            runner_of: &move |_| Box::new(gh),
+            fit: &|| fit,
+            now: &|| now,
+        };
+        run(&prs, &coordination.queue_env(), unit, &lookup).unwrap()
+    }
+
+    /// The worker `one`, past PLAN.
+    fn implementing(board: &Board) -> String {
+        let (_, id) = board.worker("one", "s1");
+        let env = board.coordination.queue_env();
+        record_plan::run(&env, &id, "plan").unwrap();
+        id
+    }
+
+    fn events(board: &Board) -> usize {
+        let all = board.coordination.messages.list("c1").unwrap();
+        all.iter()
+            .filter(|(m, _)| m.message.request_id.contains(":unreported:"))
+            .count()
+    }
+
+    #[test]
+    fn a_ready_pull_request_is_monitored_and_its_worker_told_once() {
+        let board = Board::new();
+        let id = implementing(&board);
+        let first = look(&board, &id, Gh(Some(false)), true);
+        assert!(first.monitored);
+        assert_eq!(first.pointers.len(), 1);
+        let links = board.coordination.prs.links().unwrap();
+        assert!(links[0].only_monitored);
+        look(&board, &id, Gh(Some(false)), true);
+        assert_eq!(events(&board), 1);
+        let env = board.coordination.queue_env();
+        let board_now = loaded(&env).unwrap();
+        assert!(board_now.awaits_report(&board_now.tasks[0].task.id));
+    }
+
+    #[test]
+    fn a_draft_is_monitored_without_a_word_to_the_worker() {
+        let board = Board::new();
+        let id = implementing(&board);
+        let looked = look(&board, &id, Gh(Some(true)), true);
+        assert!(looked.monitored && looked.pointers.is_empty());
+        assert_eq!(events(&board), 0);
+    }
+
+    #[test]
+    fn a_failed_read_or_a_turn_that_went_on_stores_nothing() {
+        let board = Board::new();
+        let id = implementing(&board);
+        for looked in [
+            look(&board, &id, Gh(None), true),
+            look(&board, &id, Gh(Some(false)), false),
+        ] {
+            assert!(!looked.monitored);
+        }
+        assert!(board.coordination.prs.links().unwrap().is_empty());
+        assert_eq!(events(&board), 0);
+    }
+}

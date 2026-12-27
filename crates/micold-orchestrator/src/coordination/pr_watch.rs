@@ -136,7 +136,7 @@ pub(crate) fn repository_of(
 }
 
 /// The repository labels a unit holds (its stored set, FR-016).
-fn unit_labels(unit: &StoredUnit) -> Vec<String> {
+pub(crate) fn unit_labels(unit: &StoredUnit) -> Vec<String> {
     match &unit.workspace {
         Some(w) => w.repositories.clone(),
         None => vec![micold_core::workspaces::repository::identity_label(

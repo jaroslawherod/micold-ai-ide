@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use micold_core::coordination::message::{MessageKind, NewMessage, RUNTIME_SENDER};
+use micold_core::coordination::turn_lookup::{self, Effect, Observation, TurnLookup};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_tuning::{WorkerFailure, CUT_OFF_SECS};
 use micold_core::platform::protocol::messages::{
@@ -59,6 +60,8 @@ pub struct About {
     pub task: Option<String>,
     /// Whether that item is in PLAN or IMPLEMENT and waits for nothing but its worker.
     pub needs_worker: bool,
+    /// Whether it is in IMPLEMENT with no open pull request reported (#2900).
+    pub awaits_report: bool,
     /// What its pod failed of, while only the message of the turn that this cut off tells it (#2996
     /// FR-005).
     pub failure: Option<WorkerFailure>,
@@ -85,6 +88,9 @@ pub struct Telling<'a> {
     /// The unit's item; `None` when the board cannot be read. Asked only when there is something to
     /// tell.
     pub about: &'a dyn Fn(&StoredUnit) -> Option<About>,
+    /// Starts the lookup of an unreported pull request for the turn end of this key and returns at
+    /// once (#2900).
+    pub look_up: &'a dyn Fn(&StoredUnit, &str),
 }
 
 /// What a coordinator is to do about `event_type`.
@@ -253,6 +259,8 @@ struct Row {
     works: bool,
     /// The key of the spell last told, so that the store is asked once.
     spell_told: Option<String>,
+    /// The lookup of an unreported pull request that was last started (#2900).
+    lookup: Option<TurnLookup>,
 }
 
 /// The ladder rows of the units this orchestrator supervises.
@@ -598,6 +606,20 @@ impl UnitSupervisor {
         if event.event_type == INTERRUPTED_EVENT && about.awaits_reason(began, env.now) {
             return None;
         }
+        if idle {
+            let due = Observation::Due {
+                key: &event.request_id,
+                awaits_report: about.awaits_report,
+            };
+            match self.look_step(key, due, env.now) {
+                Some(Effect::LookUp) => {
+                    (telling.look_up)(unit, &event.request_id);
+                    return None;
+                }
+                Some(Effect::Hold) => return None,
+                _ => {}
+            }
+        }
         tell(env, telling.outbox, unit, &event, &about).ok()?;
         self.spell_told(key, &event);
         Some(event)
@@ -617,6 +639,28 @@ impl UnitSupervisor {
         let seen = row.spell_seen.as_ref().map(|(key, _)| key);
         let cut_off = seen.is_some_and(|key| key.starts_with(&format!("{unit}:interrupted:")));
         cut_off && seen != row.spell_told.as_ref()
+    }
+
+    fn look_step(&self, unit: &str, seen: Observation<'_>, now: i64) -> Option<Effect> {
+        let mut rows = self.rows();
+        let row = rows.entry(unit.to_owned()).or_default();
+        let (lookup, effect) = turn_lookup::step(row.lookup.take(), seen, now);
+        row.lookup = lookup;
+        effect
+    }
+
+    /// Whether what the lookup of the turn end `key` found at `now` counts: it is in time, and
+    /// `unit` still stands at that turn end (#2900 FR-011).
+    pub fn lookup_found(&self, unit: &str, key: &str, now: i64) -> bool {
+        let fit = self.rows().get(unit).is_some_and(|row| {
+            !row.parked && !row.works && row.spell_seen.as_ref().is_some_and(|(k, _)| k == key)
+        });
+        self.look_step(unit, Observation::Found { key, fit }, now) == Some(Effect::Go)
+    }
+
+    /// The lookup of the turn end `key` is over: its notice waits no more.
+    pub fn lookup_ended(&self, unit: &str, key: &str, now: i64) {
+        self.look_step(unit, Observation::Ended { key }, now);
     }
 
     fn spell_told(&self, unit: &str, event: &UnitEvent) {
@@ -712,7 +756,7 @@ fn tell(
 }
 
 /// Whether `message` is the runtime's event under `request_id`.
-fn is_event(message: &NewMessage, request_id: &str) -> bool {
+pub(super) fn is_event(message: &NewMessage, request_id: &str) -> bool {
     message.kind == MessageKind::Event
         && message.from_session == RUNTIME_SENDER
         && message.request_id == request_id
@@ -895,6 +939,8 @@ mod tests {
             pub(super) outbox: Outbox,
             /// What the board says of the unit; `None`: it cannot be read.
             pub(super) about: Option<About>,
+            /// The turn ends a lookup was started for.
+            pub(super) looked: std::cell::RefCell<Vec<String>>,
         }
 
         pub(super) fn rig() -> Rig {
@@ -911,6 +957,7 @@ mod tests {
                 id,
                 outbox: Outbox::default(),
                 about: Some(About::default()),
+                looked: Default::default(),
             }
         }
 
@@ -919,6 +966,7 @@ mod tests {
                 let telling = Telling {
                     outbox: &self.outbox,
                     about: &|_| self.about.clone(),
+                    look_up: &|_, key| self.looked.borrow_mut().push(key.to_owned()),
                 };
                 self.sup.observe(env, &telling, daemon, s)
             }
@@ -1184,6 +1232,34 @@ mod tests {
                 ..About::default()
             });
             r
+        }
+
+        #[test]
+        fn the_idle_notice_waits_for_one_lookup_of_an_unreported_pull_request() {
+            let mut r = at_work();
+            r.about.as_mut().unwrap().awaits_report = true;
+            r.seen(100, idle(100));
+            r.seen(130, idle(100));
+            r.seen(135, idle(100));
+            let looked = r.looked.borrow().clone();
+            assert_eq!(looked.len(), 1);
+            assert!(r.told().is_empty());
+            let unit = r.units.units().unwrap()[0].record.id.to_string();
+            assert!(r.sup.lookup_found(&unit, &looked[0], 136));
+            r.sup.lookup_ended(&unit, &looked[0], 137);
+            assert!(!r.sup.lookup_found(&unit, &looked[0], 138));
+            r.seen(140, idle(100));
+            assert_eq!(r.told(), [IDLE_EVENT]);
+        }
+
+        #[test]
+        fn a_lookup_that_does_not_end_holds_the_notice_back_no_longer_than_its_limit() {
+            let mut r = at_work();
+            r.about.as_mut().unwrap().awaits_report = true;
+            r.seen(100, idle(100));
+            r.seen(130, idle(100));
+            r.seen(155, idle(100));
+            assert_eq!(r.told(), [IDLE_EVENT]);
         }
 
         fn idle(since: i64) -> impl Fn(&mut SessionSummary) {

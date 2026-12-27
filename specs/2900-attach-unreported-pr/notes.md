@@ -1,11 +1,12 @@
 # #2900 working notes
 
-- Workspace limit 2 GiB: `micold-core` does not even type-check here. Do NOT build locally; `rustfmt` only, CI compiles and tests.
+- Workspace limit 2 GiB: `micold-core` does not even type-check here. Do NOT build locally; `cargo fmt` only, CI compiles and tests.
 - No subagent while anything builds. Unreported PRs are monitored only (user decision, ledger D10).
 
 ## Done
-- T001, T003 failing tests (commit 5c91ea2c2)
-- T002, T004 (newest_open, lookup step), T005-T007 (store, migration 0042, fixtures): written, not compiled
+- T001-T008, T016-T020: written, never compiled locally
+- T011, T012: partial service and supervisor tests (main paths)
 
 ## Left
-- T008-T020, review A and B, push, PR, report_pr, CI, handoff
+- CI on the PR, review A and B, report_pr, handoff
+- Not written: T009, T010 (fake GitHub script + end-to-end test), the rest of T011-T015: file as a follow-up

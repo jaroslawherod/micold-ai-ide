@@ -13,6 +13,7 @@ use crate::access::{
     auth_check, auth_cli, auth_http, authn, enroll_http, handovers, idp, user_ops,
 };
 use crate::coordination::daemons::Daemons;
+use crate::coordination::operations::monitor_unreported;
 use crate::coordination::service::CoordinationService;
 use crate::coordination::{
     area_backups, coordinator_hooks, messages, pr_watch, queue, task_book, unit_supervision,
@@ -147,7 +148,7 @@ pub struct Shared {
     /// The coordinators' area backups on their way to the store (#2460 M4).
     area_backups: area_backups::AreaBackups,
     /// The restart ladders of the running units (#2286 M9, M10).
-    pub(crate) unit_supervision: unit_supervision::UnitSupervisor,
+    pub(crate) unit_supervision: Arc<unit_supervision::UnitSupervisor>,
 }
 
 impl Shared {
@@ -178,7 +179,7 @@ impl Shared {
             shutdown: shutdown::Shutdown::default(),
             facts: facts::FactsBook::default(),
             area_backups: area_backups::AreaBackups::default(),
-            unit_supervision: unit_supervision::UnitSupervisor::default(),
+            unit_supervision: Arc::default(),
         }
     }
 
@@ -249,6 +250,14 @@ impl Shared {
                 let facts = self.facts().of(&unit.daemon);
                 let starts = facts.and_then(|held| held.facts.measured.pod_starts);
                 crate::coordination::queue::about(&services.coordination, unit, starts)
+            },
+            look_up: &|unit, key| {
+                start_lookup(
+                    Arc::clone(&self.unit_supervision),
+                    Arc::clone(&services.coordination),
+                    unit.clone(),
+                    key.to_owned(),
+                );
             },
         };
         self.unit_supervision
@@ -1929,6 +1938,79 @@ pub(super) async fn revert_worker_change(
     id: String,
 ) -> Result<RevertOutcome, CoordinatorCallError> {
     worker_settings::revert(coordination, by, id).await
+}
+
+/// Ends the lookup of a turn end however its job ends, so that the idle notice is never lost.
+struct LookupOver {
+    supervision: Arc<unit_supervision::UnitSupervisor>,
+    coordination: Arc<CoordinationService>,
+    unit: String,
+    key: String,
+}
+
+impl Drop for LookupOver {
+    fn drop(&mut self) {
+        let now = self.coordination.now();
+        self.supervision.lookup_ended(&self.unit, &self.key, now);
+    }
+}
+
+/// Looks for the pull requests that `unit` did not report at the turn end `key` (#2900), on a thread
+/// of its own: it reads GitHub, and the caller reads a daemon's messages.
+fn start_lookup(
+    supervision: Arc<unit_supervision::UnitSupervisor>,
+    coordination: Arc<CoordinationService>,
+    unit: micold_core::coordination::unit::StoredUnit,
+    key: String,
+) {
+    let over = LookupOver {
+        supervision,
+        coordination,
+        unit: unit.record.id.to_string(),
+        key,
+    };
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    handle.spawn_blocking(move || {
+        let coordination = &over.coordination;
+        let rows = coordination.projects().rows.list().unwrap_or_default();
+        let base = micold_daemon::trackers::github_http::base_url();
+        let prs = pr_watch::PrEnv {
+            prs: &coordination.prs,
+            messages: &*coordination.messages,
+            units: &*coordination.units,
+            now: coordination.now(),
+        };
+        let lookup = monitor_unreported::Lookup {
+            source_of: &|label| {
+                pr_watch::source_in(coordination, &rows, &unit.record.project, label)
+            },
+            runner_of: &|token| {
+                Box::new(micold_daemon::trackers::github_http::HttpGh::new(
+                    &base, token,
+                ))
+            },
+            fit: &|| {
+                let now = coordination.now();
+                over.supervision.lookup_found(&over.unit, &over.key, now)
+            },
+            now: &|| coordination.now(),
+        };
+        match monitor_unreported::run(&prs, &coordination.queue_env(), &unit, &lookup) {
+            Ok(looked) => {
+                let now = coordination.now();
+                coordination.outbox.park(now, looked.pointers);
+                if looked.monitored {
+                    coordination.prs_wake.notify_one();
+                    coordination.messages_changed();
+                }
+            }
+            Err(error) => {
+                tracing::warn!(unit = over.unit, code = %error.code, "unreported pull request: the lookup failed");
+            }
+        }
+    });
 }
 
 #[cfg(test)]
