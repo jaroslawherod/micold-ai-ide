@@ -232,8 +232,8 @@ fn still_waits(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coordination::operations::fixtures::Board;
-    use crate::coordination::operations::record_plan;
+    use crate::coordination::operations::fixtures::{repos, Board};
+    use crate::coordination::operations::{record_plan, report_pr};
     use micold_core::coordination::message::MessageStore as _;
     use micold_core::fleet::store::UnitStore as _;
     use micold_core::platform::process::RunOutcome;
@@ -341,6 +341,56 @@ mod tests {
             assert!(!looked.monitored);
         }
         assert!(board.coordination.prs.links().unwrap().is_empty());
+        assert_eq!(events(&board), 0);
+    }
+
+    #[test]
+    fn a_draft_made_ready_is_told_of_once() {
+        let board = Board::new();
+        let id = implementing(&board);
+        look(&board, &id, Gh(Some(true)), true);
+        assert_eq!(events(&board), 0);
+        look(&board, &id, Gh(Some(false)), true);
+        look(&board, &id, Gh(Some(false)), true);
+        assert_eq!(events(&board), 1);
+    }
+
+    #[test]
+    fn a_task_that_does_not_await_a_report_gets_nothing() {
+        // Still in PLAN.
+        let board = Board::new();
+        let (_, id) = board.worker("one", "s1");
+        assert!(!look(&board, &id, Gh(Some(false)), true).monitored);
+        // Reported already.
+        let board = Board::new();
+        let id = implementing(&board);
+        let coordination = &board.coordination;
+        let prs = PrEnv {
+            prs: &coordination.prs,
+            messages: &*coordination.messages,
+            units: &*coordination.units,
+            now: coordination.now(),
+        };
+        let units = coordination.units.units().unwrap();
+        let env = coordination.queue_env();
+        report_pr::run(&prs, &env, &units[0], &repos, None, 4).unwrap();
+        assert!(!look(&board, &id, Gh(Some(false)), true).monitored);
+        assert_eq!(events(&board), 0);
+    }
+
+    #[test]
+    fn a_pull_request_of_another_coordinator_is_left_alone() {
+        let board = Board::new();
+        let id = implementing(&board);
+        let coordination = &board.coordination;
+        let units = coordination.units.units().unwrap();
+        let labels = unit_labels(&units[0]);
+        coordination
+            .prs
+            .register("other", "p", &labels[0], 5, None, coordination.now())
+            .unwrap();
+        let looked = look(&board, &id, Gh(Some(false)), true);
+        assert!(!looked.monitored && looked.pointers.is_empty());
         assert_eq!(events(&board), 0);
     }
 }

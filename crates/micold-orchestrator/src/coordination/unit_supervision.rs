@@ -1262,6 +1262,29 @@ mod tests {
             assert_eq!(r.told(), [IDLE_EVENT]);
         }
 
+        #[test]
+        fn no_lookup_without_an_awaited_report_at_a_prompt_or_with_an_agent_in_the_background() {
+            let mut r = at_work();
+            r.seen(100, idle(100));
+            r.seen(130, idle(100));
+            assert!(r.looked.borrow().is_empty());
+
+            r.about.as_mut().unwrap().awaits_report = true;
+            for at in [200, 230] {
+                r.seen(at, |s| {
+                    idle(200)(s);
+                    s.paused_on_user = true;
+                });
+            }
+            for at in [300, 330] {
+                r.seen(at, |s| {
+                    idle(300)(s);
+                    s.agents = vec![run()];
+                });
+            }
+            assert!(r.looked.borrow().is_empty());
+        }
+
         fn idle(since: i64) -> impl Fn(&mut SessionSummary) {
             move |s| {
                 s.activity = ActivitySignal::AwaitingInput;
