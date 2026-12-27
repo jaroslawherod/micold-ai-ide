@@ -1084,7 +1084,7 @@ impl SqlQueueStore {
                 changes_review: details.changes_review.as_ref().map(|r| r.id.clone()),
                 conflict: details.mergeable == Mergeable::Conflicting,
                 conflict_unknown: details.mergeable == Mergeable::Unknown,
-                base: details.base,
+                base: details.base.clone(),
                 behind: details.merge_state == "behind",
                 draft: details.draft,
                 review_required: details.review_required,
