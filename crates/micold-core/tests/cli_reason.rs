@@ -6,12 +6,12 @@
 
 use std::path::Path;
 
-use micold_core::cli_reason::{
+use micold_core::sessions::cli_reason::{
     explain, explain_one, name_list, AttemptDir, Explanation, Place, SpawnEnv, LABEL_ENABLED,
     LABEL_SCRIPT_PATH, LABEL_TIMEOUT,
 };
-use micold_core::env_include::EnvIncludeOutcome;
-use micold_core::session::AiCli;
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::env_include::EnvIncludeOutcome;
 
 const SCRIPT: &str = "/home/u/.bashrc";
 const IMAGE: &str = "img:tag";
@@ -58,7 +58,7 @@ fn told(missing: &[AiCli], env: SpawnEnv, place: Place<'_>, dir: AttemptDir<'_>)
 /// The CLIs a client can be told about: Antigravity stays out until #2740 T027, so it is in no
 /// sentence naming what is missing.
 fn offered_clis() -> Vec<AiCli> {
-    micold_core::provider::offered().collect()
+    micold_core::sessions::provider::offered().collect()
 }
 
 // --- SpawnEnv::classify (research R2) ---
@@ -642,8 +642,10 @@ fn w2f_no_sentence_sends_the_user_to_another_line() {
 
 // --- W3: the sentence said when a start is refused ---
 
-use micold_core::cli_reason::{start_refusal, start_refusal_not_installed, start_refusal_unknown};
-use micold_core::terminal::LaunchMode;
+use micold_core::sessions::cli_reason::{
+    start_refusal, start_refusal_not_installed, start_refusal_unknown,
+};
+use micold_core::sessions::terminal::LaunchMode;
 
 const BOTH_LAUNCHES: [LaunchMode; 2] = [LaunchMode::Fresh, LaunchMode::Resume];
 const FAILED_ATTEMPTS: [SpawnEnv; 3] = [

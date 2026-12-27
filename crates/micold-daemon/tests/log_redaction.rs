@@ -10,14 +10,14 @@ use std::io;
 use std::sync::{Arc, Mutex};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::{ClientCodec, Frame};
-use micold_core::protocol::messages::ClientMsg;
-use micold_core::protocol::version::{
+use micold_core::platform::protocol::codec::{ClientCodec, Frame};
+use micold_core::platform::protocol::messages::ClientMsg;
+use micold_core::platform::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
 };
-use micold_core::session::SessionId;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use tokio_util::codec::Framed;
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -56,7 +56,7 @@ async fn no_log_line_contains_terminal_content_or_input() {
 
     let state = Arc::new(DaemonState::new(Catalog::ephemeral()));
     let (server_io, client_io) = tokio::io::duplex(64 * 1024);
-    let server = tokio::spawn(micold_daemon::server::serve_connection(
+    let server = tokio::spawn(micold_daemon::platform::server::serve_connection(
         Arc::clone(&state),
         server_io,
     ));
@@ -67,7 +67,7 @@ async fn no_log_line_contains_terminal_content_or_input() {
             protocol_version: PROTOCOL_VERSION,
             schema_hash: SCHEMA_HASH,
             client_build: "test".into(),
-            client_instance: micold_core::protocol::messages::ClientInstance::current(),
+            client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
             client_package_version: PACKAGE_VERSION.into(),
             // Feature 027: the host-process placement presents no token, and a fingerprint
             // mismatch is not a refusal there. `BUILD_FINGERPRINT` because these tests compile
@@ -80,12 +80,12 @@ async fn no_log_line_contains_terminal_content_or_input() {
         .unwrap();
     let _welcome = client.next().await.unwrap().unwrap();
 
-    // Attach (logs the project path — identity, allowed), then push input whose bytes carry the
-    // sentinel (the redaction-sensitive path — must be dropped from any log line).
+    // Report a view (logs identities, allowed), then push input whose bytes carry the sentinel (the
+    // redaction-sensitive path: must be dropped from any log line).
     client
-        .send(Frame::Control(ClientMsg::Attach {
-            project: "/proj".into(),
-            force: false,
+        .send(Frame::Control(ClientMsg::WindowView {
+            focused: true,
+            in_view: Some(SessionId::new()),
         }))
         .await
         .unwrap();

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The daemon listener in the micold chart (#2689, FR-011, FR-013, FR-015, SC-003, SC-004): off with
 # the provisioner; backend pod renders #1957's pod Role only; backend crd (the default) renders the
-# listener, its Role, the orchestrator's instance Role, the credential Secret and a DaemonTemplate,
-# and no pod Role; listener.enabled=false with backend crd is refused. Skips without helm.
+# listener, its Role (Deployments, pods read and deleted, never created: #2794), the orchestrator's instance Role, the
+# credential Secret and a DaemonTemplate, and no pod Role; listener.enabled=false with backend crd is refused. Skips without helm.
 
 set -uo pipefail
 
@@ -10,7 +10,7 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 # shellcheck source=lib/chart-render.sh
 . "$ROOT/scripts/tests/lib/chart-render.sh"
 
-ON=(-f "$CHART/ci/provisioner.yaml")
+ON=(-f "$ROOT/deploy/environments/e2e/provisioner.yaml")
 # The crd backend's templates need the daemon image (the orchestrator image has no shell).
 DIMG=(--set daemonTemplates.default.image=micold-daemon:ci)
 
@@ -39,12 +39,77 @@ if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
   check "instance Role verbs" "$c" 'verbs: \["create", "get", "list", "watch", "delete", "patch"\]'
   check "template Role verbs" "$c" 'verbs: \["get", "list"\]'
   check "lease read" "$c" 'verbs: \["get"\]'
-  check "listener pods verbs" "$c" 'verbs: \["get", "list", "watch", "create", "delete"\]'
+  check "listener claim verbs" "$c" 'verbs: \["get", "list", "watch", "create", "delete"\]'
+  # #2794: an instance is a Deployment; Kubernetes makes its pods, the listener never creates one
+  # (it deletes the bare pod of a #2689 instance).
+  grep -q 'verbs: \["get", "list", "watch", "create", "patch", "delete"\]' <<<"$(grep -A2 'resources: \["deployments"\]' "$c")" &&
+    ok "listener deployments verbs" || fail "listener deployments verbs"
+  # #2996: patch opens the scheduling gate of a worker's pod.
+  grep -q 'verbs: \["get", "list", "watch", "patch", "delete"\]$' <<<"$(grep -A1 'resources: \["pods"\]' "$c")" &&
+    ok "listener pods: read, patch and delete, no create" || fail "listener pods: read, patch and delete, no create"
   check "listener secrets verbs" "$c" 'verbs: \["get", "list", "create", "update", "delete"\]'
   check "listener status verbs" "$c" 'verbs: \["get", "patch", "update"\]'
   check "listener lease verbs" "$c" 'verbs: \["get", "list", "watch", "create", "update"\]'
   check "a DaemonTemplate default" "$c" '^kind: DaemonTemplate$'
   check "the template runs the daemon image" "$c" 'image: "micold-daemon:ci"'
+  # #2794 M2: a template edit rolls out, one instance at a time by default; the listener watches
+  # templates for it.
+  check "the template's rolloutConcurrency" "$c" '^  rolloutConcurrency: 1$'
+  grep -q 'verbs: \["get", "list", "watch"\]' <<<"$(grep -A1 'resources: \["daemoninstances", "daemontemplates"\]' "$c")" &&
+    ok "listener watches templates" || fail "listener watches templates"
+  # #2996: the values of a project. The orchestrator writes them and still has no right on what a pod is made of; the
+  # listener reads them.
+  # The verbs of <resource> in the Role <name>, one rule a line.
+  verbs() {
+    awk -v name="  name: $1" -v res="\"$2\"" '
+      /^---$/ { role = 0; hit = 0 }
+      $0 == "kind: Role" { role = 1 }
+      role && $0 == name { hit = 1 }
+      hit && /^    resources:/ { on = index($0, res) }
+      hit && on && /^    verbs:/ { sub(/^ *verbs: /, ""); print }' "$c"
+  }
+  same() { [ "$2" = "$3" ] && ok "$1" || fail "$1: $2"; }
+  same "orchestrator worker settings verbs" "$(verbs micold-orchestrator-instances workersettings)" '["get", "list", "create", "patch", "delete"]'
+  same "listener worker settings verbs" "$(verbs micold-listener workersettings)" '["get", "list", "watch"]'
+  for k in pods persistentvolumeclaims secrets deployments; do
+    same "orchestrator has no right on $k" "$(verbs micold-orchestrator-instances "$k")" ''
+  done
+  same "orchestrator only reads templates" "$(verbs micold-orchestrator-instances daemontemplates)" '["get", "list"]'
+  limits() { grep -A6 '^  workerLimits:$' "$1" | tail -n +2 | tr -d ' "' | tr '\n' ' '; }
+  same "the default worker limits" "$(limits "$c")" 'memory: min:1Gi max:12Gi cpu: min:500m max:8 '
+  if render limits "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set workerLimits.memory.max=16Gi --set workerLimits.cpu.max=4; then
+    same "worker limits from the values" "$(limits "$work/limits.yaml")" 'memory: min:1Gi max:16Gi cpu: min:500m max:4 '
+  else
+    fail "worker limits render ($(cat "$work/limits.err"))"
+  fi
+  rejects "a worker limit that is no quantity is refused" badlimit 'workerLimits' \
+    "${ON[@]}" "${DIMG[@]}" --set workerLimits.memory.max=lots
+  # A values file has no quotes around a number, which Helm then reads as a float: 1.7179869184e+10 is no quantity.
+  printf 'workerLimits:\n  memory: {min: 1073741824, max: 17179869184}\n  cpu: {min: 0.5, max: 4}\n' >"$work/numbers-values.yaml"
+  if render numbers "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd -f "$work/numbers-values.yaml"; then
+    same "worker limits that are numbers" "$(limits "$work/numbers.yaml")" 'memory: min:1073741824 max:17179869184 cpu: min:0.5 max:4 '
+  else
+    fail "worker limits that are numbers render ($(cat "$work/numbers.err"))"
+  fi
+  # What the listener refuses (`limits_refusal`), and with it every daemon of the template, the chart does not install.
+  refused() {
+    rejects "refused worker limits: $1" "limit-$1" "$2" "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd "${@:3}"
+  }
+  refused memory-min-above-max 'workerLimits\.memory\.min must not be above max' --set workerLimits.memory.min=13Gi
+  refused memory-units 'workerLimits\.memory\.min must not be above max' --set workerLimits.memory.min=2G --set workerLimits.memory.max=1900Mi
+  refused memory-too-small 'workerLimits\.memory\.min must be at least 64Mi' --set workerLimits.memory.min=63Mi
+  refused memory-fraction 'workerLimits' --set-json workerLimits.memory.min=1073741824.5
+  refused memory-too-large 'workerLimits\.memory must be quantities like 8Gi' --set workerLimits.memory.max=99999999999Ti
+  refused cpu-min-above-max 'workerLimits\.cpu\.min must not be above max' --set-string workerLimits.cpu.min=1500m --set-string workerLimits.cpu.max=1
+  refused cpu-too-small 'workerLimits\.cpu must be 50m to 64' --set workerLimits.cpu.min=49m
+  refused cpu-too-large 'workerLimits\.cpu must be 50m to 64' --set workerLimits.cpu.max=65
+  if render bounds "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set workerLimits.memory.min=64Mi --set workerLimits.memory.max=65536Ki \
+    --set-string workerLimits.cpu.min=0.05 --set workerLimits.cpu.max=64; then
+    same "the outermost worker limits" "$(limits "$work/bounds.yaml")" 'memory: min:64Mi max:65536Ki cpu: min:0.05 max:64 '
+  else
+    fail "the outermost worker limits render ($(cat "$work/bounds.err"))"
+  fi
+  rejects "a cluster without scheduling gates is refused" oldkube '1\.30\.0' "${ON[@]}" "${DIMG[@]}" --kube-version 1.29.4
   check "the credential Secret" "$c" '^  name: micold-listener-credential$'
   [ "$(grep -c 'secretName: micold-listener-credential$' "$c")" = 2 ] && ok "credential mounted in both Deployments" || fail "credential mounted in both Deployments"
   for v in BACKEND CRD_TEMPLATE LISTENER_CREDENTIAL_FILE LISTENER_LEASE; do
@@ -68,6 +133,28 @@ if render townenv "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set 'd
   check "the template's own env wins" "$work/townenv.yaml" 'value: "template"'
 else
   fail "template own env renders ($(cat "$work/townenv.err"))"
+fi
+
+# #2794 M2: a new Micold version reaches instances through daemons.image: the template's image
+# renders from it when the template sets none, so `helm upgrade` edits the template.
+if render dimage "${ON[@]}" --set provisioner.backend=crd --set daemons.image=micold-daemon:next; then
+  check "the template's image follows daemons.image" "$work/dimage.yaml" 'image: "micold-daemon:next"'
+else
+  fail "daemons.image renders ($(cat "$work/dimage.err"))"
+fi
+
+# #2852: the three values A6, A8b and C6 install kind with: the template the orchestrator places on, its enrolment bound
+# and a template's cap.
+if render crdvals "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set provisioner.crd.template=keep \
+  --set provisioner.crd.enrolSeconds=30 --set daemonTemplates.default.maxInstances=2; then
+  v="$work/crdvals.yaml"
+  grep -q 'value: "keep"$' <<<"$(grep -A1 'name: MICOLD_PROVISION_CRD_TEMPLATE$' "$v")" &&
+    ok "the orchestrator gets provisioner.crd.template" || fail "the orchestrator gets provisioner.crd.template"
+  grep -q 'value: "30"$' <<<"$(grep -A1 'name: MICOLD_PROVISION_CRD_ENROL_SECS$' "$v")" &&
+    ok "the orchestrator gets provisioner.crd.enrolSeconds" || fail "the orchestrator gets provisioner.crd.enrolSeconds"
+  check "the template's maxInstances" "$v" '^  maxInstances: 2$'
+else
+  fail "crd values render ($(cat "$work/crdvals.err"))"
 fi
 
 rejects "an inherited reserved env name is refused" reservedenv 'must not set HOME' \
@@ -107,11 +194,11 @@ rejects "explicit enable on file state is refused" filestate 'needs state\.mode=
   "${ON[@]}" --set state.mode=file
 
 # T025: the listener shard's values: two templates, the keep one with retention keep.
-if render lisci -f "$CHART/ci/listener.yaml"; then
-  [ "$(grep -c '^kind: DaemonTemplate$' "$work/lisci.yaml")" = 2 ] && ok "ci/listener.yaml: two DaemonTemplates" || fail "ci/listener.yaml: two DaemonTemplates"
-  check "ci/listener.yaml: retention keep" "$work/lisci.yaml" 'retention: "keep"'
+if render lisci -f "$ROOT/deploy/environments/e2e/listener.yaml"; then
+  [ "$(grep -c '^kind: DaemonTemplate$' "$work/lisci.yaml")" = 2 ] && ok "deploy/environments/e2e/listener.yaml: two DaemonTemplates" || fail "deploy/environments/e2e/listener.yaml: two DaemonTemplates"
+  check "deploy/environments/e2e/listener.yaml: retention keep" "$work/lisci.yaml" 'retention: "keep"'
 else
-  fail "ci/listener.yaml renders ($(cat "$work/lisci.err"))"
+  fail "deploy/environments/e2e/listener.yaml renders ($(cat "$work/lisci.err"))"
 fi
 
 finish chart-listener

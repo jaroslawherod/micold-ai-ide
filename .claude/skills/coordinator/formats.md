@@ -65,7 +65,7 @@ last_tick: "2026-12-14T10:00:00Z"
 | `news` | string | no | one line for the status |
 | `done_received` | bool | yes | the unit's done message arrived |
 | `worktree_deleted` | bool | yes |  |
-| `left_reason` | enum:left_reason | no | not-owned, no-done, dirty, needs-confirmation, pr-open |
+| `left_reason` | enum:left_reason | no | not-owned, no-done, dirty, needs-confirmation, delete-unconfirmed, pr-open |
 | `resets` | list | yes | dates of context resets |
 
 ```yaml
@@ -84,6 +84,9 @@ worktree_deleted: false
 resets: []
 ```
 <!-- schema:end bot-row -->
+
+A proposal of a worker setting (#2996) is no question of a unit: its row stays `running`, and `news` says
+`proposal <setting> <value> open` until the event `worker_proposal_answered`.
 
 <!-- schema:begin queue -->
 **queue** (`schema:queue`): The bot's queue as the status shows it: waiting units in start order and what blocks each start.
@@ -148,9 +151,10 @@ order:
 | `events[].text` | string | no |  |
 | `cleanup` | map | yes |  |
 | `cleanup.deleted` | list | yes |  |
+| `cleanup.pending` | list | no | units whose delete_worktree awaits the owner (left_reason delete-unconfirmed) |
 | `cleanup.left` | list | yes |  |
 | `cleanup.left[].unit` | string | yes |  |
-| `cleanup.left[].reason` | enum:left_reason | yes | not-owned, no-done, dirty, needs-confirmation, pr-open |
+| `cleanup.left[].reason` | enum:left_reason | yes | not-owned, no-done, dirty, needs-confirmation, delete-unconfirmed, pr-open |
 | `needs_user` | list | yes |  |
 | `needs_user[].unit` | string | yes |  |
 | `needs_user[].question` | string | yes |  |

@@ -10,8 +10,8 @@
 //! Asserted here, in the library, for the reason `attach_log_line` is: a diagnostic nothing tests
 //! is a diagnostic that quietly stops being written, which is the failure this task exists to fix.
 
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::LoadStatus;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::workspaces::store::LoadStatus;
 
 #[test]
 fn a_normal_write_records_the_writer_the_process_and_a_loaded_base() {
@@ -20,7 +20,7 @@ fn a_normal_write_records_the_writer_the_process_and_a_loaded_base() {
     let store = JsonFileSettingsStore::at(path);
     store.save(&Settings::default()).unwrap();
 
-    let write = store.update_reporting(&mut |settings| settings.scrollback_lines = 12_345);
+    let write = store.update_reporting(&mut |settings| settings.env_include_timeout_secs = 45);
 
     assert_eq!(write.base, LoadStatus::Loaded);
     assert!(write.result.is_ok());
@@ -40,7 +40,7 @@ fn a_first_run_write_says_its_base_was_missing() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
 
-    let write = store.update_reporting(&mut |settings| settings.scrollback_lines = 12_345);
+    let write = store.update_reporting(&mut |settings| settings.env_include_timeout_secs = 45);
 
     assert_eq!(write.base, LoadStatus::Missing);
     let line = write.log_line("daemon");
@@ -63,7 +63,7 @@ fn a_refused_write_is_logged_as_a_failure_with_the_reason() {
     store.save(&Settings::default()).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
 
-    let write = store.update_reporting(&mut |settings| settings.scrollback_lines = 12_345);
+    let write = store.update_reporting(&mut |settings| settings.env_include_timeout_secs = 45);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
 
     assert!(write.result.is_err());

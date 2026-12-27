@@ -5,8 +5,8 @@
 
 use std::path::PathBuf;
 
-use micold_core::protocol::hashing::sha256;
-use micold_core::terminal_history::{
+use micold_core::platform::protocol::hashing::sha256;
+use micold_core::sessions::terminal_history::{
     decode, encode, DamageReason, HistoryColor, HistorySnapshot, HistoryStyle, LogicalLine,
     StyleFlags, StyleRun, BASIC_COLORS, DIM_COLORS, FORMAT_VERSION, MAX_FILE_BYTES,
 };
@@ -486,7 +486,7 @@ fn the_v1_fixture_is_the_encoding_of_its_snapshot() {
 /// and a history holding them round-trips.
 #[test]
 fn an_events_file_from_before_941_decodes_unchanged_and_the_new_notes_round_trip() {
-    use micold_core::structured::{
+    use micold_core::sessions::structured::{
         decode_events, encode_events, SequencedEvent, StructuredEvent, EVENTS_FORMAT_VERSION,
     };
     assert_eq!(EVENTS_FORMAT_VERSION, 1);

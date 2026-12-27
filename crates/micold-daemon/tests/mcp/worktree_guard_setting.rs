@@ -7,8 +7,8 @@ use crate::conn;
 use conn::{connect_with_settings, service, settings_set, SettingsPatch};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{DaemonMsg, OperationResult};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{DaemonMsg, OperationResult};
 
 #[tokio::test]
 async fn turning_the_guard_off_is_persisted_and_reported_in_the_next_welcome() {

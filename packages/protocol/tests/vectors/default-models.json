@@ -1,0 +1,155 @@
+[
+ {
+  "name": "a coordinator's own model wins",
+  "session": "coordinator",
+  "defaults": {
+   "coordinator": "opus",
+   "worker": "haiku"
+  },
+  "choices": {
+   "model": "sonnet",
+   "worker_model": "haiku"
+  },
+  "model": "sonnet",
+  "effort": null
+ },
+ {
+  "name": "a coordinator without a model takes the coordinator default",
+  "session": "coordinator",
+  "defaults": {
+   "coordinator": "opus",
+   "worker": "haiku"
+  },
+  "choices": {},
+  "model": "opus",
+  "effort": null
+ },
+ {
+  "name": "a coordinator's effort-only choice keeps its effort on the default model",
+  "session": "coordinator",
+  "defaults": {
+   "coordinator": "opus",
+   "worker": null
+  },
+  "choices": {
+   "effort": "high"
+  },
+  "model": "opus",
+  "effort": "high"
+ },
+ {
+  "name": "a coordinator never takes a worker's model",
+  "session": "coordinator",
+  "defaults": {
+   "coordinator": null,
+   "worker": "haiku"
+  },
+  "choices": {
+   "worker_model": "sonnet"
+  },
+  "model": null,
+  "effort": null
+ },
+ {
+  "name": "a coordinator without any model runs on the CLI's default",
+  "session": "coordinator",
+  "defaults": {
+   "coordinator": null,
+   "worker": null
+  },
+  "choices": {},
+  "model": null,
+  "effort": null
+ },
+ {
+  "name": "a model named for the worker wins",
+  "session": "worker",
+  "defaults": {
+   "coordinator": "opus",
+   "worker": "haiku"
+  },
+  "choices": {
+   "worker_model": "sonnet"
+  },
+  "named": "opus",
+  "model": "opus",
+  "effort": null
+ },
+ {
+  "name": "an explicit default is the CLI's default",
+  "session": "worker",
+  "defaults": {
+   "coordinator": "opus",
+   "worker": "haiku"
+  },
+  "choices": {
+   "worker_model": "sonnet"
+  },
+  "named": "default",
+  "model": null,
+  "effort": null
+ },
+ {
+  "name": "the coordinator's worker model wins over Settings",
+  "session": "worker",
+  "defaults": {
+   "coordinator": "opus",
+   "worker": "haiku"
+  },
+  "choices": {
+   "worker_model": "sonnet"
+  },
+  "model": "sonnet",
+  "effort": null
+ },
+ {
+  "name": "a worker without a model takes the worker default",
+  "session": "worker",
+  "defaults": {
+   "coordinator": "opus",
+   "worker": "haiku"
+  },
+  "choices": {
+   "model": "sonnet"
+  },
+  "model": "haiku",
+  "effort": null
+ },
+ {
+  "name": "a worker's effort-only choice keeps its effort on the default model",
+  "session": "worker",
+  "defaults": {
+   "coordinator": null,
+   "worker": "haiku"
+  },
+  "choices": {
+   "worker_effort": "low"
+  },
+  "model": "haiku",
+  "effort": "low"
+ },
+ {
+  "name": "a worker never takes the coordinator default",
+  "session": "worker",
+  "defaults": {
+   "coordinator": "opus",
+   "worker": null
+  },
+  "choices": {
+   "model": "opus"
+  },
+  "model": null,
+  "effort": null
+ },
+ {
+  "name": "a worker without any model runs on the CLI's default",
+  "session": "worker",
+  "defaults": {
+   "coordinator": null,
+   "worker": null
+  },
+  "choices": {},
+  "model": null,
+  "effort": null
+ }
+]

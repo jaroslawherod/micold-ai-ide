@@ -12,8 +12,8 @@
 
 use std::path::PathBuf;
 
-use micold_core::github::{classify, GithubRepo, IssueLoadError};
-use micold_core::process::RunOutcome;
+use micold_core::platform::process::RunOutcome;
+use micold_core::trackers::github::{classify, GithubRepo, IssueLoadError};
 
 fn stderr(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

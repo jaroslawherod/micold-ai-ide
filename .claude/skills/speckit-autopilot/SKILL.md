@@ -6,7 +6,6 @@ user-invocable: true
 ---
 
 # Spec Kit autopilot
-
 One prompt or one issue in; reviewed work merged to `main` out. Ask the human **only** for
 decisions that are theirs. **No human reviews anything here:** every artifact and diff is reviewed
 by a fresh-context subagent, never the context that wrote it. Green CI is not a review.
@@ -21,8 +20,7 @@ This session chooses the flow, keeps the issue, dispatches units, asks the human
 merges. It never runs a Spec Kit skill and never reads a unit's task files or transcript.
 Everything it reads is re-read on every later call: batch independent probes into one message.
 
-Each unit is a fresh subagent that reads [rules/unit.md](rules/unit.md) and the task files its
-flow lists. Overview for humans: [README.md](README.md).
+Each unit is a fresh subagent that reads [rules/unit.md](rules/unit.md) and the task files its flow lists. Overview for humans: [README.md](README.md).
 
 ## Route
 
@@ -34,6 +32,7 @@ no label, comment or claim on the issue). A `PREFLIGHT-PATH` line means a tool s
 |---|---|
 | The argument is `resume` | [tasks/resume.md](tasks/resume.md) |
 | Any other argument (a trailing `supervised` also: [rules/supervised.md](rules/supervised.md)): `#<n>` or an issue URL (`gh issue view <n> --json title,body,labels`), `<flow> [high\|low] #<n>`, or text. Choose the flow and the effort from the command, the labels and the text | [flows/choose.md](flows/choose.md), then only the chosen one of [flows/bug.md](flows/bug.md), [flows/bugfix.md](flows/bugfix.md), [flows/feature.md](flows/feature.md), [flows/chore.md](flows/chore.md), [flows/plan.md](flows/plan.md) |
+| **Before any issue is filed, edited or queued**, and when a started issue lacks a type label, a `flow:*` label or acceptance criteria: load the skill `autopilot-issue` (mandatory, on demand) | [../autopilot-issue/SKILL.md](../autopilot-issue/SKILL.md) |
 | The flow is chosen: claim or open the issue, write the labels back | [tasks/issue.md](tasks/issue.md) |
 | The session is a cloud thread | [rules/cloud.md](rules/cloud.md) |
 | Starting a unit, and when it returns | [tasks/dispatch.md](tasks/dispatch.md) |

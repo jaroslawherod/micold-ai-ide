@@ -8,10 +8,10 @@
 
 use std::path::Path;
 
-use micold_core::mcp::binding::ConfigLocations;
-use micold_core::mcp::trust::would_ask_trust;
-use micold_core::provider::FolderTrust;
-use micold_core::session::AiCli;
+use micold_core::platform::mcp::binding::ConfigLocations;
+use micold_core::platform::mcp::trust::would_ask_trust;
+use micold_core::sessions::provider::FolderTrust;
+use micold_core::sessions::session::AiCli;
 
 fn locations(home: &Path) -> ConfigLocations {
     ConfigLocations {

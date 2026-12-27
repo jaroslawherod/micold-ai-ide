@@ -1,8 +1,8 @@
 name: Record the job's peak memory
 description: >-
-  #2382 M5, for #2383: samples the runner's used memory while the job runs (scripts/ci-peak-memory.sh)
+  #2382 M5, for #2383: samples the runner's used memory while the job runs (scripts/ci/ci-peak-memory.sh)
   and, as a post step that runs even when the job fails, reports the peak as a `peak memory`
-  annotation. `ci complete` shows it per job (scripts/ci-run-report.sh). Use it right after checkout.
+  annotation. `ci complete` shows it per job (scripts/ci/ci-run-report.sh). Use it right after checkout.
 runs:
   using: node24
   main: start.js

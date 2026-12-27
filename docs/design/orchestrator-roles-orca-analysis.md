@@ -238,7 +238,7 @@ versus driving `worker-start` by hand was not determined.
 | Idempotent mutation receipts (source) | none | Request ids on create, start, delete and merge; a retry replays |
 | Worktree per agent (`new-child`, nesting) | `create_worktree` with daemon-recorded `parent`; sessions may be many per worktree; the bot sits in `default` | Every role has its own place and exactly one session, created and bound by the runtime: coordinator state area, worker worktree; parent chain coordinator, worker |
 | Nested depth limit (4) | prompt text, "depth" block in the child prompt (epic M1 not built) | Role decides: a worker is a leaf (depth 1), refused by the daemon; setting not writable by agents (source) |
-| Permission modes, who-can-ask | `CrossSessionAccess` setting, confirmations for delete/stop/interrupt; skill text for the rest | Per-role policy rows in `decide` (`crates/micold-core/src/mcp/policy.rs`) |
+| Permission modes, who-can-ask | `CrossSessionAccess` setting, confirmations for delete/stop/interrupt; skill text for the rest | Per-role policy rows in `decide` (`crates/micold-core/src/platform/mcp/policy.rs`) |
 | Worktree cleanup (off by default; checks db holds, source) | skill "Cleanup of done units" (merged, `DONE received`, owned, clean) | Daemon cleanup after the same four checks, read from the unit store |
 | Orca bot memory files (`MEMORY.md`, history outside the bot's home, source) | `.orchestrator/<bot>.md` ledger, never committed | Coordinator state repo; history on the git server, outside the coordinator's write reach; Markdown notes remain for judgment |
 | Project (repo opened in the app) | A daemon's project (a repo path); MCP tools see only the caller's project; orchestrator `projects.rs` lists projects per daemon | A project is a **place of work**, not an owner: workers and their worktrees live in a project; the coordinator sits above projects and holds an assignment (permission) for each |
@@ -256,7 +256,7 @@ versus driving `worker-start` by hand was not determined.
 - **Parent link and scope** (spec 1857, 1945): a worktree records its creator as `parent`. A
   non-`default` session sees only its parent, siblings and children. `neighbourhood` and
   `send_parent_input` exist; `default` sees everything. No nesting limit applies.
-- **Policy** (`crates/micold-core/src/mcp/policy.rs`): `decide` is pure and has rows for the
+- **Policy** (`crates/micold-core/src/platform/mcp/policy.rs`): `decide` is pure and has rows for the
   cross-session option and for confirmations (`delete_worktree`, `stop_session`,
   `interrupt_session`, `delete_session`). It has **no per-role rows**: it knows the caller's
   project, location and provider, not a role.
@@ -266,7 +266,7 @@ versus driving `worker-start` by hand was not determined.
   the queue, the question route table, recovery classification, ownership checks
   (`runs-of-parent.sh`), context reset, cleanup and the heartbeat. Two skills (`coordinator`
   and `autopilot-supervisor`) overlap on these; the revised design removes the second layer.
-- **Orchestrator** (`crates/micold-daemon/src/orchestrator/`) already has a store, authz with
+- **Orchestrator** (`crates/micold-orchestrator/src/`) already has a store, authz with
   roles for users (owner, operator, viewer; spec 1734) and a feed; it has no coordinator, epic,
   unit or question tables.
 

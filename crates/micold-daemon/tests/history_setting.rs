@@ -26,13 +26,13 @@ use history::{
     ai_session, fake_cli, history_file, history_showing, script, separators, service, texts,
     wait_file,
 };
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::DaemonMsg;
-use micold_core::session::SessionId;
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::schedule::SAVE_SPACING;
-use micold_core::terminal_history::{HistoryStore, LoadOutcome};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::DaemonMsg;
+use micold_core::sessions::session::SessionId;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::schedule::SAVE_SPACING;
+use micold_core::sessions::terminal_history::{HistoryStore, LoadOutcome};
+use micold_daemon::platform::state::DaemonState;
 use tracing_subscriber::fmt::MakeWriter;
 
 #[derive(Clone, Default)]
@@ -74,7 +74,7 @@ const SECOND: Duration = Duration::from_secs(1);
 /// when it starts, and its histories in `dir`.
 fn service_with(
     project: &Path,
-    sessions: Vec<micold_core::session::Session>,
+    sessions: Vec<micold_core::sessions::session::Session>,
     dir: &Path,
     on: bool,
 ) -> Arc<DaemonState> {
@@ -317,8 +317,8 @@ fn a_service_that_starts_with_saving_off_deletes_every_file_first() {
     HistoryStore::new(saved.path().to_path_buf(), true)
         .save(
             id,
-            &micold_core::terminal_history::HistorySnapshot {
-                lines: vec![micold_core::terminal_history::LogicalLine {
+            &micold_core::sessions::terminal_history::HistorySnapshot {
+                lines: vec![micold_core::sessions::terminal_history::LogicalLine {
                     text: "left behind".into(),
                     runs: vec![],
                 }],
@@ -392,7 +392,7 @@ async fn a_settings_set_deletes_the_files_before_it_is_answered_and_is_broadcast
     store
         .save(
             id,
-            &micold_core::terminal_history::HistorySnapshot { lines: vec![] },
+            &micold_core::sessions::terminal_history::HistorySnapshot { lines: vec![] },
         )
         .unwrap();
     service.state.set_history_store(store);

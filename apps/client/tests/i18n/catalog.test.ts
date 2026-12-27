@@ -5,7 +5,7 @@ import {
 } from "@formatjs/icu-messageformat-parser";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
-import { errorMessageId } from "../../src/features/session/errors";
+import { errorMessageId } from "../../src/platform/api/errors";
 
 function argumentNames(
   elements: MessageFormatElement[],

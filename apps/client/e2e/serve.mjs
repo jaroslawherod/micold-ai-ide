@@ -2,7 +2,7 @@
 // Static server for the mock web export (#1735, T055): serves `dist-mock/`, resolving a route
 // `/x` to `x.html` (expo-router's static output) and an unknown one to `index.html`, so a reload
 // on any route works as it would behind the real host. Usage: node e2e/serve.mjs <dir> <port>.
-// SERVE_HOST sets the listen address (127.0.0.1); Dockerfile.web sets 0.0.0.0 for the pod.
+// SERVE_HOST sets the listen address (127.0.0.1); packaging/web/Dockerfile sets 0.0.0.0 for the pod.
 import { createServer } from "node:http";
 import { statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";

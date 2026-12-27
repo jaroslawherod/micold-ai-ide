@@ -6,8 +6,8 @@
 
 use std::path::PathBuf;
 
-use micold_core::github::GithubRepo;
-use micold_core::pull_request::{status_args, status_query, BRANCHES_PER_REQUEST};
+use micold_core::review::pull_request::{status_args, status_query, BRANCHES_PER_REQUEST};
+use micold_core::trackers::github::GithubRepo;
 
 const QUERY_1: &str = "query($owner: String!, $name: String!, $b0: String!) { repository(owner: $owner, name: $name) { o0: pullRequests(headRefName: $b0, states: OPEN, first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...pr } } r0: pullRequests(headRefName: $b0, first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...pr } } m0: pullRequests(headRefName: $b0, states: MERGED, first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...merged } } } rateLimit { remaining resetAt } } fragment pr on PullRequest { number title url state isDraft createdAt isCrossRepository headRefOid reviewDecision mergeable commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 1) { checkRunCount checkRunCountsByState { state count } statusContextCount statusContextCountsByState { state count } } } } } } } fragment merged on PullRequest { number url state isDraft createdAt isCrossRepository }";
 

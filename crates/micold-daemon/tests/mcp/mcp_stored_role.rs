@@ -8,11 +8,10 @@
 use crate::mcp_depth_limit::{at, placed, set_max_depth, Fixture, DEFAULT, IN_A};
 use crate::mcp_support::*;
 
-use micold_core::depth::{Depth, Role, Standing};
-use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::session::{AiCli, TerminalMode};
-use micold_core::worktree::CreateMode;
-use micold_daemon::ops;
+use micold_core::sessions::session::{AiCli, TerminalMode};
+use micold_core::workspaces::depth::{Depth, Role, Standing};
+use micold_core::workspaces::worktree::CreateMode;
+use micold_daemon::workspaces::ops;
 use serde_json::{json, Value};
 
 fn worker_at(depth: u8) -> Standing {
@@ -101,7 +100,7 @@ async fn a_worktree_made_by_the_app_is_stored_as_a_worker() {
     let created = ops::create_unparented_worktree(
         &f.state,
         f.path().to_path_buf(),
-        micold_core::naming::DerivedNames {
+        micold_core::workspaces::naming::DerivedNames {
             dir_name: "made-by-app".into(),
             branch: "made-by-app".into(),
         },
@@ -226,9 +225,6 @@ async fn neighbourhood_reports_the_role_and_depth_as_stored() {
         vec![(project.path().to_path_buf(), true, vec![caller])],
         store.path(),
     );
-    state
-        .set_cross_session_access(CrossSessionAccess::Auto)
-        .unwrap();
     let addr = serve_tool_server(&state, store.path().join("mcp")).await;
     let out: Value = call_ok(
         addr,
@@ -262,9 +258,6 @@ async fn a_stored_coordinator_appears_in_a_session_row_as_a_coordinator() {
         vec![(project.path().to_path_buf(), true, vec![caller, lead])],
         store.path(),
     );
-    state
-        .set_cross_session_access(CrossSessionAccess::Auto)
-        .unwrap();
     let addr = serve_tool_server(&state, store.path().join("mcp")).await;
     let out: Value = call_ok(
         addr,

@@ -51,7 +51,11 @@ test("a manual collapse is kept across the ?session= push, and the open session'
 test("a session that ended while its entry was behind is replaced on Back, not left in the address", async ({ page }) => {
   await signIn(page);
   await tree(page).getByTestId("session-row").first().click();
+  // The click returns before the URL carries `?session=`: read the id only once it does (a null id made the
+  // removal below a no-op, so the session never ended and Back kept it; seen 3 in 50 runs on two cores).
+  await expect(page).toHaveURL(/\?session=/);
   const id = new URL(page.url()).searchParams.get("session")!;
+  expect(id).toBeTruthy();
   await page.getByTestId("overview-destination").click();
   await expect(page.getByTestId("overview-card").first()).toBeVisible();
   await pushChange(page, { kind: "remove", entity: { type: "session", id } });

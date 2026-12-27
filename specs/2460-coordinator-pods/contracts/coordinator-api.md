@@ -20,7 +20,7 @@ dedicated pod; begins a new series (FR-005). Answer: `coordinator_runtime`.
 ## `remove_coordinator` (milestone 1 for the state area, milestone 3 for the pod)
 
 Request: `{id, type: "remove_coordinator", coordinator: string}`. Stops the session, releases the pod (milestone 3),
-removes the state areas (FR-020). Answer: `coordinator_runtime` with state `removing` or `removed`.
+removes the state areas (FR-020) and, from milestone 4, the area backup (FR-023). Answer: `coordinator_runtime` with state `removing` or `removed`.
 
 ## `get_coordinator_runtime`
 
@@ -33,6 +33,9 @@ Request: `{id, type: "get_coordinator_runtime", coordinator: string}` (`Access::
 attempts: number, session?: string, briefing?: string}`. It has no daemon or instance field (SC-006). `state` is
 `not_started` for a created coordinator with no runtime row yet (a coordinator with no dedicated pod before its first
 `start_coordinator_session`), else the row's state (data-model.md).
+
+Milestone 4 adds `backup?: {head: string, size: number, received_at: number, cause?: string (i18n key)}`: the stored
+area backup of a dedicated coordinator (FR-023), absent when there is none. It never carries the bundle bytes.
 
 ## `ProvisionedSummary` (extended, milestone 2)
 

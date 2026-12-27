@@ -2,7 +2,7 @@
 //! Pure — runs under `cargo test --no-default-features`. See
 //! specs/011-env-include-script/contracts/settings-schema-addition.md.
 
-use micold_core::settings::{
+use micold_core::platform::settings::{
     clamp_env_include_timeout, JsonFileSettingsStore, Settings, SettingsStore,
     DEFAULT_ENV_INCLUDE_ENABLED, DEFAULT_ENV_INCLUDE_TIMEOUT_SECS, MAX_ENV_INCLUDE_TIMEOUT_SECS,
     MIN_ENV_INCLUDE_TIMEOUT_SECS,

@@ -13,7 +13,7 @@ how that disk reached zero bytes free. `mise run sweep` bounds all of them.
 
 `mise run sweep` reclaims space in **every** target dir this repo accumulates — the shared one and
 each worktree's private one — dropping artifacts unused for 7 days (installs `cargo-sweep` first if
-missing). It walks `git worktree list` via `scripts/sweep-targets.sh` and lets each checkout resolve
+missing). It walks `git worktree list` via `scripts/dev/sweep-targets.sh` and lets each checkout resolve
 its own directory.
 
 - It refuses to run while a `cargo` build is, since the oldest artifacts in a shared directory are

@@ -5,9 +5,9 @@
 # Prints JSON: time, gate, memory_gib, uptime and per unit {activity, checks}. Activity is the unit's
 # session `activity` in --sessions (a JSON array or {"sessions": [...]} of rows with `id`), else n/a.
 # Checks come from `gh pr view <pr> --json statusCheckRollup`: "pass 3, pending 1, failed none".
-# The gate is --gate, else the first word of `supervisor.sh gate --running 0` (resources only; the
-# cap is the status form's own queue reason). `gh` gets the repo from --repo, $GH_REPO or `gh repo view`;
-# a PR with no resolvable repo is exit 2. Legacy commit statuses (`.state`) count: FAILURE/ERROR red,
+# The gate is --gate (the `admit` of the daemon's `start_capacity` tool as PASS or FAIL, which the caller
+# reads); without it the gate is `n/a`, nothing is probed here. `gh` gets the repo from --repo, $GH_REPO or
+# `gh repo view`; a PR with no resolvable repo is exit 2. Legacy commit statuses (`.state`) count: FAILURE/ERROR red,
 # PENDING/EXPECTED running. Exit 2: usage or unreadable input.
 set -uo pipefail
 here="$(dirname "$0")"
@@ -31,10 +31,7 @@ import schema
 for u in schema.parse(open(sys.argv[2]).read()).get("units", []):
     if u["state"] != "queued": print(u["unit"], u.get("session") or "-", u.get("pr") or "-")
 ' "$here" "$ledger")" || exit 2
-if [ -z "$gate" ]; then
-  gate="$("$here/supervisor.sh" gate --cap 1 --running 0 2>/dev/null | awk '{print $1; exit}')"
-  [ -n "$gate" ] || gate="n/a"
-fi
+[ -n "$gate" ] || gate="n/a"
 units='{}'
 while read -r unit sid pr; do
   [ -n "$unit" ] || continue

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives `scripts/build-lock.sh` on a PATH without `flock` (feature 030, FR-016).
+# Drives `scripts/dev/build-lock.sh` on a PATH without `flock` (feature 030, FR-016).
 #
 # A host without `flock` still builds through this wrapper. The repo-wide lock is a concession to many worktrees on one Linux machine; cargo's own
 # target-directory lock still applies without it. Runs in a throwaway git repository, so the real
@@ -8,7 +8,7 @@
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/build-lock.sh"
+SCRIPT="$ROOT/scripts/dev/build-lock.sh"
 
 failures=0
 cases=0

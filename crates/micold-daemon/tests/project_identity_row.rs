@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-use micold_core::project::{Availability, Project};
-use micold_core::project_identity::ProjectIdentity;
-use micold_core::protocol::messages::CatalogSnapshot;
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
+use micold_core::platform::protocol::messages::CatalogSnapshot;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::project_identity::ProjectIdentity;
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -49,7 +49,7 @@ fn catalog_of(project: &Path, store: &Path) -> Catalog {
     )
 }
 
-fn only_project(catalog: &Catalog) -> micold_core::protocol::messages::ProjectSnapshot {
+fn only_project(catalog: &Catalog) -> micold_core::platform::protocol::messages::ProjectSnapshot {
     let CatalogSnapshot { mut projects, .. } = catalog.snapshot();
     assert_eq!(projects.len(), 1);
     projects.remove(0)
@@ -123,20 +123,6 @@ fn the_project_row_carries_the_github_repository_the_daemon_reads() {
     git(&repo, &["config", "--local", "micold.projectId", "team-x"]);
     let catalog = catalog_of(&repo, &repo);
     assert_eq!(only_project(&catalog).identity.as_str(), "override:team-x");
-    assert_eq!(repo_of(&catalog).as_deref(), Some("octo/repo"));
-
-    // An SSH alias of github.com the daemon was told about.
-    let repo = fresh("alias", &[("origin", "git@gh-work:octo/repo.git")]);
-    let catalog = catalog_of(&repo, &repo);
-    catalog
-        .github_aliases()
-        .lock()
-        .unwrap()
-        .insert("gh-work".into());
-    assert_eq!(
-        only_project(&catalog).identity.as_str(),
-        "remote:gh-work/octo/repo"
-    );
     assert_eq!(repo_of(&catalog).as_deref(), Some("octo/repo"));
 
     // `origin` elsewhere, another remote on GitHub.

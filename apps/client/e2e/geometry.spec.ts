@@ -1,0 +1,159 @@
+// Layout parity on all three engines (#2381 M4): what the pixel diff cannot cover across browsers.
+// Structure only, no pixels: the regions exist, nothing overflows the page horizontally, long tree
+// names do not widen the sidebar. Assertions for L1 regions that M5 has not built yet are added by the
+// M5 PR that builds them. Uses the screens of e2e/visual/screens.ts.
+import { expect, test, type Page } from "@playwright/test";
+import { openSettings, signIn } from "./helpers";
+import { openScreen, screens, variants } from "./visual/screens";
+
+const keyScreens = screens.filter((s) => ["overview", "session-transcript", "changes-worktree", "settings-appearance"].includes(s.name));
+
+for (const v of variants) {
+  test.describe(`geometry ${v.label}`, () => {
+    test.use({ viewport: { width: v.width, height: v.height }, colorScheme: v.scheme, reducedMotion: "reduce" });
+    for (const screen of keyScreens) {
+      test(`${screen.name} has no horizontal page overflow`, async ({ page }) => {
+        await openScreen(page, screen, v.width < 600);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow).toBeLessThanOrEqual(0);
+      });
+    }
+  });
+}
+
+test.describe("regions at 1280", () => {
+  test.use({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+  test("the top bar spans the width and the sidebar stays a narrow column", async ({ page }) => {
+    await openScreen(page, screens.find((s) => s.name === "overview")!, false);
+    const bar = (await page.getByTestId("top-app-bar").boundingBox())!;
+    expect(bar.width).toBeGreaterThanOrEqual(1279);
+    const drawer = (await page.getByTestId("drawer").boundingBox())!;
+    expect(drawer.width).toBeGreaterThan(150);
+    expect(drawer.width).toBeLessThan(480);
+  });
+});
+
+// #2381 M5.7: the sign-in card, and the token dialog's long command and configuration lines.
+for (const width of [1280, 390]) {
+  test.describe(`setup screens at ${width}`, () => {
+    test.use({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
+    test("the sign-in card is centred and at most 400 px wide", async ({ page }) => {
+      await openScreen(page, screens.find((s) => s.name === "sign-in")!, width < 600);
+      const card = (await page.getByTestId("sign-in-card").boundingBox())!;
+      expect(card.width).toBeLessThanOrEqual(400);
+      expect(card.width).toBeGreaterThanOrEqual(Math.min(400, width - 40));
+      expect(Math.abs(card.x - (width - card.x - card.width))).toBeLessThanOrEqual(1);
+    });
+    test("a refused sign-in says why, with the retry", async ({ page }) => {
+      await openScreen(page, screens.find((s) => s.name === "sign-in")!, width < 600);
+      await page.evaluate(() => (globalThis as unknown as { __micoldMock: { setSignInOutcome(o: string): void } }).__micoldMock.setSignInOutcome("uninvited"));
+      await page.getByRole("button", { name: /GitHub/ }).click();
+      await expect(page.getByText(/has not been invited/)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    });
+    test("the enrollment token dialog cuts no value off", async ({ page }) => {
+      await signIn(page);
+      await openSettings(page, "daemons");
+      await page.getByRole("button", { name: "Create token" }).click();
+      const dialog = (await page.getByTestId("enroll-token-body").boundingBox())!;
+      for (const id of ["secret", "command", "config"]) {
+        const value = page.getByTestId(`enroll-token-${id}-value`);
+        const box = (await value.boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width + 1);
+        expect(await value.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+    });
+  });
+}
+
+// #2381 M5.3 (US4 scenario 3): the conversation is centred at a readable width; the message box spans the pane (#3030 FR-017).
+for (const width of [1280, 1920]) {
+  test(`the conversation is a centred column at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openScreen(page, screens.find((s) => s.name === "session-transcript")!, false);
+    const pane = (await page.getByTestId("transcript-view").boundingBox())!;
+    const column = await page.getByTestId("transcript-scroll").evaluate((el) => {
+      const box = el.firstElementChild!.getBoundingClientRect();
+      return { x: box.x, width: box.width };
+    });
+    const composer = (await page.getByTestId("composer-scroll").boundingBox())!;
+    expect(column.width).toBe(720);
+    expect(composer.width).toBe(pane.width);
+    expect(composer.x).toBe(pane.x);
+    const centre = pane.x + pane.width / 2;
+    // A classic scrollbar takes its width from the scroll view only.
+    expect(Math.abs(column.x + column.width / 2 - centre)).toBeLessThanOrEqual(10);
+  });
+}
+
+// #2381 M5.4 (R-COMP-1, US4 scenario 2): Model, Mode, Effort and Attach are the same chip in one row with Send.
+test("the composer's controls are one row at 1280", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openScreen(page, screens.find((s) => s.name === "session-transcript")!, false);
+  const box = async (id: string) => (await page.getByTestId("composer-actions").getByTestId(id).boundingBox())!;
+  const chips = await Promise.all(["model-chip", "mode-chip", "effort-chip", "composer-attach"].map(box));
+  for (const chip of chips) expect([chip.y, chip.height]).toEqual([chips[0]!.y, chips[0]!.height]);
+  const send = await box("composer-send");
+  expect(chips[0]!.y).toBeGreaterThanOrEqual(send.y);
+  expect(chips[0]!.y + chips[0]!.height).toBeLessThanOrEqual(send.y + send.height);
+  await expect(page.getByTestId("composer-menu")).toHaveCount(0);
+});
+
+test("on a phone the conversation takes the pane's width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openScreen(page, screens.find((s) => s.name === "session-transcript")!, true);
+  const pane = (await page.getByTestId("transcript-view").boundingBox())!;
+  const composer = (await page.getByTestId("composer-scroll").boundingBox())!;
+  expect(composer.width).toBe(pane.width);
+  const column = await page.getByTestId("transcript-scroll").evaluate((el) => ({ width: el.firstElementChild!.getBoundingClientRect().width, scroller: el.clientWidth }));
+  expect(column.width).toBe(column.scroller);
+});
+
+// #3001 (contracts/ui.md *Height*): the waiting messages and the turn never push the conversation or the composer away.
+const QUEUE = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, text: `waiting ${i + 1}`, pictures: [] }));
+const setInput = (page: Page, session: string, stop: "none" | "overdue") =>
+  page.evaluate(
+    ([s, q, st]) => (globalThis as unknown as { __micoldMock: { setSessionInput(s: unknown, i: unknown): void } }).__micoldMock.setSessionInput(s, { turn: { phase: "busy", turn: 7, stop: st }, hold: true, queue: q }),
+    [session, QUEUE, stop] as const,
+  );
+const heightInView = (page: Page, id: string) =>
+  page.getByTestId(id).evaluate((n) => {
+    let { top, bottom } = n.getBoundingClientRect();
+    for (let p = n.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY === "visible") continue;
+      const box = p.getBoundingClientRect();
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+    return Math.min(bottom, window.innerHeight) - Math.max(top, 0);
+  });
+
+for (const width of [1280, 390])
+  for (const stop of ["none", "overdue"] as const)
+    test(`20 waiting messages at ${width} (stop ${stop}) leave the conversation and the composer in view`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openScreen(page, screens.find((s) => s.name === "session-transcript")!, width < 600);
+      await setInput(page, "d1-p1-l1-s1", stop);
+      await expect(page.getByTestId("queue-row").first()).toBeInViewport({ ratio: 0.99 });
+      expect((await page.getByTestId("queue-list").boundingBox())!.height).toBeLessThanOrEqual(200);
+      await expect(page.getByTestId("composer-box")).toBeInViewport({ ratio: 0.99 });
+      await expect(page.getByTestId("composer-actions")).toBeInViewport({ ratio: 0.99 });
+      expect(await heightInView(page, "transcript-scroll")).toBeGreaterThanOrEqual(95);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    });
+
+// The sidebar tree (#2381 M5.1): the levels differ by badge and guide line, rows and row buttons are
+// compact, and the legend names the badges.
+test("the tree marks its levels and keeps compact rows", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openScreen(page, screens.find((s) => s.name === "overview")!, false);
+  const tree = page.getByTestId("sidebar-tree");
+  for (const level of ["daemon", "project", "worktree"]) await expect(tree.getByTestId(`level-badge-${level}`).first()).toBeVisible();
+  await expect(tree.getByTestId("tree-guide").first()).toBeAttached();
+  const session = (await tree.getByTestId("session-row").first().boundingBox())!;
+  expect(session.height).toBeGreaterThanOrEqual(30);
+  expect(session.height).toBeLessThan(40);
+  const action = (await tree.getByTestId("location-new-session").first().boundingBox())!;
+  expect(action.width).toBe(32);
+  await expect(page.getByTestId("sidebar-legend")).toBeAttached();
+});

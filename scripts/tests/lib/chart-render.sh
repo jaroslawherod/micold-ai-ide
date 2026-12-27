@@ -9,7 +9,7 @@ if ! command -v helm >/dev/null 2>&1; then
     echo "$(basename "$0"): helm is not on PATH and MICOLD_CHART_REQUIRED=1" >&2
     exit 1
   fi
-  echo "$(basename "$0"): SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"
+  echo "$(basename "$0"): SKIP: helm is not on PATH (scripts/dev/install-kube-tools.sh installs it)"
   exit 0
 fi
 

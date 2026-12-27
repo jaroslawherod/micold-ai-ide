@@ -14,16 +14,18 @@
 
 use std::collections::BTreeMap;
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{Session, SessionId, SessionLabel, SessionLocation, TerminalMode};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
-use micold_daemon::terminal::TerminalColors;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
+    Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
+};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::PtySession;
+use micold_daemon::sessions::terminal::TerminalColors;
 use uuid::Uuid;
 
 const SESSION: u128 = 0x5E55_C0DE;
@@ -39,7 +41,7 @@ fn catalog_with_session_at(
         location,
         SessionLabel::Named("Shell".into()),
         TerminalMode::Regular,
-        micold_core::session::AiCli::ClaudeCode,
+        micold_core::sessions::session::AiCli::ClaudeCode,
     );
     let mut sessions = BTreeMap::new();
     sessions.insert(project_dir.to_path_buf(), vec![session]);
@@ -117,7 +119,7 @@ fn starting_a_session_whose_worktree_was_deleted_registers_no_process() {
 
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "a refused start must leave nothing in the live registry"
     );
 }
@@ -138,6 +140,6 @@ fn a_session_whose_directory_exists_still_starts() {
     state
         .start_session(id, LaunchMode::Resume)
         .expect("a session at an existing directory must still start");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
     live.kill().expect("kill");
 }

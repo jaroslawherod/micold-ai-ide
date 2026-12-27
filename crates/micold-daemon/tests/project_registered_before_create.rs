@@ -2,15 +2,15 @@
 //! told the project is refused, and one after `ProjectAdd` succeeds. The refusal says why.
 
 use crate::mcp;
-use crate::runs_support::conn;
+use crate::review_support::conn;
 
 use std::sync::Arc;
 
 use futures_util::SinkExt;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 fn create(req: u64, project: &std::path::Path) -> ClientMsg {
     ClientMsg::WorktreeCreate {
@@ -18,7 +18,7 @@ fn create(req: u64, project: &std::path::Path) -> ClientMsg {
         project: project.to_path_buf(),
         branch: "feat-x".into(),
         dir_name: "feat-x".into(),
-        mode: micold_core::worktree::CreateMode::NewBranch,
+        mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
         session: None,
     }
 }

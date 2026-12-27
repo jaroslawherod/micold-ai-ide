@@ -10,8 +10,8 @@ use crate::conn;
 
 use conn::{both_registered, connect_with_settings, next_settings_changed, service, set, stored};
 
-use micold_core::jira::JiraConnection;
-use micold_core::settings::{JiraChange, JiraConnectionChange};
+use micold_core::platform::settings::{JiraChange, JiraConnectionChange};
+use micold_core::trackers::jira::JiraConnection;
 
 fn connection(key: &str) -> JiraConnection {
     JiraConnection::parse("https://acme.atlassian.net", key, "me@acme.com").unwrap()
@@ -154,10 +154,10 @@ async fn an_unrelated_save_keeps_the_jira_fields() {
         None,
     )
     .await;
-    set(&mut client, 2, None, None, None, Some(4321)).await;
+    set(&mut client, 2, None, None, None, Some(false)).await;
 
     let settings = stored(store.path());
-    assert_eq!(settings.scrollback_lines, 4321);
+    assert!(!settings.save_terminal_history);
     assert!(settings.jira_enabled);
     assert_eq!(settings.jira_connections["/work/a"], connection("ABC"));
 }

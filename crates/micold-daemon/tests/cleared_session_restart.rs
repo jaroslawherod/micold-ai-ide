@@ -10,16 +10,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::WireLifecycle;
-use micold_core::session::{
+use micold_core::platform::protocol::messages::WireLifecycle;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 fn id(n: u128) -> SessionId {
@@ -124,10 +124,10 @@ fn a_cleared_coordinator_session_keeps_its_area_binding_across_a_restart() {
         TerminalMode::AiCli,
         AiCli::ClaudeCode,
     );
-    session.standing = Some(micold_core::depth::Standing::coordinator_area());
+    session.standing = Some(micold_core::workspaces::depth::Standing::coordinator_area());
     session.conversation = Some(cleared.0);
     let mut project = Project::new(repo.clone(), true, Availability::Available);
-    project.area = Some(micold_core::project::CoordinatorAreaTag {
+    project.area = Some(micold_core::workspaces::project::CoordinatorAreaTag {
         coordinator: "c-1".into(),
         name: "Planner".into(),
     });
@@ -147,14 +147,17 @@ fn a_cleared_coordinator_session_keeps_its_area_binding_across_a_restart() {
         .expect("listed");
     assert_eq!(row.worktree_dir.as_deref(), Some("state"));
     let standing = state.session_standings(&repo)[&session_id];
-    assert_eq!(standing.role(), micold_core::depth::Role::Coordinator);
-    assert_eq!(standing.depth(), micold_core::depth::Depth(0));
+    assert_eq!(
+        standing.role(),
+        micold_core::workspaces::depth::Role::Coordinator
+    );
+    assert_eq!(standing.depth(), micold_core::workspaces::depth::Depth(0));
     assert_eq!(
         state.area_of(&repo).map(|t| t.coordinator),
         Some("c-1".into())
     );
     assert!(matches!(
         state.occupancy(&repo, "state"),
-        micold_core::occupancy::Occupancy::Taken(_)
+        micold_core::sessions::occupancy::Occupancy::Taken(_)
     ));
 }

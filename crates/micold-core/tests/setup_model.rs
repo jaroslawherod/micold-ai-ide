@@ -1,7 +1,7 @@
 //! Feature 1289, A4 (model): the setup command, a run's record and its transitions, the row tag
 //! texts (contract U2) and the reason lines that end a run's output (SC-004).
 
-use micold_core::setup::{Failure, RunId, SetupCommand, SetupRun, SetupState};
+use micold_core::workspaces::setup::{Failure, RunId, SetupCommand, SetupRun, SetupState};
 
 fn command(text: &str) -> SetupCommand {
     SetupCommand::parse(text).expect("a non-blank command parses")

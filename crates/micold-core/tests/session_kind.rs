@@ -3,13 +3,13 @@
 //! only by the daemon's catalog (a switch of kind, #943 FR-019, which replaces FR-002), structured
 //! only for Claude Code, persisted without a schema bump.
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::sessions::session::{
     AiCli, KindRefusal, Session, SessionId, SessionKind, SessionLabel, SessionLocation,
     TerminalMode,
 };
-use micold_core::store::{JsonFileStore, LoadStatus, ProjectStore};
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -126,20 +126,16 @@ fn the_constructors_without_a_kind_make_terminal_sessions() {
     );
 }
 
-/// #943 FR-019 replaces 938 FR-002: a session has no kind setter of its own; the daemon's catalog
-/// is the one place that changes a kind, by a switch (plan *Superseded assertions*).
+/// 938 FR-002: a session keeps the kind it was created with. The switch of #943 FR-019 went with
+/// the desktop windows (#2999).
 #[test]
-fn only_the_catalog_changes_a_kind() {
-    let source = include_str!("../src/session.rs");
-    assert!(
-        !source.contains("fn set_kind"),
-        "a session's kind is not changed through the session itself"
-    );
-    let catalog = include_str!("../../micold-daemon/src/catalog.rs");
-    assert!(
-        catalog.contains("pub fn set_kind("),
-        "the catalog's `set_kind` is how a switch changes a kind (FR-019)"
-    );
+fn nothing_changes_a_kind() {
+    for source in [
+        include_str!("../src/sessions/session.rs"),
+        include_str!("../../micold-daemon/src/platform/catalog.rs"),
+    ] {
+        assert!(!source.contains("fn set_kind"), "a session's kind is fixed");
+    }
 }
 
 #[test]

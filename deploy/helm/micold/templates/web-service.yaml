@@ -7,10 +7,16 @@ metadata:
     {{- include "micold.labels" . | nindent 4 }}
     app.kubernetes.io/component: web
 spec:
+  {{- if .Values.web.service.nodePort }}
+  type: NodePort
+  {{- end }}
   selector:
     {{- include "micold.selectorLabels" (list . "web") | nindent 4 }}
   ports:
     - name: http
       port: {{ .Values.web.service.port }}
       targetPort: http
+      {{- with .Values.web.service.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
 {{- end }}

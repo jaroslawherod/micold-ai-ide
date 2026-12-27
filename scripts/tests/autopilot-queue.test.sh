@@ -47,22 +47,53 @@ ok "next skips a blocked row" "$("$Q" next bot-t | cut -f2)" "12"
 ok "next with the front blocked" "$("$Q" next bot-t | cut -f2)" "12"
 ok "blocked row unblocks when closed" "$(sed -i 's/^\( *\)- 14$/\1- 95/' "$L"; "$Q" next bot-t | cut -f2)" "13"
 
-# pop: the gate decides; a fake gate records its arguments
-printf '#!/bin/sh\necho "FAIL cap: full"; exit 1\n' >"$tmp/gate-fail"
-printf '#!/bin/sh\necho "$*" >"%s/gate-args"; echo PASS\n' "$tmp" >"$tmp/gate-pass"
-chmod +x "$tmp/gate-fail" "$tmp/gate-pass"
-ok "pop refused when the gate fails" "$(AUTOPILOT_QUEUE_GATE="$tmp/gate-fail" "$Q" pop bot-t 2>&1)" "refused: FAIL cap: full"
+# pop (specs/2449-start-gate/contracts/queue_pop.md): the verdict comes from the caller's --gate; the
+# script only checks `running < cap` itself. A usage error exits 2 and changes nothing.
+rc() { "$@" >/dev/null 2>&1; echo $?; }
+ok "pop without --gate is a usage error (exit 2)" "$(rc "$Q" pop bot-t)" "2"
+ok "pop without --gate says how to call it" "$("$Q" pop bot-t 2>&1 | head -1)" 'usage: queue.sh pop <bot> --gate PASS|FAIL "<reason>"'
+ok "a malformed verdict is exit 2" "$(rc "$Q" pop bot-t --gate MAYBE)" "2"
+ok "a lower-case verdict is exit 2" "$(rc "$Q" pop bot-t --gate pass)" "2"
+ok "--gate with no verdict is exit 2" "$(rc "$Q" pop bot-t --gate)" "2"
+ok "FAIL without a reason is exit 2" "$(rc "$Q" pop bot-t --gate FAIL)" "2"
+ok "FAIL with an empty reason is exit 2" "$(rc "$Q" pop bot-t --gate FAIL "  ")" "2"
+ok "an unknown option is exit 2" "$(rc "$Q" pop bot-t --gate PASS --force)" "2"
+ok "a usage error changes nothing" "$(order)" "13 12 "
+ok "FAIL refuses with the caller's reason" "$("$Q" pop bot-t --gate FAIL "memory: 900 MiB available, floor 1536" 2>&1)" "refused: memory: 900 MiB available, floor 1536"
+ok "FAIL exits 1" "$(rc "$Q" pop bot-t --gate FAIL "full")" "1"
+ok "an unquoted multi-word reason is joined, not a usage error" "$("$Q" pop bot-t --gate FAIL workers at the cap 2>&1)" "refused: workers at the cap"
 ok "a refused pop changes nothing" "$(order)" "13 12 "
-ok "pop prints the front and starts it" "$(AUTOPILOT_QUEUE_GATE="$tmp/gate-pass" "$Q" pop bot-t | cut -f2)" "13"
+ok "pop PASS prints the front and starts it" "$("$Q" pop bot-t --gate PASS | cut -f2)" "13"
 ok "popped row is starting, not queued" "$(order)" "12 "
 ok "popped row has queue 0" "$(grep -A14 'unit: u13' "$L" | grep -E '^ +(state|queue):' | tr -d ' \n')" "state:startingqueue:0"
 ok "valid after pop" "$(valid | head -1)" "valid bot-ledger"
-ok "gate gets cap and live count" "$(cat "$tmp/gate-args")" "--cap 3 --running 0"
-ok "pop of the last row" "$(AUTOPILOT_QUEUE_GATE="$tmp/gate-pass" "$Q" pop bot-t | cut -f2)" "12"
-ok "gate counts the starting unit" "$(cat "$tmp/gate-args")" "--cap 3 --running 1"
-ok "empty queue" "$(AUTOPILOT_QUEUE_GATE="$tmp/gate-pass" "$Q" pop bot-t 2>&1)" "refused: none"
+sed -i 's/^cap: 3$/cap: 1/' "$L"
+ok "at the cap pop refuses even with --gate PASS" "$("$Q" pop bot-t --gate PASS 2>&1)" "refused: cap: 1 running, cap 1"
+ok "at the cap exits 1" "$(rc "$Q" pop bot-t --gate PASS)" "1"
+ok "at the cap the row stays queued" "$(order)" "12 "
+sed -i 's/^cap: 1$/cap: 3/' "$L"
+ok "pop of the last row (PASS may carry a note)" "$("$Q" pop bot-t --gate PASS "room for one" | cut -f2)" "12"
+ok "empty queue" "$("$Q" pop bot-t --gate PASS 2>&1)" "refused: none"
+ok "the old AUTOPILOT_QUEUE_GATE hook is gone" "$(grep -l AUTOPILOT_QUEUE_GATE "$ROOT/scripts/autopilot/queue.py" "$ROOT/scripts/autopilot/queue.sh" | wc -l | tr -d ' ')" "0"
 ok "a missing ledger is refused" "$("$Q" list nope 2>&1)" "refused: no ledger at $tmp/nope.yml"
 ok "a bad option is refused" "$("$Q" add bot-t 20 --bogus x 2>&1)" "refused: unknown option --bogus"
+
+# resume-check (#2727): live rows except the resumed unit's own must be below the cap; no supervisor call
+R="$tmp/bot-r.yml"
+"$S" new bot-ledger bot=bot-r >"$R"
+sed -i 's/^cap: 3$/cap: 2/' "$R"
+for n in 41 42 43; do "$Q" add bot-r "$n" >/dev/null; done
+"$Q" pop bot-r --gate PASS >/dev/null; "$Q" pop bot-r --gate PASS >/dev/null
+ok "at the cap, the resumed unit's own live row does not count" "$("$Q" resume-check bot-r u41 2>&1; echo "rc=$?")" "ok
+rc=0"
+ok "at the cap, a new unit is refused with the numbers" "$("$Q" resume-check bot-r u43 2>&1)" "refused: cap-breach: 2 running, cap 2"
+ok "a refused resume exits 1" "$(rc "$Q" resume-check bot-r u43)" "1"
+ok "a refused resume is logged with its cause" "$(grep -c 'cap-breach: 2 running, cap 2' "$R" | sed 's/^[1-9].*/logged/')" "logged"
+ok "the ledger is still valid" "$("$S" validate bot-ledger "$R" | head -1)" "valid bot-ledger"
+sed -i 's/^cap: 2$/cap: 3/' "$R"
+ok "below the cap passes" "$("$Q" resume-check bot-r u43 2>&1; echo "rc=$?")" "ok
+rc=0"
+ok "resume-check without a unit is exit 2" "$(rc "$Q" resume-check bot-r)" "2"
 
 # concurrent writers lose nothing and leave no temp file
 "$S" new bot-ledger bot=bot-c >"$tmp/bot-c.yml"

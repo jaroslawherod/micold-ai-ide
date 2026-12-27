@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bot_ledger import Refused, ledger_path, locked_update  # noqa: E402
+from bot_ledger import Refused, ledger_path, locked_update, now_utc  # noqa: E402
 
 LIVE = ("starting", "running", "asking")
 
@@ -151,18 +151,37 @@ def cmd_next(doc, args):
     return line(u), False
 
 
-def gate(doc):
-    running = sum(1 for u in doc.get("units", []) if u["state"] in LIVE)
-    cmd = os.environ.get("AUTOPILOT_QUEUE_GATE")
-    cmd = cmd.split() if cmd else [os.path.join(os.path.dirname(os.path.abspath(__file__)), "supervisor.sh"), "gate"]
-    r = subprocess.run(cmd + ["--cap", str(doc["cap"]), "--running", str(running)], capture_output=True, text=True)
-    return r.returncode == 0, (r.stdout.strip() or r.stderr.strip())
+GATE_USAGE = 'usage: queue.sh pop <bot> --gate PASS|FAIL "<reason>"'
+
+
+class Usage(Refused):
+    """A malformed call: exit 2, nothing changed."""
+
+
+def gate_verdict(args):
+    """The caller's capacity verdict (specs/2449-start-gate/contracts/queue_pop.md): `--gate PASS [note]`
+    or `--gate FAIL <reason>`. Returns the refusal reason, or None for PASS. Missing or malformed
+    is a usage error, so a caller that forgot the verdict never starts a unit (fail closed)."""
+    if len(args) < 2 or args[0] != "--gate" or args[1] not in ("PASS", "FAIL"):
+        raise Usage(GATE_USAGE)
+    verdict, rest = args[1], args[2:]
+    note = " ".join(rest).strip()  # an unquoted multi-word reason still reads as one reason
+    if note.startswith("--"):
+        raise Usage(GATE_USAGE)
+    if verdict == "FAIL":
+        if not note:
+            raise Usage(GATE_USAGE)
+        return note
+    return None
 
 
 def cmd_pop(doc, args):
-    ok, why = gate(doc)
-    if not ok:
-        raise Refused(why)
+    refusal = gate_verdict(args)
+    running = sum(1 for u in doc.get("units", []) if u["state"] in LIVE)
+    if running >= doc["cap"]:
+        raise Refused("cap: %d running, cap %d" % (running, doc["cap"]))
+    if refusal:
+        raise Refused(refusal)
     u = first_ready(doc)
     if not u:
         raise Refused("none")
@@ -173,19 +192,42 @@ def cmd_pop(doc, args):
     return out, True
 
 
+BREACH = []  # set by resume-check when it refuses: the refusal is logged in the ledger, then exits 1
+
+
+def cmd_resume_check(doc, args):
+    """A resume (start_session of an existing unit) passes when the live rows other than the
+    unit's own are below the cap. Reads the ledger only: no supervisor.sh, no gate() (#2727)."""
+    if len(args) != 1:
+        raise Usage("usage: queue.sh resume-check <bot> <unit>")
+    running = sum(1 for u in doc.get("units", []) if u["state"] in LIVE and u["unit"] != args[0])
+    if running < doc["cap"]:
+        return "ok", False
+    msg = "cap-breach: %d running, cap %d" % (running, doc["cap"])
+    doc.setdefault("notes", []).append({"date": now_utc()[:10], "text": "%s (resume of %s refused)" % (msg, args[0])})
+    BREACH.append(msg)
+    return "", True
+
+
 CMDS = {"add": cmd_add, "push": cmd_push, "move": cmd_move, "drop": cmd_drop, "list": cmd_list,
-        "next": cmd_next, "pop": cmd_pop}
+        "next": cmd_next, "pop": cmd_pop, "resume-check": cmd_resume_check}
 
 
 def main(argv):
     if len(argv) < 2 or argv[0] not in CMDS:
-        print(__doc__.strip() + "\nusage: queue.sh add|push|move|drop|list|next|pop <bot> ...", file=sys.stderr)
+        print(__doc__.strip() + "\nusage: queue.sh add|push|move|drop|list|next|pop|resume-check <bot> ...", file=sys.stderr)
         return 2
     try:
         out = locked_update(ledger_path(argv[1]), lambda doc: CMDS[argv[0]](doc, argv[2:]))
+        if BREACH:
+            print("refused: %s" % BREACH[0], file=sys.stderr)
+            return 1
         if out:
             print(out)
         return 0
+    except Usage as e:
+        print(e, file=sys.stderr)
+        return 2
     except Refused as e:
         print("refused: %s" % e, file=sys.stderr)
         return 1

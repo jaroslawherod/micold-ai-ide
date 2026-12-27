@@ -11,11 +11,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use micold_core::session::{AiCli, KindRefusal, SessionId, SessionKind};
-use micold_core::structured::model::ModelChoice;
-use micold_core::structured::{ContentBlock, Message, NoticeKind, StructuredEvent, TurnId};
-use micold_core::terminal::{LaunchMode, LaunchSpec};
-use micold_daemon::structured::StructuredSession;
+use micold_core::sessions::session::{AiCli, KindRefusal, SessionId, SessionKind};
+use micold_core::sessions::structured::model::ModelChoice;
+use micold_core::sessions::structured::{
+    ContentBlock, Message, NoticeKind, StructuredEvent, TurnId,
+};
+use micold_core::sessions::terminal::{LaunchMode, LaunchSpec};
+use micold_daemon::sessions::structured::StructuredSession;
 use uuid::Uuid;
 
 /// A `PATH` directory holding the fake as `agy`, first on `PATH` for the whole test process.

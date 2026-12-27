@@ -66,20 +66,24 @@ for (const scheme of ["light", "dark"] as const) {
     const content = await bg(page, "content-pane");
     const card = await bg(page, "overview-card");
     expect(new Set([drawer, content, card]).size).toBe(3);
+    // #2381 M5.9: menus and dialogs take the card surface, as the approved mockup draws them (the
+    // drawer's tone in theme A), and are set apart by a 1 px border and a shadow, not by a tone of
+    // their own.
+    const floating = (testId: string) =>
+      page.getByTestId(testId).first().evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { fill: s.backgroundColor, border: s.borderTopWidth, shadow: s.boxShadow };
+      });
     await page.getByTestId("account-menu").click();
-    const menu = await page.getByTestId("sign-out").evaluate((el) => {
-      // Paper's menu surface is the nearest painted ancestor of the menu items.
-      for (let n: Element | null = el; n; n = n.parentElement) {
-        const c = getComputedStyle(n).backgroundColor;
-        if (c !== "rgba(0, 0, 0, 0)") return c;
-      }
-      return "";
-    });
-    expect([drawer, content, card]).not.toContain(menu);
+    const menu = await floating("app-menu-surface");
     await page.keyboard.press("Escape");
     await page.getByTestId("new-session-fab").click();
-    const dialog = await page.getByTestId("new-session-dialog").evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect([drawer, content, card]).not.toContain(dialog);
+    const dialog = await floating("new-session-dialog-surface");
+    for (const surface of [menu, dialog]) {
+      expect([content, card]).not.toContain(surface.fill);
+      expect(surface.border).toBe("1px");
+      expect(surface.shadow).not.toBe("none");
+    }
   });
 }
 
@@ -131,4 +135,13 @@ test("Tab runs top app bar, drawer (FAB first), content, and the FAB and icon bu
     }
   }
   expect(regions.filter((r) => r !== "other").slice(0, 3)).toEqual(["bar", "fab", "drawer"]);
+});
+
+// #2381 M2: theme A. Text is set in the bundled UI font (Inter) and the dialog radius is the large
+// step of the new shape scale (16 px).
+test("theme A: body text uses the bundled UI font and a dialog uses the large radius", async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => document.fonts.ready);
+  const family = await page.getByTestId("overview-pane").evaluate((el) => getComputedStyle(el.querySelector("[dir]") ?? el).fontFamily);
+  expect(family).toMatch(/Inter/);
 });

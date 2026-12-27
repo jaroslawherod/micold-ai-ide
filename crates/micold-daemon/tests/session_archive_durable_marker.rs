@@ -13,15 +13,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use micold_core::project::{Availability, Project};
-use micold_core::provider::{AiCliProvider, ClaudeProvider, CopilotProvider, PiProvider};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider, CopilotProvider, PiProvider};
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
 use uuid::Uuid;
 
 fn catalog_with_session(
@@ -151,31 +151,9 @@ fn archiving_a_session_always_writes_the_durable_provider_marker() {
         );
     }
 
-    // --- Scenario 3: Catalog::archive_session_ids (the empty-session pruning path) ---
-    {
-        let data_dir = tempfile::tempdir().unwrap();
-        let project_path = PathBuf::from("/repo/gamma");
-        let session_id = SessionId::from_uuid(Uuid::from_u128(0x3));
-        let mut catalog = catalog_with_session(
-            data_dir.path(),
-            &project_path,
-            session_id,
-            SessionLocation::Default,
-            AiCli::ClaudeCode,
-        );
-
-        catalog.archive_session_ids(&[session_id]).unwrap();
-
-        let cwd = SessionLocation::Default.cwd(&project_path);
-        assert!(
-            ClaudeProvider.is_archived(config.path(), &cwd, session_id.0),
-            "archive_session_ids (empty-session pruning path) must record the durable marker too"
-        );
-    }
-
-    // --- Scenario 4: a **Copilot** session's marker lands in Copilot's store (FR-013, T044) ---
+    // --- Scenario 3: a **Copilot** session's marker lands in Copilot's store (FR-013, T044) ---
     //
-    // All three paths above funnel into the one free function `catalog.rs::mark_archived_durable`,
+    // Both paths above funnel into the one free function `catalog.rs::mark_archived_durable`,
     // so the provider substitution only needs proving once; what genuinely differs between them is
     // the *cwd*, which scenario 2 already covers. What is new here is the provider. Closing a
     // Copilot session has to write the marker where Copilot itself will look — a marker in the
@@ -281,7 +259,7 @@ fn archiving_a_session_always_writes_the_durable_provider_marker() {
         JsonFileStore::at(fresh.path().join("projects.json"))
             .save(&workspace)
             .unwrap();
-        let state = micold_daemon::state::DaemonState::new(Catalog::load(
+        let state = micold_daemon::platform::state::DaemonState::new(Catalog::load(
             Box::new(JsonFileStore::at(fresh.path().join("projects.json"))),
             Box::new(JsonFileSettingsStore::at(
                 fresh.path().join("settings.json"),

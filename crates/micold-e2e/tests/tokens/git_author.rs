@@ -2,14 +2,14 @@
 //! orchestrator API (the call Settings makes) is the author and committer of a terminal session's
 //! commit, and once it is cleared a new session's commit is refused with
 //! `MICOLD_GIT_IDENTITY_MISSING` set. The kind daemon image has no machine git identity (no
-//! `/etc/gitconfig`, no `GIT_CONFIG_*` in `ci/tokens.yaml`), which the first session asserts so an
+//! `/etc/gitconfig`, no `GIT_CONFIG_*` in `deploy/environments/e2e/tokens.yaml`), which the first session asserts so an
 //! image that gains one fails loudly instead of voiding the refusal.
 
 use std::time::Duration;
 
 use base64::Engine as _;
-use micold_e2e::cluster::Cluster;
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::relay::in_daemon;
@@ -19,7 +19,7 @@ const NAME: &str = "Ada Lovelace";
 const EMAIL: &str = "ada@example.org";
 const URL: &str = "https://github.com/octo/repo";
 
-/// Ends what the test started, passed or not: `tokens` tests share `daemon-0` and this project, so
+/// Ends what the test started, passed or not: `tokens` tests share the first daemon and this project, so
 /// its author is cleared and its sessions are ended (shape of `mcp_structured.rs`'s `Ending`).
 struct Cleanup<'a> {
     api: &'a Api,
@@ -94,7 +94,7 @@ fn run_in_session(
     )
 }
 
-fn update_author(ws: &mut micold_e2e::ws::Ws, author: Value) -> Value {
+fn update_author(ws: &mut micold_e2e::platform::ws::Ws, author: Value) -> Value {
     ok(
         ws.ask(json!({"type":"update_project","project":IDENTITY,"patch":{"git_identity":author}}))
             .expect("update_project"),

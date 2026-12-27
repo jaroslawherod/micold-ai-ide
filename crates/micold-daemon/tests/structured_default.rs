@@ -3,18 +3,18 @@
 //! explicit `false` keeps today's terminal session in Default. Non-Claude CLIs (T007) stay
 //! terminal when omitted and are refused, with nothing written, on an explicit `true` (FR-005).
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::session::{AiCli, KindRefusal, PermissionMode, SessionId, SessionKind};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::{Catalog, CreateSessionError};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, KindRefusal, PermissionMode, SessionId, SessionKind};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::{Catalog, CreateSessionError};
+use micold_daemon::platform::state::DaemonState;
 
 /// A daemon whose saved catalog has `project` and no session.
 fn daemon(store: &Path, project: &Path) -> DaemonState {
@@ -151,7 +151,7 @@ fn a_cli_that_is_not_offered_is_refused_on_every_create_path() {
     let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let state = daemon(store.path(), project.path());
     let cli = AiCli::Antigravity;
-    assert!(!micold_core::provider::offered().any(|offered| offered == cli));
+    assert!(!micold_core::sessions::provider::offered().any(|offered| offered == cli));
     for structured in [None, Some(true), Some(false)] {
         let refused = state.create_session(
             project.path(),
@@ -182,7 +182,7 @@ fn a_cli_that_is_not_offered_is_refused_on_every_create_path() {
     }
     assert_eq!(count(store.path(), project.path()), 0, "no record written");
     assert!(
-        micold_daemon::catalog::new_session_kind(cli, None).is_err(),
+        micold_daemon::platform::catalog::new_session_kind(cli, None).is_err(),
         "a recovered conversation is not adopted either"
     );
 }

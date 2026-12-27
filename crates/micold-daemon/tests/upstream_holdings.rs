@@ -5,13 +5,13 @@
 
 use std::sync::Arc;
 
-use micold_core::scoped_credential::SecretToken;
-use micold_core::upstream_credentials::{
+use micold_core::access::scoped_credential::SecretToken;
+use micold_core::access::upstream_credentials::{
     UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
 };
-use micold_core::work_order::TaskId;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::coordination::work_order::TaskId;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 const SECRET: &str = "HELD-VALUE-PROBE-2175";
 
@@ -82,7 +82,7 @@ fn a_second_order_for_the_same_task_keeps_the_tokens_of_what_it_still_holds() {
     );
     let second = state.task_tokens().upstreams().entries_of(&task);
     assert_eq!(second.len(), 2);
-    let metrics = |e: &[micold_daemon::mcp_relay::RelayEntry]| {
+    let metrics = |e: &[micold_daemon::access::mcp_relay::RelayEntry]| {
         e.iter()
             .find(|e| e.name.as_str() == "metrics")
             .unwrap()

@@ -6,9 +6,9 @@ use crate::attach_fixture;
 use std::path::{Path, PathBuf};
 
 use attach_fixture::{encoded, AttachFixture};
-use micold_core::attach::SkipReason;
-use micold_core::protocol::hashing::sha256_hex;
-use micold_core::provider::{AiCliProvider, ClaudeProvider, CopilotProvider, PiProvider};
+use micold_core::platform::protocol::hashing::sha256_hex;
+use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider, CopilotProvider, PiProvider};
+use micold_core::workspaces::attach::SkipReason;
 use uuid::Uuid;
 
 fn claude_cwds(fx: &AttachFixture, worktrees: &[PathBuf]) -> Vec<PathBuf> {
@@ -93,7 +93,7 @@ fn claude_rejects_a_transcript_cwd_in_a_prefix_lookalike_of_the_managed_director
 
 #[test]
 fn is_within_is_strictly_below_on_a_path_boundary() {
-    use micold_core::attach::is_within;
+    use micold_core::workspaces::attach::is_within;
     assert!(is_within("/p/.claude/worktrees/a", "/p/.claude/worktrees"));
     assert!(!is_within("/p/.claude/worktrees", "/p/.claude/worktrees"));
     assert!(!is_within("/p/.claude/worktrees/", "/p/.claude/worktrees"));

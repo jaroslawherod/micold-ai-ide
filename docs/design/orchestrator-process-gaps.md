@@ -14,6 +14,6 @@ below concern restarts, waking and cleanup. "Fixed here" means done in the #2599
 | 6 | `DONE` lists open items while `criteria: met`; no field says "issue stays open" | #2552 item 4 | optional `open_items` field on `done` | medium | fixed here (`done.yml`) |
 | 7 | Cap sources disagree (ledger cap, `supervisor.sh cap`, cgroup 8 GiB); `awaiting_input` units keep a slot | skill *Queue* 3 and 4, *Cap* | one source, waiting units free the slot | medium | #2602 (related #2598) |
 | 8 | Unit over 80k asks for `/clear` at any time; the bot clears only at `awaiting_input` and nothing wakes it then | skill *Context over the cap* | covered by the events of gap 3 | medium | epic #2286 |
-| 9 | Done unit whose worktree has no parent is never deleted | *Cleanup* step 4 | report it; owner-ordered re-adopt after gap 1 | medium | #2600 |
+| 9 | Done unit whose worktree has no parent is never deleted | *Cleanup* step 4 | report it; on the person's order, `adopt_worktree` | medium | #2600 |
 | 10 | Two skills duplicated ownership, relay, gate and cap | `autopilot-supervisor`, `coordinator` | merged: one skill, `supervisor.md` holds the supervisor mode | low | fixed here |
 | 11 | Specs of the old skills (`specs/1813` to `1816`, `2286*`) still name `autopilot-supervisor` | grep | left as history | low | not changed |

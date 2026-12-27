@@ -9,6 +9,9 @@ When: every milestone in the ledger is merged.
    Also run `scripts/autopilot/plan-drift.sh <feature-dir> M<K>` for each merged milestone, with
    the commit before its PR and its merge commit as the base and end arguments, and treat unrecorded drift as unbuilt or unplanned
    work: record it in `drift-M<K>.md` with a reason, or update tasks.md.
+1a. **UI review.** If any merged milestone touched a visual path (`scripts/autopilot/visual-change.sh`),
+   its `reviews` must hold a `ui-review` verdict bound to the milestone's head. An open BLOCKER or
+   MAJOR from `ui-review` fails this step: return `FAILED` naming the findings.
 2. **Unbuilt behaviour** found by either: cut it into a new milestone per
    [milestones.md](milestones.md), add it to the ledger, commit, and return `DONE` with
    `NEW MILESTONES: M<n>…` (do not push; they ship in the first new milestone's PR). The

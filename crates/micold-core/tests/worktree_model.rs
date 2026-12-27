@@ -1,6 +1,6 @@
 //! T009 — Worktree model + WorktreeStatus (FR-018a).
 
-use micold_core::worktree::{Worktree, WorktreeStatus};
+use micold_core::workspaces::worktree::{Worktree, WorktreeStatus};
 use std::path::PathBuf;
 
 fn worktree(status: WorktreeStatus) -> Worktree {

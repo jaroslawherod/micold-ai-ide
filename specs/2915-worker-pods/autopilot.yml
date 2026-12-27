@@ -1,0 +1,1352 @@
+flow: feature
+issue: 2915
+slug: worker-pods
+input: "Issue #2915: Run each worker session in its own pod (worker half of #2460). jaro 2026-12-23: \"what is blocking us to run workers in dedicated pods?\", \"start work on it\", \"start from plan validation\", \"then run autopilot to perform plan\"."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+  - in-progress
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-hy29le
+started: 2026-12-23
+phase: done
+next_step: handoff
+prs:
+  - pr: 2918
+    purpose: Design
+    state: merged
+    sha: c56b2e4
+  - pr: 2924
+    purpose: Milestone M1
+    state: merged
+    sha: 2af8aa09d
+  - pr: 2975
+    purpose: Milestone M2
+    state: merged
+    sha: 168355d7abd55527d36c4e57c8764d514cea09a3
+  - pr: 2988
+    purpose: Close
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T047
+    tier: full
+    deliverable: A coordinator's worker runs in a pod of its own, waits when there is no room, and its pod is released when nothing in it is unsaved, else kept and shown.
+    state: done
+  - id: M2
+    tasks: T048-T059
+    tier: full
+    deliverable: A restarted worker pod goes on with its files and conversation; an unreachable or lost worker is marked and told once; the pod of a task that is done goes, whoever merged it.
+    state: done
+tasks:
+  - id: SPEC
+    unit: Spec 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2915
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2915
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: doc-set-complete
+        status: run
+        result: "check-doc-set-complete.sh origin/main HEAD: complete; check-criteria-observables.sh: rc 0"
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: T001
+    unit: Milestone M1 2915
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: store_migrations
+        status: run
+        result: "on SQLite and PostgreSQL: the new test and the chain test pass; 5 tests that expect versions without a gap fail until 0030 (PR 2880) is there, they passed with a copy of it"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T003-T004
+    unit: Milestone M1 2915
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: micold-core worker_pod
+        status: run
+        result: "17 pass; red first seen by seeded faults, 4 fail"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T005
+    unit: Milestone M1 2915
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: micold-core places
+        status: run
+        result: "5 pass; red first seen by seeded faults, 4 fail"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T002
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: orchestrator played_listener
+        status: run
+        result: "1 pass"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T006
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: daemon_instance, crd_provisioner, listener_reconcile
+        status: run
+        result: "39, 18 and 34 pass; red first seen by seeded faults, 2 and 1 fail; coordinator_pods and the provisioning suites pass"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T007
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: daemon_instance, crd_provisioner, listener_reconcile
+        status: run
+        result: "39, 18 and 34 pass; red first seen by seeded faults, 2 and 1 fail; coordinator_pods and the provisioning suites pass"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T008
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: micold-core daemon_instance_crd
+        status: run
+        result: "9 pass; helm is not in this container, the chart suites run in CI"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T009
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: bash -n
+        status: run
+        result: "the step runs in CI only: no kind cluster here"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T010
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: orchestrator worker_pod_store on SQLite and PostgreSQL
+        status: run
+        result: "9 pass; red first seen by seeded faults (no board lock, no forced commit, no state in the condition): 1, 5 and 1 fail; the board, queue, message, audit and store suites pass but the 5 migration tests that wait for 0030"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T011
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: orchestrator worker_pod_store on SQLite and PostgreSQL
+        status: run
+        result: "9 pass; red first seen by seeded faults (no board lock, no forced commit, no state in the condition): 1, 5 and 1 fail; the board, queue, message, audit and store suites pass but the 5 migration tests that wait for 0030"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T012
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: coordinator_pods, crd_provisioner, pod_ports
+        status: run
+        result: "all pass, unchanged"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T013
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: micold-core board::tests, orchestrator board, queue, worker_pod_store
+        status: run
+        result: "29, 152 and 9 pass; red first seen by a seeded fault, 1 fails"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T015
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 9, with the board, queue, coordinator and provisioning suites 329). Red seen on the way: a session of a cut-off start was not taken over (attempt counted), a daemon that linked again before its interrupted start was resumed hung the start"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+      - gate: us1-5-test
+        status: run
+        result: "B-F1: ticked without a test of US1.5; a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_access_only was added in review round 1 and passes, not seen red (tdd/cycle-log.md)"
+  - id: T016
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 9, with the board, queue, coordinator and provisioning suites 329). Red seen on the way: a session of a cut-off start was not taken over (attempt counted), a daemon that linked again before its interrupted start was resumed hung the start"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T018
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 9, with the board, queue, coordinator and provisioning suites 329). Red seen on the way: a session of a cut-off start was not taken over (attempt counted), a daemon that linked again before its interrupted start was resumed hung the start"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T019
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 9, with the board, queue, coordinator and provisioning suites 329). Red seen on the way: a session of a cut-off start was not taken over (attempt counted), a daemon that linked again before its interrupted start was resumed hung the start"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T020
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 9, with the board, queue, coordinator and provisioning suites 329). Red seen on the way: a session of a cut-off start was not taken over (attempt counted), a daemon that linked again before its interrupted start was resumed hung the start"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T017
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 16 and 2 unit tests); red with the placements of a revoked daemon left in place (1 fails)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T021
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 16 and 2 unit tests); red with the placements of a revoked daemon left in place (1 fails)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T022
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 16 and 2 unit tests); red with the placements of a revoked daemon left in place (1 fails)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T023
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 16 and 2 unit tests); red with the placements of a revoked daemon left in place (1 fails)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T024
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test orchestrator
+        status: run
+        result: "pass (worker_pods:: 16 and 2 unit tests); red with the placements of a revoked daemon left in place (1 fails)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T026
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: unsaved-work suites
+        status: run
+        result: "daemon main unsaved_work 8 passed (red with the saved refs left out: 1 failed), core unsaved/protocol_roundtrip/schema_hash 93 passed, one_session_per_worktree unsaved 1 passed"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T027
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: unsaved-work suites
+        status: run
+        result: "daemon main unsaved_work 8 passed (red with the saved refs left out: 1 failed), core unsaved/protocol_roundtrip/schema_hash 93 passed, one_session_per_worktree unsaved 1 passed"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T028
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: unsaved-work suites
+        status: run
+        result: "daemon main unsaved_work 8 passed (red with the saved refs left out: 1 failed), core unsaved/protocol_roundtrip/schema_hash 93 passed, one_session_per_worktree unsaved 1 passed"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T029
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods:: 26 passed, related filters 260 passed, daemon lib orchestrator 342 passed; red with the seen pull request heads left out (1 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T030
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods:: 26 passed, related filters 260 passed, daemon lib orchestrator 342 passed; red with the seen pull request heads left out (1 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T031
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods:: 26 passed, related filters 260 passed, daemon lib orchestrator 342 passed; red with the seen pull request heads left out (1 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T032
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods:: 26 passed, related filters 260 passed, daemon lib orchestrator 342 passed; red with the seen pull request heads left out (1 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T034
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods:: 26 passed, related filters 260 passed, daemon lib orchestrator 342 passed; red with the seen pull request heads left out (1 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T033
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods and related filters 592 passed, core client_api/protocol/unsaved 281 passed, provisioning_client_api 7 and provisioning_stop_remove 8 passed; red with the judgement of a loss switched off (3 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T035
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods and related filters 592 passed, core client_api/protocol/unsaved 281 passed, provisioning_client_api 7 and provisioning_stop_remove 8 passed; red with the judgement of a loss switched off (3 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T036
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods and related filters 592 passed, core client_api/protocol/unsaved 281 passed, provisioning_client_api 7 and provisioning_stop_remove 8 passed; red with the judgement of a loss switched off (3 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T041
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods and related filters 592 passed, core client_api/protocol/unsaved 281 passed, provisioning_client_api 7 and provisioning_stop_remove 8 passed; red with the judgement of a loss switched off (3 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T042
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods and related filters 592 passed, core client_api/protocol/unsaved 281 passed, provisioning_client_api 7 and provisioning_stop_remove 8 passed; red with the judgement of a loss switched off (3 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T038
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "core coordinator_pod 37, daemon coordinator_pods 19, orchestrator worker_pods waits 3 passed; red with every place granted (2 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T039
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods, queue, board, provision 120 passed (10 in worker_pods::room); core capacity_look 4 passed; daemon lib orchestrator 343 passed; red with the quiet time ignored (1 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T040
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods, queue, board, provision 120 passed (10 in worker_pods::room); core capacity_look 4 passed; daemon lib orchestrator 343 passed; red with the quiet time ignored (1 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T044
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: client-tests
+        status: run
+        result: "apps/client jest 254 suites, 2539 tests pass; typecheck and lint clean; micold-core client_api 116 passed; red seen: the list in the dialog had no translator (3 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T045
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: client-tests
+        status: run
+        result: "apps/client jest 254 suites, 2539 tests pass; typecheck and lint clean; micold-core client_api 116 passed; red seen: the list in the dialog had no translator (3 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T043
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: playwright-chromium
+        status: run
+        result: "coordinator-workers.spec.ts 6 passed in Chromium (Firefox and WebKit in CI), 50 of the neighbouring specs passed; red seen: a button's name lacked its visible text (axe)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T046
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: docs
+        status: run
+        result: "links of the five pages resolve; five refusal codes of the new calls got their rows in the table that the guide lists (red seen: no_repository_url had none)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T014
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: written
+        status: run
+        result: "suite workers with W1 to W4 compiles and is lint clean; its shard, map and check rows pass the registry suites (e2e-inventory, e2e-images, e2e-kind, ci-plan, ci-plan-select); each row's twins failed on their seeded fault; the runs on kind are CI's"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T025
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: written
+        status: run
+        result: "suite workers with W1 to W4 compiles and is lint clean; its shard, map and check rows pass the registry suites (e2e-inventory, e2e-images, e2e-kind, ci-plan, ci-plan-select); each row's twins failed on their seeded fault; the runs on kind are CI's"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T037
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: written
+        status: run
+        result: "suite workers with W1 to W4 compiles and is lint clean; its shard, map and check rows pass the registry suites (e2e-inventory, e2e-images, e2e-kind, ci-plan, ci-plan-select); each row's twins failed on their seeded fault; the runs on kind are CI's"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: REVIEW-FIXES-1
+    unit: Milestone M1 2915 part 3
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "orchestrator worker_pods 49 passed three times in a row; with board, queue, coordinator, messages and store 213 of 214 passed (one test ran out of time on the busy machine, its clock now waits for the daemons); daemon lib orchestrator 343 and provisioning_supervisor 15 passed; clippy of micold-daemon clean; red runs in tdd/cycle-log.md"
+      - gate: plan-drift
+        status: run
+        result: "no plan drift for M1"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
+  - id: T047
+    unit: Milestone M1 2915 part 3
+    model: opus
+    effort: default
+    executes: unit
+    state: blocked
+    gates:
+      - gate: quickstart-A
+        status: run
+        result: "client, core and daemon tests, clippy and Playwright on Chromium passed in the container (D37)"
+      - gate: kind-rows
+        status: run
+        result: "on #2975's merged head 4bd490e61 `ci complete` and every kind shard are green: the shard workers with W1 to W4, and the shards without worker pods (SC-009)"
+      - gate: visual-pass-C
+        status: excluded
+        reason: "no container runtime in this container, so no local stack. A person with the local stack runs quickstart C by hand: the orchestrator asks jaro for it, and records who ran it and what was seen; not run yet"
+  - id: T050
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: micold-core worker_pod
+        status: run
+        result: "26 pass; red first seen by seeded faults, 9 fail"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T051
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: listener_reconcile
+        status: run
+        result: "35 pass; red first seen by a seeded fault, 1 fails"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T052-T055
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: orchestrator worker_pods::away
+        status: run
+        result: "8 pass; red seen by six seeded faults (tdd/cycle-log.md), one of which showed a missing test that was added"
+      - gate: related suites after the merge of main
+        status: run
+        result: "worker_pods, board, queue, coordinator_pods, messages and merge_gate 245 pass; orchestrator lib 320; listener_reconcile 35; core 2195, and 2 that need a user other than root fail here"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T048-T049
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: written
+        status: run
+        result: "W5 to W8 compile and are lint clean; e2e-inventory, e2e-images, e2e-kind, ci-plan, ci-plan-select and helmfile pass; the twins of each row failed on their seeded faults"
+      - gate: kind-rows
+        status: excluded
+        reason: "no kind, helm or container runtime in this container: the kind rows run in CI on the pull request"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T056
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "3 tests seen red before the code; jest, typecheck and lint pass; coordinator-workers and coordinator-ci-loop pass in Chromium (16); screenshots at 1280 and 390 px, light and dark, looked at"
+      - gate: other browsers
+        status: excluded
+        reason: "Firefox and WebKit are not in this container: CI runs them"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T057
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: doc-set-complete
+        status: run
+        result: "check-doc-set-complete.sh origin/main HEAD: complete"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T058
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: criteria
+        status: run
+        result: "each of SC-001 to SC-009 has its test (tdd/cycle-log.md)"
+      - gate: kind-rows
+        status: run
+        result: "on #2975's merged head 4bd490e61 `ci complete` and every kind shard are green, W1 to W8 among them"
+  - id: T059
+    unit: Milestone M2 2915 part 2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: orchestrator merge_gate, worker_pods, board_sessions
+        status: run
+        result: "135 pass; the 4 tests of T059 and 3 of the review's fixes were seen red before the code"
+      - gate: related suites
+        status: run
+        result: "merge_gate, worker_pods, board, queue, coordinator, messages, pr_monitors, restart: 381 pass and 1 failed, room_announced_before_the_daemon_links_is_typed_when_it_does (nothing typed within 20 s); it passes alone (3 of 3) and in the later run of worker_pods. Orchestrator lib 322, listener_reconcile 35, clippy of the three crates clean"
+      - gate: kind-rows
+        status: run
+        result: "on #2975's merged head 4bd490e61 `ci complete` and every kind shard are green: the end of W2 ran there"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: CLOSE
+    unit: Close 2915
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: held-task-fix
+        status: run
+        result: "FR-033: 2 tests seen red before the fix; worker_pods, board, queue and merge_gate 250 pass, the store's on SQLite and PostgreSQL"
+      - gate: strengthened-tests
+        status: run
+        result: "worker_pod 27 and unsaved_work 9 pass; each new assertion seen red with the mutant that survived before"
+      - gate: clippy-fmt
+        status: run
+        result: "cargo fmt --check, and clippy of core, daemon and orchestrator with tests and -D warnings: clean"
+      - gate: tdd-verify
+        status: run
+        result: "FAIL: tests not written first (D48), no finding open but fixed waits; run inline by the unit, no Agent tool and no cargo-mutants here"
+      - gate: doc-set-complete
+        status: run
+        result: "check-doc-set-complete.sh origin/main HEAD: complete"
+      - gate: start-ends-with-orchestrator
+        status: run
+        result: "CI on #2988 failed a_start_goes_on_after_a_restart_at_every_step: a start of the stopped orchestrator went on (since M1) and wrote over the next one's row. Under load 3 of 330 runs failed before the fix, 0 of 550 after; the new supervisor test was seen red; orchestrator suite 1096 pass"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+decisions:
+  - id: D1
+    phase: spec
+    question: "Which workers get a pod: every worker, only when shared pods are full, or opt-in per coordinator?"
+    answer: "Every worker."
+    by: user
+    evidence: "decision card, jaro, 2026-12-23: Every worker"
+  - id: D2
+    phase: spec
+    question: "Does a start still run inside the tool call?"
+    answer: "No. The call is answered within 10 s, and one durable message says that the worker runs or why the start failed."
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/start_flow.rs is synchronous; enrol bound 120 s in deploy/helm/micold/values.yaml"
+  - id: D3
+    phase: spec
+    question: "Does the runtime start a waiting task by itself when a pod is released?"
+    answer: "No. The coordinator is told by capacity_free and starts it."
+    by: agent-resolved
+    evidence: "specs/2778-coordinator-web/spec.md#FR-062"
+  - id: D4
+    phase: spec
+    question: "Is a cluster with no room a failed attempt?"
+    answer: "No, nor is a full template, for a worker as for a coordinator. A worker's pod is released after the bound and its item goes back to TODO with the reason; a coordinator keeps waiting in its start."
+    by: agent-resolved
+    evidence: "issue #2915#Scope (a start that the cluster or the template has no room for waits in the queue)"
+  - id: D5
+    phase: spec
+    question: "May a worker's volume go with every pod restart?"
+    answer: "No. It lives until the release: a restarted worker pod keeps its work. jaro permitted pod-lifetime volumes, he did not require them."
+    by: agent-resolved
+    evidence: "issue #2915#Acceptance"
+  - id: D6
+    phase: spec
+    question: "What happens to a project without a repository URL?"
+    answer: "Its worker start is refused before a pod is made, with that cause."
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/coordinator_calls.rs candidates_for: a repository with no URL is placed only where the project already is"
+  - id: D7
+    phase: spec
+    question: "What happens when a coordinator is removed whose workers hold unsaved work?"
+    answer: "The work is listed, the user confirms, then every worker pod and its volume is released."
+    by: user
+    evidence: "decision card, jaro, 2026-12-23: Confirm, then release all"
+  - id: D8
+    phase: spec
+    question: "Does this feature raise the default number of places?"
+    answer: "Yes: 4 to 10, the local stack 2 to 4. Pod sizes stay."
+    by: agent-resolved
+    evidence: "the orchestrator's decision, told to jaro, who did not object; deploy/helm/micold/values.yaml maxInstances; specs/2814-kanban-phase-capacity/spec.md#FR-011"
+  - id: D9
+    phase: spec
+    question: "Is a worker lost when its daemon stays unlinked past the relink bound?"
+    answer: "No, only when its volume or instance is gone or a user discards it. It is reported once as unreachable, its pod stays, and it resumes when it is back, whatever onUnlinked says."
+    by: agent-resolved
+    evidence: "issue #2915#Acceptance (a restarted worker pod keeps its work); review round 1 F1"
+  - id: D10
+    phase: spec
+    question: "Which phase is an item in while its worker starts?"
+    answer: "The phase it was started into, holding the slot. A failed or roomless start puts it back in TODO at its old position; it can be cancelled meanwhile."
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/spec.md#FR-006; specs/2778-coordinator-web/spec.md#FR-065; review round 1 F3"
+  - id: D11
+    phase: spec
+    question: "How long does a close wait for the worker's turn?"
+    answer: "At most 10 minutes, then the session is stopped and the check runs. A coordinator's removal, a discard and delete_worktree wait for no turn."
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/board_sessions.rs stop_closed has no bound; review round 1 F5"
+  - id: D12
+    phase: spec
+    question: "Does a waiting coordinator hold up workers?"
+    answer: "For a place of the template always; for the cluster's room only when its pod is being replaced, so that a new coordinator that never fits cannot block every worker."
+    by: agent-resolved
+    evidence: "deploy/helm/micold/ci/overlays/local.yaml: a coordinator takes 8 GiB on the local stack"
+  - id: D13
+    phase: spec
+    question: "Who is told to try again after a start ended without a worker?"
+    answer: "After 3 failed attempts: only tasks whose last start did not fail. After no room in the cluster: nobody at once, every coordinator with a startable task after 5 minutes, doubling to 60, or when visible room frees."
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/spec.md#FR-016; review round 2 F2"
+  - id: D14
+    phase: clarify
+    question: "May a user remove the worker's project from a worker's daemon, or start a session, add a project or make a worktree there by hand?"
+    answer: "No, refused like stopping or removing that daemon. Ending and restarting the worker's own session stays."
+    by: agent-resolved
+    evidence: "docs/user-guide/web-client.md: removing a cloned project deletes its clone folder; spec Terms (Worker pod) and SC-002"
+  - id: D15
+    phase: clarify
+    question: "May a project be deleted from the registry while a worker pod holds it?"
+    answer: "No, the existing still_placed refusal covers it."
+    by: agent-resolved
+    evidence: crates/micold-daemon/src/orchestrator/projects.rs delete_project
+  - id: D16
+    phase: plan
+    question: "Accept the round 3 fix of the spec review and continue without a fourth review (escalation, category 5)?"
+    answer: "Yes. The plan review checks FR-010 and FR-014 and the additions of clarify (FR-028, US6.5) again."
+    by: agent-resolved
+    evidence: "resolved 2026-12-23 by the coordinator, not by jaro, whose decision card has no answer"
+  - id: D17
+    phase: plan
+    question: "How many milestones?"
+    answer: "Two: M1 start, room and release; M2 restart and loss. M1 is above the size where a milestone splits, because pods without a release, or a release without the check, may not reach main."
+    by: agent-resolved
+    evidence: "plan.md#Milestones and #Complexity Tracking; jaro wants few, larger pull requests"
+  - id: D18
+    phase: plan
+    question: "What is the parent of a worker instance?"
+    answer: "The coordinator's stable name, coordinator-<id>, which nothing looks up. The CRD's validation does not change."
+    by: agent-resolved
+    evidence: "research.md R3; deploy/helm/micold/crds x-kubernetes-validations"
+  - id: D19
+    phase: plan
+    question: "How is room announced without a loop and without a forgotten task (replaces the version and audience scheme, and the part of D13 on failed starts)?"
+    answer: "A look every 10 s sends capacity_free for tasks that can be started and were not told (queue_tasks.told_at). A task whose last start failed is left out until its coordinator starts it again; a start that found no room in the cluster silences the event for 5 to 60 minutes. FR-010, FR-014 and FR-015 changed."
+    by: agent-resolved
+    evidence: "plan review round 1, F1 to F4; research.md R7; crates/micold-daemon/src/orchestrator/queue.rs emit_capacity_free is the only sender"
+  - id: D20
+    phase: plan
+    question: "Which kind checks change with M1?"
+    answer: "e2e-kind-listener.sh A5 expects one pod with the worker limits; e2e-kind-units.sh C and its row go with check_cleanup, W2 and W3 prove the new rule."
+    by: agent-resolved
+    evidence: "scripts/ci-kind-checks.txt rows A5 and C; plan review round 1, F7"
+  - id: D21
+    phase: plan
+    question: "What does a restart do to a worker that is starting, and when is a message about it stored?"
+    answer: "queue::boot leaves a task alone that a worker_pods row in starting names, and unclaims only one with no unit and no such row. The row, unit, item, message and audit entry of a change of state are written in one transaction; tell_mark adds no second message for an unreachable or lost worker."
+    by: agent-resolved
+    evidence: "plan review round 2, F1 and F2; crates/micold-daemon/src/orchestrator/queue.rs boot; db/board.rs change; board.rs tell_mark"
+  - id: D22
+    phase: plan
+    question: "Does the quiet time make a told task be told again?"
+    answer: "No. It only holds back the sending; told_at is cleared by a claim, a refusal for want of room and a look at which the task cannot be started. FR-014 also says that its 60 seconds run from the acknowledgement of an earlier event."
+    by: agent-resolved
+    evidence: "plan review round 2, F3; research.md R7"
+  - phase: tasks
+    question: "Accept the round 3 fixes of the plan review and continue without a fourth round (escalation, category 5: the last counted round found a MAJOR)? Options: accept and have the tasks review check the F1 fix (recommended); run a fourth plan review."
+    answer: "Accept and continue. The tasks review checks the F1 fix (plan Design 2, 6; research R2; data-model; T010, T016, T024)."
+    by: agent-resolved
+    id: D23
+    evidence: "resolved 2026-12-23 by the orchestrator, the same way the coordinator decided the spec's (D16); the coordinator was told"
+  - id: D24
+    phase: tasks
+    question: "Do the tokens release's kind suites, which place workers on owner-added daemons, get worker pods?"
+    answer: "No. worker_pods::enabled() is false under MICOLD_E2E_SHARED_COORDINATORS (auth-test-control builds only)."
+    by: agent-resolved
+    evidence: "speckit-analyze G1; deploy/helm/micold/ci/tokens.yaml; crates/micold-daemon/src/orchestrator/mod.rs coordinator_pods_namespace"
+  - id: D25
+    phase: milestones
+    question: "How does the provisioner know for whom an instance is made (room policy, role, parent)?"
+    answer: "Two columns on provisioned_daemons, role and parent (MadeFor::Owner, Coordinator, Worker), in migration 0033; the room policy follows from them."
+    by: agent-resolved
+    evidence: "data-model.md table of changed tables; provisioning/mod.rs RoomPolicy::of"
+  - id: D26
+    phase: milestones
+    question: "Were the status objects of T006 recorded from the kind stack?"
+    answer: "No: this container has no cluster. They are written in the form of Kubernetes 1.37's documentation and scheduler source; row W3 proves the reasons on the real one."
+    by: agent-resolved
+    evidence: "core/daemon_instance/room.rs tests"
+  - id: D27
+    phase: milestones
+    question: "What does a worker start of a project without a github.com address answer?"
+    answer: "no_repository_url: a clone by address takes github.com projects only (RepoIdentity::from_project_identity)."
+    by: agent-resolved
+    evidence: "worker_calls::accept"
+  - id: D28
+    phase: milestones
+    question: "Are the driver's ports a trait, as plan Design 3 names them?"
+    answer: "No: a concrete struct over the hands that the coordinators' driver shares. The state machine is pure and tested alone, and the driver is tested end to end against played daemons."
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/worker_pods.rs"
+  - id: D29
+    phase: milestones
+    question: "May an orchestrator's restart lose a link that came before the interrupted start is resumed?"
+    answer: "No: the link sink keeps it and the resumed start takes it; without it the pod of a linked daemon was deleted after the 120 s bound. Coordinators' pods gain the same."
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/provisioning/link_outcome.rs"
+  - id: D30
+    phase: milestones
+    question: "Does the clone failure get a new reason field with refused, empty and broken_off (T017)?"
+    answer: "No protocol change: CloneReason (#2081) tells not_found_or_no_access, which is refused, from the others, which are broken off. A repository without a commit is no failed clone, since owners may add one, so the driver reads it from the empty list of branches."
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/worker_pods.rs clone_of, cloned"
+  - id: D31
+    phase: milestones
+    question: "Which daemons copy the tips of remote refs to refs/micold/saved"
+    answer: "Only a daemon that runs in a pod (daemon.kind kubernetes); a check copies them on any daemon that is asked"
+    by: agent-resolved
+    evidence: "research R9: the check is asked before a pod is deleted; a user's own repositories get no refs of ours"
+  - id: D32
+    phase: milestones
+    question: "Which pull request heads count as saved for a worker"
+    answer: "The newest 200 heads of its project's monitors, not only its unit's"
+    by: agent-resolved
+    evidence: "db/pr_monitors.rs: a monitor names a project and repository, no unit; a head seen on GitHub is saved whoever pushed it"
+  - id: D33
+    phase: milestones
+    question: "Who decides can_discard"
+    answer: "The server says that the pod is kept; the client combines it with the user's role, and the server refuses a viewer's request"
+    by: agent-resolved
+    evidence: "the feed's rows are shared by all clients; client_api/classify.rs: Access::Write"
+  - id: D34
+    phase: milestones
+    question: "What the look of R7 does when the template or the cluster cannot be read"
+    answer: "It is skipped: nothing is told and nothing is forgotten"
+    by: agent-resolved
+    evidence: "a passing API failure would announce every told task a second time; a start refused meanwhile clears told_at itself"
+  - id: D35
+    phase: milestones
+    question: "How does the removal of a worker's daemon without a row confirm the loss?"
+    answer: "The confirmation of the removal carries unsaved; the worker's own discard is not used"
+    by: agent-resolved
+    evidence: "contracts/client-api.md, FR-021"
+  - id: D36
+    phase: milestones
+    question: "How are W1 to W4 written?"
+    answer: "As Rust tests of a suite workers that scripts/e2e-kind-workers.sh installs the release for, not as shell steps; W4 changes the image while a start waits for a quota"
+    by: agent-resolved
+    evidence: "the coordinator's tools need the MCP client that micold-e2e has, and it compiles without a cluster; a changed image also takes the coordinator's daemon away"
+  - id: D37
+    phase: milestones
+    question: "Does T047 count as done where kind does not run?"
+    answer: "No. Quickstart A ran here (client, core and daemon tests, clippy, Playwright on Chromium). T047 stays open until the kind rows W1 to W4 and the shards without worker pods pass in CI (SC-009); the unit that gates the pull request ticks it."
+    by: agent-resolved
+    evidence: "/quickstart.md A and B; the container has no kind, no helm and no runtime"
+  - id: D38
+    phase: milestones
+    question: "How is a worker never lost for being unlinked (plan Design 8, Bounds.keep_unlinked)?"
+    answer: "There is no transition for it in step, instead of a constant true in Bounds"
+    by: agent-resolved
+    evidence: "a bound that has one value only is a branch no test can take; the installation's onUnlinked is for coordinators only (spec FR-034)"
+  - id: D39
+    phase: milestones
+    question: "Does the driver resume the session of a pod that is back?"
+    answer: "No. The daemon resumes its sessions before it links; the driver only waits for it"
+    by: agent-resolved
+    evidence: "plan Design 8: the path that exists for a restarted daemon"
+  - id: D40
+    phase: milestones
+    question: "When is a worker back?"
+    answer: "When its session is there, or 60 s after its daemon linked when it is not; then the watch for ended sessions decides as for any other worker"
+    by: agent-resolved
+    evidence: "SC-008 gives the conversation 60 s from the daemon being online; without the end a worker that had no conversation would stay marked for ever"
+  - id: D41
+    phase: milestones
+    question: "What does a restart of the orchestrator do to the clock of an absent worker?"
+    answer: "The relink bound starts again"
+    by: agent-resolved
+    evidence: "the orchestrator cannot tell its own absence from the worker's, and FR-034 loses nothing by waiting"
+  - id: D42
+    phase: milestones
+    question: "Who ends the unit of an absent worker?"
+    answer: "Its driver alone; the watch for ended sessions leaves it"
+    by: agent-resolved
+    evidence: "FR-024 asks for the stop and the message in one transaction"
+  - id: D43
+    phase: milestones
+    question: "What does a daemon whose volume was replaced by an empty one count as?"
+    answer: "A loss, also when its provisioned row says volume_replaced"
+    by: agent-resolved
+    evidence: "spec FR-024; the supervisor's reinstate needed no change"
+  - id: D44
+    phase: milestones
+    question: "Does the listener's rule for a gone claim hold where volumes outlive their claims?"
+    answer: "No: the local stack binds a new claim to the same directory"
+    by: agent-resolved
+    evidence: "the rule is there to protect work, and there it is not lost; test where_volumes_persist_a_claim_made_again_is_no_replaced_volume"
+  - id: D45
+    phase: milestones
+    question: "Are W5 to W8 a shard of their own?"
+    answer: "No. W1 to W4 took 8 of the job's 11 minutes on main, and W5 to W8 are estimated at 8 more, under the target of 20 and the cap of 25"
+    by: agent-resolved
+    evidence: "CI job 159668123691; scripts/ci/ci-kube-shards.json"
+  - id: D46
+    phase: milestones
+    question: "How does a worker on kind have a conversation to go on with?"
+    answer: "The row writes the one line its CLI would have recorded, as the access suite's restart test does; the helper is shared now"
+    by: agent-resolved
+    evidence: "the CLI is signed out in CI, and a session without a conversation is not resumed"
+  - id: D47
+    phase: milestones
+    question: "In which order does W8 lose the coordinator and change the image?"
+    answer: "The coordinator first, with its claim, so that its briefing is the one after a loss; then the image, with another name of the same image"
+    by: agent-resolved
+    evidence: "an image change ends the coordinator's session too, and two failures in ten minutes are still below three"
+  - id: D48
+    phase: milestones
+    question: "Constitution I and review B F1: most tests of T050 to T055 were not written before their code. What now?"
+    answer: "The deviation is recorded and named in the pull request; the history is not rewritten to look otherwise. Each of these tests was seen red with a seeded fault, and the tests of T056, of T059 and of the review's fixes in behaviour were seen red before the code, but for the two unit tests that the cycle log names."
+    by: agent-resolved
+    evidence: "tdd/cycle-log.md, M2; the orchestrator's instruction for this unit: record it, no owner question"
+  - id: D49
+    phase: milestones
+    question: "When should a worker's pod be removed?"
+    answer: "When the task is Done, also after a merge on GitHub. A worker waiting for checks or review keeps its pod and its conversation."
+    by: user
+    evidence: "decision card, jaro, 2026-12-24; FR-035, T059"
+  - id: D50
+    phase: milestones
+    question: "Which items that are done does FR-035 cover?"
+    answer: "Every one, also one that is done without a pull request, and where workers have no pods of their own. A failed or cancelled item stays as it was."
+    by: agent-resolved
+    evidence: "the owner's words name the task's end, not its route; the spec's term Closing already named the report without a pull request"
+  - id: D51
+    phase: milestones
+    question: "Is there a kind row for T059?"
+    answer: "The end of W2, on the worker it already has: about 90 s and no pod more. Its twin is worker_pods/done.rs."
+    by: agent-resolved
+    evidence: "D45: the shard is estimated at 16 of its 20 minutes"
+  - id: D52
+    phase: milestones
+    question: "Review B F3: does W7 send the second worker a message?"
+    answer: "No: the CLI is signed out on kind, so nothing answers. The criteria table says what is measured instead."
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/workers/rows.rs W7"
+  - id: D53
+    phase: milestones
+    question: "May #2975 be merged with a direct GitHub REST call?"
+    answer: "Yes, squash-merge it."
+    by: user
+    evidence: "decision card, jaro; merged as 168355d7a"
+  - id: D54
+    phase: close
+    question: "A resumed held task (#2956) made the unit of a deleted worktree run again. Defect of this feature?"
+    answer: "Yes, against FR-033, fixed in the close: revive() leaves out a unit whose pod's row is over and one whose provisioned daemon is gone."
+    by: agent-resolved
+    evidence: "worker_pods/hold.rs, two tests seen red; crates/micold-orchestrator/src/coordination/board_store.rs revive"
+  - id: D55
+    phase: close
+    question: "Review B of M1 ended with fixes and no CLEAN round of its own (its third round was review A). What stands in for speckit-converge?"
+    answer: "The table of requirements and scenarios in tdd/verification.md, made at the close by the unit: nothing unbuilt was found but the defect of D54."
+    by: agent-resolved
+    evidence: "tdd/verification.md, Traceability; tasks/close.md step 1"
+reviews:
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "2e5843fdff258d795d41aa4f20b48d0644de26c2:1bc2bfebfc1c37b07ceda3840407b946330e1213"
+    head: 32288c2a7da722aafcf5d7d5e83d9ab6f315a8e6
+    verdict: "CHANGES: 1 BLOCKER, 5 MAJOR, 2 MINOR, all fixed"
+  - review: Review spec
+    round: 2
+    scope: design
+    snapshot: "f4196ef9105486aa5c40aad9ef969b4ae0d7676f:4c9fe8522bd2b4a9a01a3e0d0ceccf1a0e214337"
+    head: 6259d72fb7a30005b16d682593a87f0f07fd1d16
+    verdict: "CHANGES: 4 MAJOR, 2 MINOR, all fixed"
+  - review: Review spec
+    round: 3
+    scope: design
+    snapshot: "88a8c3803568c76d59f414cf76795abea955a9b7:6259d72fb7a30005b16d682593a87f0f07fd1d16"
+    head: 6259d72fb7a30005b16d682593a87f0f07fd1d16
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed; the fixes have no fourth review (D16)"
+  - review: Review plan
+    round: 1
+    scope: design
+    snapshot: "6173a89f2d430eabdfdf4def5a892b83c4216b46:5dcc431a54376ec5085f1345b13b47bc4d95305a"
+    head: 99cb78b0fd405dfba750d5c2281c01200c853404
+    verdict: "CHANGES: 1 BLOCKER, 6 MAJOR, 1 MINOR, all fixed"
+  - review: Review plan
+    round: 2
+    scope: design
+    snapshot: "6afb7910afdaa6793e92f6fd60280090f03da1f8:99cb78b0fd405dfba750d5c2281c01200c853404"
+    head: fd21cf22fb30c9d601a6abb06ac5d1c8891209b8
+    verdict: "CHANGES: 1 BLOCKER, 1 MAJOR, 1 MINOR, all fixed"
+  - review: Review plan
+    round: 3
+    scope: design
+    snapshot: "ce52e56d01691e400c197d67830c6eb808ad80bf:fd21cf22fb30c9d601a6abb06ac5d1c8891209b8"
+    head: ee66c183d3f19d0bb3077f4c828e43b2478e5846
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed; the fixes have no fourth review (D23)"
+  - review: Review tasks
+    round: 1
+    scope: design
+    snapshot: "3c3dbfe134664bffa2c3969761a63702eee6f0e7:0ce34cea95c9942b887840324852c85362eaa1b0"
+    head: 0ce34cea95c9942b887840324852c85362eaa1b0
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed"
+  - review: Review tasks
+    round: 2
+    scope: design
+    snapshot: "cbcfb81f0f23e349c1f8dad1b4e586944b2ca975:fe37d65d4f24f3470fa7c6c20a900293d8a18f29"
+    head: fe37d65d4f24f3470fa7c6c20a900293d8a18f29
+    verdict: pending
+  - review: Review tasks
+    round: 2
+    scope: design
+    snapshot: "cbcfb81f0f23e349c1f8dad1b4e586944b2ca975:fe37d65d4f24f3470fa7c6c20a900293d8a18f29"
+    head: efa5152815c7665c9cf3134cc58746378cdfb905
+    verdict: CLEAN
+  - review: Review A M1
+    round: 1
+    scope: diff
+    snapshot: "4bcd3dde5065943e188d9637f97fa1a9363d6203:f0804462faddae1de1ce37de03da41c648c501a7"
+    head: f0804462faddae1de1ce37de03da41c648c501a7
+    verdict: pending
+  - review: Review B M1
+    round: 1
+    scope: diff
+    snapshot: "4bcd3dde5065943e188d9637f97fa1a9363d6203:f0804462faddae1de1ce37de03da41c648c501a7"
+    head: f0804462faddae1de1ce37de03da41c648c501a7
+    verdict: pending
+  - review: Review A M1
+    round: 1
+    scope: diff
+    snapshot: "4bcd3dde5065943e188d9637f97fa1a9363d6203:f0804462faddae1de1ce37de03da41c648c501a7"
+    head: 0607f6549e6e36145634c79bdd5da58fccd22a62
+    verdict: "CHANGES: A-F1 to A-F7, all fixed"
+  - review: Review B M1
+    round: 1
+    scope: diff
+    snapshot: "4bcd3dde5065943e188d9637f97fa1a9363d6203:f0804462faddae1de1ce37de03da41c648c501a7"
+    head: 0607f6549e6e36145634c79bdd5da58fccd22a62
+    verdict: "CHANGES: 1 BLOCKER and B-F2 to B-F4, all fixed"
+  - review: Review A M1
+    round: 2
+    scope: diff
+    snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
+    head: 884672ba5ad261d4ac271ea1bb4b5978ae75f957
+    verdict: "CHANGES, all fixed"
+  - review: Review B M1
+    round: 2
+    scope: diff
+    snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
+    head: 884672ba5ad261d4ac271ea1bb4b5978ae75f957
+    verdict: "CHANGES, all fixed"
+  - review: Review A M1
+    round: 3
+    scope: diff
+    snapshot: "cbbc6a74f:f769f1b4c7876bd246b924eac25664224a1b3f77"
+    head: f769f1b4c7876bd246b924eac25664224a1b3f77
+    verdict: CLEAN
+  - review: Review A M2
+    round: 1
+    scope: diff
+    snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
+    head: a04873089aa7a14eced871fc73bcc09f7c79105c
+    verdict: pending
+  - review: Review B M2
+    round: 1
+    scope: diff
+    snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
+    head: a04873089aa7a14eced871fc73bcc09f7c79105c
+    verdict: pending
+  - review: UI review M2
+    round: 1
+    scope: diff
+    snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
+    head: a04873089aa7a14eced871fc73bcc09f7c79105c
+    verdict: pending
+  - review: Review A M2
+    round: 1
+    scope: diff
+    snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
+    head: 0b1891f44623f26ec50f5c95fd2933c6ba9384c8
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all fixed"
+  - review: Review B M2
+    round: 1
+    scope: diff
+    snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
+    head: 0b1891f44623f26ec50f5c95fd2933c6ba9384c8
+    verdict: "CHANGES: 1 MAJOR (test order, recorded as D48), 3 MINOR, 2 fixed, F3 by a note (D52)"
+  - review: UI review M2
+    round: 1
+    scope: diff
+    snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
+    head: 0b1891f44623f26ec50f5c95fd2933c6ba9384c8
+    verdict: "CLEAN: 2 MINOR, both fixed"
+  - review: Review A M2
+    round: 2
+    scope: diff
+    snapshot: "3c708ed66e0e613c34c14aa9a0e158dce5eaa5b4:0fbf8ee4a3c2d1c503170ea605a98351781fdf9d"
+    head: 0fbf8ee4a3c2d1c503170ea605a98351781fdf9d
+    verdict: "CLEAN: 1 MINOR (a relink bound above 600 s can drop a pointer), not fixed"
+  - review: Review B M2
+    round: 2
+    scope: diff
+    snapshot: "3c708ed66e0e613c34c14aa9a0e158dce5eaa5b4:0fbf8ee4a3c2d1c503170ea605a98351781fdf9d"
+    head: 0fbf8ee4a3c2d1c503170ea605a98351781fdf9d
+    verdict: CLEAN
+  - review: Review of M2 merge resolutions (7992b748c, 4bd490e61)
+    round: 1
+    scope: diff
+    snapshot: "none: two merge commits"
+    head: 4bd490e619a850a0645001f8e9bb7f5b9a3ef89f
+    verdict: CLEAN
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "623d4cffd89d315a6b366e01275bb74095ad6bc0:1726cb9640ed59d45879d213863f687ab36b8741"
+    head: 1726cb9640ed59d45879d213863f687ab36b8741
+    verdict: CLEAN
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "#2873 and #2820 (coordinator pod recovery) make the coordinator kind shard fail or leave coordinators failed: settle them before this feature's kind results are trusted"
+  - "PR #2880 (#2816 M2) changes the same start path and is open: the plan decides the order"
+  - "Ordering, no blocker: the restructure of the project layout moves code after #2880 and #2876 merge; M1 should not merge in the middle of it (research.md R15)"
+  - "#2915 close: T047's visual pass C (quickstart C) needs a person with the local stack: open"
+  - "#2915 close: relinkSeconds above 600 can drop the pointer of a worker that is back (review A M2 round 2, MINOR): not filed"
+  - "#2915 close: tests that wait a fixed time before a check that nothing happened (tdd/verification.md finding 4): not filed"

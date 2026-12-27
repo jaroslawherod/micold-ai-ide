@@ -9,17 +9,17 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::{ActivitySignal, WireLifecycle};
-use micold_core::session::{
+use micold_core::platform::protocol::messages::{ActivitySignal, WireLifecycle};
+use micold_core::platform::settings::FakeSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLocation, TerminalMode, MAX_RESTART_ATTEMPTS,
 };
-use micold_core::settings::FakeSettingsStore;
-use micold_core::store::FakeProjectStore;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::FakeProjectStore;
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 #[cfg(unix)]
@@ -143,7 +143,7 @@ fn a_crash_loop_settles_failed_and_drops_the_session() {
         "welcome_payload must carry the give-up reason"
     );
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "a session that gave up has its process dropped (no restart pending)"
     );
     // And the row says it is over (`010` BUG-018). The give-up drops the live entry, and the FSM

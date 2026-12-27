@@ -5,5 +5,5 @@
 postgres = { max-threads = 8 }
 
 [[profile.default.overrides]]
-filter = "package(micold-daemon) & binary(orchestrator)"
+filter = "package(micold-orchestrator) & binary(orchestrator)"
 test-group = "postgres"

@@ -21,11 +21,11 @@ use alacritty_terminal::grid::Dimensions;
 use history::{
     ai_session, fake_cli, history_file, history_showing, script, service_saving, wait_file,
 };
-use micold_core::session::{SessionId, TerminalMode};
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::schedule::SAVE_SPACING;
-use micold_core::terminal_history::{HistoryStore, LoadOutcome};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{SessionId, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::schedule::SAVE_SPACING;
+use micold_core::sessions::terminal_history::{HistoryStore, LoadOutcome};
+use micold_daemon::platform::state::DaemonState;
 use tracing_subscriber::fmt::MakeWriter;
 
 #[derive(Clone, Default)]
@@ -74,7 +74,7 @@ fn running(state: &DaemonState, project: &Path, id: SessionId, first: &str, at: 
         .start_session_gated(
             id,
             LaunchMode::Fresh,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
         )
         .expect("starts");
     wait_file(&ready);

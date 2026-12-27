@@ -4,7 +4,7 @@ schema = 1
 
 [daemon]
 name = "orchestrator"
-kind = "container"
+kind = "kubernetes"
 data_dir = "/var/lib/micold"
 
 [database]

@@ -2,8 +2,8 @@
 //! *SessionInput*): where a sent message goes, when the queue's head goes out, and the hold. After
 //! every step of every row the invariant holds: a held queue is never empty.
 
-use micold_core::structured::attachment::{admit, ImageAttachment};
-use micold_core::structured::{
+use micold_core::sessions::structured::attachment::{admit, ImageAttachment};
+use micold_core::sessions::structured::{
     Message, QueueEntryId, QueueRefusal, Release, SessionInput, Submit, TurnId, TurnState,
     UserMessageRefusal,
 };
@@ -30,7 +30,7 @@ struct Session {
 impl Session {
     fn idle() -> Self {
         Self {
-            input: SessionInput::new(),
+            input: SessionInput::starting_at(1),
             turn: TurnState::default(),
         }
     }
@@ -81,8 +81,10 @@ impl Session {
     }
 }
 
-fn result() -> micold_core::structured::StructuredEvent {
-    micold_core::structured::parse_line(r#"{"type":"result","subtype":"success","is_error":false}"#)
+fn result() -> micold_core::sessions::structured::StructuredEvent {
+    micold_core::sessions::structured::parse_line(
+        r#"{"type":"result","subtype":"success","is_error":false}"#,
+    )
 }
 
 /// A session with one turn open and `queued` waiting behind it.
@@ -121,7 +123,7 @@ fn a_message_of_pictures_only_is_delivered() {
 
 #[test]
 fn a_session_that_is_not_running_refuses_after_the_blank_check() {
-    let mut input = SessionInput::new();
+    let mut input = SessionInput::starting_at(1);
     assert_eq!(
         input.submit(text(""), CLIENT, false, false),
         Err(UserMessageRefusal::Blank)
@@ -193,7 +195,7 @@ fn an_interrupt_holds_a_queue_and_nothing_goes_out_until_released() {
 
 #[test]
 fn hold_is_set_only_on_a_non_empty_queue() {
-    let mut input = SessionInput::new();
+    let mut input = SessionInput::starting_at(1);
     input.on_interrupt();
     assert!(!input.is_held());
     input.on_process_end();
@@ -265,7 +267,7 @@ fn an_edit_replaces_the_text_keeps_chosen_pictures_and_the_position() {
     let id = session.ids()[1];
     session
         .input
-        .edit(id, "b, edited".into(), &[2, 0])
+        .edit(id, "b, edited".into(), &[2, 0], None)
         .expect("edited");
     assert_eq!(session.queued(), ["a", "b, edited", "c"]);
     let names: Vec<_> = session
@@ -287,7 +289,7 @@ fn an_edit_leaving_nothing_to_send_is_refused() {
     let mut session = busy_with(&["a"]);
     let id = session.ids()[0];
     assert_eq!(
-        session.input.edit(id, "  ".into(), &[]),
+        session.input.edit(id, "  ".into(), &[], None),
         Err(QueueRefusal::Blank)
     );
     assert_eq!(session.queued(), ["a"]);
@@ -300,7 +302,7 @@ fn edits_of_an_entry_no_longer_queued_are_gone() {
     session.end_turn();
     session.pump().expect("delivered");
     assert_eq!(
-        session.input.edit(id, "x".into(), &[]),
+        session.input.edit(id, "x".into(), &[], None),
         Err(QueueRefusal::Gone)
     );
     assert_eq!(session.input.remove(id), Err(QueueRefusal::Gone));
@@ -401,13 +403,13 @@ fn two_sessions_never_share_a_queue() {
 /// R9: a saved queue is restored in order with fresh ids and on hold; an empty one is not held.
 #[test]
 fn a_restored_queue_is_held_with_fresh_ids() {
-    let restored = SessionInput::restored(vec![text("a"), text("b")]);
+    let restored = SessionInput::restored(vec![text("a"), text("b")], 1);
     assert!(restored.is_held(), "restored on hold (Q1)");
     let queued: Vec<_> = restored.queued().collect();
     assert_eq!(queued[0].message, text("a"));
     assert_eq!(queued[1].message, text("b"));
     assert!(queued[0].id < queued[1].id, "fresh ids, in order");
-    let empty = SessionInput::restored(Vec::new());
+    let empty = SessionInput::restored(Vec::new(), 1);
     assert!(!empty.is_held() && empty.is_empty());
 }
 
@@ -421,7 +423,10 @@ fn the_revision_follows_the_entries_not_the_hold() {
         assert!(input.revision() > *last, "{what} changes the revision");
         *last = input.revision();
     }
-    session.input.edit(ids[0], "a2".into(), &[]).expect("edit");
+    session
+        .input
+        .edit(ids[0], "a2".into(), &[], None)
+        .expect("edit");
     changed(&session.input, &mut last, "an edit");
     session.input.on_interrupt();
     session.input.release();
@@ -439,4 +444,80 @@ fn the_revision_follows_the_entries_not_the_hold() {
     changed(&session.input, &mut last, "a removal");
     session.input.take(ids[0]).expect("take");
     changed(&session.input, &mut last, "a take");
+}
+
+/// #3001 R4: an edit names how many pictures it was made against. Another count changes nothing,
+/// `None` (an older orchestrator) is not checked, and the checks run gone, pictures, blank.
+#[test]
+fn an_edit_made_against_other_pictures_is_refused() {
+    let mut session = busy_with(&[]);
+    let with_pictures = Message {
+        text: "b".into(),
+        images: vec![picture("0.png"), picture("1.png")],
+    };
+    session.send(with_pictures.clone()).expect("queued");
+    let id = session.ids()[0];
+    let edit = |session: &mut Session, id, text: &str, keep: &[u32], expected| {
+        session.input.edit(id, text.into(), keep, expected)
+    };
+    assert_eq!(
+        edit(&mut session, id, "  ", &[], Some(1)),
+        Err(QueueRefusal::PicturesChanged),
+        "before blank"
+    );
+    assert_eq!(
+        session.input.queued().next().expect("kept").message,
+        with_pictures
+    );
+    assert_eq!(edit(&mut session, id, "c", &[1], Some(2)), Ok(()));
+    assert_eq!(
+        edit(&mut session, id, "d", &[0], Some(2)),
+        Err(QueueRefusal::PicturesChanged)
+    );
+    assert_eq!(edit(&mut session, id, "d", &[0], None), Ok(()));
+    session.input.remove(id).expect("removed");
+    assert_eq!(
+        edit(&mut session, id, "d", &[], Some(7)),
+        Err(QueueRefusal::Gone),
+        "before the pictures"
+    );
+}
+
+/// #3001: the name a refused queue change has on the wire (`OperationError.detail`).
+#[test]
+fn a_queue_refusal_has_a_name() {
+    for (refusal, name) in [
+        (QueueRefusal::Gone, "gone"),
+        (QueueRefusal::PicturesChanged, "pictures_changed"),
+        (QueueRefusal::Blank, "blank"),
+        (
+            QueueRefusal::Refused(UserMessageRefusal::ModelIsTheApps),
+            "app_handled",
+        ),
+        (
+            QueueRefusal::Refused(UserMessageRefusal::NeedsTerminal("login".into())),
+            "needs_terminal",
+        ),
+    ] {
+        assert_eq!(refusal.name(), name);
+    }
+}
+
+/// #3001 R5: turns and entries count from the first id given, so no id of one daemon run is
+/// one of the next.
+#[test]
+fn ids_count_from_the_first_one_given() {
+    let mut input = SessionInput::starting_at(5000);
+    assert_eq!(input.next_turn(), TurnId(5000));
+    assert_eq!(input.next_turn(), TurnId(5001));
+    // Busy, so the message waits and takes an entry id.
+    assert!(matches!(
+        input.submit(text("a"), 1, true, true),
+        Ok(Submit::Queued(QueueEntryId(5000)))
+    ));
+
+    let mut restored = SessionInput::restored(vec![text("a"), text("b")], 9000);
+    let ids: Vec<_> = restored.queued().map(|q| q.id).collect();
+    assert_eq!(ids, [QueueEntryId(9000), QueueEntryId(9001)]);
+    assert_eq!(restored.next_turn(), TurnId(9000));
 }

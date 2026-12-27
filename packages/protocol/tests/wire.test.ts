@@ -83,3 +83,18 @@ describe("wire.ts maps a provisioned daemon (#1957)", () => {
     expect(change).toEqual({ seq: 4, kind: "remove", entity: { type: "provisioned", id: "pv1" } });
   });
 });
+
+// #2778 D18: a coordinator's state area reaches the client tagged with its coordinator; a user
+// project carries no tag.
+describe("wire.ts maps a project's coordinator (#2778 D18)", () => {
+  const wireProject = (extra: Partial<Wire.Project>): Wire.Project => ({ id: "d1:p1", daemon_id: "d1", name: "p1", ...extra });
+  it("maps coordinator to Project.coordinator", () => {
+    const snapshot = { ...snapshotOf([]), projects: [wireProject({ coordinator: "c1" })] };
+    expect(snapshotFromWire(snapshot).projects[0]!.coordinator).toBe("c1");
+  });
+
+  it("leaves coordinator out for a user project", () => {
+    const snapshot = { ...snapshotOf([]), projects: [wireProject({})] };
+    expect(snapshotFromWire(snapshot).projects[0]).not.toHaveProperty("coordinator");
+  });
+});

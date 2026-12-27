@@ -3,12 +3,12 @@
 
 #![allow(dead_code)]
 
-use micold_core::fs_scan::FakeFolderScanner;
-use micold_core::project::canonicalize_best_effort;
-use micold_core::session::{
+use micold_core::sessions::session::{
     AiCli, RestartDecision, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::fs_scan::FakeFolderScanner;
+use micold_core::workspaces::project::canonicalize_best_effort;
+use micold_core::workspaces::workspace::Workspace;
 use std::path::{Path, PathBuf};
 
 /// The shared in-memory scanner, primed the way this scaffolding's callers expect: every folder

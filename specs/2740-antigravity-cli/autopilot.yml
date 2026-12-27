@@ -9,7 +9,7 @@ model: sonnet
 worktree_branch: claude/project-thread-0ey73p
 started: 2026-12-18
 phase: milestones
-next_step: "M1 part B-generic (T009 T010 T011) built and pushed on PR #2754, fresh review pending; T001 spike (jaro sign-in), T003, T004 remain parked"
+next_step: "M1 part C: main merged in (167 commits, module restructure), pushed, fresh review of the merge pending; PR #2754 closed unmerged, orchestrator opens a new PR; T001 spike (jaro sign-in), T003, T004 remain parked"
 prs: []  # design PR #2743 merged as 750ca72d2
 milestones:
   - id: M1

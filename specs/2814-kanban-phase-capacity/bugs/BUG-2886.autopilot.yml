@@ -1,0 +1,14 @@
+flow: bugfix
+issue: 2886
+slug: stop-due-after-restart
+input: "#2886 When the orchestrator dies while parking a finished item, its worker session is still stopped"
+labels: ["bug", "flow:bugfix", "area:coordinator"]
+model: sonnet
+worktree_branch: task-db94d0d7
+started: 2026-12-25
+phase: milestones
+next_step: review A, then the pull request
+prs: []
+notes:
+  - "The worker's pod (2 GiB) ends the session when tests are linked: the tests ran in CI only, and the red run of T065 was not observed"
+  - "Unit subagents were lost twice with the session; the orchestrating session did the fix itself"

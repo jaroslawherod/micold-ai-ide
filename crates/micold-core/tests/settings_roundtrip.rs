@@ -2,13 +2,11 @@
 //! (FollowSystem) with the right status (contracts/settings-schema.md; FR-009, FR-019).
 //! Runs under `cargo test --no-default-features` against a temp directory.
 
-use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::settings::{
+use micold_core::platform::settings::{
     JsonFileSettingsStore, Settings, SettingsStore, DEFAULT_ENV_INCLUDE_ENABLED,
     DEFAULT_ENV_INCLUDE_TIMEOUT_SECS,
 };
-use micold_core::store::LoadStatus;
-use micold_core::theme::ThemePreference;
+use micold_core::workspaces::store::LoadStatus;
 
 #[test]
 fn save_then_load_preserves_the_preference() {
@@ -18,24 +16,23 @@ fn save_then_load_preserves_the_preference() {
 
     store
         .save(&Settings {
-            theme: ThemePreference::Dark,
+            save_terminal_history: false,
             ..Settings::default()
         })
         .unwrap();
 
     let outcome = store.load();
-    assert_eq!(outcome.settings.theme, ThemePreference::Dark);
+    assert!(!outcome.settings.save_terminal_history);
     assert_eq!(outcome.status, LoadStatus::Loaded);
 }
 
 #[test]
-fn missing_file_yields_default_follow_system() {
+fn missing_file_yields_the_defaults() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonFileSettingsStore::at(dir.path().join("does-not-exist.json"));
 
     let outcome = store.load();
     assert_eq!(outcome.settings, Settings::default());
-    assert_eq!(outcome.settings.theme, ThemePreference::FollowSystem);
     assert_eq!(outcome.status, LoadStatus::Missing);
 }
 
@@ -108,30 +105,6 @@ fn pre_011_document_without_env_include_fields_loads_defaults() {
     assert!(!loaded.env_include_script_path.is_empty());
 }
 
-/// Feature 482 (T007, R12): a file written before the diff layout existed loads as unified.
-#[test]
-fn a_settings_file_without_the_diff_layout_loads_as_unified() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    std::fs::write(&path, r#"{"settings_version":4,"scrollback_lines":10000}"#).unwrap();
-    let loaded = JsonFileSettingsStore::at(path.clone()).load().settings;
-    assert_eq!(
-        loaded.diff_layout,
-        micold_core::settings::DiffLayout::Unified
-    );
-
-    let side = Settings {
-        diff_layout: micold_core::settings::DiffLayout::SideBySide,
-        ..Settings::default()
-    };
-    JsonFileSettingsStore::at(path.clone()).save(&side).unwrap();
-    let back = JsonFileSettingsStore::at(path).load().settings;
-    assert_eq!(
-        back.diff_layout,
-        micold_core::settings::DiffLayout::SideBySide
-    );
-}
-
 #[test]
 fn saved_settings_file_records_the_current_version() {
     let dir = tempfile::tempdir().unwrap();
@@ -153,11 +126,6 @@ fn saved_settings_file_records_the_current_version() {
 // (rule S-5): the flat schema made losing a key cheap to ignore, and a nested block does not.
 // -------------------------------------------------------------------------------------------
 
-use micold_core::sandbox::placement::PlacementKind;
-use micold_core::sandbox::{
-    Bytes, MilliCpus, ResourceBudget, MIN_MEMORY, MIN_MILLI_CPUS, MIN_PIDS, MIN_STORAGE,
-};
-
 /// A verbatim v3 document, as written by the build before this feature.
 const V3_DOCUMENT: &str = r#"{
   "settings_version": 3,
@@ -177,51 +145,13 @@ fn store_with(contents: &str) -> (tempfile::TempDir, JsonFileSettingsStore, std:
 }
 
 #[test]
-fn a_v3_document_loads_with_the_host_placement_and_a_default_sandbox() {
-    // Rule S-1/S-4. Upgrading the app must never move a user into the sandbox, and must never
-    // cost them a setting they already had.
+fn a_v3_document_loads_with_its_settings_and_no_daemon() {
+    // Rule S-1/S-4. Upgrading must never cost a user a setting they already had.
     let (_dir, store, _path) = store_with(V3_DOCUMENT);
     let s = store.load().settings;
 
-    assert_eq!(s.theme, ThemePreference::Dark);
-    assert_eq!(s.scrollback_lines, 12_345);
     assert_eq!(s.env_include_script_path, "/custom/env.sh");
-    assert_eq!(s.daemon.placement, PlacementKind::HostProcess);
-    assert_eq!(s.daemon.sandbox, Default::default());
-}
-
-#[test]
-fn a_v3_document_shares_no_credentials() {
-    // Rule S-3, stated separately from S-1 because it is the one default in this feature that is
-    // a security property rather than a convenience.
-    let (_dir, store, _path) = store_with(V3_DOCUMENT);
-    assert!(store.load().settings.daemon.sandbox.credentials.is_empty());
-}
-
-#[test]
-fn each_missing_level_of_the_daemon_block_resolves_to_its_default() {
-    // Rule S-2: partial documents are normal, not corrupt. Three shapes a real file can take.
-    for doc in [
-        r#"{"settings_version": 4}"#,
-        r#"{"settings_version": 4, "daemon": {}}"#,
-        r#"{"settings_version": 4, "daemon": {"sandbox": {}}}"#,
-    ] {
-        let (_dir, store, _path) = store_with(doc);
-        let s = store.load().settings;
-        assert_eq!(s.daemon.placement, PlacementKind::HostProcess, "for {doc}");
-        assert_eq!(s.daemon.sandbox, Default::default(), "for {doc}");
-    }
-}
-
-#[test]
-fn an_unknown_credential_entry_is_dropped_and_the_rest_survive() {
-    // A file written by a newer build naming a share this one has never heard of. Failing the
-    // whole load over it would lock the user out of their settings for a forward-compatible file.
-    let (_dir, store, _path) = store_with(
-        r#"{"settings_version": 4, "daemon": {"sandbox": {"credentials": ["some_future_share", "ai_cli_auth"]}}}"#,
-    );
-    let creds = store.load().settings.daemon.sandbox.credentials;
-    assert_eq!(creds.len(), 1);
+    assert!(s.daemons.is_empty(), "no daemon is made up for it");
 }
 
 #[test]
@@ -245,136 +175,15 @@ fn an_unknown_root_key_survives_a_load_and_save() {
 }
 
 #[test]
-fn an_out_of_range_budget_is_clamped_on_read_and_reported() {
-    // Rule S-7. A hand-edited file opens the app with a corrected value, not an error dialog —
-    // the refusal path is the *view*, where the user typed the number themselves.
-    let (_dir, store, _path) = store_with(
-        r#"{"settings_version": 4, "daemon": {"sandbox": {"budget":
-            {"cpus_milli": 2000, "memory_bytes": 1048576, "pids": 1, "storage_bytes": null}}}}"#,
-    );
-    let budget = store.load().settings.daemon.sandbox.budget;
-    assert_eq!(budget.memory_bytes, Some(MIN_MEMORY));
-    assert_eq!(budget.pids, Some(MIN_PIDS));
-    // A value already in range is left exactly as it was.
-    assert_eq!(budget.cpus_milli, Some(MilliCpus(2000)));
-}
-
-/// T080, US4 scenario 5. The other half of the range: a hand-edited file is corrected on read,
-/// but a value the user typed is **refused**, and the refusal names the range.
-///
-/// The two are deliberately different. Correcting a file the user did not write is helpful;
-/// correcting a number they just typed is the application deciding it knows better and saying
-/// nothing about it — and the number they typed is usually one they had a reason for.
-#[test]
-fn a_below_minimum_limit_is_refused_on_save() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    let store = JsonFileSettingsStore::at(path.clone());
-
-    let mut settings = Settings::default();
-    settings.daemon.placement = PlacementKind::LocalSandbox;
-    settings.daemon.sandbox.budget = ResourceBudget {
-        cpus_milli: Some(MilliCpus(1)),
-        memory_bytes: Some(Bytes::from_mib(1)),
-        pids: Some(1),
-        storage_bytes: Some(Bytes::from_mib(1)),
-    };
-
-    let refused = store
-        .save(&settings)
-        .expect_err("a budget this small must be refused");
-    let message = refused.to_string();
-
-    for (field, minimum, unit) in [
-        ("processor", u64::from(MIN_MILLI_CPUS.0), "millicpus"),
-        ("memory", MIN_MEMORY.as_mib(), "MiB"),
-        ("processes", u64::from(MIN_PIDS), "processes"),
-        ("storage", MIN_STORAGE.as_mib(), "MiB"),
-    ] {
-        assert!(
-            message.contains(field),
-            "the refusal does not say which limit: {message}"
-        );
-        assert!(
-            message.contains(&minimum.to_string()) && message.contains(unit),
-            "the refusal does not name {field}'s accepted range: {message}"
-        );
-    }
-
-    assert!(
-        !path.exists(),
-        "the refusal still wrote the file, so the limit was accepted after all"
-    );
-}
-
-/// And a refusal leaves what was already saved untouched.
-///
-/// A save that half-applies is worse than one that fails: the user fixes the number the message
-/// named and saves again, and the settings they never touched have moved underneath them.
-#[test]
-fn a_refused_save_does_not_disturb_the_stored_document() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    let store = JsonFileSettingsStore::at(path.clone());
-
-    let mut good = Settings::default();
-    good.daemon.placement = PlacementKind::LocalSandbox;
-    good.scrollback_lines = 4242;
-    store.save(&good).expect("a default budget is in range");
-    let written = std::fs::read_to_string(&path).unwrap();
-
-    let mut bad = good.clone();
-    bad.scrollback_lines = 9999;
-    bad.daemon.sandbox.budget.pids = Some(1);
-    assert!(store.save(&bad).is_err());
-
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
-        written,
-        "the refused save still rewrote the document"
-    );
-    assert_eq!(store.load().settings.scrollback_lines, 4242);
-}
-
-/// A limit left unset is not a violation, however small the minimums are.
-///
-/// `None` means "leave the runtime's default" (rule RB-2), which cannot be below anything.
-#[test]
-fn an_unset_limit_saves_without_complaint() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
-
-    let mut settings = Settings::default();
-    settings.daemon.placement = PlacementKind::LocalSandbox;
-    settings.daemon.sandbox.budget = ResourceBudget {
-        cpus_milli: None,
-        memory_bytes: None,
-        pids: None,
-        storage_bytes: None,
-    };
-    store
-        .save(&settings)
-        .expect("nothing is set, so nothing is out of range");
-}
-
-#[test]
 fn a_full_v4_document_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
 
-    let mut settings = Settings::default();
-    settings.daemon.placement = PlacementKind::LocalSandbox;
-    settings.daemon.sandbox.budget = ResourceBudget {
-        cpus_milli: Some(MilliCpus(4000)),
-        memory_bytes: Some(Bytes::from_mib(8192)),
-        pids: Some(1024),
-        storage_bytes: Some(Bytes::from_mib(16384)),
+    let settings = Settings {
+        save_terminal_history: false,
+        env_include_timeout_secs: 42,
+        ..Settings::default()
     };
-    settings
-        .daemon
-        .sandbox
-        .credentials
-        .insert(micold_core::sandbox::CredentialShare::AiCliAuth);
 
     store.save(&settings).unwrap();
     assert_eq!(store.load().settings, settings);
@@ -386,8 +195,7 @@ fn the_token_never_appears_in_the_written_file() {
     // bug report; the authentication secret must not travel with it.
     let dir = tempfile::tempdir().unwrap();
     let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
-    let mut settings = Settings::default();
-    settings.daemon.placement = PlacementKind::LocalSandbox;
+    let settings = Settings::default();
     store.save(&settings).unwrap();
 
     let raw = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
@@ -402,69 +210,6 @@ fn the_token_never_appears_in_the_written_file() {
 // ---------------------------------------------------------------------------------------
 // T006 (feature 029) — a third CLI does not disturb the document
 // ---------------------------------------------------------------------------------------
-
-use micold_core::session::AiCli;
-
-#[test]
-fn a_settings_file_written_before_pi_existed_loads_unchanged() {
-    // FR-002, SC-003. Written by hand at the shape the two-CLI version wrote — a real
-    // `default_ai_cli` key naming one of the two CLIs that existed then — because that is the
-    // file this release has to open. `settings_version` does not move for a new enum member, so
-    // a document written by the previous version is not an older schema and must not be treated
-    // as one.
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-        dir.path().join("settings.json"),
-        r#"{
-            "settings_version": 4,
-            "theme": "dark",
-            "scrollback_lines": 12000,
-            "env_include_enabled": true,
-            "env_include_script_path": "/home/u/.bashrc",
-            "env_include_timeout_secs": 10,
-            "default_ai_cli": "Copilot"
-        }"#,
-    )
-    .unwrap();
-
-    let outcome = JsonFileSettingsStore::at(dir.path().join("settings.json")).load();
-
-    assert_eq!(
-        outcome.status,
-        LoadStatus::Loaded,
-        "a document written before Pi existed is a current document, not a recovered one"
-    );
-    assert_eq!(outcome.settings.default_ai_cli, AiCli::Copilot);
-    assert_eq!(outcome.settings.theme, ThemePreference::Dark);
-    assert_eq!(
-        outcome.settings.scrollback_lines, 12_000,
-        "and nothing else in it moved — the new member is a value the field can hold, not a \
-         change to the field"
-    );
-}
-
-#[test]
-fn the_default_cli_round_trips_the_third_choice() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
-
-    store
-        .save(&Settings {
-            default_ai_cli: AiCli::Pi,
-            ..Settings::default()
-        })
-        .unwrap();
-
-    assert_eq!(store.load().settings.default_ai_cli, AiCli::Pi);
-
-    // And it is written under the name the enum persists, so a file this version writes is one a
-    // human can read and an older version can be told about.
-    let raw = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
-    assert!(
-        raw.contains("\"default_ai_cli\": \"Pi\""),
-        "the document should name the choice plainly:\n{raw}"
-    );
-}
 
 // ---------------------------------------------------------------------------------------
 // A hand-written settings file that carries no version number (003 BUG-003).
@@ -483,13 +228,9 @@ fn a_document_without_a_version_number_keeps_every_value_it_holds() {
     std::fs::write(
         &path,
         r#"{
-            "theme": "dark",
-            "scrollback_lines": 12345,
             "env_include_enabled": false,
             "env_include_script_path": "/custom/env.sh",
-            "env_include_timeout_secs": 42,
-            "default_ai_cli": "Pi",
-            "pi_activity_component": false
+            "env_include_timeout_secs": 42
         }"#,
     )
     .unwrap();
@@ -501,171 +242,13 @@ fn a_document_without_a_version_number_keeps_every_value_it_holds() {
         LoadStatus::Loaded,
         "a document missing only the version number is a document this build can read"
     );
-    assert_eq!(outcome.settings.theme, ThemePreference::Dark);
-    assert_eq!(outcome.settings.scrollback_lines, 12_345);
     assert!(!outcome.settings.env_include_enabled);
     assert_eq!(outcome.settings.env_include_script_path, "/custom/env.sh");
     assert_eq!(outcome.settings.env_include_timeout_secs, 42);
-    assert_eq!(outcome.settings.default_ai_cli, AiCli::Pi);
-    assert!(!outcome.settings.pi_activity_component);
     assert!(
         !path.with_extension("json.bak").exists(),
         "the file was moved aside, so the settings in it were discarded"
     );
-}
-
-// ---------------------------------------------------------------------------------------
-// Feature 034 — the tool server's binding toggle (FR-004)
-// ---------------------------------------------------------------------------------------
-
-/// U72. The binding is what makes the tools reach an agent with no setup, so it is on until the
-/// user turns it off (FR-004: "default: on").
-#[test]
-fn the_tool_server_binding_is_on_by_default() {
-    assert!(
-        Settings::default().tool_server_enabled,
-        "FR-004 makes the binding the default; a fresh install must bind its sessions"
-    );
-}
-
-/// U73. A file written before the toggle existed is a user who never turned the binding off.
-#[test]
-fn a_settings_file_written_before_the_toggle_loads_with_the_binding_on() {
-    let (_dir, store, _path) = store_with(
-        r#"{
-            "settings_version": 4,
-            "theme": "dark",
-            "pi_activity_component": false
-        }"#,
-    );
-
-    let outcome = store.load();
-
-    assert_eq!(outcome.status, LoadStatus::Loaded);
-    assert!(
-        outcome.settings.tool_server_enabled,
-        "a file that predates the toggle never said no, so the binding stays on"
-    );
-}
-
-/// U74. Turning the binding off is a choice the user makes once; it outlives a restart.
-#[test]
-fn turning_the_tool_server_binding_off_survives_a_save_and_load() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
-
-    store
-        .save(&Settings {
-            tool_server_enabled: false,
-            ..Settings::default()
-        })
-        .unwrap();
-
-    assert!(
-        !store.load().settings.tool_server_enabled,
-        "the user turned the binding off; loading the file must not turn it back on"
-    );
-}
-
-// ---------------------------------------------------------------------------------------
-// Feature 034 — "Let agents read and type into other sessions" (FR-016)
-// ---------------------------------------------------------------------------------------
-
-/// U76. The user chose Auto as the default (decision D6).
-#[test]
-fn the_cross_session_option_is_auto_by_default() {
-    assert_eq!(
-        Settings::default().cross_session_access,
-        CrossSessionAccess::Auto
-    );
-}
-
-/// U77. A file written before the option existed is a user who never tightened it.
-#[test]
-fn a_settings_file_written_before_the_cross_session_option_loads_auto() {
-    let (_dir, store, _path) = store_with(
-        r#"{
-            "settings_version": 4,
-            "theme": "dark",
-            "tool_server_enabled": false
-        }"#,
-    );
-
-    let outcome = store.load();
-
-    assert_eq!(outcome.status, LoadStatus::Loaded);
-    assert_eq!(
-        outcome.settings.cross_session_access,
-        CrossSessionAccess::Auto
-    );
-}
-
-/// U78. Tightening the option is a choice that outlives a restart: neither value may load as Auto.
-#[test]
-fn confirm_each_send_and_off_each_survive_a_save_and_load() {
-    for chosen in [CrossSessionAccess::ConfirmEachSend, CrossSessionAccess::Off] {
-        let dir = tempfile::tempdir().unwrap();
-        let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
-
-        store
-            .save(&Settings {
-                cross_session_access: chosen,
-                ..Settings::default()
-            })
-            .unwrap();
-
-        let outcome = store.load();
-        assert_eq!(outcome.status, LoadStatus::Loaded);
-        assert_eq!(outcome.settings.cross_session_access, chosen);
-    }
-}
-
-/// The stored spelling is part of the settings file's contract: a hand edit uses these words.
-#[test]
-fn the_cross_session_option_is_stored_in_snake_case() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    let store = JsonFileSettingsStore::at(path.clone());
-    store
-        .save(&Settings {
-            cross_session_access: CrossSessionAccess::ConfirmEachSend,
-            ..Settings::default()
-        })
-        .unwrap();
-
-    let document: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(document["cross_session_access"], "confirm_each_send");
-}
-
-/// A value this build does not know (a mistyped hand edit, or a value a later build wrote) reads
-/// as `Off`, the value that allows nothing, and the rest of the file is kept. It must not read as
-/// `Auto`, and it must not send the whole file to `.bak` (M6 review A, F6).
-#[test]
-fn an_unknown_cross_session_value_reads_as_off_and_keeps_the_rest_of_the_file() {
-    for unknown in [r#""confirm""#, r#""AUTO""#, "7", "null"] {
-        let (_dir, store, _path) = store_with(&format!(
-            r#"{{
-                "settings_version": 4,
-                "theme": "dark",
-                "tool_server_enabled": false,
-                "cross_session_access": {unknown}
-            }}"#
-        ));
-
-        let outcome = store.load();
-
-        assert_eq!(outcome.status, LoadStatus::Loaded, "{unknown}");
-        assert_eq!(
-            outcome.settings.cross_session_access,
-            CrossSessionAccess::Off,
-            "{unknown}"
-        );
-        assert!(
-            !outcome.settings.tool_server_enabled,
-            "{unknown}: the rest of the file is kept"
-        );
-    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -741,11 +324,7 @@ fn saving_terminal_history_is_on_by_default() {
 fn a_settings_file_without_the_history_field_reads_as_on() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    std::fs::write(
-        &path,
-        r#"{ "settings_version": 4, "theme": "dark", "pi_activity_component": false }"#,
-    )
-    .unwrap();
+    std::fs::write(&path, r#"{ "settings_version": 4, "theme": "dark" }"#).unwrap();
 
     let outcome = JsonFileSettingsStore::at(path).load();
 
@@ -766,31 +345,6 @@ fn turning_history_saving_off_survives_a_save_and_load() {
         .unwrap();
 
     assert!(!store.load().settings.save_terminal_history);
-}
-
-/// Feature 551 (T032, U18, A12): the folded origins round-trip, an older file loads none, and the
-/// field is additive, so the version stays where it was.
-#[test]
-fn folded_origins_round_trip_and_an_older_file_loads_none() {
-    use micold_core::session::SessionId;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    std::fs::write(&path, r#"{"settings_version":4,"scrollback_lines":10000}"#).unwrap();
-    let store = JsonFileSettingsStore::at(path.clone());
-    assert!(store.load().settings.folded_origins.is_empty());
-
-    let (a, b) = (SessionId::new(), SessionId::new());
-    let folded = Settings {
-        folded_origins: [a, b].into_iter().collect(),
-        ..Settings::default()
-    };
-    store.save(&folded).unwrap();
-    let back = JsonFileSettingsStore::at(path.clone()).load().settings;
-    assert_eq!(back.folded_origins, folded.folded_origins);
-
-    let value: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(value["settings_version"], 4);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -844,8 +398,8 @@ fn turning_github_issues_off_survives_a_save_and_load() {
 // connection is. Additive and defaulted, so `settings_version` stays 4.
 // -------------------------------------------------------------------------------------------
 
-use micold_core::jira::{connection_key, JiraBaseUrl};
-use micold_core::settings::JiraBaseUrlChange;
+use micold_core::platform::settings::JiraBaseUrlChange;
+use micold_core::trackers::jira::{connection_key, JiraBaseUrl};
 
 fn two_project_keys(dir: &tempfile::TempDir) -> (String, String) {
     (
@@ -918,7 +472,6 @@ fn a_jira_base_url_that_does_not_parse_reads_unset_and_the_rest_loads() {
     let loaded = store.load();
 
     assert_eq!(loaded.status, LoadStatus::Loaded);
-    assert_eq!(loaded.settings.theme, ThemePreference::Dark);
     let keys: Vec<_> = loaded.settings.jira_base_urls.keys().cloned().collect();
     assert_eq!(keys, vec!["/work/a".to_owned()]);
 }
@@ -989,33 +542,4 @@ fn the_worktree_guard_off_survives_a_save_and_load() {
         .unwrap();
 
     assert!(!store.load().settings.worktree_guard_enabled);
-}
-
-/// #1664 FR-009: `show_raw_events` is off by default, a file without the key reads as off, on
-/// survives a save and a load, and saving it touches no other key.
-#[test]
-fn show_raw_events_defaults_off_and_round_trips() {
-    assert!(!Settings::default().show_raw_events, "off by default");
-
-    let dir = tempfile::tempdir().unwrap();
-    let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
-    std::fs::write(
-        dir.path().join("settings.json"),
-        r#"{ "settings_version": 4, "theme": "dark" }"#,
-    )
-    .unwrap();
-    assert!(
-        !store.load().settings.show_raw_events,
-        "a file without the key reads as off"
-    );
-
-    let on = Settings {
-        show_raw_events: true,
-        theme: ThemePreference::Dark,
-        ..Settings::default()
-    };
-    store.save(&on).unwrap();
-    let loaded = store.load().settings;
-    assert!(loaded.show_raw_events, "loads back on");
-    assert_eq!(loaded, on, "other keys are untouched");
 }

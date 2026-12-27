@@ -4,8 +4,8 @@
 //!
 //! Regenerate on purpose with `UPDATE_GOLDEN=1 cargo test -p micold-core --test main structured_golden`.
 
-use micold_core::structured::attachment::admit;
-use micold_core::structured::{encode_user_message, parse_line};
+use micold_core::sessions::structured::attachment::admit;
+use micold_core::sessions::structured::{encode_user_message, parse_line};
 
 use crate::stream_json::{
     lines_of, COMMAND_RECORDED, EFFORT_RECORDED, PROMPT_RECORDED, RECORDED, RECORDED_941,

@@ -28,18 +28,18 @@ use std::path::Path;
 use std::time::Duration;
 
 use futures_util::SinkExt;
-use micold_core::connect::{connect_or_spawn, Connected, DaemonConnection, Welcome};
-use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::input::InputSeq;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg};
-use micold_core::session::{
+use micold_core::fleet::connect::{connect_or_spawn, Connected, DaemonConnection, Welcome};
+use micold_core::fleet::spawn::DAEMON_BIN_ENV;
+use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{CatalogSnapshot, ClientMsg};
+use micold_core::sessions::input::InputSeq;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::spawn::DAEMON_BIN_ENV;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
 use uuid::Uuid;
 
 /// The client end of the input contract: one monotonic serial stream per session, seeded absent-only
@@ -76,7 +76,7 @@ impl SessionInputStamper {
 }
 
 /// The daemon binary Cargo built for this test run — a real, separate process.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// The session the daemon hosts for the whole test. `Regular` (a plain shell) so the test needs no
 /// `claude` binary on PATH, matching `session_start.rs`.
@@ -95,7 +95,7 @@ fn terminate(pid: u32) {
 /// as long as the machine stayed up — and since each leaked daemon is one more process competing
 /// for the CPU, a run that failed made the *next* run likelier to fail too. Six were still resident
 /// from the failures that prompted this fix.
-struct DaemonGuard(micold_core::endpoint::Endpoint);
+struct DaemonGuard(micold_core::fleet::endpoint::Endpoint);
 
 impl Drop for DaemonGuard {
     fn drop(&mut self) {
@@ -154,7 +154,9 @@ fn published_serial(catalog: &CatalogSnapshot) -> u64 {
 }
 
 /// Our session's published summary.
-fn summary(catalog: &CatalogSnapshot) -> &micold_core::protocol::messages::SessionSummary {
+fn summary(
+    catalog: &CatalogSnapshot,
+) -> &micold_core::platform::protocol::messages::SessionSummary {
     catalog
         .projects
         .iter()
@@ -178,7 +180,7 @@ const CATCH_UP: Duration = Duration::from_secs(20);
 /// "has it landed yet" question here is a race against a machine whose speed the test does not
 /// control; the only sound answer is to ask repeatedly and give up loudly.
 async fn wait_until(
-    endpoint: &micold_core::endpoint::Endpoint,
+    endpoint: &micold_core::fleet::endpoint::Endpoint,
     what: &str,
     done: impl Fn(&CatalogSnapshot) -> bool,
 ) {
@@ -214,7 +216,7 @@ async fn wait_until(
 /// `overlay_live_summaries` projects `activity`, `input_serial` and the live title onto each summary
 /// but **not** `lifecycle`, so a hosted session still reports `Idle` and polling that would hang
 /// forever.
-async fn wait_for_serial(endpoint: &micold_core::endpoint::Endpoint, expected: u64) {
+async fn wait_for_serial(endpoint: &micold_core::fleet::endpoint::Endpoint, expected: u64) {
     wait_until(
         endpoint,
         &format!("the input serial to reach {expected}"),
@@ -225,7 +227,9 @@ async fn wait_for_serial(endpoint: &micold_core::endpoint::Endpoint, expected: u
 
 /// One client *process generation*: a fresh connection **and** a fresh stamper, exactly what
 /// starting the app again produces. Returns both so a caller can drive input and then observe.
-async fn new_generation(endpoint: &micold_core::endpoint::Endpoint) -> (DaemonConnection, Welcome) {
+async fn new_generation(
+    endpoint: &micold_core::fleet::endpoint::Endpoint,
+) -> (DaemonConnection, Welcome) {
     match connect_or_spawn(endpoint, "test-client", Duration::from_secs(20))
         .await
         .expect("connect to the daemon")
@@ -255,7 +259,7 @@ async fn type_into_session(
 /// Read the daemon's current view by opening a throwaway connection — the welcome payload is built
 /// from the same overlaid snapshot every client sees, so this observes exactly what a restarting
 /// client would be told.
-async fn observed_serial(endpoint: &micold_core::endpoint::Endpoint) -> u64 {
+async fn observed_serial(endpoint: &micold_core::fleet::endpoint::Endpoint) -> u64 {
     let (conn, welcome) = new_generation(endpoint).await;
     drop(conn);
     published_serial(&welcome.catalog)
@@ -283,7 +287,7 @@ async fn a_restarted_client_drives_a_session_it_did_not_start() {
     });
 
     seed_catalog(project.path());
-    let endpoint = micold_core::endpoint::resolve().expect("resolve isolated endpoint");
+    let endpoint = micold_core::fleet::endpoint::resolve().expect("resolve isolated endpoint");
     // Armed before the daemon is spawned, so no exit path can leave it behind.
     let _daemon = DaemonGuard(endpoint.clone());
 

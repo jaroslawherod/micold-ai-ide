@@ -29,23 +29,23 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::daemon_config::IdleStopSetting;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::WireLifecycle;
-use micold_core::session::{
+use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
+use micold_core::platform::daemon_config::IdleStopSetting;
+use micold_core::platform::protocol::messages::WireLifecycle;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 /// The daemon binary Cargo built for this test run.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 // ---------------------------------------------------------------------------------------------
 // T034 — does it stop?
@@ -90,7 +90,7 @@ fn exited_within(child: &mut Child, timeout: Duration) -> bool {
 }
 
 /// The endpoint the daemon in `dir` will bind, resolved the way the daemon resolves it.
-fn endpoint_in(dir: &Path) -> micold_core::endpoint::Endpoint {
+fn endpoint_in(dir: &Path) -> micold_core::fleet::endpoint::Endpoint {
     // Set on this process only long enough to ask the shared resolver, so the test and the child
     // cannot disagree about the path — the reason endpoint resolution lives in micold-core.
     // Both variables, as `spawn_daemon` sets both: macOS keys the endpoint on `$HOME`.
@@ -98,7 +98,7 @@ fn endpoint_in(dir: &Path) -> micold_core::endpoint::Endpoint {
     for (var, _) in &previous {
         std::env::set_var(var, dir);
     }
-    let resolved = micold_core::endpoint::resolve().expect("resolve isolated endpoint");
+    let resolved = micold_core::fleet::endpoint::resolve().expect("resolve isolated endpoint");
     for (var, value) in previous {
         match value {
             Some(v) => std::env::set_var(var, v),
@@ -113,13 +113,13 @@ fn endpoint_in(dir: &Path) -> micold_core::endpoint::Endpoint {
 /// why (#617).
 async fn wait_until_listening(
     dir: &Path,
-    endpoint: &micold_core::endpoint::Endpoint,
+    endpoint: &micold_core::fleet::endpoint::Endpoint,
     timeout: Duration,
 ) {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         if matches!(
-            micold_core::connect::connect(endpoint, "idle-stop-test").await,
+            micold_core::fleet::connect::connect(endpoint, "idle-stop-test").await,
             Ok(Some(_))
         ) {
             return;
@@ -167,7 +167,7 @@ async fn a_daemon_with_one_client_connected_never_exits() {
     wait_until_listening(dir.path(), &endpoint, Duration::from_secs(30)).await;
 
     // Hold a real, handshaked connection open across many windows.
-    let held = micold_core::connect::connect(&endpoint, "idle-stop-test")
+    let held = micold_core::fleet::connect::connect(&endpoint, "idle-stop-test")
         .await
         .expect("connect")
         .expect("a daemon is listening");
@@ -222,7 +222,7 @@ fn catalog_with_shell_session(project: &Path, store: &Path, id: SessionId) -> Ca
 /// The lifecycle the daemon's own catalog reports for `id`.
 ///
 /// **Not read from disk, and that is a fact about the schema rather than a shortcut.** A session's
-/// lifecycle is not a persisted field (`StoredSession` in `micold-core/src/store.rs` carries id,
+/// lifecycle is not a persisted field (`StoredSession` in `micold-core/src/workspaces/store.rs` carries id,
 /// worktree, title, mode, archived and provider — no lifecycle), because resumability is derived at
 /// startup from the AI CLI's own conversation store rather than from anything this project writes:
 /// `present_interrupted_resumable_at_startup` is what turns a loaded `Idle` back into
@@ -263,7 +263,7 @@ fn a_session_is_durably_interrupted_before_anything_kills_it() {
     state
         .start_session(id, LaunchMode::Resume)
         .expect("the shell must spawn");
-    let live = state.live_session(id).expect("the session must be live");
+    let live = state.primary_pty(id).expect("the session must be live");
     let pid = live.pid().expect("a spawned shell has a pid");
     drop(live);
     assert!(
@@ -312,7 +312,7 @@ fn process_is_alive(pid: u32) -> bool {
 /// not stopping: an agent brought back with no user watching it.
 #[test]
 fn a_live_session_does_not_extend_the_window_and_is_left_resumable() {
-    use micold_daemon::idle::{IdleWindow, Presence};
+    use micold_daemon::platform::idle::{IdleWindow, Presence};
 
     let store = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
@@ -323,11 +323,14 @@ fn a_live_session_does_not_extend_the_window_and_is_left_resumable() {
         .expect("the shell must spawn");
 
     // A running session, and nobody connected: the rule expires anyway.
-    assert!(state.live_session(id).is_some());
+    assert!(state.primary_pty(id).is_some());
     let presence = state.presence();
     assert_eq!(presence.connected(), 0);
     assert!(
-        IdleWindow::default().expired(&presence, micold_core::clock::Uptime::from_nanos(u64::MAX)),
+        IdleWindow::default().expired(
+            &presence,
+            micold_core::platform::clock::Uptime::from_nanos(u64::MAX)
+        ),
         "a live session must not extend the window (FR-006a)"
     );
     // Belt and braces: the rule cannot see the session at all, whatever it is doing.
@@ -342,7 +345,7 @@ fn a_live_session_does_not_extend_the_window_and_is_left_resumable() {
         "the session must be left resumable (FR-006b)"
     );
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "nothing may auto-resume the session — an agent brought back with no user watching is \
          worse than a service that stayed up (FR-006c)"
     );

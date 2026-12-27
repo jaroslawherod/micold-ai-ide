@@ -10,60 +10,13 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::{http_post_within, Cluster, PortForward};
-use micold_e2e::env::cluster_or_skip;
-use serde_json::{json, Value};
+use micold_e2e::fleet::cluster::{Cluster, PortForward};
+use micold_e2e::platform::env::cluster_or_skip;
+use serde_json::json;
 
-use crate::relay::{binding_files, in_daemon, server_entry};
-use crate::support::{claude_sessions_lock, cloned_project, ok, Api, DAEMONS};
-
-/// The JSON-RPC body of an HTTP reply: plain JSON, or the `data:` line of an event stream.
-fn rpc_body(body: &str) -> Value {
-    let text = body
-        .lines()
-        .find_map(|l| l.strip_prefix("data:"))
-        .unwrap_or(body)
-        .trim();
-    serde_json::from_str(text).unwrap_or_else(|e| panic!("a JSON-RPC reply: {e}: {body}"))
-}
-
-pub(crate) struct Tools {
-    addr: std::net::SocketAddr,
-    path: String,
-    token: String,
-}
-
-impl Tools {
-    /// `tools/call` `tool` with `arguments`; the result's structured content, which must not be an
-    /// error.
-    pub(crate) fn call(&self, tool: &str, arguments: Value) -> Value {
-        let result = self.result(tool, arguments);
-        assert_eq!(result["isError"], json!(false), "{tool} failed: {result}");
-        result["structuredContent"].clone()
-    }
-
-    /// `tools/call` `tool` with `arguments`; the whole result, an error or not.
-    pub(crate) fn result(&self, tool: &str, arguments: Value) -> Value {
-        let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
-            "params":{"name":tool,"arguments":arguments}})
-        .to_string();
-        let bearer = format!("Bearer {}", self.token);
-        let headers = [
-            ("Accept", "application/json, text/event-stream"),
-            ("Authorization", bearer.as_str()),
-        ];
-        let reply = http_post_within(
-            self.addr,
-            &self.path,
-            &headers,
-            &body,
-            Duration::from_secs(90),
-        )
-        .expect("the tool server");
-        assert_eq!(reply.status, 200, "{tool}: {reply:?}");
-        rpc_body(&reply.body)["result"].clone()
-    }
-}
+use crate::relay::binding_files;
+use crate::support::{claude_sessions_lock, cloned_project, ok, tools_of, Api, DAEMONS};
+pub(crate) use micold_e2e::platform::mcp_tools::Tools;
 
 /// The client API's id and `kind` of session `id` (an MCP session id), once it is listed.
 /// Asks on a new connection each time: a connection left unread while a tool call waits (the
@@ -166,18 +119,6 @@ pub(crate) fn claude_caller<'a>(cluster: &Cluster, api: &'a Api) -> Caller<'a> {
         ids,
         _forward: forward,
     }
-}
-
-/// The micold tool server as the AI CLI that was given the binding file `file` reaches it.
-pub(crate) fn tools_of(cluster: &Cluster, api: &Api, file: &str) -> (Tools, PortForward) {
-    let entry = server_entry(&in_daemon(cluster, &format!("cat {file}")), "micold");
-    let (forward, addr) = api.pod_port(entry.port);
-    let tools = Tools {
-        addr,
-        path: entry.path,
-        token: entry.token,
-    };
-    (tools, forward)
 }
 
 #[test]

@@ -5,6 +5,9 @@ has an issue.** Its number is the run's ID: the feature flow's spec directory is
 `specs/<issue>-<slug>`, a bugfix record is `BUG-<issue>`, and the bug and chore ledgers carry it
 in their name.
 
+- **Mandatory:** load the skill `autopilot-issue` before filing any issue (text, bot or plan task) and when a started
+  issue has no type label (`bug`, `enhancement`, `documentation`, `chore`), no `flow:*` label or no acceptance
+  criteria: add what is missing from it, or ask the user once. A worker has only the issue to go on.
 - **Started from an issue** (`#<n>`, an issue URL):
   `scripts/autopilot/issue.sh start <n> <branch> <flow> [high|low]` (`flow` is `plan` for an epic). It labels the issue
   `in-progress`, `flow:<flow>` and `effort:<level>`, removes an older `flow:*` or `effort:*` that

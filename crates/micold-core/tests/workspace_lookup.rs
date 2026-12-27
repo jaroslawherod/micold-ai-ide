@@ -2,7 +2,7 @@
 
 use crate::support;
 
-use micold_core::session::{SessionId, SessionLifecycle, SessionLocation};
+use micold_core::sessions::session::{SessionId, SessionLifecycle, SessionLocation};
 use std::path::Path;
 use support::{failed_session, idle_session, running_session, workspace_with};
 

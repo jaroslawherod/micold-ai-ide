@@ -5,9 +5,9 @@
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use micold_core::connect::{connect, Connected};
+use micold_core::fleet::connect::{connect, Connected};
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 struct Daemon(Child);
 
@@ -36,7 +36,7 @@ async fn a_second_orchestrated_daemon_exits_instead_of_waiting_on_the_data_lock(
     // The only test of this binary, so nothing else reads these; set before a daemon starts.
     std::env::set_var("XDG_RUNTIME_DIR", dir.path().join("run"));
     std::env::set_var("HOME", dir.path());
-    let endpoint = micold_core::endpoint::resolve().expect("resolve the isolated endpoint");
+    let endpoint = micold_core::fleet::endpoint::resolve().expect("resolve the isolated endpoint");
     let start = || {
         Daemon(
             Command::new(DAEMON_BIN)

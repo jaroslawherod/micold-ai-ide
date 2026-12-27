@@ -1,12 +1,12 @@
 //! T005 — `StoredSession.mode` serde default/roundtrip (feature 010, FR-011,
 //! contracts/persistence-schema.md).
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::store::{JsonFileStore, LoadStatus, ProjectStore};
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

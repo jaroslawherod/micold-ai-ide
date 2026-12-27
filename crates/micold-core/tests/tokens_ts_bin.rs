@@ -18,7 +18,7 @@ fn a_path_argument_writes_the_module_bytes() {
     assert!(out.status.success(), "{out:?}");
     assert!(out.stdout.is_empty(), "nothing goes to stdout");
     assert!(
-        std::fs::read(&path).unwrap() == micold_core::tokens::ts::module().into_bytes(),
+        std::fs::read(&path).unwrap() == micold_core::platform::tokens::ts::module().into_bytes(),
         "the file is not `module()`"
     );
     let leftovers: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
@@ -30,7 +30,7 @@ fn no_argument_prints_the_module_to_stdout() {
     let out = run(&[]);
     assert!(out.status.success(), "{out:?}");
     assert!(
-        out.stdout == micold_core::tokens::ts::module().into_bytes(),
+        out.stdout == micold_core::platform::tokens::ts::module().into_bytes(),
         "stdout is not `module()`"
     );
 }

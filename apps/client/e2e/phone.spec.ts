@@ -71,7 +71,7 @@ test("the modal drawer takes focus, keeps it, and Escape, the scrim and Back clo
   const open = async () => {
     await toggle.click();
     await expect(page.getByTestId("modal-drawer")).toBeVisible();
-    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="overview-destination"]') || document.activeElement?.querySelector('[data-testid="overview-destination"]') !== null)).toBe(true);
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="coordinators-destination"]') || document.activeElement?.querySelector('[data-testid="coordinators-destination"]') !== null)).toBe(true);
   };
   await open();
   // The FAB is under the scrim: a press there lands on the scrim, not the FAB.
@@ -177,7 +177,7 @@ for (const how of ["Escape", "the scrim", "browser Back"] as const) {
   });
 }
 
-// #2296 T028: the pill composer fits a phone, in English and with a long Polish placeholder.
+// #2296 T028, #3030: the message box fits a phone, in English and with the longer Polish texts.
 test("the composer fits the phone width in English and Polish", async ({ page }) => {
   const open = async () => {
     await page.getByTestId("nav-toggle").click();
@@ -185,7 +185,7 @@ test("the composer fits the phone width in English and Polish", async ({ page })
   };
   await open();
   const fits = async () => {
-    const bar = page.getByTestId("composer-bar");
+    const bar = page.getByTestId("composer-box");
     await expect(bar).toBeVisible();
     const box = (await bar.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
@@ -200,7 +200,7 @@ test("the composer fits the phone width in English and Polish", async ({ page })
   await fits();
 });
 
-// #2344 (Principle VI): at 360 px the Model chip shows under the bar and does not clip the prompt field.
+// #2344 (Principle VI): at 360 px the Model chip shows under the field and does not clip the prompt field.
 test("at 360 px the model chip is visible and leaves the prompt field whole", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.getByTestId("nav-toggle").click();

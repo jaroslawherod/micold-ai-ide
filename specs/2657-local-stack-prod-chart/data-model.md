@@ -12,7 +12,7 @@ lifecycle.
 |---|---|---|---|
 | `layout` | script | 0600 | one line `pods-v1`; absent on an old or empty directory |
 | `secrets/` | script | 0700 | `ca.key`, `ca.crt`, `link.key`, `link.crt` (all 0600; no db-password: plan D7) |
-| `dumps/` | script (`down`), the dump CronJob | 1777 | `app-<UTC time>.dump` (`pg_dump -Fc`), newest restored at `up` on a new cluster (plan D7) |
+| `dumps/` | script (`down`), the dump CronJob | 1777 | `app-<UTC time>.dump` (CronJob), `app-<UTC time>-host.dump` (`down`) (`pg_dump -Fc`), newest restored at `up` on a new cluster (plan D7) |
 | `orchestrator-pvc/` | orchestrator pod (PVC `micold-data`) | 0777 dir | the orchestrator's data directory (CA copy, signing key) |
 | `daemon-pvc-<i>/` | daemon pod `micold-daemon-<i>` (PVC `daemon-micold-daemon-<i>`), `i` below `MICOLD_LOCAL_DAEMONS` or any earlier count | 0777 dir | `daemon.toml`, `daemon/`, `repos/`, `home/`, `run/`, `seed/`, `enrollment/` |
 | `migration/` (M2) | script | 0700 | `state`, `old.digest`, `expected.json`, `dump.sql`, `pgdata-copy/` while dumping |

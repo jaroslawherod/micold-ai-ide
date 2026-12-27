@@ -6,7 +6,7 @@
    `sign in kubectl … exec -it pod/micold-daemon-<i> -c daemon -- claude auth login` line per daemon.
 2. `kubectl --context kind-micold-local -n micold get pods`: the orchestrator, `micold-daemon-0`, `micold-daemon-1`, the CloudNativePG pod `micold-db-1`, the web client. No Gateway, route or OAuth object.
 3. Open the printed URL once; the Daemons screen lists `local-0` and `local-1` online. Run a printed `claude auth login` command once per daemon.
-4. Ctrl+C, then `mise run local-stack` again: it says `reusing cluster micold-local`, restarts the workloads, shows the same projects and sessions and the same daemons without a new enrollment.
+4. ~~Ctrl+C, then~~ (BUG-2925: the command has returned) `mise run local-stack` again: it says `reusing cluster micold-local`, restarts the workloads, shows the same projects and sessions and the same daemons without a new enrollment.
 5. `mise run local-stack-down`, then `mise run local-stack`: a new cluster, the same projects, sessions and daemons, no token spent. `ls ~/.local/share/micold/local-stack`: `layout secrets cnpg orchestrator-pvc daemon-pvc-0 daemon-pvc-1`.
 6. `mise run local-stack-reset` removes the directory (no `sudo`).
 7. An older sidecar-layout stack (M2): `mise run local-stack` carries it over by itself and ends at the same summary plus a line naming the untouched old directories; `mise run local-stack-remove-old-layout` shows what it would free and, with `-- --yes`, frees it.

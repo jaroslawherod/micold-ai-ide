@@ -1,11 +1,11 @@
 //! T004 — pure shell-command resolution (feature 010, research R3,
 //! contracts/shell-process.md): `$SHELL`, or `/bin/sh` when it is unset or empty.
 
-use micold_core::terminal::default_shell_command;
+use micold_core::sessions::terminal::default_shell_command;
 
 mod unix {
     use super::default_shell_command;
-    use micold_core::settings::default_env_include_path;
+    use micold_core::platform::settings::default_env_include_path;
     use std::path::{Path, PathBuf};
 
     #[test]

@@ -2,9 +2,9 @@
 //! jira-connection.md §1): off by default, a pre-feature file reads as off with nothing else
 //! changed, and an entry that no longer parses is dropped on read.
 
-use micold_core::jira::JiraConnection;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::LoadStatus;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::trackers::jira::JiraConnection;
+use micold_core::workspaces::store::LoadStatus;
 
 fn store(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
     JsonFileSettingsStore::at(dir.path().join("settings.json"))
@@ -26,14 +26,14 @@ fn a_file_written_before_the_feature_reads_as_off() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("settings.json"),
-        r#"{ "settings_version": 4, "scrollback_lines": 20000 }"#,
+        r#"{ "settings_version": 4, "env_include_timeout_secs": 20 }"#,
     )
     .unwrap();
     let loaded = store(&dir).load();
     assert_eq!(loaded.status, LoadStatus::Loaded);
     assert!(!loaded.settings.jira_enabled);
     assert!(loaded.settings.jira_connections.is_empty());
-    assert_eq!(loaded.settings.scrollback_lines, 20000);
+    assert_eq!(loaded.settings.env_include_timeout_secs, 20);
 }
 
 #[test]

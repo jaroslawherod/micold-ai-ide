@@ -2,9 +2,9 @@
 //! Feature 013 US3 extends this with the stage-tagged progress channel (`CreateStage`/
 //! `CreateProgressEvent`).
 
-use micold_core::git::{FakeGit, Git};
-use micold_core::naming::DerivedNames;
-use micold_core::worktree::{
+use micold_core::workspaces::git::{FakeGit, Git};
+use micold_core::workspaces::naming::DerivedNames;
+use micold_core::workspaces::worktree::{
     create_worktree, CreateError, CreateMode, CreateProgressEvent, CreateStage, WorktreeStatus,
 };
 use std::path::PathBuf;

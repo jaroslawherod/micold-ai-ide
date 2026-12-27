@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
-use micold_core::session::SessionId;
-use micold_daemon::supervisor::PtySession;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 fn visible_text(session: &PtySession) -> String {
@@ -102,8 +102,8 @@ fn two_sessions_do_not_leak_into_each_other() {
 /// its own paths — and this is what says so.
 #[test]
 fn two_sessions_in_one_worktree_on_different_clis_share_nothing() {
-    use micold_core::session::AiCli;
-    use micold_core::terminal::{launch_args, LaunchMode, LaunchSpec};
+    use micold_core::sessions::session::AiCli;
+    use micold_core::sessions::terminal::{launch_args, LaunchMode, LaunchSpec};
     use std::path::PathBuf;
 
     let cwd = PathBuf::from("/repo/.claude/worktrees/feat-x");

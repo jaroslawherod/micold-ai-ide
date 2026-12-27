@@ -20,7 +20,7 @@ jest.mock("../../src/theme/useColorScheme", () => ({ useColorScheme: () => mockS
 
 import RootLayout from "../../app/_layout";
 import { preferences } from "../../src/platform/preferences";
-import Index from "../../app/(app)/index";
+import Index from "../../app/(app)/sessions";
 import ProtectedLayout from "../../app/(app)/_layout";
 import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { renderWithApi } from "../support/renderWithApi";
@@ -65,8 +65,8 @@ describe("root layout and index", () => {
 
   it("wraps the protected group's routes in the auth gate", async () => {
     process.env.EXPO_PUBLIC_API_MODE = "mock";
-    const { ApiProvider } = require("../../src/api/ApiProvider");
-    const { SessionProvider } = require("../../src/auth/SessionProvider");
+    const { ApiProvider } = require("../../src/platform/api/ApiProvider");
+    const { SessionProvider } = require("../../src/features/access/SessionProvider");
     await render(
       <IntlProvider>
         <ApiProvider>
@@ -81,12 +81,12 @@ describe("root layout and index", () => {
 
   it("explains, instead of crashing, when the orchestrator client cannot be created", async () => {
     process.env.EXPO_PUBLIC_API_MODE = "real";
-    jest.spyOn(require("../../src/api/select"), "selectApi").mockImplementation(() => {
+    jest.spyOn(require("../../src/platform/api/select"), "selectApi").mockImplementation(() => {
       throw new Error("no client");
     });
     await render(<RootLayout />);
     expect(screen.queryByTestId("slot")).toBeNull();
-    expect(screen.getByRole("alert")).toHaveTextContent("The orchestrator connection is not available in this build.");
+    expect(screen.getByRole("alert")).toHaveTextContent(/The orchestrator connection is not available in this build\./); // the banner's icon glyph precedes it
   });
 
   it("shows the title from the catalog and no language picker (2174 FR-014)", async () => {

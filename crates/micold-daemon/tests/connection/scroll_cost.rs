@@ -4,8 +4,8 @@
 
 use crate::support;
 
-use micold_core::session::SessionId;
-use micold_daemon::framer::Framer;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::sessions::framer::Framer;
 use support::DrivenTerm;
 
 #[test]

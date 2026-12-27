@@ -1,8 +1,8 @@
 //! The plan-usage model (feature 490, data-model *UsageReading*, *LimitWindow*, *CurrentUsage*;
 //! research R7, R11, R12).
 
-use micold_core::local_time::UtcOffset;
-use micold_core::plan_usage::{format_reset, LimitWindow, UsageReading, WarnPercent};
+use micold_core::platform::local_time::UtcOffset;
+use micold_core::sessions::plan_usage::{format_reset, LimitWindow, UsageReading, WarnPercent};
 
 /// 2026-10-10 14:00:00 UTC, a Saturday.
 const NOW: i64 = 1_791_640_800;

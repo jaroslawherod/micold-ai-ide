@@ -6,20 +6,17 @@
 //! and read the way the daemon reads it, ends up authenticating, and that nothing along that path
 //! leaks it.
 
-use micold_core::connect::Credentials;
-use micold_core::protocol::auth::{host_token_path, Token, CONTAINER_TOKEN_PATH, TOKEN_PATH_ENV};
-use micold_core::protocol::handshake::{evaluate_introduction, Expectation, Introduction};
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, PresentedToken, RefusalReason};
-use micold_core::protocol::version::{
+use micold_core::fleet::connect::Credentials;
+use micold_core::platform::protocol::auth::{host_token_path, Token, TOKEN_PATH_ENV};
+use micold_core::platform::protocol::handshake::{
+    evaluate_introduction, Expectation, Introduction,
+};
+use micold_core::platform::protocol::messages::{
+    ClientMsg, DaemonMsg, PresentedToken, RefusalReason,
+};
+use micold_core::platform::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
 };
-use micold_core::sandbox::argv;
-use micold_core::sandbox::image::{ImageChoice, ImageSource, ImageSourceKind, OwnImage};
-use micold_core::sandbox::runtime::{
-    IdentityMapping, LimitSupport, NoOutboundSupport, RuntimeCapabilities, RuntimeKind,
-};
-use micold_core::sandbox::{CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount};
-use std::path::PathBuf;
 
 fn introduction(token: Option<&Token>) -> Introduction {
     Introduction {
@@ -27,7 +24,7 @@ fn introduction(token: Option<&Token>) -> Introduction {
         schema_hash: SCHEMA_HASH,
         package_version: PACKAGE_VERSION.to_string(),
         build: "test-client".to_string(),
-        instance: micold_core::protocol::messages::ClientInstance::current(),
+        instance: micold_core::platform::protocol::messages::ClientInstance::current(),
         auth_token: token.map(|t| PresentedToken::new(t.as_str())),
         fingerprint: BUILD_FINGERPRINT.to_string(),
         require_fingerprint_match: false,
@@ -83,11 +80,9 @@ fn an_absent_token_is_refused_indistinguishably_from_a_wrong_one() {
 
 /// P-3: the token must not be reconstructible from anything the system writes down.
 ///
-/// The three places it could leak are the `Debug` form (which reaches logs), the settings document
-/// (which users copy between machines and paste into bug reports), and the container's argument
-/// vector (which `docker inspect` shows to anyone). The first is checked here; the second is
-/// checked in `settings_roundtrip.rs`; the third in `sandbox::argv`'s mount-set test, because the
-/// token reaches the container as a *file*, not an argument.
+/// The two places it could leak are the `Debug` form (which reaches logs) and the settings document
+/// (which users copy between machines and paste into bug reports). The first is checked here; the
+/// second in `settings_roundtrip.rs`.
 #[test]
 fn the_token_is_not_recoverable_from_its_debug_form() {
     let t = Token::generate();
@@ -97,27 +92,19 @@ fn the_token_is_not_recoverable_from_its_debug_form() {
     assert!(!shown.contains(&t.as_str()[..8]));
 }
 
-/// P-4: the asymmetry. Only a locally built image refuses on a fingerprint mismatch.
+/// P-4: a mismatched build is refused only when the peer asked for a fingerprint match.
 #[test]
-fn a_fingerprint_mismatch_refuses_a_local_build_and_accepts_a_released_one() {
-    let local = ImageSource {
-        kind: ImageSourceKind::LocalBuild,
-        reference: "micold-daemon:dev".to_string(),
-        path: None,
-    };
-    let released = ImageSource::default();
-
-    // The client decides, because the client is what knows where the image came from.
+fn a_fingerprint_mismatch_is_refused_only_when_a_match_is_required() {
     let mut intro = introduction(None);
     intro.fingerprint = "0000000000000000".to_string();
 
-    intro.require_fingerprint_match = released.refuses_fingerprint_mismatch();
+    intro.require_fingerprint_match = false;
     assert!(
         evaluate_introduction(&intro, &expecting(None)).is_ok(),
         "a released client and daemon are built separately and legitimately differ"
     );
 
-    intro.require_fingerprint_match = local.refuses_fingerprint_mismatch();
+    intro.require_fingerprint_match = true;
     match evaluate_introduction(&intro, &expecting(None)) {
         Err(RefusalReason::StaleDevImage { image, .. }) => assert_eq!(image, "micold-daemon:dev"),
         other => panic!("expected StaleDevImage, got {other:?}"),
@@ -125,7 +112,7 @@ fn a_fingerprint_mismatch_refuses_a_local_build_and_accepts_a_released_one() {
 }
 
 /// P-4: a matching fingerprint is accepted even under the strict policy — the check must not refuse
-/// a correctly rebuilt image, or `mise run image` would never produce a usable one.
+/// a correctly rebuilt image, or building one would never help.
 #[test]
 fn a_matching_fingerprint_is_accepted_under_the_strict_policy() {
     let mut intro = introduction(None);
@@ -209,7 +196,7 @@ fn the_token_survives_no_debug_rendering_on_the_handshake_path() {
         protocol_version: PROTOCOL_VERSION,
         schema_hash: SCHEMA_HASH,
         client_build: "test-client".into(),
-        client_instance: micold_core::protocol::messages::ClientInstance::current(),
+        client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
         client_package_version: PACKAGE_VERSION.into(),
         auth_token: Some(PresentedToken::new(token.as_str())),
         client_fingerprint: BUILD_FINGERPRINT.into(),
@@ -232,84 +219,6 @@ fn the_token_survives_no_debug_rendering_on_the_handshake_path() {
     assert!(
         wire.contains(token.as_str()),
         "the wire form must still carry the token — the redaction is Debug-only"
-    );
-}
-
-/// P-3: the token is not in the container's argument vector, which `docker inspect` shows anyone.
-///
-/// It reaches the container as a **file**: a `0600` host file bind-mounted at
-/// `CONTAINER_TOKEN_PATH`, named to the daemon by `auth.client_token_file`. So the argv should contain
-/// the mount and the path and never the secret. Asserted by generating a real argv from a spec
-/// whose secret mount is a token file, and grepping every argument.
-#[test]
-fn the_token_is_in_no_generated_argument_vector() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let token = Token::generate();
-    let host_path = host_token_path(dir.path());
-    token.write_to(&host_path).expect("the token is written");
-
-    let profile = SandboxProfile {
-        image: ImageChoice::Own(OwnImage::Reference("micold-daemon:dev".into())),
-        ..SandboxProfile::default()
-    };
-    let spec = SandboxSpec {
-        name: "micold-sandbox".into(),
-        profile: profile.clone(),
-        mounts: MountSet::build(
-            &[dir.path().join("project")],
-            &profile,
-            &CredentialLayout::conventional(dir.path(), None),
-            dir.path().join("state"),
-            dir.path(),
-            SecretMount {
-                host: dir.path().to_path_buf(),
-                container: PathBuf::from("/run/micold/ssh"),
-            },
-        ),
-        uid: 1000,
-        gid: 1000,
-        control_port: 7727,
-        published_ports: Vec::new(),
-        network_name: "micold-net".into(),
-        time_zone: None,
-        home: dir.path().to_path_buf(),
-    };
-
-    let caps = RuntimeCapabilities {
-        kind: RuntimeKind::Docker,
-        version: "29.5.1".into(),
-        cpus: LimitSupport::Supported,
-        memory: LimitSupport::Supported,
-        pids: LimitSupport::Supported,
-        storage: LimitSupport::Supported,
-        identity_mapping: IdentityMapping::ExplicitUidGid,
-        no_outbound: NoOutboundSupport::docker(),
-        selinux_enforcing: false,
-    };
-
-    let rendered: Vec<String> = argv::create(&spec, &caps)
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    assert_no_trace_of(&token, "the create argv", &rendered.join(" "));
-    let network: Vec<String> = argv::network_create(&spec, &caps)
-        .expect("Docker blocks outbound")
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    assert_no_trace_of(&token, "the network argv", &network.join(" "));
-
-    // Nothing mounts a token file any more: the client reaches the container over SSH, and only
-    // the server's own key material is mounted (feature 806).
-    assert!(
-        !rendered.iter().any(|a| a.contains(CONTAINER_TOKEN_PATH)),
-        "no token mount: {rendered:?}"
-    );
-    assert!(
-        rendered
-            .iter()
-            .any(|a| a.ends_with("/run/micold/ssh/authorized_keys:ro")),
-        "the SSH keys reach the container as mounts: {rendered:?}"
     );
 }
 

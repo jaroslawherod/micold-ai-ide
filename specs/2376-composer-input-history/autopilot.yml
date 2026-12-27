@@ -1,0 +1,310 @@
+# schema: ledger
+flow: feature
+issue: 2376
+slug: composer-input-history
+input: "GitHub issue #2376: Web client composer: arrow keys should navigate the input history"
+labels:
+  - enhancement
+  - in-progress
+  - "flow:feature"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-zoutmr
+started: 2026-12-23
+phase: done
+next_step: handoff
+prs: []
+milestones:
+  - id: M1
+    pr: 2867
+    tasks: T001-T019
+    tier: full
+    deliverable: "Web composer: Up and Down step through the session's sent messages, keep the draft, leave caret movement, slash list and IME alone"
+    state: done
+tasks:
+  - id: spec
+    unit: Spec 2376
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec text only, no code"
+  - id: clarify
+    unit: Clarify 2376
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec text only, no code"
+  - id: plan
+    unit: Plan 2376
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "plan text only, no code"
+  - id: tasks
+    unit: Tasks 2376
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec text only, no code"
+      - gate: tasks-fresh-review
+        status: excluded
+        reason: "a cloud unit has no Agent tool; the orchestrator runs tasks review round 1 (opus, rubrics/tasks.md)"
+  - id: M1
+    unit: Milestone M1 2376
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client-jest-typecheck-lint
+        status: run
+        result: "Jest 2463 of 2463; typecheck and lint clean"
+      - gate: client-e2e-chromium
+        status: run
+        result: "composer-history, composer, composer-enter, shortcuts: 43 of 43; six neighbouring specs 41 of 41"
+      - gate: check-doc-set-complete
+        status: run
+        result: "complete"
+      - gate: scoped-gate
+        status: excluded
+        reason: "no Rust file changes"
+      - gate: client-e2e-firefox-webkit
+        status: excluded
+        reason: "engines absent in the cloud container; CI runs them on the run-e2e label"
+  - id: close
+    unit: Close 2376
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: client-jest-typecheck-lint
+        status: run
+        result: "Jest 2470 of 2470; typecheck and lint clean"
+      - gate: client-e2e-chromium
+        status: run
+        result: "composer-history, composer, composer-enter, shortcuts: 43 of 43"
+      - gate: visual-pass
+        status: run
+        result: "quickstart section B, light and dark: as expected"
+      - gate: tdd-verify
+        status: run
+        result: "PASS_WITH_GAPS, 19 of 19 deliberate mutants caught"
+      - gate: check-doc-set-complete
+        status: run
+        result: "complete"
+      - gate: scoped-gate
+        status: excluded
+        reason: "no Rust file changes"
+decisions:
+  - id: D1
+    phase: spec
+    question: "Where does the history come from?"
+    answer: "the session's transcript, not browser storage"
+    by: agent-resolved
+    evidence: "apps/client/src/features/transcript/stream.ts (entries re-read on open)"
+  - id: D2
+    phase: spec
+    question: "Is there a size limit?"
+    answer: "none beyond the transcript the client holds"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/structured/history.rs MAX_EVENTS"
+  - id: D3
+    phase: spec
+    question: "Is the history shared between a project's sessions?"
+    answer: "no, per session"
+    by: agent-resolved
+    evidence: ".specify/memory/constitution.md Principle II"
+  - id: D4
+    phase: spec
+    question: "What happens during IME composition?"
+    answer: "the history does not move"
+    by: agent-resolved
+    evidence: "apps/client/src/features/transcript/Composer.tsx onKeyPress"
+  - id: D5
+    phase: clarify
+    question: "Is a change made to a recalled message in the large editor, or by the slash command list, an edit?"
+    answer: "yes, like typing (FR-008); browsing goes on"
+    by: agent-resolved
+    evidence: "docs/user-guide/web-client.md Large editor; apps/client/src/features/transcript/Composer.tsx edit"
+  - id: D6
+    phase: plan
+    question: "Does a reload lose a sent /compact, since <command-name> lines are left out?"
+    answer: "no: the saved transcript holds the sent text itself. Only a conversation read from the CLI's own record (no saved history) has the tagged form alone"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/client_api/content.rs UserSent; crates/micold-daemon/tests/structured_commands.rs commands_reach_the_cli_unchanged"
+  - id: D7
+    phase: plan
+    question: "How are wrapped lines measured on web?"
+    answer: "a hidden copy of the field's text, compared by line tops"
+    by: agent-resolved
+    evidence: "research.md R3: probe in Chromium, 347 caret positions, none wrong"
+  - id: D8
+    phase: plan
+    question: "How is the e2e test through the real path met?"
+    answer: "mock backend only, justified in Complexity Tracking"
+    by: agent-resolved
+    evidence: "#2826 (PR #2827) removed the real-stack web e2e"
+  - id: D9
+    phase: plan
+    question: "Plan review 1 F1: which line is a caret on where a line wraps?"
+    answer: "neither: Up and Down leave the key to the browser there, one more press reaches the history. Recorded in the spec (FR-005, Edge Cases)"
+    by: agent-resolved
+    evidence: "research.md R3: probe in Chromium, 1928 history presses, none with a line left; a browser does not report the side"
+  - id: D10
+    phase: plan
+    question: "Plan review 1 F2: when is a sent text added to the history?"
+    answer: "when Send is pressed, removed on refusal; an entry that settles one moves `after` of the later equal ones"
+    by: agent-resolved
+    evidence: "research.md R2; FR-010 keeps the arrows off while a message is being sent"
+  - id: D11
+    phase: tasks
+    question: "Design PR and milestone count?"
+    answer: "no design PR: design, M1 and close ship as one PR from this branch; one milestone, over the about-15-tasks split point (T001-T019), so CI runs once"
+    by: agent-resolved
+    evidence: "the orchestrator's scope for this unit: fewer CI round trips"
+  - id: D12
+    phase: milestones
+    question: "How is a refused send found again after an equal one was settled?"
+    answer: "an OwnSend carries an id (data-model.md)"
+    by: agent-resolved
+    evidence: "apps/client/tests/transcript/inputHistory.test.ts, are gone once refused also when an equal one was settled"
+  - id: D13
+    phase: milestones
+    question: "How does US1-7 run in the browser, when every mock session starts with a sent message?"
+    answer: "a third mock control, clearTranscript (plan.md, tasks.md T004)"
+    by: agent-resolved
+    evidence: "packages/protocol/src/mock/fixture.ts mockContent"
+  - id: D14
+    phase: milestones
+    question: "Review A F1: where does a sent prompt go whose entry never comes, once a later one's has?"
+    answer: "before the later one's entry, still recallable; dropped when a reopen replaces that entry"
+    by: agent-resolved
+    evidence: "research.md R2; US1-3; apps/client/tests/transcript/inputHistory.test.ts, give way to a message sent later"
+  - id: D15
+    phase: milestones
+    question: "Red CI: why does the first arrow after a selection change do nothing in Firefox?"
+    answer: "the composer handed the field's own selection report back as a prop and so undid the move; the prop now holds only a caret the composer places"
+    by: agent-resolved
+    evidence: "plan.md, Hooks into the composer; tdd/cycle-log.md Cycle 9; CI run 51320193146"
+reviews:
+  - review: Review spec
+    round: 1
+    scope: spec
+    snapshot: "aac4aaa2e7a790d93cdd1d8e7e213267f015a94f:6c71db8d926c3fbab2ee2311420ad9e8b346ed8d"
+    head: cfc54dd5d90da34b598f7c2e59f940c1baa76287
+    verdict: "CHANGES: 2 MAJOR"
+  - review: Review spec
+    round: 2
+    scope: spec
+    snapshot: "7e5ce1c5b959e2baf2afa264f393f2465c3ce2ab:f564c720bb823072b0a93ca29cf33c0ed8eb1e52"
+    head: a4d25284736561e2b64424eb2ac77d869e9c661f
+    verdict: "CLEAN: 1 MINOR, fixed"
+  - review: Review plan
+    round: 1
+    scope: plan
+    snapshot: "5d1fa56398071e9d2b62d337e60d20e7d1553364:b9f1066864dbfdfa503ec4047af41e7a2d726282"
+    head: f2b90a71970b068228143e2ab24bee4620df2e7e
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, fixed"
+  - review: Review plan
+    round: 2
+    scope: plan
+    snapshot: "0ae117d30f3d4a691dd368b61787711df905fefe:f2b90a71970b068228143e2ab24bee4620df2e7e"
+    head: f2b90a71970b068228143e2ab24bee4620df2e7e
+    verdict: "CLEAN: 2 MINOR, fixed (prose only)"
+  - review: Review tasks
+    round: 1
+    scope: tasks
+    snapshot: "3570dc8d18faaeaa1b6a0b251c93cdeadde0fd02:8636f18d49b81ff6c79f84432bac4faa5212a799"
+    head: 8636f18d49b81ff6c79f84432bac4faa5212a799
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, fixed"
+  - review: Review tasks
+    round: 2
+    scope: tasks
+    snapshot: "8411859ec2551559745fde112798e8b5a6bb4b85:fa576949517a1cf7b93df52566dfa826b53acb85"
+    head: fa576949517a1cf7b93df52566dfa826b53acb85
+    verdict: "CLEAN"
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "e1e0a34c10c5d9063d9245d46316eb5549c7ef5f:a7e9a4893bfc051d44e3e02dfcff31e136b818bd"
+    head: e146b0bee689ddccb38488d44172111820eac5dc
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR, fixed"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "e1e0a34c10c5d9063d9245d46316eb5549c7ef5f:a7e9a4893bfc051d44e3e02dfcff31e136b818bd"
+    head: e146b0bee689ddccb38488d44172111820eac5dc
+    verdict: "CLEAN: 1 MINOR, fixed"
+  - review: Review A M1
+    round: 2
+    scope: M1
+    snapshot: "83a39e39b94d8b9d91da257d80664a770944aaf4:e146b0bee689ddccb38488d44172111820eac5dc"
+    head: f57d4fd5fc352f5856b8d3466d71be8615f2a6db
+    verdict: "CLEAN: 2 MINOR, fixed"
+  - review: Close review
+    round: 1
+    scope: M1
+    snapshot: "fd56a2a20ffbb10012f75501eced34e691953d62:e1971746ee65a5f9e0ec8e081567c31845169ae1"
+    head: e1971746ee65a5f9e0ec8e081567c31845169ae1
+    verdict: CLEAN
+  - review: Review A M1
+    round: 3
+    scope: M1
+    snapshot: "fd56a2a20ffbb10012f75501eced34e691953d62:e1971746ee65a5f9e0ec8e081567c31845169ae1"
+    head: e1971746ee65a5f9e0ec8e081567c31845169ae1
+    verdict: CLEAN
+  - review: Review B M1
+    round: 2
+    scope: M1
+    snapshot: "fd56a2a20ffbb10012f75501eced34e691953d62:e1971746ee65a5f9e0ec8e081567c31845169ae1"
+    head: e1971746ee65a5f9e0ec8e081567c31845169ae1
+    verdict: CLEAN
+  - review: Red CI fix review
+    round: 1
+    scope: M1
+    snapshot: "0aafe1e119102d4a25ab3b218290046a3c1b5e14:de12a79dc6be92205fe87d138e074feef1beca32"
+    head: de12a79dc6be92205fe87d138e074feef1beca32
+    verdict: "CLEAN: 2 MINOR, not changed"
+declined: []
+handover: None.
+escalation: None.
+followups: []
+phase_times:
+  - phase: "Milestone M1 2376"
+    kind: work
+    started_at: "2026-12-23T10:36:14Z"
+    ended_at: "2026-12-23T10:59:39Z"
+    wall_seconds: 1405
+  - phase: "Milestone M1 2376 part 2"
+    kind: work
+    started_at: "2026-12-23T11:06:19Z"
+    ended_at: "2026-12-23T11:11:07Z"
+    wall_seconds: 287
+  - phase: "Close 2376"
+    kind: work
+    started_at: "2026-12-23T11:12:00Z"
+    ended_at: "2026-12-23T11:21:44Z"
+    wall_seconds: 584
+  - phase: "Red CI firefox 2376"
+    kind: work
+    started_at: "2026-12-23T11:51:00Z"
+    ended_at: "2026-12-23T12:00:39Z"
+    wall_seconds: 579

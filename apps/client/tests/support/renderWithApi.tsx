@@ -3,8 +3,8 @@ import React, { type ReactElement } from "react";
 import { render, screen } from "@testing-library/react-native";
 import { PaperProvider } from "react-native-paper";
 import { createMockApi } from "@micold/protocol/mock";
-import { ApiProvider } from "../../src/api/ApiProvider";
-import { SessionProvider, useSession } from "../../src/auth/SessionProvider";
+import { ApiProvider } from "../../src/platform/api/ApiProvider";
+import { SessionProvider, useSession } from "../../src/features/access/SessionProvider";
 import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { buildTheme } from "../../src/theme/buildTheme";
 

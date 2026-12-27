@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-main-base.sh (#2578) over a crafted runs list in a throwaway repository.
+# Drives scripts/ci/ci-main-base.sh (#2578) over a crafted runs list in a throwaway repository.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-BASE="$ROOT/scripts/ci-main-base.sh"
+BASE="$ROOT/scripts/ci/ci-main-base.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0

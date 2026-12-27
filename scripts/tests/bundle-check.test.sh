@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-test of scripts/client/bundle-check.mjs (#1735, SC-006, SC-007): an export carrying the mock
+# Self-test of scripts/checks/bundle-check.mjs (#1735, SC-006, SC-007): an export carrying the mock
 # sentinel or a terminal emulator fails, a lockfile listing a terminal emulator fails, the reviewed
 # xterm.js packages pass (#2061), a clean one passes, and a missing directory is a usage error, so the
 # check cannot pass vacuously.
@@ -46,7 +46,7 @@ cp -r "$tmp/clean/." "$tmp/near/"
 echo 'var a="shterm",b="xtermish",c="myhterm";' >"$tmp/near/_expo/static/js/web/near-chunk.js"
 printf 'xterm' >"$tmp/near/_expo/static/js/web/font.ttf"
 
-check() { node scripts/client/bundle-check.mjs "$@" >"$tmp/out" 2>&1; }
+check() { node scripts/checks/bundle-check.mjs "$@" >"$tmp/out" 2>&1; }
 refused() { # <what> <file to name> <args...>
   local what="$1" name="$2" status=0
   shift 2

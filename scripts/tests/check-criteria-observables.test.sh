@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives `scripts/check-criteria-observables.sh` over crafted spec files (feature 010, BUG-008).
+# Drives `scripts/checks/check-criteria-observables.sh` over crafted spec files (feature 010, BUG-008).
 #
 # A gate's own cases are exactly where this repository has been bitten before: the assertion-freeze
 # check shipped with cases that "existed and nothing ran them", which is BUG-008 one level down --
@@ -20,7 +20,7 @@
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-CHECK="$ROOT/scripts/check-criteria-observables.sh"
+CHECK="$ROOT/scripts/checks/check-criteria-observables.sh"
 
 failures=0
 cases=0

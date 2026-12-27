@@ -1,1 +1,0 @@
-docker: Error response from daemon: --storage-opt is supported only for overlay over xfs with 'pquota' mount option.

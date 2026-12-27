@@ -20,15 +20,15 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 /// Each scenario gets its own project, and therefore its own working directory: the provider stores
@@ -292,22 +292,6 @@ fn recovery_fills_pending_labels_from_the_clis_own_records_and_nothing_else() {
             SessionLabel::Named("The name already recorded".into()),
             "FR-008: a `None` read is a no-op, not a clear — there is no Named → Pending \
              transition anywhere in this feature"
-        );
-
-        // The empty-session prune runs on every attach and archives what has no conversation on
-        // disk. A named session had one — losing the transcript must not take its row, and its
-        // name with it, off the list (Edge Case 1, research R5). The never-talked-to sibling is
-        // still tidied away: that rule is unchanged.
-        let pruned = state.prune_empty_sessions(&project).unwrap();
-        assert_eq!(
-            pruned,
-            vec![SessionId::from_uuid(never_talked_to)],
-            "only the session that never had a conversation is pruned"
-        );
-        assert_eq!(
-            label_of(&state, &project, named),
-            SessionLabel::Named("The name already recorded".into()),
-            "FR-008: the named session is still listed, under its name, after the prune"
         );
     }
 

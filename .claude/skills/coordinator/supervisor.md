@@ -37,7 +37,8 @@ A run is yours by its worktree's `parent`, never by its name or by what you reme
 - **Record.** `ledger set <n> Parent <your worktree ref>` (`default` at the root, else your own worktree's directory name) beside `Worktree`, so a restart knows which runs are yours.
 - **List.** Run `list_worktrees` unfiltered and save the result to `<scratch>/worktrees-all.json`; `scripts/autopilot/runs-of-parent.sh <your ref> --rows <scratch>/worktrees-all.json` prints the `ref` of each of your runs. (The daemon's `parent: <ref>` filter keeps only known children and drops orphans, so a filtered list serves this step but not the orphan scan.) A run's `Worktree` cell that is not in that list is not yours: do not map, start, stop, send to or interrupt it. A run is named by its `ref`, the worktree's directory name, which is the last part of the `Worktree` path.
 - **Check before every act** on a run (`send_session_input`, `interrupt_session`, `stop_session`, `delete_worktree`): `runs-of-parent.sh <your ref> --check <ref> --rows <scratch>/worktrees-all.json` (the ledger's `Worktree` path is accepted in place of the ref). Exit 1 (another parent, no parent, or a removed parent): refuse, and say so in the ledger Note. Never act on a run of another parent or on one with none.
-- **Removed parent.** A run whose `parent_state` is `removed` is an orphan: `runs-of-parent.sh <your ref> --orphans --rows <scratch>/worktrees-all.json` lists them, from the unfiltered list. Report each to the person and never adopt it, even if it looks abandoned.
+- **Removed parent.** A run whose `parent_state` is `removed` is an orphan: `runs-of-parent.sh <your ref> --orphans --rows <scratch>/worktrees-all.json` lists them, from the unfiltered list. Report each to the person and never adopt it on your own initiative, even if it looks abandoned. The same holds for a run with no `parent`.
+- **Adopting on the person's order.** Only when the person orders it for a worktree they name, call `adopt_worktree` with its `ref` as `worktree` and the owner's ref as `parent`; it asks them in the web client every time. A denial, no answer or no open window is a no: say so and leave the orphan as it is. Then list the worktrees again, and act on the run only when `--check` accepts it. Only a session in `default` can call the tool: an owner in its own worktree asks its parent for it (*Relay*).
 - **Where the daemon helps.** A supervisor in its own worktree is limited by the daemon to its parent, siblings and children, and so is every worker it starts. A supervisor in `default` is not limited by the daemon, so this rule still applies to it in full: it sees every run and acts only on its own.
 
 ### Relay
@@ -48,7 +49,7 @@ A worker contacts only its parent (you) and its siblings, so its parent and sibl
 
 For each issue `<n>` that `supervisor.sh next` prints, one at a time:
 
-1. **Resource gate.** `scripts/autopilot/supervisor.sh gate` (it counts the `starting` and `running` rows of the ledger, so every start is written to the ledger before the next gate). `FAIL <check>`: start nothing more, report which check failed, retry at the next advance. `PASS`: go on.
+1. **Start gate.** Call the `start_capacity` MCP tool (read-only; the ledger's `starting` and `running` rows are the bot's own count against `Cap`, so every start is written to the ledger before the next check). `admit: false`: start nothing more, report its `reason`, retry at the next advance. `admit: true`: go on. Start no more issues than `free_workers` (when it is not `null`) allows, whatever `supervisor.sh next` prints.
 2. `gh issue view <n> --json state,title -q .state`. A closed or missing issue, or one that already has a worktree or a ledger of its own: `supervisor.sh ledger set <n> State skipped` and `ledger set <n> Note "<reason>"`; next issue.
 3. Write first: `ledger set <n> State starting`, `ledger set <n> Started <epoch seconds>`, `ledger set <n> Tries <tries + 1>`.
 4. `create_worktree` with `github_issue: <n>` and no `parent` (*Ownership*); `ledger set <n> Worktree <path>` and `ledger set <n> Parent <your ref>`.
@@ -58,7 +59,7 @@ For each issue `<n>` that `supervisor.sh next` prints, one at a time:
 ## Advance loop
 
 1. `supervisor.sh next` lists the issues to start. Nothing printed: say there is nothing to do.
-2. Start each as above, gate first, one at a time.
+2. Start each as above, `start_capacity` first, one at a time.
 3. `next` prints nothing: run *Report* (it ends with `supervisor.sh ledger table`) and end the turn. Never poll `next`: start the watcher (*Watcher*) and end the turn.
 
 ## Restart

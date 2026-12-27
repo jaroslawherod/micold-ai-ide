@@ -2,11 +2,11 @@
 //! one trait, with Claude's stream-json as the one implementation today. The Claude backend is the
 //! old code unchanged, so each method must equal the `micold-core` function it delegates to.
 
-use micold_core::session::AiCli;
-use micold_core::structured::attachment::admit;
-use micold_core::structured::control::{encode_initialize, encode_interrupt};
-use micold_core::structured::{encode_user_message, parse_line};
-use micold_daemon::structured::backend::{backend_for, BackendStart, StructuredBackend};
+use micold_core::sessions::session::AiCli;
+use micold_core::sessions::structured::attachment::admit;
+use micold_core::sessions::structured::control::{encode_initialize, encode_interrupt};
+use micold_core::sessions::structured::{encode_user_message, parse_line};
+use micold_daemon::sessions::structured::backend::{backend_for, BackendStart, StructuredBackend};
 
 fn start() -> BackendStart<'static> {
     BackendStart {

@@ -285,6 +285,40 @@ gates_ok: true
 ```
 <!-- schema:end handoff -->
 
+## The unit's durable state (#2720)
+
+A unit's worktree keeps `.autopilot/unit-state.json`, a `unit-state` record, never under `/tmp`:
+`checkpoint.sh` writes it (`scripts/autopilot/unit-state.sh write`), so it survives a killed writer
+and a deleted `$TMPDIR`. `.autopilot/beat` holds the epoch seconds of the last tool call (the
+PostToolUse hook `context-hook.py`) or of the last turn of a background wait loop
+(`unit-state.sh beat`); neither writes anything while no record exists. `wait-merge.sh` keeps
+`.autopilot/watcher-<pr>.json` (`pr`, `pid`, `beat`) while it polls. `unit-state.sh show` prints all
+three. `schema.sh validate unit-state <file>` reads the JSON record.
+
+<!-- schema:begin unit-state -->
+**unit-state** (`schema:unit-state`): A unit's durable state record, .autopilot/unit-state.json in its worktree (never /tmp). checkpoint.sh and unit-state.sh write it; the coordinator's tick reads it by worktree path.
+
+| Field | Type | Required | Values or note |
+|---|---|---|---|
+| `branch` | string | yes | git branch --show-current |
+| `head` | sha | yes | git rev-parse HEAD when written |
+| `task` | string | yes | the ledger's first task row not yet merged or done, else its phase |
+| `pr` | int | no | the ledger's latest open PR, null when none |
+| `ledger` | string | yes | path relative to the worktree |
+| `written` | string | yes | UTC time of the write |
+| `gh_auth` | enum:gh_auth | yes | ok, failed, unknown |
+
+```yaml
+# schema: unit-state
+branch: chore/2720_m1-durable-unit-state
+head: 483fefbad
+task: C
+ledger: specs/quick/2026-12-19-2720-state.autopilot.yml
+written: "2026-12-19T10:30:00Z"
+gh_auth: ok
+```
+<!-- schema:end unit-state -->
+
 ## The plan flow's formats (#2485)
 
 The plan of an epic is the `plan` template: `schema.sh new plan` writes one, `validate plan <file>`

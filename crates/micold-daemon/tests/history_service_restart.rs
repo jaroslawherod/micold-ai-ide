@@ -26,12 +26,12 @@ use history::{
     ai_session, at, fake_cli, history_file, history_showing, script, separators, service,
     service_saving, snapshot, texts, wait_exited, wait_file,
 };
-use micold_core::protocol::codec::{ClientCodec, Frame};
-use micold_core::protocol::messages::ClientMsg;
-use micold_core::session::{SessionId, TerminalMode};
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::{HistoryColor, HistoryStore, LoadOutcome};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::{ClientCodec, Frame};
+use micold_core::platform::protocol::messages::ClientMsg;
+use micold_core::sessions::session::{SessionId, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::{HistoryColor, HistoryStore, LoadOutcome};
+use micold_daemon::platform::state::DaemonState;
 use tokio_util::codec::Framed;
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -118,9 +118,9 @@ fn a1_a2_after_a_service_restart_a_start_shows_the_lines_one_separator_and_the_n
 
     let state = service_saving(project.path(), vec![session], saved.path());
     script(project.path(), "print new output\nwait\n");
-    let before = micold_core::local_time::LocalTime::now().date_hh_mm();
+    let before = micold_core::platform::local_time::LocalTime::now().date_hh_mm();
     state.start_session(id, LaunchMode::Fresh).expect("starts");
-    let after = micold_core::local_time::LocalTime::now().date_hh_mm();
+    let after = micold_core::platform::local_time::LocalTime::now().date_hh_mm();
     let lines = history_showing(&state, id, "new output");
 
     let first = at(&lines, "line 1");
@@ -150,7 +150,7 @@ fn a1_a2_after_a_service_restart_a_start_shows_the_lines_one_separator_and_the_n
     assert!(
         styled
             .flags
-            .contains(micold_core::terminal_history::StyleFlags::BOLD),
+            .contains(micold_core::sessions::terminal_history::StyleFlags::BOLD),
         "the style is kept"
     );
     state.stop_session(id);
@@ -223,12 +223,12 @@ fn a5_a_history_longer_than_the_limit_restores_the_most_recent_lines() {
     let id = session.id;
 
     let state = service_saving(project.path(), vec![session.clone()], saved.path());
-    state.set_scrollback(100).unwrap();
+    state.set_scrollback(100);
     run_and_stop(&state, project.path(), id, "lines 400 line \n");
     drop(state);
 
     let state = service_saving(project.path(), vec![session], saved.path());
-    state.set_scrollback(100).unwrap();
+    state.set_scrollback(100);
     script(project.path(), "wait\n");
     state.start_session(id, LaunchMode::Fresh).expect("starts");
 
@@ -260,7 +260,7 @@ fn u60_a_smaller_limit_at_the_restore_shows_the_most_recent_lines_up_to_it() {
     );
 
     let state = service_saving(project.path(), vec![session], saved.path());
-    state.set_scrollback(100).unwrap();
+    state.set_scrollback(100);
     script(project.path(), "wait\n");
     state.start_session(id, LaunchMode::Fresh).expect("starts");
 
@@ -293,7 +293,7 @@ fn a6_two_sessions_each_show_only_their_own_history_after_a_restart() {
             .start_session_gated(
                 id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .expect("starts");
     }
@@ -577,7 +577,11 @@ async fn a_stop_then_a_start_over_a_connection_saves_and_restores_in_that_order(
     let shown = |state: &DaemonState| {
         state
             .primary_pty(id)
-            .map(|pty| texts(&micold_daemon::history::capture(&pty.term().lock())))
+            .map(|pty| {
+                texts(&micold_daemon::sessions::history::capture(
+                    &pty.term().lock(),
+                ))
+            })
             .filter(|lines| lines.iter().any(|l| l == "second run"))
     };
     until(

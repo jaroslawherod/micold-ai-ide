@@ -11,8 +11,8 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
 golden="$ROOT/scripts/tests/fixtures/chart-default.golden.yaml"
 
-if render default -f "$CHART/ci/default.yaml"; then
-  # The golden is `helm template micold ... --namespace micold` over the defaults.
+if render default --skip-tests -f "$CHART/ci/default.yaml"; then
+  # The golden is `helm template micold ... --namespace micold` over the defaults, without the hooks of `helm test` (#3015).
   if diff <(grep -v 'checksum/config:' "$work/default.yaml") "$golden" >"$work/diff.txt"; then
     ok "defaults render as the golden copy, apart from checksum/config"
   else
@@ -76,5 +76,22 @@ rejects "a zero upgrade limit is refused" upzero 'upgradesPerMinute' --set orche
 rejects "a zero link cap is refused" linkzero 'linkBytesPerSecond' --set orchestrator.limits.linkBytesPerSecond=0
 rejects "a zero rate is refused" limzero 'sessionRequestsPerSecond' --set orchestrator.limits.sessionRequestsPerSecond=0
 rejects "a zero burst is refused" limburst0 'sessionRequestBurst' --set orchestrator.limits.sessionRequestBurst=0
+
+# #2814: the [kanban] table: the board's default limits and rules.
+check "kanban default: global_cap = 8" "$work/lim.yaml" '^ +global_cap = 8$'
+check "kanban default: review_ship = 10" "$work/lim.yaml" '^ +review_ship = 10$'
+check "kanban default: the label is a TOML string" "$work/lim.yaml" '^ +fast_path_label = "fast-path"$'
+check "kanban default: no checks are not green" "$work/lim.yaml" '^ +no_checks_green = false$'
+render kanplan --set orchestrator.kanban.limits.plan=1
+check "a non-default phase limit alone renders the config" "$work/kanplan.yaml" '^ +plan = 1$'
+rejects "a zero phase limit is refused" kanzero 'plan' --set orchestrator.kanban.limits.plan=0
+rejects "an empty fast-path label is refused" kanlabel 'fastPathLabel' --set-string orchestrator.kanban.rules.fastPathLabel=
+
+# #2838: the chart runs no fixed daemons; their values are gone and the schema refuses them.
+rejects "daemons.mode is no longer a value" oldmode 'daemons' --set daemons.mode=sidecar
+rejects "daemons.count is no longer a value" oldcount 'daemons' --set daemons.count=1
+render nofixed --set daemons.image=example/daemon:1
+refute "no daemon StatefulSet is rendered" "$work/nofixed.yaml" '^kind: StatefulSet$'
+refute "no daemon container beside the orchestrator" "$work/nofixed.yaml" '^ +- name: (daemon|seed)-[0-9]$'
 
 finish chart-defaults

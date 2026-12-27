@@ -17,15 +17,15 @@ mod stand_in_cli;
 #[path = "support/structured.rs"]
 mod structured;
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::session::{AiCli, PermissionMode, SessionId, SessionKind, TerminalMode};
-use micold_core::structured::effort::EffortChoice;
-use micold_core::structured::model::ModelChoice;
-use micold_daemon::state::{DaemonState, ModelPick};
+use micold_core::sessions::session::{AiCli, PermissionMode, SessionId, SessionKind, TerminalMode};
+use micold_core::sessions::structured::effort::EffortChoice;
+use micold_core::sessions::structured::model::ModelChoice;
+use micold_daemon::platform::state::{DaemonState, ModelPick};
 use serde_json::{json, Value};
 use stand_in_cli::{trust_project, Env};
 
@@ -557,7 +557,7 @@ async fn an_mcp_session_whose_cli_lacks_auto_falls_back_with_the_notice() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     // The daemon's server runs this; the test's tool server alone does not.
-    micold_daemon::server::spawn_mode_reports(Arc::clone(&s.state));
+    micold_daemon::platform::server::spawn_mode_reports(Arc::clone(&s.state));
     let cwd = add_worktree(s.project.path(), "fallback");
     s.state.refresh_worktrees(s.project.path());
     structured::stream_script(
@@ -672,30 +672,32 @@ async fn a_pick_on_a_never_started_session_sends_no_control_request() {
             AiCli::ClaudeCode,
             SessionKind::Structured,
             PermissionMode::Auto,
-            micold_core::occupancy::Additional::No,
+            micold_core::sessions::occupancy::Additional::No,
             Standing::worker(Depth(0)),
         )
         .unwrap();
-    let model =
-        ModelChoice::Named(micold_core::structured::model::ModelName::parse("haiku").unwrap());
+    let model = ModelChoice::Named(
+        micold_core::sessions::structured::model::ModelName::parse("haiku").unwrap(),
+    );
     match s.state.pick_model(id, model.clone()) {
         ModelPick::Answered(Ok(())) => {}
         ModelPick::Answered(Err(why)) => panic!("refused: {why}"),
         ModelPick::Asked(_) => panic!("a control request was written for a never-started session"),
     }
-    let effort =
-        EffortChoice::Level(micold_core::structured::effort::EffortLevel::parse("low").unwrap());
+    let effort = EffortChoice::Level(
+        micold_core::sessions::structured::effort::EffortLevel::parse("low").unwrap(),
+    );
     assert!(
         !matches!(
             s.state.pick_effort(id, effort.clone()),
-            micold_daemon::state::EffortPick::Asked(_)
+            micold_daemon::platform::state::EffortPick::Asked(_)
         ),
         "a control request was written for a never-started session"
     );
     let (_, kept_model, kept_effort) = s.state.session_picks(id).unwrap();
     assert_eq!((kept_model, kept_effort), (model, effort));
     assert_eq!(structured::starts(&cwd), 0, "nothing was launched");
-    assert!(s.state.live_session(id).is_none());
+    assert!(s.state.primary_pty(id).is_none());
 }
 
 /// #2225 D23: the session tools reach a structured session. `send_session_input` delivers the text
@@ -705,9 +707,6 @@ async fn a_pick_on_a_never_started_session_sends_no_control_request() {
 async fn send_and_read_drive_a_structured_session() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    s.state
-        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
-        .unwrap();
     let cwd = s.worktree("driven");
     structured::stream_script(
         &cwd,
@@ -771,9 +770,6 @@ async fn send_and_read_drive_a_structured_session() {
 async fn interrupt_reaches_a_structured_session_in_a_turn() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    s.state
-        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
-        .unwrap();
     let cwd = s.worktree("busy");
     structured::stream_script(
         &cwd,
@@ -806,8 +802,11 @@ async fn interrupt_reaches_a_structured_session_in_a_turn() {
     let st = Arc::clone(&s.state);
     tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
-            if let micold_core::protocol::codec::Frame::Control(
-                micold_core::protocol::messages::DaemonMsg::ConfirmationRequested { id, .. },
+            if let micold_core::platform::protocol::codec::Frame::Control(
+                micold_core::platform::protocol::messages::DaemonMsg::ConfirmationRequested {
+                    id,
+                    ..
+                },
             ) = frame
             {
                 st.answer_confirmation(id, true);
@@ -872,9 +871,6 @@ async fn stopped_structured(s: &Sandbox, dir: &str) -> (SessionId, String) {
 async fn a_stopped_structured_session_conflicts_but_reads() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    s.state
-        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
-        .unwrap();
     let (_, target) = stopped_structured(&s, "stopped").await;
     for (tool, args) in [
         (
@@ -900,9 +896,6 @@ async fn a_stopped_structured_session_conflicts_but_reads() {
 async fn interrupt_with_no_open_turn_conflicts_without_asking() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
-    s.state
-        .set_cross_session_access(micold_core::mcp::policy::CrossSessionAccess::Auto)
-        .unwrap();
     let (id, target) = {
         let cwd = s.worktree("quiet");
         structured::stream_script(&cwd, "on-message\n");
@@ -921,8 +914,8 @@ async fn interrupt_with_no_open_turn_conflicts_without_asking() {
         assert!(
             !matches!(
                 frame,
-                micold_core::protocol::codec::Frame::Control(
-                    micold_core::protocol::messages::DaemonMsg::ConfirmationRequested { .. }
+                micold_core::platform::protocol::codec::Frame::Control(
+                    micold_core::platform::protocol::messages::DaemonMsg::ConfirmationRequested { .. }
                 )
             ),
             "the user was asked about a refused interrupt"

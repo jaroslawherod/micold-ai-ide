@@ -3,7 +3,7 @@
 // to control and the New session FAB name their keys; axe passes on the open sheet.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { openSettings, signIn } from "./helpers";
+import { openAllSessions, openSettings, signIn, signInToDesk } from "./helpers";
 
 /** Leaves the keyboard on the page body, outside any field. */
 async function blur(page: Page) {
@@ -16,7 +16,7 @@ test("? opens the sheet listing every shortcut, and Escape closes it", async ({ 
   await page.keyboard.press("Shift+Slash");
   const sheet = page.getByTestId("shortcut-sheet");
   await expect(sheet).toBeVisible();
-  for (const id of ["sheet", "switcher", "newSession", "next", "previous", "send", "newline", "close"]) await expect(sheet.getByTestId(`shortcut-row-${id}`)).toBeVisible();
+  for (const id of ["sheet", "switcher", "newSession", "next", "previous", "send", "newline", "olderMessage", "newerMessage", "close"]) await expect(sheet.getByTestId(`shortcut-row-${id}`)).toBeVisible();
   await expect(sheet.getByTestId("shortcut-row-newSession")).toContainText("Alt+N");
   await expect(sheet.getByTestId("shortcut-row-switcher")).toContainText("Ctrl+K");
   await page.keyboard.press("Escape");
@@ -74,11 +74,10 @@ test("the Go to control and the New session FAB name their shortcuts", async ({ 
 });
 
 // 2232 T022 (US4 scenario 1, FR-006). Mutation: drop the no-daemon guard in `newSessionShortcut`
-// (app/(app)/index.tsx) and the dialog opens, so this fails.
+// (useSessionActions.tsx) and the dialog opens, so this fails.
 test("Alt+N with no daemon online shows the no-daemon toast and creates no session", async ({ page }) => {
-  await page.goto("/?mock-daemons=offline");
-  await page.getByRole("button", { name: /GitHub/ }).click();
-  await expect(page.getByTestId("overview-pane")).toBeVisible();
+  await signInToDesk(page, "/?mock-daemons=offline");
+  await openAllSessions(page);
   const sessions = await page.getByTestId("session-row").count();
   await blur(page);
   await page.keyboard.press("Alt+KeyN");

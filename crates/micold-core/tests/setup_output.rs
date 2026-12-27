@@ -1,7 +1,7 @@
 //! Feature 1289, A4 (output): a setup run's output, split into lines as a terminal shows them and
 //! capped at the last `KEEP_LINES` lines (FR-021).
 
-use micold_core::setup::output::{OutputBuffer, Stream, KEEP_LINES, MAX_LINE_BYTES};
+use micold_core::workspaces::setup::output::{OutputBuffer, Stream, KEEP_LINES, MAX_LINE_BYTES};
 
 fn lines(done: Vec<(u64, String)>) -> Vec<String> {
     done.into_iter().map(|(_, line)| line).collect()

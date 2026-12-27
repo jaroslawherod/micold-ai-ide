@@ -1,6 +1,6 @@
 //! #2198: the issue body rides `GithubIssue.body` and `RenderPromptTemplate.issue_body`, both
 //! additive (omitted when empty or absent), and no `Debug` line prints it (038 FR-025).
-use micold_core::client_api::messages::{GithubIssue, RequestBody};
+use micold_core::platform::client_api::messages::{GithubIssue, RequestBody};
 use serde_json::json;
 
 #[test]

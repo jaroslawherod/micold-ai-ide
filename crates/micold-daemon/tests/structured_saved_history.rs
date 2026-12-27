@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_core::session::{Session, SessionId, SessionLocation};
-use micold_core::structured::{StructuredEvent, MAX_EVENTS};
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::{EventsLoad, HistoryStore};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{Session, SessionId, SessionLocation};
+use micold_core::sessions::structured::{StructuredEvent, MAX_EVENTS};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::{EventsLoad, HistoryStore};
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -108,7 +108,7 @@ impl Case {
         state
     }
 
-    fn start(&self, state: &DaemonState) -> Arc<micold_daemon::structured::EventStream> {
+    fn start(&self, state: &DaemonState) -> Arc<micold_daemon::sessions::structured::EventStream> {
         state
             .start_session(self.id(), LaunchMode::Fresh)
             .expect("starts");
@@ -121,7 +121,7 @@ impl Case {
     }
 }
 
-fn push(stream: &micold_daemon::structured::EventStream, texts: &[&str]) {
+fn push(stream: &micold_daemon::sessions::structured::EventStream, texts: &[&str]) {
     for text in texts {
         stream.push(line(text));
     }
@@ -141,7 +141,11 @@ async fn an_orderly_stop_saves_and_a_restart_restores_with_seq_continuing() {
     let state = case.daemon();
     let stream = case.start(&state);
     push(&stream, &["a", "b", "c"]);
-    micold_daemon::history::save_all_live(&state, micold_daemon::history::STOP_SAVE_BOUND).await;
+    micold_daemon::sessions::history::save_all_live(
+        &state,
+        micold_daemon::sessions::history::STOP_SAVE_BOUND,
+    )
+    .await;
     state.stop_session(case.id());
     drop(state);
 
@@ -184,7 +188,11 @@ async fn with_saving_off_nothing_is_written_and_a_restart_starts_at_the_resume()
     let stream = case.start(&state);
     push(&stream, &["a", "b"]);
     state.save_due_at(Instant::now());
-    micold_daemon::history::save_all_live(&state, micold_daemon::history::STOP_SAVE_BOUND).await;
+    micold_daemon::sessions::history::save_all_live(
+        &state,
+        micold_daemon::sessions::history::STOP_SAVE_BOUND,
+    )
+    .await;
     state.stop_session(case.id());
     assert!(
         event_files(case.dir()).is_empty(),

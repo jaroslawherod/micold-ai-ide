@@ -63,6 +63,22 @@ describe("mock projects and worktrees (#2061 M4b)", () => {
     await expect(api.orchestrator.forgetProject(d1, p)).rejects.toEqual(new ApiError("refused", "not_found"));
   });
 
+  it("keeps a forgotten project that has board limits of its own, and drops one without", async () => {
+    const { api } = createMockApi();
+    const o = api.orchestrator;
+    const kept = async (url: string, own?: { limits: { plan: number | null } }) => {
+      const id = await o.addProjectByUrl(d1, `https://${url}`);
+      const listed = async () => (await o.listProjectRegistry()).find((p) => p.identity === `remote:${url}`);
+      expect(await listed()).toBeDefined();
+      if (own) await o.updateProject(`remote:${url}`, { kanban: own });
+      await o.forgetProject(d1, id);
+      return (await listed()) !== undefined;
+    };
+    expect(await kept("github.com/o/limited", { limits: { plan: 1 } })).toBe(true);
+    expect(await kept("github.com/o/plain")).toBe(false);
+    expect(await kept("github.com/o/reset", { limits: { plan: null } })).toBe(false);
+  });
+
   it("lists branches with those in use blocked, and creates a worktree on one", async () => {
     const { api } = createMockApi();
     const p = projectId("d1-p1");

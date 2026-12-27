@@ -1,7 +1,7 @@
 //! US1-1 on the live pod: the orchestrator and the test daemon run non-root with a read-only root
 //! filesystem. The seeded `user` breakage (root) must fail this (SC-003).
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 
 #[test]
 fn every_container_runs_as_65532_with_a_read_only_root_filesystem() {

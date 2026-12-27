@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
-use micold_core::session::SessionId;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 /// The visible screen as one string, for content assertions.
@@ -118,7 +118,7 @@ fn input_for_an_unknown_session_is_a_no_op() {
     let state = DaemonState::new(Catalog::ephemeral());
     state.session_input(SessionId::new(), 0, b"nowhere\n");
     assert!(
-        state.live_session(SessionId::new()).is_none(),
+        state.primary_pty(SessionId::new()).is_none(),
         "no session was registered"
     );
 }

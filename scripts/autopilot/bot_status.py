@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import schema  # noqa: E402
 
+PENDING = "delete-unconfirmed"  # delete_worktree awaits the owner (#2727)
 LIVE_STATES = ("starting", "running", "asking")
 
 
@@ -79,7 +80,9 @@ def build(ledger, live):
     rep["events"] = [{k: v for k, v in e.items() if k != "at"} for e in ledger.get("events", []) if e["at"] > since]
     rep["cleanup"] = {"deleted": [e["unit"] for e in rep["events"] if e["event"] == "deleted"],
                       "left": [{"unit": u["unit"], "reason": u.get("left_reason", "awaiting-deletion")} for u in units
-                               if u["state"] == "done" and not u.get("worktree_deleted")]}
+                               if u["state"] == "done" and not u.get("worktree_deleted")
+                               and u.get("left_reason") != PENDING]}
+    rep["cleanup"]["pending"] = [u["unit"] for u in units if u.get("left_reason") == PENDING and not u.get("worktree_deleted")]
     rep["needs_user"] = [{"unit": u["unit"], "question": u["question"], "recommended": u.get("recommended", "none")}
                          for u in units if u["state"] in ("asking", "blocked", "escalated") and u.get("question")]
     return rep
@@ -110,7 +113,8 @@ def text(rep):
     out += section(4, "Events this tick", ev)
     c = rep["cleanup"]
     cl = (["deleted: " + ", ".join(c["deleted"])] if c["deleted"] else []) + \
-         ["left: %s (%s)" % (x["unit"], x["reason"]) for x in c["left"]]
+         ["left: %s (%s)" % (x["unit"], x["reason"]) for x in c["left"]] + \
+         (["pending deletes: " + ", ".join(c["pending"])] if c["pending"] else [])
     out += section(5, "Cleanup", cl)
     out += section(6, "Needs the user", ["- %s: %s (recommended: %s)" % (x["unit"], x["question"], x["recommended"])
                                         for x in rep["needs_user"]])

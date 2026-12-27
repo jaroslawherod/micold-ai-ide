@@ -1,0 +1,4 @@
+apiVersion: v2
+name: gateway
+description: The Gateway of the production kind e2e, on Envoy Gateway (tests only)
+version: 0.0.0

@@ -1,6 +1,6 @@
 //! T038 — project close/switch stops sessions → Idle without auto-restart (FR-023/023a).
 
-use micold_core::session::{AiCli, Session, SessionLifecycle, SessionLocation};
+use micold_core::sessions::session::{AiCli, Session, SessionLifecycle, SessionLocation};
 
 #[test]
 fn project_change_stops_to_idle_preserving_identity() {

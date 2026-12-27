@@ -9,7 +9,7 @@ use crate::mcp_support::log;
 
 use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT, IN_A};
 
-fn block(rows: &[&str]) -> String {
+pub(crate) fn block(rows: &[&str]) -> String {
     let lines: String = rows.iter().map(|r| format!("{r} = \"block\"\n")).collect();
     format!("[session.role_rules]\n{lines}")
 }

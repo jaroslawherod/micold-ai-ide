@@ -16,7 +16,11 @@ When: [implement.md](implement.md) is done and every task in the range is ticked
    [review.md](review.md) with [../rubrics/conformance.md](../rubrics/conformance.md), once per
    milestone. Run it again only after fixing a BLOCKER or MAJOR of B's own; fixes for A or the
    visual pass do not re-run it. Visual pass: the web client's Playwright
-   screenshots (`mise run client-e2e`); there is no `visual-pass` skill any more.
+   screenshots (`mise run client-e2e`); there is no `visual-pass` skill any more. When
+   `scripts/autopilot/visual-change.sh` exits 0, run the `ui-review` skill instead of the plain
+   visual pass, as a review round ([review.md](review.md), *UI review*): it runs the lint guards and
+   captures the screens into a directory outside the worktree. **An open BLOCKER or MAJOR from
+   `ui-review` blocks the PR and fails the close step** ([close.md](close.md)).
    - **B or the visual pass found something real:** fix, run the scoped gate, and go on.
 3. **No full gate locally.** CI on the PR runs it; a red CI comes back as [red-ci.md](red-ci.md).
 4. Update the ledger, commit, push and open the PR: [pr.md](pr.md). When this PR is the run's last

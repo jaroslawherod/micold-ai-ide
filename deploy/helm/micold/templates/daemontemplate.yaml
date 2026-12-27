@@ -16,8 +16,7 @@ spec:
     {{- range $role := list "coordinator" "worker" }}
     {{- $r := index $t.roles $role }}
     {{ $role }}:
-      cpuMilli: {{ int64 $r.cpuMilli }}
-      memoryBytes: {{ int64 $r.memoryBytes }}
+      {{- toYaml (pick $r "cpu" "memory") | nindent 6 }}
     {{- end }}
   storage:
     size: {{ $t.storage.size | quote }}
@@ -43,5 +42,10 @@ spec:
   {{- if $t.maxInstances }}
   maxInstances: {{ int64 $t.maxInstances }}
   {{- end }}
+  {{- if $t.rolloutConcurrency }}
+  rolloutConcurrency: {{ int64 $t.rolloutConcurrency }}
+  {{- end }}
+  workerLimits:
+    {{- include "micold.workerLimits" $.Values.workerLimits | nindent 4 }}
 {{- end }}
 {{- end }}

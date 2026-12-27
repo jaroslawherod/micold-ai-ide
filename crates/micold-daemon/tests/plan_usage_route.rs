@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use attention::{connect_with_welcome, received, session_id, Service, Window};
-use micold_core::plan_usage::{LimitWindow, UsageReading};
-use micold_core::protocol::messages::DaemonMsg;
-use micold_core::session::SessionId;
-use micold_daemon::hooks::{self, HookReceiver};
+use micold_core::platform::protocol::messages::DaemonMsg;
+use micold_core::sessions::plan_usage::{LimitWindow, UsageReading};
+use micold_core::sessions::session::SessionId;
+use micold_daemon::sessions::hooks::{self, HookReceiver};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -336,22 +336,6 @@ async fn welcome_carries_no_reading_once_every_window_has_reset() {
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     let (_late, stored) = rx.window().await;
     assert_eq!(stored, None, "R7: dropped once its reset has passed");
-}
-
-#[tokio::test]
-async fn with_the_switch_off_a_reading_is_accepted_and_dropped() {
-    let rx = Receiver::with_sessions(&[session_id(A)]).await;
-    rx.service.state.set_plan_usage_enabled(false).unwrap();
-    let (mut window, stored) = rx.window().await;
-    assert_eq!(stored, None);
-    assert_eq!(
-        rx.status(session_id(A), &rate_limits(42.0, 3600)).await,
-        200,
-        "S3.2"
-    );
-    assert_eq!(usage_changes(&received(&mut window).await), vec![]);
-    let (_late, stored) = rx.window().await;
-    assert_eq!(stored, None);
 }
 
 #[tokio::test]

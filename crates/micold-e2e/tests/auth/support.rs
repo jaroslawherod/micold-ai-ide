@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use micold_e2e::cluster::{http_post, Cluster, PortForward, SignedIn};
+use micold_e2e::fleet::cluster::{http_post, Cluster, PortForward, SignedIn};
 use ring::rand::SystemRandom;
 use ring::signature::Ed25519KeyPair;
 use serde_json::{json, Value};
@@ -13,9 +13,9 @@ use serde_json::{json, Value};
 /// The orchestrator's client API, on the pod's loopback (`orchestrator.api.port`).
 pub const API_TARGET: &str = "deployment/micold-orchestrator";
 pub const API_PORT: u16 = 8730;
-/// The hook's port on the pod's loopback (`ci/auth.yaml`, `MICOLD_AUTH_TEST_CONTROL`).
+/// The hook's port on the pod's loopback (`deploy/environments/e2e/auth.yaml`, `MICOLD_AUTH_TEST_CONTROL`).
 pub const CONTROL_PORT: u16 = 9199;
-/// An origin `ci/auth.yaml` allows.
+/// An origin `deploy/environments/e2e/auth.yaml` allows.
 pub const ORIGIN: &str = "http://127.0.0.1:8081";
 
 /// The client API of `cluster`'s release through a port-forward.
@@ -45,7 +45,11 @@ impl Api {
     }
 
     /// `POST /auth/refresh` with `cookie` from `origin`.
-    pub fn refresh(&self, cookie: &str, origin: Option<&str>) -> micold_e2e::cluster::HttpReply {
+    pub fn refresh(
+        &self,
+        cookie: &str,
+        origin: Option<&str>,
+    ) -> micold_e2e::fleet::cluster::HttpReply {
         let cookie = format!("micold_refresh={cookie}");
         let mut headers = vec![("Cookie", cookie.as_str())];
         if let Some(origin) = origin {
@@ -98,7 +102,7 @@ impl Control {
 
     fn get(&self, path: &str) -> (u16, Value) {
         let (status, body) =
-            micold_e2e::cluster::http_get(self.addr, path).expect("the hook answers");
+            micold_e2e::fleet::cluster::http_get(self.addr, path).expect("the hook answers");
         (status, serde_json::from_str(&body).unwrap_or(Value::Null))
     }
 
@@ -128,7 +132,7 @@ impl Control {
     /// Every audit row, as JSON text (SC-007).
     pub fn audit_rows(&self) -> String {
         let (status, body) =
-            micold_e2e::cluster::http_get(self.addr, "/audit").expect("the hook answers");
+            micold_e2e::fleet::cluster::http_get(self.addr, "/audit").expect("the hook answers");
         assert_eq!(status, 200, "{body}");
         body
     }
@@ -136,7 +140,7 @@ impl Control {
     /// The printable text of the orchestrator's database file and write-ahead log (SC-007).
     pub fn db_dump(&self) -> String {
         let (status, body) =
-            micold_e2e::cluster::http_get(self.addr, "/dump").expect("the hook answers");
+            micold_e2e::fleet::cluster::http_get(self.addr, "/dump").expect("the hook answers");
         assert_eq!(status, 200, "{body}");
         body
     }

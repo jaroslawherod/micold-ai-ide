@@ -1,0 +1,5 @@
+Reading package lists...
+E: Failed to fetch https://packages.microsoft.com/ubuntu/26.04/prod/dists/resolute/InRelease  403  Forbidden [IP: 13.107.213.70 443]
+E: The repository 'https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease' is no longer signed.
+Failed to install browsers
+Error: Installation process exited with code: 100

@@ -1,7 +1,7 @@
 //! The worktree name a picked issue's title becomes (feature 034, FR-010,
 //! contracts/issue-naming-and-typing.md §1, research R11).
 
-use micold_core::naming::{name_from_title, slugify, ISSUE_NAME_SLUG_MAX};
+use micold_core::workspaces::naming::{name_from_title, slugify, ISSUE_NAME_SLUG_MAX};
 
 /// Four ten-letter words and one of `last` letters: a slug of `44 + last` characters.
 fn five_words(last: usize) -> String {

@@ -6,7 +6,7 @@
 //! `specs/2740-antigravity-cli/contracts/agy-acp.md`, not recorded from a real agent (see
 //! `tests/fixtures/acp/README.md`).
 
-use micold_core::structured::acp::{
+use micold_core::sessions::structured::acp::{
     agent_capabilities, encode_cancel, encode_initialize, encode_load_session, encode_new_session,
     encode_prompt, login_link, parse_incoming, parse_permission_request, parse_update,
     session_id_of, stop_outcome, Incoming, ToolStatus, Update,
@@ -231,10 +231,10 @@ fn the_login_link_is_the_first_https_address_in_a_line() {
 
 #[test]
 fn the_stream_json_lines_an_update_becomes_parse_into_the_matching_events() {
-    use micold_core::structured::acp::{
+    use micold_core::sessions::structured::acp::{
         assistant_line, delta_line, result_line, tool_result_line, tool_use_line,
     };
-    use micold_core::structured::{parse_line, ContentBlock, Delta, StructuredEvent};
+    use micold_core::sessions::structured::{parse_line, ContentBlock, Delta, StructuredEvent};
 
     let StructuredEvent::StreamDelta { delta, .. } = parse_line(&delta_line("Hi", false)) else {
         panic!("a delta");
@@ -279,7 +279,7 @@ fn the_stream_json_lines_an_update_becomes_parse_into_the_matching_events() {
 
 #[test]
 fn a_notice_survives_a_save_and_a_reload() {
-    use micold_core::structured::{
+    use micold_core::sessions::structured::{
         decode_events, encode_events, NoticeKind, SequencedEvent, StructuredEvent,
     };
     let event = StructuredEvent::Notice {

@@ -32,16 +32,16 @@
 
 use std::time::Duration;
 
-use micold_core::connect::{connect, connect_or_spawn, Connected};
-use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::spawn::{running_daemon_pid, stop_running_daemon, DAEMON_BIN_ENV};
+use micold_core::fleet::connect::{connect, connect_or_spawn, Connected};
+use micold_core::fleet::spawn::{running_daemon_pid, stop_running_daemon, DAEMON_BIN_ENV};
+use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
 
 /// The daemon binary Cargo built for this test run.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// Poll until nothing is listening on `endpoint`. A stop is asynchronous: the daemon releases its
 /// endpoint as it exits, so "stopped" is observable only by asking, and only after a moment.
-async fn wait_until_nothing_listens(endpoint: &micold_core::endpoint::Endpoint) {
+async fn wait_until_nothing_listens(endpoint: &micold_core::fleet::endpoint::Endpoint) {
     for _ in 0..200 {
         if matches!(connect(endpoint, "probe").await, Ok(None)) {
             return;
@@ -69,7 +69,7 @@ async fn a_stale_daemon_is_stopped_and_replaced_without_the_user_finding_a_proce
     // (#2492), which the helper refuses to resolve outside this test's tempdir.
     let _ = KubernetesTestConfig::write_for_client_spawn(dir.path());
 
-    let endpoint = micold_core::endpoint::resolve().expect("resolve isolated endpoint");
+    let endpoint = micold_core::fleet::endpoint::resolve().expect("resolve isolated endpoint");
 
     // Nothing to stop yet, and asking is not an error. This is the state the flow lands in when
     // the user clicks the action twice, or when the stale daemon exited on its own between the

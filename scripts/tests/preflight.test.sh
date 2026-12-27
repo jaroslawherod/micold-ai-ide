@@ -5,7 +5,7 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-REAL_LIST="$PWD/scripts/image-binaries.list"
+REAL_LIST="$PWD/scripts/checks/image-binaries.list"
 BASH_BIN="$(command -v bash)"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
@@ -20,10 +20,10 @@ trap 'rm -rf "$work"' EXIT
 
 # The script under test runs from a copy beside a list of its own (it resolves the list relative to
 # itself), so a case can swap the list.
-mkdir -p "$work/tree/scripts/autopilot"
+mkdir -p "$work/tree/scripts/autopilot" "$work/tree/scripts/checks"
 cp "$PWD/scripts/autopilot/preflight.sh" "$work/tree/scripts/autopilot/preflight.sh"
 SCRIPT="$work/tree/scripts/autopilot/preflight.sh"
-use_list() { cp "${1:-$REAL_LIST}" "$work/tree/scripts/image-binaries.list"; }
+use_list() { cp "${1:-$REAL_LIST}" "$work/tree/scripts/checks/image-binaries.list"; }
 use_list
 
 # Stand-in tool: prints nothing, exits 0.
@@ -71,6 +71,11 @@ if has PREFLIGHT-FAILED && [ "$(count 'missing tool')" = 3 ] && [ "$(count 'miss
 else fail "three missing tools give three lines, each once with an install hint" "$out"; fi
 if [ "$(printf '%s\n' "$out" | grep -c '^  - ')" = 3 ]; then pass "no follow-on problem beside the three lines"
 else fail "no follow-on problem beside the three lines" "$out"; fi
+# the uptime line names the session probe, not the deleted supervisor.sh load check (#2449)
+if printf '%s\n' "$out" | grep -F 'missing tool uptime:' | grep -qF 'local-stack-session-probe.sh' \
+  && ! printf '%s\n' "$out" | grep -F 'missing tool uptime:' | grep -qF 'supervisor.sh'; then
+  pass "the uptime line names the session probe, not supervisor.sh"
+else fail "the uptime line names the session probe, not supervisor.sh" "$out"; fi
 code=0; env -i PATH="$work/bin:$work/sys" HOME="$work" EMAIL=me@x.y "$BASH_BIN" "$SCRIPT" >/dev/null 2>&1 || code=$?
 if [ "$code" = 1 ]; then pass "missing tools exit 1"; else fail "missing tools exit 1" "exit $code"; fi
 

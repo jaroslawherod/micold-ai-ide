@@ -18,8 +18,8 @@
 //! same reason; asserting it here would be a stricter rule for the documentation than for the
 //! product it documents.
 
-use micold_core::tokens::css;
-use micold_core::tokens::{contrast, Rgb, AA_NON_TEXT, AA_TEXT};
+use micold_core::platform::tokens::css;
+use micold_core::platform::tokens::{contrast, Rgb, AA_NON_TEXT, AA_TEXT};
 use std::collections::BTreeMap;
 
 /// The surfaces the site puts content on: the page, code blocks, callouts and the table of

@@ -166,7 +166,9 @@ finds none outside the history notes; the tool descriptions and guide name only 
 
 - **FR-001**: The daemon MUST record a **role** (`coordinator` or `worker`) and a **depth** for
   every session and every worktree at the moment it is created, and MUST NOT change either
-  afterwards. A worktree's role and depth are kept on its parent link, a session's with the session
+  afterwards. *(Amended by BUG-2600: the role never changes. The depth changes only when the user
+  confirms an adoption, spec 1857 FR-018, which moves the worktree, every live worktree below it and
+  their sessions.)* A worktree's role and depth are kept on its parent link, a session's with the session
   record. A worktree the user creates in the app gets no parent link today; it MUST still have its
   role and depth recorded (a link to `default` or a role-only record: the plan decides, the
   observable result is that `neighbourhood` reports both for it).

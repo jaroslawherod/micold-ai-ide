@@ -5,10 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use micold_core::github::GithubRepo;
-use micold_core::pull_request::{FakePullRequestSource, TreeListing};
 use micold_core::review::browse::{list_tree, read_file, Confined, FileReadFailure, FileSource};
 use micold_core::review::limits;
+use micold_core::review::pull_request::{FakePullRequestSource, TreeListing};
+use micold_core::trackers::github::GithubRepo;
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")

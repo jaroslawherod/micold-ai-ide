@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use micold_core::scoped_credential::SecretToken;
-use micold_core::upstream_credentials::{
+use micold_core::access::scoped_credential::SecretToken;
+use micold_core::access::upstream_credentials::{
     UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
 };
-use micold_core::work_order::TaskId;
-use micold_daemon::mcp_relay::{self, Relay, UpstreamHoldings};
+use micold_core::coordination::work_order::TaskId;
+use micold_daemon::access::mcp_relay::{self, Relay, UpstreamHoldings};
 
 const SECRET: &str = "UPSTREAM-VALUE-PROBE-7f3a";
 

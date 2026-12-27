@@ -1,0 +1,248 @@
+flow: feature
+issue: 3015
+slug: pod-network-policy
+input: "Issue #3015: M1: Limit what daemon pods can reach on the network, a task of epic #3014. The epic's Plan section (M1, Decisions, Risks, defaults for Q1 and Q2) is binding and already reviewed. The whole run ships as one PR at the end."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:k8s"
+  - in-progress
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-zrqqdd
+started: 2026-12-25
+phase: done
+next_step: handoff
+prs:
+  - pr: 3029
+    purpose: Feature
+    state: open
+milestones:
+  - id: M1
+    deliverable: "Daemon pods are limited on the network"
+    tasks: "T001-T022"
+    tier: full
+    state: done
+tasks:
+  - id: spec
+    unit: Spec 3015
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: run
+        result: "round 1 CHANGES (F1 MAJOR, F2-F4 MINOR) fixed; round 2 CLEAN with 3 MINOR, fixed. Clarify: no questions"
+  - id: plan
+    unit: Plan 3015
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: plan-review
+        status: run
+        result: "round 1 CHANGES (2 MAJOR, 3 MINOR) fixed; round 2 CHANGES (1 MAJOR, the verdict match hit the printed notes) fixed, checked with a stand-in helm; re-checked by the tasks review"
+  - id: tasks
+    unit: Tasks 3015
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: analyze
+        status: run
+        result: "1 CRITICAL, 1 HIGH, 4 MEDIUM, all fixed"
+      - gate: tasks-review
+        status: run
+        result: "round 1 CHANGES (1 MAJOR, 3 MINOR) fixed; the diff review covers the result"
+      - gate: checklists
+        status: run
+        result: "no unchecked item"
+  - id: M1
+    unit: Milestone M1 3015
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: render and stub suites
+        status: run
+        result: "pass: chart-policy (218), chart-local, helmfile, e2e-inventory, the other chart suites, chart-check, ci-plan, local-stack-tools, local-stack-docs, e2e-kind-outside; local-stack-kind (151) from a copy with the system rm behind the session's rm wrapper on its isolated PATH"
+      - gate: red before green
+        status: run
+        result: "each render, script and stub case seen failing before its code: T017 38 failing conditions, all of the new cases; T021's search found the four statements"
+      - gate: cargo fmt, clippy, unit tests and build of micold-e2e
+        status: run
+        result: "pass (46 unit tests)"
+      - gate: policy suite on Calico
+        status: run
+        result: "d1 and d2 pass on a local Calico cluster with stand-in images after the merge of main, and fail with the policy deleted; local-stack-policy.sh says restricted there and warns with the policy deleted; egress and ingress not run there"
+      - gate: workers suite and local stack row L27 on kind
+        status: excluded
+        reason: "kind's own network enforces nothing in a cloud session (R13); CI runs them"
+      - gate: visual pass
+        status: excluded
+        reason: "no path under apps/client/src"
+  - id: close
+    unit: Close 3015
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: tdd-verify
+        status: run
+        result: "PASS_WITH_GAPS: 14 of 15 deliberate mutants caught, the case for the last one added; r1 to r3 and L27 wait for CI"
+      - gate: plan-drift M1
+        status: run
+        result: "no unrecorded drift"
+      - gate: converge
+        status: excluded
+        reason: "review B is CLEAN for the only milestone"
+      - gate: suites after the merge of main
+        status: run
+        result: "pass: chart-policy (219), chart-local, chart-conformance, chart-defaults, chart-provisioner, helmfile, e2e-inventory, e2e-kind-outside, local-stack-docs, local-stack-tools, local-stack-kind (151, from the copy); micold-e2e clippy and 46 unit tests; cargo fmt"
+      - gate: red CI, workers suite (r2 and w5)
+        status: run
+        result: "r2: the helmfile installed database.existingSecret as null, which the schema refuses under --reuse-values; reproduced and fixed on a local cluster (off, on, exception, restore; no Deployment changed). w5: a race of the test's /proc walk, whose shell errors reached the compared text; not the policy. Both have a case seen failing first; helmfile (59), micold-e2e clippy and 47 unit tests pass. CI runs the suite"
+decisions:
+  - id: D1
+    phase: spec
+    question: "Which ranges does the policy block when the administrator narrowed networkPolicy.clusterCIDRs, as the install guide advises?"
+    answer: "The five fixed ranges of the plan always, plus the ranges the administrator named (FR-005)."
+    by: agent-resolved
+    evidence: "docs/user-guide/kubernetes-install.md#Restrict the network"
+  - id: D2
+    phase: spec
+    question: "Which protocols may an exception open?"
+    answer: "TCP by default, UDP when the entry says so: the plan's node-local DNS case needs UDP 53 (FR-007)."
+    by: agent-resolved
+    evidence: "issue 3014, Decisions, Blocked on 443"
+  - id: D3
+    phase: spec
+    question: "Does the local stack's owner repeat the choice (off, exceptions) at every start?"
+    answer: "No, it stays in effect at later starts (FR-016)."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/spec.md#Assumptions"
+  - id: D4
+    phase: plan
+    question: "Where does the local stack's owner keep the choice?"
+    answer: "In the file network-policy.yaml of the stack's data directory (R7)."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/research.md#R7"
+  - id: D5
+    phase: plan
+    question: "How does helm test keep a listener running beside its test pods, and print the verdict with another sessions namespace?"
+    answer: "A Deployment as hook, an ordinary pod before and after the labelled one, and the hook-output-log-policy annotation (R5); tried on Calico."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/research.md#R5"
+  - id: D6
+    phase: tasks
+    question: "One milestone or two?"
+    answer: "One: the run ships as one PR, although it is over the usual 800 changed lines."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/tasks.md#Milestones"
+  - id: D7
+    phase: milestones
+    question: "When does a network-policy.yaml that is not valid stop the local stack's start?"
+    answer: "Before anything is built or a cluster is touched: the start renders the chart with the file once. At the install it would leave a new cluster without a database, which the next start refuses."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/contracts/local-stack.md; scripts/local-stack/local-stack-kind.sh"
+  - id: D8
+    phase: milestones
+    question: "What does the local stack's check say on a stack from before the setting?"
+    answer: "That it is not known, with the command that updates the stack: the four lines of the contract have no fifth case."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/contracts/local-stack.md"
+  - id: D9
+    phase: close
+    question: "Main gave row L26 to the coordinator desk while this branch had it for the policy check: which one moves?"
+    answer: "Ours: it is L27 from here on; earlier entries of this ledger say L26."
+    by: agent-resolved
+    evidence: "scripts/e2e/e2e-inventory.txt"
+reviews:
+  - review: spec-review
+    round: 1
+    scope: design
+    snapshot: "8f7fb9fffedf37a2e5f59a1a8fa19c7136be9d34:e27b9c8f30791f5b27322f101c8d42506e837639"
+    head: 6f7912e9cc4fe6889fc0191e48d8dd99b020f2cf
+    verdict: "CHANGES: 1 MAJOR (F1), 3 MINOR, all fixed; re-review due"
+  - review: spec-review
+    round: 2
+    scope: design
+    snapshot: "e491ac2d17cab2c05aa2a30bd1e1eba1e2d115d8:e65f3e25b56cdea220914aa6e25c1fb9669dadf6"
+    head: e65f3e25b56cdea220914aa6e25c1fb9669dadf6
+    verdict: "CLEAN: 3 MINOR (SC-001/V-003 targets, US3 scenario 4, checklist FR-020), all fixed after the review"
+  - review: plan-review
+    round: 1
+    scope: design
+    snapshot: "4c70d72efd76ffc5e36a15a307e9404427e147aa:13b7306c7f9f29c3c421e7740536866502b93ca0"
+    head: 530d96f3173ca2ac22405a5aa6df2c6ed6ec2a06
+    verdict: "CHANGES: 2 MAJOR (F1 ci map, F2 verdict when a pod does not start), 3 MINOR (F3-F5), all fixed; re-review due"
+  - review: plan-review
+    round: 2
+    scope: design
+    snapshot: "17c13bd151ef07394c3f12d539438f6e17be32cb:eba9dafd0a60d008359c05bcab3e5e7405f4b07d"
+    head: 530d96f3173ca2ac22405a5aa6df2c6ed6ec2a06
+    verdict: "CHANGES: 1 MAJOR (contracts/policy-check.md:6 matches the printed notes, which hold the command), fixed"
+  - review: tasks-review
+    round: 1
+    scope: design
+    snapshot: "8c37d8b25a6ae7b052507d11b356c8c32e4bd322:9c59a7b65cff96940386d4ffcedd82b1072119c6"
+    head: 9c59a7b65cff96940386d4ffcedd82b1072119c6
+    verdict: "CHANGES: 1 MAJOR (F1 placeholders in the check command), 3 MINOR (F2-F4), all fixed; the diff review covers them"
+  - review: review-A
+    round: 1
+    scope: M1
+    snapshot: "47f984c22481ffe606a66eaf4f88da1180b75c07:e14fa633443cf510ab3842596564127a4752122f"
+    head: e14fa633443cf510ab3842596564127a4752122f
+    verdict: "pending: dispatched by the orchestrator"
+  - review: review-B
+    round: 1
+    scope: M1
+    snapshot: "47f984c22481ffe606a66eaf4f88da1180b75c07:e14fa633443cf510ab3842596564127a4752122f"
+    head: e14fa633443cf510ab3842596564127a4752122f
+    verdict: "pending: dispatched by the orchestrator"
+  - review: review-A
+    round: 1
+    scope: M1
+    snapshot: "47f984c22481ffe606a66eaf4f88da1180b75c07:e14fa633443cf510ab3842596564127a4752122f"
+    head: 9fa6d7848d19ef21da0012eb32812bc17958621e
+    verdict: "CHANGES: 1 MAJOR (F1 L26 left the daemon policy deleted for the rows after it), 1 MINOR (F2 empty exceptions dropped the fake GitHub), both fixed; re-review due"
+  - review: review-B
+    round: 1
+    scope: M1
+    snapshot: "47f984c22481ffe606a66eaf4f88da1180b75c07:e14fa633443cf510ab3842596564127a4752122f"
+    head: 9fa6d7848d19ef21da0012eb32812bc17958621e
+    verdict: "CLEAN: 1 MINOR (install guide, when the notes warn), fixed, prose only"
+  - review: review-A
+    round: 2
+    scope: M1
+    snapshot: "0ac8ed924976e616e238825af91f9e9790f131c3:9fa6d7848d19ef21da0012eb32812bc17958621e"
+    head: 9fa6d7848d19ef21da0012eb32812bc17958621e
+    verdict: "pending: dispatched by the orchestrator, scoped to the fix diff"
+  - review: review-A
+    round: 2
+    scope: M1
+    snapshot: "0ac8ed924976e616e238825af91f9e9790f131c3:9fa6d7848d19ef21da0012eb32812bc17958621e"
+    head: 9fa6d7848d19ef21da0012eb32812bc17958621e
+    verdict: CLEAN
+  - review: review-close
+    round: 1
+    scope: M1
+    snapshot: "dd4636e1b075060dcb46200ed54818f93b36e51c:d778b1a36e9f815b6384792a5b10321facf790c7"
+    head: d778b1a36e9f815b6384792a5b10321facf790c7
+    verdict: CLEAN
+  - review: review-ci-fix
+    round: 1
+    scope: M1
+    snapshot: "1914af7c9ca53d1ac4bc68983063a9c2b22713a7:bbe2638689b2a6d99c29dc3d85fefbda50b6682e"
+    head: bbe2638689b2a6d99c29dc3d85fefbda50b6682e
+    verdict: CLEAN
+declined: []
+handover: None.
+escalation: None.
+followups: []

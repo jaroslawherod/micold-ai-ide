@@ -1,0 +1,144 @@
+{
+ "first": {
+  "coordinator": null,
+  "worker": null
+ },
+ "steps": [
+  {
+   "role": "owner",
+   "send": {
+    "type": "set_default_model",
+    "role": "coordinator",
+    "model": "opus"
+   },
+   "answer": {
+    "type": "default_models",
+    "default_models": {
+     "coordinator": "opus",
+     "worker": null
+    }
+   },
+   "changes": [
+    {
+     "kind": "default_models",
+     "default_models": {
+      "coordinator": "opus",
+      "worker": null
+     }
+    }
+   ]
+  },
+  {
+   "role": "operator",
+   "send": {
+    "type": "set_default_model",
+    "role": "worker",
+    "model": "haiku"
+   },
+   "answer": {
+    "type": "default_models",
+    "default_models": {
+     "coordinator": "opus",
+     "worker": "haiku"
+    }
+   },
+   "changes": [
+    {
+     "kind": "default_models",
+     "default_models": {
+      "coordinator": "opus",
+      "worker": "haiku"
+     }
+    }
+   ]
+  },
+  {
+   "role": "owner",
+   "send": {
+    "type": "set_default_model",
+    "role": "worker",
+    "model": "haiku"
+   },
+   "answer": {
+    "type": "default_models",
+    "default_models": {
+     "coordinator": "opus",
+     "worker": "haiku"
+    }
+   },
+   "changes": []
+  },
+  {
+   "role": "owner",
+   "send": {
+    "type": "set_default_model",
+    "role": "worker",
+    "model": "gpt-5"
+   },
+   "answer": {
+    "type": "error",
+    "code": "refused",
+    "reason": "invalid_choice",
+    "message": "$message"
+   },
+   "changes": []
+  },
+  {
+   "role": "owner",
+   "send": {
+    "type": "set_default_model",
+    "role": "worker",
+    "model": "a b"
+   },
+   "answer": {
+    "type": "error",
+    "code": "refused",
+    "reason": "invalid_choice",
+    "message": "$message"
+   },
+   "changes": []
+  },
+  {
+   "role": "viewer",
+   "send": {
+    "type": "set_default_model",
+    "role": "coordinator",
+    "model": "sonnet"
+   },
+   "answer": {
+    "type": "error",
+    "code": "forbidden",
+    "message": "$message"
+   },
+   "changes": []
+  },
+  {
+   "role": "owner",
+   "send": {
+    "type": "set_default_model",
+    "role": "coordinator",
+    "model": "default"
+   },
+   "answer": {
+    "type": "default_models",
+    "default_models": {
+     "coordinator": null,
+     "worker": "haiku"
+    }
+   },
+   "changes": [
+    {
+     "kind": "default_models",
+     "default_models": {
+      "coordinator": null,
+      "worker": "haiku"
+     }
+    }
+   ]
+  }
+ ],
+ "last": {
+  "coordinator": null,
+  "worker": "haiku"
+ }
+}

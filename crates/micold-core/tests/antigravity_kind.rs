@@ -1,14 +1,14 @@
 //! #2740 T005 — Antigravity (`agy`) as an AI CLI: structured only, never a terminal session, and
 //! kept out of the picker's listing until sign-in works (FR-001, FR-011).
 
-use micold_core::project::{Availability, Project};
-use micold_core::provider::{available_in, ToolServerSupport};
-use micold_core::session::{
+use micold_core::sessions::provider::{available_in, ToolServerSupport};
+use micold_core::sessions::session::{
     resolve_new_kind, AiCli, KindRefusal, Session, SessionId, SessionKind, SessionLabel,
     SessionLocation, TerminalMode,
 };
-use micold_core::store::{JsonFileStore, LoadStatus, ProjectStore};
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

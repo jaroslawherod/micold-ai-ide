@@ -10,9 +10,9 @@ worktree's own branch** for every PR. Never create other branches.
 2. **Push:** `git push -u origin HEAD`, a fast-forward. Never force-push (the hook refuses it): a
    branch behind `main` takes it with `git merge origin/main`. No local gate record is needed: CI
    on the PR is the gate.
-3. **Open it:** `gh pr create --base main --title "<title>" --body-file "$SCRATCHPAD/pr-body.md"`.
-   The body ends with `Refs #<issue>`, never `Closes`: the first merge would close the issue. Build it from the `pr` template ([formats](../schemas/formats.md)): `schema.sh new pr` (`why`, `proof`, `classify`, `local_checks`, `followups`), `validate pr <file>`, `render pr <file>` (it adds the `Refs` line). The milestone and bugfix layout below stays free text.
-4. Record the PR number in the ledger at once.
+3. **Open it as a draft:** `gh pr create --draft --base main --title "<title>" --body-file "$SCRATCHPAD/pr-body.md"`. The body ends with `Refs #<issue>`, never `Closes`: the first merge would close the issue. Build it from the `pr` template ([formats](../schemas/formats.md)): `schema.sh new pr` (`why`, `proof`, `classify`, `local_checks`, `followups`), `validate pr <file>`, `render pr <file>` (it adds the `Refs` line). The milestone and bugfix layout below stays free text.
+   **Draft, then ready** (#2849). A draft runs only the cheap checks and never reports `ci complete` (`docs/development/ci-pipeline.md`), so push review fixes and handover commits while it is a draft. **Mark it ready** once, when the last review verdict covers its head and you wait for the merge: `wait-merge.sh` does that (`gh pr ready`, which starts the full run without a push); a red-CI fix is then pushed to the ready PR. A cloud session refuses `gh pr ready` (no GraphQL): there, mark it ready with `gh api -X POST repos/{owner}/{repo}/pulls/<n>/ccr/ready_for_review` ([../rules/cloud.md](../rules/cloud.md), *Merge*). Where a session can open a PR but has no way to mark a draft ready, open it ready instead. The labels `run-e2e` and `full-ci` run every job on a draft too.
+4. Record the PR number in the ledger at once. A visual change (`visual-change.sh` exits 0) also puts the `ui-review` result, its screenshots (outside the repo) and the cited rule ids in the body, and the label `visual-update` when the look changes on purpose.
 
 | PR | Title |
 |---|---|
@@ -28,7 +28,7 @@ Check after creating: `gh pr view <n> --json title,body -q '.title, .body' | gre
 prints at least 2; else `gh pr edit`. No **Issue** in the ledger: return `FAILED`; the
 orchestrator opens one first.
 
-**Chore: flow against CI.** Before opening, run `scripts/classify-change.sh origin/main HEAD | grep
+**Chore: flow against CI.** Before opening, run `scripts/ci/classify-change.sh origin/main HEAD | grep
 '^docs_only='` (git only, seconds). A docs-only chore expects `docs_only=true`; any other chore
 expects `false`. Put one line in the body: `Flow: chore (docs-only), CI classify docs_only=true`. A
 mismatch is reported there too (`MISMATCH: …`) and read by the orchestrator: the diff or

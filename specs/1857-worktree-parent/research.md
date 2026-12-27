@@ -26,7 +26,7 @@
 - **Decision**: independent. `origin` is a session-to-session link reported by the provider and tombstoned from the archived-session set; `parent` is worktree-to-worktree. A session's row reports its worktree's parent. Deriving one from the other would break when a session is resumed or cleared (spec background).
 
 ## R7 Re-parenting
-- **Decision**: out of scope; parent immutable after creation. Removes cycle risk and the "who may" question. Revisit when a supervisor must adopt user-started runs.
+- **Decision**: out of scope; parent immutable after creation. Removes cycle risk and the "who may" question. Revisit when a supervisor must adopt user-started runs. *(Revisited by BUG-2600: a worktree with no live parent gets one on the user's order, FR-018; a live parent stays immutable.)*
 
 ## R8 Sidebar presentation
 - **Decision**: label chip plus `TagFilter::Parent`, no nesting. `arrange_groups` groups by state (spec 1125) with stable order (1718) and user groups (1786); nesting under a parent would fight all three. Rows already nest sessions under worktrees to `MAX_NESTING`.

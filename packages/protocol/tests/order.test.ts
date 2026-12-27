@@ -1,5 +1,5 @@
 // Stable order (FR-011, SC-001): changes mutate row values only; keys and indices never move.
-import { applyChanges, rowKeys, sessionId, daemonId, locationId, projectId, type Change, type SessionState } from "../src";
+import { applyChanges, rowKeys, userProjects, sessionId, daemonId, locationId, projectId, type Change, type SessionState } from "../src";
 import { buildFixture } from "../src/mock/fixture";
 
 const STATES: SessionState[] = ["working", "waiting", "idle", "error", "stopped"];
@@ -142,3 +142,22 @@ describe("rowKeys grouping", () => {
   });
 });
 
+
+// #2778 D18, #2460 FR-018: a coordinator's state area stays in the snapshot, but gets no row key.
+describe("a coordinator's state area", () => {
+  const withArea = () => {
+    const snap = buildFixture();
+    const area = { ...snap.projects[0]!, id: projectId("area"), coordinator: "c1" };
+    const loc = { ...snap.locations[0]!, id: locationId("area-l"), projectId: area.id };
+    const ses = { ...snap.sessions[0]!, id: sessionId("area-s"), locationId: loc.id };
+    return { ...snap, projects: [...snap.projects, area], locations: [...snap.locations, loc], sessions: [...snap.sessions, ses] };
+  };
+
+  it("is left out of userProjects", () => {
+    expect(userProjects(withArea().projects).map((p) => p.id)).toEqual(buildFixture().projects.map((p) => p.id));
+  });
+
+  it("gets no row key, nor do its location and session", () => {
+    expect(rowKeys(withArea())).toEqual(rowKeys(buildFixture()));
+  });
+});

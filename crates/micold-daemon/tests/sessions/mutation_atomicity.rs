@@ -9,21 +9,21 @@
 
 use crate::conn;
 
-use conn::connect;
+use conn::{connect, connect_with_welcome};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_core::worktree::CreateMode;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_core::workspaces::worktree::CreateMode;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 fn init_git_repo(dir: &Path) {
     for args in [
@@ -115,27 +115,15 @@ async fn a_mutation_whose_reply_is_lost_is_visible_to_the_next_connection() {
 
     // Client B connects fresh. The mutation was applied atomically before the (lost) reply, so B's
     // authoritative welcome snapshot reflects it — the client settles on truth, not a guess.
-    let mut b = connect(&state).await;
-    b.send(Frame::Control(ClientMsg::Attach {
-        project: project.path().to_path_buf(),
-        force: false,
-    }))
-    .await
-    .unwrap();
-    // After attach the daemon refreshes worktrees from git and pushes a CatalogChanged; read until it
-    // shows the created worktree (bounded).
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut seen = false;
-    while std::time::Instant::now() < deadline {
-        match b.next().await.unwrap().unwrap() {
-            Frame::Control(DaemonMsg::CatalogChanged { catalog })
-                if worktrees(&catalog, project.path()).contains(&"lost".to_string()) =>
-            {
-                seen = true;
-                break;
-            }
-            _ => {}
-        }
+    while !seen && std::time::Instant::now() < deadline {
+        let (_b, welcome) = connect_with_welcome(&state, "client-b").await;
+        let DaemonMsg::Welcome { catalog, .. } = welcome else {
+            unreachable!("connect_with_welcome returns a Welcome");
+        };
+        seen = worktrees(&catalog, project.path()).contains(&"lost".to_string());
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert!(
         seen,

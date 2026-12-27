@@ -2,10 +2,10 @@
 //! left before anyone connects: partial clones are deleted, a clone that was running is
 //! `failed(interrupted)`, and an entry whose project the catalog no longer has is dropped.
 
-use micold_core::github_url::parse_github_url;
-use micold_core::protocol::messages::{CloneReasonWire, CloneStateWire};
-use micold_daemon::project_clone::{dest_of, Ledger, LEDGER_FILE};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::messages::{CloneReasonWire, CloneStateWire};
+use micold_core::trackers::github_url::parse_github_url;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::workspaces::project_clone::{dest_of, Ledger, LEDGER_FILE};
 
 use crate::history::catalog;
 

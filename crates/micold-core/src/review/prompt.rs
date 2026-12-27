@@ -6,7 +6,7 @@
 use super::comment::{CommentId, ReviewComment};
 use super::limits::MAX_QUOTED_LINES;
 use super::Side;
-use crate::pull_request::BranchPrState;
+use crate::review::pull_request::BranchPrState;
 use std::collections::BTreeSet;
 
 /// The agent tool a session reports each comment's outcome with; the preamble names it and the

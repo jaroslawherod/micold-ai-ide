@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::session::{AiCli, TerminalMode};
+use micold_core::sessions::session::{AiCli, TerminalMode};
 use serde_json::{json, Value};
 
 const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
@@ -18,7 +18,7 @@ const PING: &str = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
 
 /// A served tool server over a project root with sessions S1 (root) and S2 (worktree `a`).
 struct Served {
-    state: Arc<micold_daemon::state::DaemonState>,
+    state: Arc<micold_daemon::platform::state::DaemonState>,
     addr: std::net::SocketAddr,
     project: tempfile::TempDir,
     store: tempfile::TempDir,
@@ -49,7 +49,7 @@ async fn served() -> Served {
     }
 }
 
-fn binding_file(store: &Path, id: micold_core::session::SessionId) -> std::path::PathBuf {
+fn binding_file(store: &Path, id: micold_core::sessions::session::SessionId) -> std::path::PathBuf {
     store.join("mcp").join(format!("{}.json", id.0))
 }
 
@@ -244,26 +244,6 @@ async fn a_worktree_deletes_sessions_lose_their_credentials() {
         200,
         "a session outside the worktree keeps its credential"
     );
-}
-
-#[tokio::test]
-async fn a_pruned_sessions_credential_and_binding_file_are_gone() {
-    let s = served().await;
-    let cred = credential(&s.state, sid(1));
-    let file = s
-        .state
-        .tool_server()
-        .unwrap()
-        .write_binding(sid(1), b"{}")
-        .unwrap();
-    assert_eq!(post_mcp(s.addr, Some(&cred), PING).await.0, 200);
-
-    // Neither session ever recorded a conversation, so pruning archives both.
-    let pruned = s.state.prune_empty_sessions(s.project.path()).unwrap();
-    assert!(pruned.contains(&sid(1)), "{pruned:?}");
-
-    assert_eq!(post_mcp(s.addr, Some(&cred), PING).await.0, 401);
-    assert!(!file.exists());
 }
 
 #[tokio::test]

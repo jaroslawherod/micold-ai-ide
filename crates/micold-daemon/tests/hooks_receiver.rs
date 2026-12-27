@@ -12,18 +12,18 @@ use std::sync::Arc;
 #[path = "support/mcp.rs"]
 mod mcp_support;
 
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::ActivitySignal;
-use micold_core::session::{
+use micold_core::platform::protocol::messages::ActivitySignal;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::hooks::HookReceiver;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::hooks::HookReceiver;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -115,7 +115,7 @@ async fn spawn_receiver_with(others: &[SessionId]) -> (Receiver, Vec<Arc<PtySess
         .expect("bind receiver");
     let token = receiver.token_for(id);
     let addr = listener.local_addr().unwrap().to_string();
-    tokio::spawn(micold_daemon::hooks::serve(
+    tokio::spawn(micold_daemon::sessions::hooks::serve(
         listener,
         receiver.tokens(),
         Arc::clone(&state),
@@ -308,7 +308,7 @@ async fn an_agent_sized_payload_is_accepted_and_an_over_bound_one_is_refused() {
         &addr,
         id.0,
         Some(&token),
-        micold_daemon::hooks::MAX_BODY + 1,
+        micold_daemon::sessions::hooks::MAX_BODY + 1,
         r#"{"hook_event_name":"Stop"}"#,
     )
     .await;
@@ -343,7 +343,7 @@ async fn an_over_bound_body_from_an_unauthenticated_caller_is_forbidden_not_too_
         &addr,
         id.0,
         Some("not-the-token"),
-        micold_daemon::hooks::MAX_BODY + 1,
+        micold_daemon::sessions::hooks::MAX_BODY + 1,
         r#"{"hook_event_name":"Stop"}"#,
     )
     .await;
@@ -426,10 +426,10 @@ async fn a_cleared_conversation_is_kept_for_the_next_launch() {
 mod status_line_block {
     use std::path::{Path, PathBuf};
 
-    use micold_core::mcp::binding::ConfigLocations;
-    use micold_core::plan_usage::user_status_line::RelayConfig;
-    use micold_core::session::SessionId;
-    use micold_daemon::hooks::{HookReceiver, StatusContext};
+    use micold_core::platform::mcp::binding::ConfigLocations;
+    use micold_core::sessions::plan_usage::user_status_line::RelayConfig;
+    use micold_core::sessions::session::SessionId;
+    use micold_daemon::sessions::hooks::{HookReceiver, StatusContext};
     use serde_json::Value;
     use uuid::Uuid;
 
@@ -472,8 +472,7 @@ mod status_line_block {
             std::fs::write(path, format!(r#"{{"statusLine": {block}}}"#)).unwrap();
         }
 
-        fn prepare(&self, on: bool) -> Value {
-            self.receiver.set_plan_usage(on);
+        fn prepare(&self) -> Value {
             let path = self
                 .receiver
                 .prepare_settings(self.session, self.context())
@@ -490,10 +489,38 @@ mod status_line_block {
         format!("\"{}\"", path.to_string_lossy().replace('\\', "/"))
     }
 
+    /// #2778 FR-093: a workspace session's settings file carries the plan's deny rules beside the
+    /// guard's, and another session's does not.
+    #[tokio::test]
+    async fn forget_deletes_the_relay_file() {
+        let f = fixture().await;
+        f.prepare();
+        assert!(f.relay_file().exists());
+        f.receiver.forget(f.session);
+        assert!(!f.relay_file().exists());
+    }
+
+    #[tokio::test]
+    async fn a_workspace_session_settings_carry_its_deny_rules_and_no_other_does() {
+        let f = fixture().await;
+        let rule = "Read(./web/secrets/**)".to_owned();
+        f.receiver.set_workspace_deny(f.session, vec![rule.clone()]);
+        let doc = f.prepare();
+        let deny = doc["permissions"]["deny"].as_array().unwrap();
+        assert!(deny.iter().any(|r| *r == rule), "{deny:?}");
+        assert!(deny.len() > 1, "the guard's own rules stay");
+        let other = fixture().await.prepare();
+        assert!(!other["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| *r == rule));
+    }
+
     #[tokio::test]
     async fn on_the_block_runs_the_daemon_as_the_relay_with_quoted_forward_slash_paths() {
         let f = fixture().await;
-        let doc = f.prepare(true);
+        let doc = f.prepare();
         let block = &doc["statusLine"];
         assert_eq!(block["type"], "command");
         let exe = std::env::current_exe().unwrap();
@@ -510,7 +537,7 @@ mod status_line_block {
         f.user_line(
             r#"{"type": "command", "command": "mine.sh", "padding": 1, "refreshInterval": 7}"#,
         );
-        let doc = f.prepare(true);
+        let doc = f.prepare();
         assert_eq!(doc["statusLine"]["padding"], 1);
         assert_eq!(doc["statusLine"]["refreshInterval"], 7);
     }
@@ -519,7 +546,7 @@ mod status_line_block {
     async fn the_relay_file_names_the_route_the_token_and_the_users_command() {
         let f = fixture().await;
         f.user_line(r#"{"type": "command", "command": "mine.sh"}"#);
-        f.prepare(true);
+        f.prepare();
         let config: RelayConfig =
             serde_json::from_slice(&std::fs::read(f.relay_file()).unwrap()).unwrap();
         assert_eq!(config.token, f.receiver.token_for(f.session));
@@ -537,72 +564,12 @@ mod status_line_block {
     async fn the_relay_file_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         let f = fixture().await;
-        f.prepare(true);
+        f.prepare();
         let mode = std::fs::metadata(f.relay_file())
             .unwrap()
             .permissions()
             .mode();
         assert_eq!(mode & 0o077, 0, "mode {mode:o}");
-    }
-
-    #[tokio::test]
-    async fn off_there_is_no_block_no_relay_file_and_the_hooks_are_identical() {
-        let f = fixture().await;
-        let on = f.prepare(true);
-        let off = f.prepare(false);
-        assert!(off.get("statusLine").is_none());
-        assert!(
-            !f.relay_file().exists(),
-            "turning off deletes the relay file"
-        );
-        assert_eq!(on["hooks"], off["hooks"]);
-        let keys: Vec<&str> = off
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            keys,
-            ["hooks", "permissions"],
-            "no status line block: {off}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_forgotten_session_is_not_rewritten_by_the_switch() {
-        let f = fixture().await;
-        f.prepare(true);
-        f.receiver.forget(f.session);
-        f.receiver.set_plan_usage(true);
-        assert!(
-            !f.relay_file().exists(),
-            "an ended session's relay file stays gone"
-        );
-    }
-
-    #[tokio::test]
-    async fn forget_deletes_the_relay_file() {
-        let f = fixture().await;
-        f.prepare(true);
-        assert!(f.relay_file().exists());
-        f.receiver.forget(f.session);
-        assert!(!f.relay_file().exists());
-    }
-
-    #[tokio::test]
-    async fn set_plan_usage_rewrites_every_prepared_session() {
-        let f = fixture().await;
-        f.prepare(true);
-        let settings = f.receiver.settings_file(f.session);
-        f.receiver.set_plan_usage(false);
-        let doc: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
-        assert!(doc.get("statusLine").is_none());
-        assert!(!f.relay_file().exists());
-        f.receiver.set_plan_usage(true);
-        let doc: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
-        assert_eq!(doc["statusLine"]["type"], "command");
-        assert!(f.relay_file().exists());
     }
 }
 
@@ -635,7 +602,7 @@ async fn sub_agent_reports_are_recorded_on_the_origin_session() {
     assert_eq!(agents().len(), 1);
     assert_eq!(
         agents()[0].state,
-        micold_core::agent_run::AgentRunState::Running
+        micold_core::sessions::agent_run::AgentRunState::Running
     );
 
     let stop = r#"{"hook_event_name":"SubagentStop","agent_id":"a15f822c8aa66a621","agent_transcript_path":"/t/a.jsonl"}"#;
@@ -644,7 +611,7 @@ async fn sub_agent_reports_are_recorded_on_the_origin_session() {
     assert_eq!(runs.len(), 1);
     assert_eq!(
         runs[0].state,
-        micold_core::agent_run::AgentRunState::Stopped
+        micold_core::sessions::agent_run::AgentRunState::Stopped
     );
     assert_eq!(runs[0].transcript.as_deref(), Some("/t/a.jsonl"));
     assert_eq!(activity(&state, id), ActivitySignal::Unknown);
@@ -670,7 +637,7 @@ async fn sub_agent_reports_are_recorded_on_the_origin_session() {
 fn hook_activity(
     state: &DaemonState,
     id: SessionId,
-) -> Option<micold_core::hook_activity::HookActivity> {
+) -> Option<micold_core::sessions::hook_activity::HookActivity> {
     state
         .catalog_snapshot()
         .projects
@@ -685,9 +652,9 @@ fn hook_activity(
 /// `hook_activity`, each change is broadcast, and neither text is ever logged.
 #[tokio::test]
 async fn hook_activity_is_captured_per_session_broadcast_and_never_logged() {
-    use micold_core::hook_activity::TodoStatus;
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::{ClientIdentity, ClientInstance, DaemonMsg};
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::DaemonMsg;
+    use micold_core::sessions::hook_activity::TodoStatus;
 
     let log = mcp_support::log();
     let other = SessionId::from_uuid(Uuid::from_u128(SESSION_U128 + 1));
@@ -700,13 +667,7 @@ async fn hook_activity_is_captured_per_session_broadcast_and_never_logged() {
         cat,
         _dirs,
     } = r;
-    let (_client, mut rx) = state.register(ClientIdentity::new(
-        "test",
-        ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (_client, mut rx) = state.register();
     assert_eq!(hook_activity(&state, id), None);
 
     let todo_body = r#"{"hook_event_name":"PostToolUse","tool_name":"TodoWrite","tool_input":{"todos":[

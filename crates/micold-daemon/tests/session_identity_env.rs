@@ -14,11 +14,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use micold_core::env_include::merge_with_term;
-use micold_core::session::{AiCli, SessionId};
-use micold_core::terminal::{LaunchMode, LaunchSpec};
-use micold_daemon::supervisor::PtySession;
-use micold_daemon::terminal::TerminalColors;
+use micold_core::sessions::session::{AiCli, SessionId};
+use micold_core::sessions::terminal::{LaunchMode, LaunchSpec};
+use micold_core::workspaces::env_include::merge_with_term;
+use micold_daemon::sessions::supervisor::PtySession;
+use micold_daemon::sessions::terminal::TerminalColors;
 
 /// Set on the re-executed child: the directory holding the stand-in and the environment dumps.
 const CHILD_DIR: &str = "MICOLD_IDENTITY_CHILD_DIR";
@@ -180,7 +180,7 @@ fn child_side() -> bool {
         Some((80, 24)),
         &[],
         &TerminalColors::default(),
-        micold_daemon::history::Seed::None,
+        micold_daemon::sessions::history::Seed::None,
     )
     .expect("spawn the AI CLI session");
     wait_for(&ai_dump);

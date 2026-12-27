@@ -25,3 +25,13 @@ CI-red fix (part 3): tests/available_here.rs, tests/cli_reason.rs, tests/mcp_too
 - crates/micold-daemon/src/structured/backend/acp.rs: T011 names `src/structured/acp.rs`; it lives beside the seam it implements.
 - crates/micold-daemon/src/structured.rs, structured/backend.rs, tests/structured_backend.rs: seam grew `on_line`/`LineOutcome`/`provider_session_id`/`BackendStart`; `spawn_resuming`.
 - crates/micold-daemon/tests/fixtures/fake-agy/agy: `FAKE_AGY_TAG`.
+
+## M1 part C (merge of main, #2914 restructure)
+
+Main moved and trimmed modules; the branch's work was re-applied at the new homes:
+
+- core `structured/*` is now `sessions/structured/*` (incl. `acp/`), daemon `structured.rs` + `structured/backend*` are `sessions/structured.rs` + `sessions/structured/backend*`; imports of the branch's files rewritten (`sessions::{session,provider,structured}`, `workspaces::*`).
+- Orchestrator create logic moved from `directory.rs` to `crates/micold-orchestrator/src/sessions/create_session.rs`: `named_provider` (offered-only lookup) and its test live there now.
+- `AntigravityProvider` gained `role_prompt_args` (new trait method on main); the role-prompt test matches Antigravity.
+- Dropped because main deleted the code they edited: `kube/names.rs` slug, `provision/ai_cli.rs` table filters, `structured/transcript/{build,entry}` Notice arm (transcript module gone), sandbox_real_ai_cli*.rs (tests gone), and the structured/terminal switch feature (`SwitchRefusal::KindRefused`, `structured_switch.rs` guard test). FR-011's switch guard is moot: no switch path exists on main, and `check_offered`/`SessionKind::check` still refuse a terminal Antigravity at creation. Spec FR-011 / T008 wording about the switch is stale; fix in the next docs touch.
+- Not run: 2 core settings tests fail as root (unreadable-file permission), unrelated.

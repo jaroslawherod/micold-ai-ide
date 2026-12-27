@@ -16,8 +16,8 @@
 //! shape scales across the module split without re-valuing them, so those assertions still guard a
 //! live promise, and they now guard the split as well as the move.
 
-use micold_core::theme::ColorScheme;
-use micold_core::tokens::{self, spacing, typography, Rgb};
+use micold_core::platform::theme::ColorScheme;
+use micold_core::platform::tokens::{self, spacing, typography, Rgb};
 
 /// The colour values did change, and that is the point.
 ///
@@ -54,12 +54,12 @@ fn the_palette_is_no_longer_feature_003s() {
 /// Spacing is untouched by 018, so it still guards a live promise, and it now guards the module
 /// split as well as the original move.
 #[test]
-fn the_spacing_scale_survives_unchanged() {
-    assert_eq!(spacing::XS, 4.0);
-    assert_eq!(spacing::SM, 8.0);
-    assert_eq!(spacing::MD, 16.0);
-    assert_eq!(spacing::LG, 24.0);
-    assert_eq!(spacing::XL, 32.0);
+fn the_spacing_scale_is_the_five_px_unit() {
+    assert_eq!(spacing::XS, 5.0);
+    assert_eq!(spacing::SM, 10.0);
+    assert_eq!(spacing::MD, 15.0);
+    assert_eq!(spacing::LG, 20.0);
+    assert_eq!(spacing::XL, 30.0);
 }
 
 /// The sidebar's deliberate density reduction survives the move onto the Material scale.
@@ -96,12 +96,12 @@ fn the_sidebar_stays_denser_than_the_body_text() {
 fn tokens_are_reachable_with_no_renderer_present() {
     let r = tokens::roles(ColorScheme::Light);
     // Plain data: no conversion, no theme, no widget. The value is the Material 3 baseline seed
-    // since Phase 0 (it was feature 003's #005DB8 before); what this test is really about is that
+    // of theme A (#2381; the muted green accent, a shade darker than the mockup's #4A6B60 to clear AA with a state layer); what this test is really about is that
     // the channels are reachable as plain integers from a crate that cannot see a renderer.
-    assert_eq!(r.primary, Rgb::hex(0x6750A4));
+    assert_eq!(r.primary, Rgb::hex(0x456459));
     assert_eq!(
         (r.primary.r, r.primary.g, r.primary.b),
-        (0x67, 0x50, 0xA4),
+        (0x45, 0x64, 0x59),
         "Rgb must stay a plain 8-bit-per-channel value"
     );
 }
