@@ -304,7 +304,10 @@ fn t4_a_confirmed_value_outlives_restarts_and_workers_and_can_be_taken_back() {
 
     crew.tools.call("close_unit", json!({"session": unit}));
     crew.gone(&first, RELEASED);
-    assert_eq!(crew.instances(), Vec::<String>::new());
+    // `gone` selects by the daemon's label, which its instance does not carry: the instance goes after its pod.
+    crew.api.until("its instance gone", RELEASED, || {
+        crew.instances().is_empty().then_some(())
+    });
     let (_, second) = crew.run_task(&tasks[1], STARTS);
     let was = crew.pod(&second).expect("the second worker's pod");
     assert_eq!(memory_of(&crew.pods(&second)[0]), gib(3));
