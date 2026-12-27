@@ -31,4 +31,8 @@ ok "the status document still validates" "$("$S" validate heartbeat "$tmp/h.yml"
 "$ROOT/scripts/autopilot/queue.sh" resume-check "$tmp/bot.yml" u2 >/dev/null 2>&1
 ok "a refused resume is a cap breach" "$("$B" --failures --ledger "$tmp/bot.yml" | grep '^| cap-breach' | awk '{print $(NF-1)}')" "1"
 ok "the coordinator skill writes causes" "$(grep -c -- '--cause' "$ROOT/.claude/skills/coordinator/SKILL.md" | sed 's/^[1-9].*/yes/')" "yes"
+# wording an old event without a cause uses for a delete awaiting the owner
+printf 'bot: b\nprojects: [default]\ncap: 1\npriority: p\nlast_tick: "t"\nunits: []\nevents:\n  - {at: "2026-12-16T10:00:00Z", event: left, unit: u1, text: delete_worktree requires confirmation}\n  - {at: "2026-12-16T11:00:00Z", event: left, unit: u2, text: delete confirmation pending}\n' >"$tmp/del.yml"
+ok "a delete awaiting confirmation is counted" "$("$B" --failures --ledger "$tmp/del.yml" | grep '^| delete-unconfirmed' | awk '{print $(NF-1)}')" "2"
+
 exit $fail

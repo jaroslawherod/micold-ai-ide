@@ -129,7 +129,7 @@ SUCCESS = ("started", "merged", "done", "answered", "deleted")
 # Keywords for an event written without a cause, the most telling first: one event counts once.
 KEYWORDS = [(cause, re.compile(rx, re.I)) for cause, rx in (
     ("parent-lost", r"parent\b.{0,30}\b(lost|missing|gone|none|removed)|\b(no|lost|missing|without a?) ?parent\b|ownership check"),
-    ("delete-unconfirmed", r"delet\w*.{0,40}(unconfirmed|\b(not|never|needs?|await\w*|wait\w*|pending)\b.{0,20}confirm)|needs.confirmation|unanswered delete"),
+    ("delete-unconfirmed", r"delet\w*.{0,40}(unconfirmed|\b(not|never|needs?|await\w*|wait\w*|pending|requir\w*)\b.{0,20}confirm)|confirmation.{0,10}\b(required|pending)\b|needs.confirmation|unanswered delete"),
     ("oom", r"\boom\b|out of memory"),
     ("cap-breach", r"cap.breach|^(?!.*context).*\b(over|above|past|exceed\w*) (the |its )?cap\b"),
     ("verdict-refused", r"verdict.{0,20}(refused|stale|missing)|(stale|missing|no) (review )?verdict"),
