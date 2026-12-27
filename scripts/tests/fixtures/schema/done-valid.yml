@@ -11,3 +11,4 @@ criteria: met
 followups: []
 cleanup: "worktree left"
 tokens: "Tokens: #2484 flow=chore input=1 cache_read=2 cache_write=3 output=4 cost_eq=5"
+wall: "Wall: #2484 flow=chore wall_s=60 work=60"

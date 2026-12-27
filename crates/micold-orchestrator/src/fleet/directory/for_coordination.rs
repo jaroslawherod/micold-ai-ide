@@ -22,6 +22,7 @@ use crate::coordination::daemons::{
 use crate::fleet::link_start::WorkspaceAsk;
 use crate::fleet::provisioning::ProvisioningService;
 use crate::sessions::{create_session, end_session, prompt_session, restart_session};
+use crate::workspaces::{clone_project, create_worktree, list_branches, remove_worktree};
 
 impl ListSessions for InProcess {
     fn list(&self) -> BoxFuture<'_, Snapshot> {
@@ -115,8 +116,7 @@ impl MakeWorktree for InProcess {
         project: &'a str,
         branch: &'a str,
     ) -> Answer<'a, String> {
-        self.worktree(daemon, project, branch, &BranchSource::New)
-            .boxed()
+        create_worktree::run(self, daemon, project, branch, &BranchSource::New).boxed()
     }
 }
 
@@ -127,7 +127,7 @@ impl RemoveWorktree for InProcess {
         project: &'a str,
         location: &'a str,
     ) -> Answer<'a, ()> {
-        self.delete_worktree_at(daemon, project, location).boxed()
+        remove_worktree::run(self, daemon, project, location).boxed()
     }
 }
 
@@ -165,11 +165,11 @@ impl WorkerDaemon for InProcess {
         daemon: &'a str,
         repo: &'a RepoIdentity,
     ) -> Answer<'a, String> {
-        self.add_url(daemon, repo).boxed()
+        clone_project::run(self, daemon, repo).boxed()
     }
 
     fn list_branches<'a>(&'a self, daemon: &'a str, project: &'a str) -> Answer<'a, Vec<Branch>> {
-        self.branches(daemon, project).boxed()
+        list_branches::run(self, daemon, project).boxed()
     }
 
     fn check_unsaved_work<'a>(
