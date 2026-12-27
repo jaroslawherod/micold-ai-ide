@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M10: the reviews of M10 (A and B), then the follow-up PR of M9 and M10 with the label run-e2e, which is the first run of tuning::t3 to t6."
+next_step: "M10: round 2 of the reviews A and B on the fix diff, then the follow-up PR of M9 and M10 with the label run-e2e, which is the first run of tuning::t3 to t6."
 prs:
   - pr: 2997
     purpose: Design
@@ -922,6 +922,18 @@ decisions:
     answer: "By libtest arguments: workers has --skip tuning::, workers2 has tuning::. Neither has set, since the whole suite is in the full set; e2e-inventory.test.sh and ci-plan.test.sh know that form now."
     by: agent-resolved
     evidence: "scripts/ci/ci-kube-shards.json; scripts/tests/e2e-inventory.test.sh"
+  - id: D88
+    phase: milestones
+    question: "What proves the interrupted mark of the quickstart's steps on kind (review B M10, B2)?"
+    answer: "rows::w9 proves on kind that a worker cut off in its turn is marked idle and interrupted and told once. That it is so after a kill and a resize, with the reason, is proved by the orchestrator tests. No tuning test asserts it: the CLI of the kind stack is signed out, so a turn is held open there only by stopping it by hand."
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/workers/rows.rs w9; worker_tuning_resume.rs a_worker_cut_off_by_a_kill_is_told_as_interrupted_once_it_has_its_larger_pod; worker_tuning_evidence.rs"
+  - id: D89
+    phase: milestones
+    question: "How does worker_interrupted get a reason that the listener tells late (review A M10, A1)?"
+    answer: "It waits, up to 50 s after the session is back, while the container of the same pod started again and no end of it was read; the status is read at every look meanwhile. The listener does not watch pods: each event would be a pass over all instances. One cut-off without a container's end, in a pod that started again before, is told up to 20 s later than before."
+    by: agent-resolved
+    evidence: "unit_supervision.rs About::awaits_reason; worker_evidence.rs measure; listener/mod.rs"
 reviews:
   - review: Spec review
     round: 1
@@ -1235,6 +1247,18 @@ reviews:
     snapshot: "8a46092cd51e9dab091f1aca73698f9371def73b:5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2"
     head: 5eea2ef64f007e54b44868e1ab5e2a535b8d0ed2
     verdict: "CLEAN: round 2 found 1 MAJOR (a settling answer with the question still open), fixed test first and checked by the orchestrator: 27 jest tests and typecheck green"
+  - review: Review A M10
+    round: 1
+    scope: M10
+    snapshot: "b5f2e2241b2fc277a19afd7f2297d3e729bd38d0:ecc04c2e580f4b4a8c434d9bc4b06dc6e0e2f59d"
+    head: 5a1cf808197f1a6c6b88b0cc9b59dd144f660979
+    verdict: "CHANGES: 1 MAJOR (A1: worker_interrupted went out before a late reason), 2 MINOR (A2: the bound of t6; A3: clocks compared); all fixed in 5a1cf8081, tests first (cycle 48)"
+  - review: Review B M10
+    round: 1
+    scope: M10
+    snapshot: "b5f2e2241b2fc277a19afd7f2297d3e729bd38d0:ecc04c2e580f4b4a8c434d9bc4b06dc6e0e2f59d"
+    head: 5a1cf808197f1a6c6b88b0cc9b59dd144f660979
+    verdict: "CHANGES: 1 MAJOR (B1: drift-M10.md left paths out), 1 MINOR (B2); both fixed: B1 in 5a1cf8081, B2 as D88. plan-drift.sh M10 reports no drift"
 declined: []
 tokens:
   - phase: M1
@@ -1679,6 +1703,21 @@ tokens:
     effort_level: high
     executes: unit
     input: 317223
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M10
+    kind: unit
+    unit: "Milestone M10 2996 part 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 294514
     cache_read: 0
     cache_write: 0
     output: 0
