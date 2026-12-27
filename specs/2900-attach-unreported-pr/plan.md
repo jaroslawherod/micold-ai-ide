@@ -53,7 +53,7 @@ Decisions and rejected alternatives: [research.md](research.md). State and rules
 ### 2. The mark on a link (store)
 
 - Migration `0042_only_monitored_links.sql` in `migrations/sqlite` and `migrations/postgres`, with the seed fixtures `v0042.sql` of both dialects.
-- `pr_monitors_store.rs`: `Link` gets `only_monitored`. `SqlPrStore::register` keeps its meaning, a report, and now also clears the mark and gives the link a new `linked_seq`. A new `monitor_only` shares its transaction, sets the mark on a new link and never on an existing one. `set_only_monitored(unit, monitors, bool)` clears or sets the mark of links; the lookup sets it again only on links it cleared itself.
+- `pr_monitors_store.rs`: `Link` gets `only_monitored`. `SqlPrStore::register` keeps its meaning, a report, and now also clears the mark and gives the link a new `linked_seq`. A new `monitor_only` shares its transaction, sets the mark on a new link and never on an existing one. `set_only_monitored(unit, monitors, bool)` clears or sets the mark of links and returns those it changed; clearing also gives a new `linked_seq`; the lookup sets it again only on links it cleared itself.
 - `board_store.rs`: the query that fills `Facts::prs` leaves marked links out. So a marked one moves nothing, blocks nothing, is no evidence and is never merged (FR-002a), also when the task had a report before.
 - `pr_watch::readiness` leaves marked links out, so `ready_to_close` is as today. `monitor_value`, `pr_row` and `mark_children` show them (`get_pr`, `list_prs`).
 
@@ -81,7 +81,7 @@ A turn end that an earlier process already told of returns before the lookup, as
 
 Two new files in `crates/micold-orchestrator/src/coordination/operations/`. They take the stores, the repository source and the runner that they use, as `pr_watch::refresh` does.
 
-**`report_pull_requests.rs`**: the pull requests of a unit are reported now. It takes over `pr_watch::reported_fresh` and the wake of the poller and the announcement that each caller repeats today. `serve_prs` (`report_pr`, `watch_pr` with a task), `serve_messages` (`report_done`) and the lookup call it; the entry points keep only parsing, delivery and the answer. Order: take the time of the report; when something brought the task back before, read GitHub (`refresh`); count the report on the board. For the lookup, the links' marks are cleared between the last two, after its `Attach` observation got `Go`; when the board then refuses or fails, the marks are set again.
+**`report_pull_requests.rs`**: the pull requests of a unit are reported now. It takes over `pr_watch::reported_fresh` and the wake of the poller and the announcement that each caller repeats today. `serve_prs` (`report_pr`, `watch_pr` with a task), `serve_messages` (`report_done`) and the lookup call it; the entry points keep only parsing, delivery and the answer, and `serve_prs` keeps the wake and the announcement for a registration without a task. Order: take the time of the report; when something brought the task back before, read GitHub (`refresh`); count the report on the board. For the lookup, the links' marks are cleared between the last two, after its `Attach` observation got `Go`; when the board then refuses or fails, the marks are set again.
 
 **`attach_unreported.rs`**: one lookup.
 
