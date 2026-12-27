@@ -4,7 +4,7 @@
 
 ```bash
 scripts/dev/build-lock.sh cargo test -p micold-core coordination::board
-scripts/dev/build-lock.sh cargo test -p micold-core --test role_prompt_contract
+scripts/dev/build-lock.sh cargo test -p micold-core --test main role_prompt_contract
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator auto_fix
 scripts/dev/build-lock.sh cargo test -p micold-daemon --test mcp_binding_spawn
 mise run api-types -- --check

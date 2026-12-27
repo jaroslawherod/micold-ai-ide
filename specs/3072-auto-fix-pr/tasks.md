@@ -156,7 +156,7 @@ One pull request at the end of the feature; a milestone is not merged by itself 
 - **Tasks**: T030–T036
 - **Deliverable**: a worker's instructions state the rule for its value at every start and resume.
 - **Satisfies**: US4; US5 scenarios 3, 4; FR-022 to FR-025, FR-026 (instructions)
-- **Verify**: `scripts/dev/build-lock.sh cargo test -p micold-core --test role_prompt_contract`, `… -p micold-daemon --test mcp_binding_spawn`, `… -p micold-orchestrator --test orchestrator auto_fix`
+- **Verify**: `scripts/dev/build-lock.sh cargo test -p micold-core --test main role_prompt_contract`, `… -p micold-daemon --test mcp_binding_spawn`, `… -p micold-orchestrator --test orchestrator auto_fix`
 - **Depends on**: M4
 - **Tier**: full
 
