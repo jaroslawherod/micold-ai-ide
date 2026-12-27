@@ -1,24 +1,11 @@
 //! What the session use cases share: the one port every one of them needs, a conversation with the
-//! daemon that hosts the session and the catalog it greets with.
-
-use std::future::Future;
+//! daemon that hosts the session and the catalog it greets with (`fleet/ask.rs`).
 
 use micold_core::platform::client_api::messages::ErrorCode;
 use micold_core::platform::protocol::messages::{CatalogSnapshot, ProjectSnapshot, SessionSummary};
 
+pub(crate) use crate::fleet::ask::DaemonHost as SessionHost;
 use crate::fleet::directory::ApiError;
-
-/// Reaches the daemon a session use case acts on.
-pub(crate) trait SessionHost: Sync {
-    /// An open conversation with one daemon.
-    type Link: Send;
-
-    /// Open a conversation with `daemon`, with its catalog as of now.
-    fn open(
-        &self,
-        daemon: &str,
-    ) -> impl Future<Output = Result<(Self::Link, CatalogSnapshot), ApiError>> + Send;
-}
 
 /// The summary of session `session` in `catalog`, with its project.
 pub(crate) fn find_session<'c>(

@@ -27,7 +27,8 @@ When: every milestone in the ledger is merged.
    tests and truth of the docs).
 5. Cheap checks that fit the diff ([gate.md](gate.md)); CI is the full gate.
 6. **Finish the ledger** in the PR's last commit: `phase: done`, `next_step: handoff`, the
-   close PR in `prs`. The run ends when this PR merges; there is no further PR.
+   close PR in `prs`; run `checkpoint.sh` before the commit, which records the close phase
+   ([tokens.md](tokens.md)). The run ends when this PR merges; there is no further PR.
 7. Open the close PR per [pr.md](pr.md).
 
 Hands on: return `DONE` with the PR number, or with `NEW MILESTONES: …` and `PR: none`.

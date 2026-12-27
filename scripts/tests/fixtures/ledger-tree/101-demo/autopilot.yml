@@ -1,0 +1,8 @@
+flow: feature
+issue: 101
+started: 2026-12-16
+phase: done
+tokens:
+  - {phase: plan, kind: unit, unit: orchestrator, model_name: opus-4-6, effort_level: high, executes: self, input: 10, cache_read: 100, cache_write: 5, output: 2, cost_eq: 50, wall_s: 1, tool_calls: 1, rebuilds: 0}
+phase_times:
+  - {phase: plan, kind: work, started_at: "2026-12-16T10:00:00Z", ended_at: "2026-12-16T10:20:00Z", wall_seconds: 1200}
