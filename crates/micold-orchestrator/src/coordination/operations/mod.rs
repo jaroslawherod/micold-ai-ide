@@ -3,7 +3,8 @@
 //!
 //! An operation takes the stores and the interfaces ([`super::daemons`]) it uses, judges, changes
 //! what is stored and returns what it told; its caller parses the request, types the pointers and
-//! formats the answer. The callers are `coordinator_calls.rs` for the tools of a coordinator and its
+//! formats the answer. A few take a tool's arguments and give its answer themselves
+//! ([`create_worktree`], [`start_capacity`]). The callers are `coordinator_calls.rs` for the tools of a coordinator and its
 //! workers, and `web.rs` for the web client.
 //!
 //! What runs over time decides from what it sees, then acts: a start is admitted, tried and then

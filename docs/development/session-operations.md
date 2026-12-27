@@ -64,7 +64,8 @@ returns into the sessions of their readers.
   `SendPrompt` or `ReadSession`. `fleet/directory/for_coordination.rs` implements them. No operation
   names `LinkDirectory`; a test implements the one or two it needs.
 - **An operation is a plain function that blocks**, since the stores block. One that asks a daemon
-  takes the runtime's `Handle`; the entry point runs it off the runtime.
+  takes the runtime's `Handle`; the entry point runs it off the runtime. The exceptions are async and
+  block off the runtime themselves: `start_task`, `auto_start` and the two that create a worktree.
 - **What runs over time** decides from what is seen and then acts: a start is admitted, tried, and
   then linked or put back (`start_task`). The look at the board runs it again.
 
@@ -92,6 +93,8 @@ are part of the two contracts:
 
 - A task that is not there is `unknown_task` for a coordinator and `not_found` for the web client
   (`Asker::no_task`). For a coordinator that is also a task of another one's queue.
+- A blank answer, or both or neither of `text` and `option`, is `invalid_answer` for the web client
+  and `invalid_argument` for a coordinator.
 - A question that only the user answers is refused to a coordinator (`user_only`). The user answers a
   proposal by its own request, so `answer_question` refuses that with `use_the_proposal`.
 - `run_task_first` refuses a coordinator that names another one's task in `hold`. For a user such a

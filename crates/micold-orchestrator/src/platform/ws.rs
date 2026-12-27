@@ -2966,7 +2966,7 @@ fn refused_call(
 }
 
 /// The terminal key of a session named on the wire; `None` for a string that is no session id.
-/// A coordinator runtime answer to request `id`, or its typed error (#2460).
+/// The refusal of an orchestrator that keeps no coordinators.
 fn no_coordinators(id: u64) -> Box<ServerMessage> {
     Box::new(ServerMessage::refused(
         id,
@@ -2975,6 +2975,7 @@ fn no_coordinators(id: u64) -> Box<ServerMessage> {
     ))
 }
 
+/// A coordinator runtime answer to request `id`, or its typed error (#2460).
 fn runtime_answer(
     id: u64,
     result: Result<micold_core::platform::client_api::messages::CoordinatorRuntimeView, ApiError>,
