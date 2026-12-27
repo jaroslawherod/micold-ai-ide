@@ -3,3 +3,7 @@
 ALTER TABLE queue_tasks ADD COLUMN trouble TEXT;
 -- The base branch of a pull request; null before a read that asked for it.
 ALTER TABLE pr_monitors ADD COLUMN base TEXT;
+-- Whether the workers of a coordinator fix failed checks and conflicts without being asked (1) or not.
+ALTER TABLE coordinators ADD COLUMN auto_fix BIGINT NOT NULL DEFAULT 1;
+-- The same for one task: `on` or `off`; null: as its coordinator.
+ALTER TABLE queue_tasks ADD COLUMN auto_fix TEXT;
