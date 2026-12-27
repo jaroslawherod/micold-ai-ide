@@ -25,6 +25,14 @@ Nothing in Part 1 depends on Part 2. If Part 2 is declined, User Stories 4 to 9,
 
 The visual reference for both parts is described in [design/proposed.md](design/proposed.md). It is **proposed, not approved**; where it and this specification differ, this specification wins.
 
+## Clarifications
+
+### Session 2026-12-27
+
+- Q: On a worker's session in the desk, whose name, state, details and menu does the bar show? → A: The way back to the coordinator and the worker's title; the state and details are the worker's; the menu holds the worker's session actions and the coordinator's, as the two headers do today. _(agent-resolved: apps/client/src/features/coordination/desk/Desk.tsx#Coordinator)_
+- Q: With two terminals side by side, which one does the bar describe? → A: The open session, which follows the focused pane. _(agent-resolved: apps/client/src/features/sessions/TerminalPanes.tsx#onOpenSession)_
+- Q: Is the raw-events choice kept? → A: As today: per shown conversation, off again after leaving it. _(agent-resolved: apps/client/src/features/sessions/transcript/TranscriptView.tsx#showRaw)_
+
 ## Terms
 
 - **Top bar**: the one bar at the top of the window, present on every signed-in screen.
@@ -48,11 +56,12 @@ I open a coordinator, a session or All sessions and the top bar says where I am 
 1. **Given** a running coordinator at 1920x1000, **When** its chat shows, **Then** the bar holds its name, its state in words and Chat, Board and Workers, no header row lies between the bar and the conversation, and the first message starts within 80 px of the top of the window.
 2. **Given** the desk, **When** I press Board or Workers in the bar, **Then** the content changes and the chosen view is marked in the bar.
 3. **Given** a session, **When** it shows, **Then** the bar holds a way back, the path (project, worktree, session title) and the session's state.
-4. **Given** All sessions, **When** it shows, **Then** the bar holds the title and the filters All, Needs you, Errors, Working and Idle, each with its count; **When** I press one, **Then** only the sessions of that group are listed.
+4. **Given** All sessions, **When** it shows, **Then** the bar holds the title and the filters All, Needs you, Errors, Working and Idle, each with its count; **When** I press one, **Then** only the sessions in that state are listed, on their worktree cards.
 5. **Given** a coordinator or a session, **When** I press the details control, **Then** I see its projects, the models and effort, the token counts, the cost, the tool calls and subagents, and the raw-events switch.
 6. **Given** a coordinator or a session, **When** I open the bar's menu, **Then** it holds every action the removed headers offered for what is shown (for the desk: the coordinator's actions and its session's rename, restart and end, as far as each is offered today).
-7. **Given** a phone, **When** any of these screens shows, **Then** the bar holds the menu button, the home mark, what the screen is (see FR-012) and the bar's menu, on one line.
+7. **Given** a phone, **When** any of these screens shows, **Then** the bar holds the menu button, the home mark, what the screen is (see FR-012) and the bar's menu, on one line, and a coordinator or a session also has the details control there.
 8. **Given** Polish at 600 px, **When** any of these screens shows, **Then** the bar is one line and nothing overlaps.
+9. **Given** a running coordinator or a structured session, **When** its conversation is shown, **Then** the bar's state is the run's state (Running, Idle, Needs your answer, Ended, Disconnected); **Given** a coordinator that is not running, or a terminal session, **Then** it is the coordinator's or the session's own state.
 
 ---
 
@@ -68,7 +77,7 @@ Under the coordinator list I see one line that says whether I am connected, how 
 
 1. **Given** eight of 27 daemons online with the same plan reading, **When** the list shows, **Then** the status is one line: connection, "8 of 27", the plan percentage.
 2. **Given** that line, **When** I press it or activate it by keyboard, **Then** a panel opens with the connection, the daemons online, and the plan usage as one entry that says it covers 8 daemons, with every window and its reset time.
-3. **Given** daemons with two different readings, **When** I open the status, **Then** there are two entries, each saying how many daemons and which it covers, and the closed line shows the higher percentage.
+3. **Given** daemons with two different readings, **When** I open the status, **Then** there are two entries, each saying how many daemons and which it covers, and, neither at a warning level, the closed line shows the higher percentage.
 4. **Given** a plan window at or over its warning level, **When** the status is closed, **Then** the line says so in words and in the error colour, naming that reading's percentage.
 5. **Given** the connection is lost, **When** the status is closed, **Then** the line says so with its mark, and shows no counts or percentages.
 6. **Given** the open panel, **When** I press Escape or outside it, **Then** it closes and focus returns to the line.
@@ -210,24 +219,24 @@ The Workers view is a table over the full width that names each worker's task.
 
 **Part 1: the top bar**
 
-- **FR-001**: Every signed-in screen MUST have exactly one top bar, and the desk, a session and All sessions MUST have no header row of their own between it and their content.
-- **FR-002**: On the desk the bar MUST show the coordinator's name, its state in words, and the views Chat, Board and Workers with the shown one marked and the number of workers on Workers.
-- **FR-003**: On a session the bar MUST show a way back, the path (project, worktree, session title) and the session's state in words. The parts of the path that open something today MUST still open it.
-- **FR-004**: On All sessions the bar MUST show the title and the filters All, Needs you, Errors, Working and Idle, each with its count. A filter MUST list only its group; All lists every group as today. The counts MUST follow today's counting. The chosen filter MUST still be chosen on coming back from a session.
+- **FR-001**: The desk, All sessions and the screens opened from it MUST have exactly one top bar, and the desk, a session and All sessions MUST have no header row of their own between it and their content. Settings has no top bar today and gains none.
+- **FR-002**: On the desk the bar MUST show the coordinator's name, its state in words (FR-023), and the views Chat, Board and Workers with the shown one marked and the number of workers on Workers.
+- **FR-003**: On a session the bar MUST show a way back, the path (project, worktree, session title) and the session's state in words (FR-023). The parts of the path that open something today MUST still open it.
+- **FR-004**: On All sessions the bar MUST show the title and the filters All, Needs you, Errors, Working and Idle, each with its count. A filter MUST list only its group; All lists every group as today. A group's count MUST be today's: its sessions, without those of offline daemons; All's count is the sum of the four. A filter lists every session of its group, also an offline daemon's, which stays marked as today; the note that says how many sessions are offline stays. Coordinators' waiting questions are listed under All and Needs you and are not counted in either. A filter is empty when it lists neither a session nor a question. The chosen filter MUST still be chosen on coming back from a session.
 - **FR-005**: Where the desk or the path shows something one level down (a worker's session, or a view such as Needs you or Queue in the chat's place), the bar MUST hold the way back and name what is shown.
-- **FR-006**: A details control in the bar MUST open a panel with what the removed rows showed for the shown coordinator or session: projects, the models and effort of the coordinator and of its new workers (or the session's), token counts, cost, tool calls, subagents, names of environment variables received, and the raw-events switch. Where there is room the bar MUST also show cost and tool calls without a press.
+- **FR-006**: A details control in the bar MUST open a panel with what the removed rows showed for the shown coordinator or session: projects, the models and effort of the coordinator and of its new workers (or the session's), token counts, cost, tool calls, subagents, names of environment variables received, and the raw-events switch. Where there is room the bar MUST also show cost and tool calls without a press. Token counts, cost, tool calls, subagents and the raw-events switch belong to a shown conversation: on a view without one (Board, Workers) and on a terminal session the panel holds the rest.
 - **FR-007**: Every action and figure the removed rows held MUST be reachable by pointer and keyboard in at most one press from the bar: at most one press opens the details or the bar's menu, where it is shown and can be used directly.
 - **FR-008**: The bar's menu MUST merge the actions of the removed headers for what is shown: the coordinator's (Start or Start again, Edit projects, Remove, the views the layout has no place for), the session's (rename, restart, end), and a terminal session's paste and side-by-side.
 - **FR-009**: Where the desk has no right column and something needs the user, the bar MUST show the count and open the waiting items with one press, as today's badge does.
 - **FR-010**: Messages that need the user's attention (read-only access, start and restart failures, binding notices, lost connection) MUST stay visible without a press: a short mark in the bar or a banner above the content.
-- **FR-011**: When the bar lacks room it MUST give up, in this order: the product's name beside its mark; cost and tool calls (in the details); Settings and account (into the bar's menu); the leading parts of the path; then cut the name. It MUST stay one line, without overlap, from 600 px up, in English and Polish, and keep the state in words and the views or filters.
-- **FR-012**: On a phone the bar MUST show the menu button (with today's mark) and the home mark, then: on the desk the coordinator's name and state mark, the needs-you count and the menu; on a session the way back, the title, the state mark and the menu; on All sessions the title, one filter control naming the chosen filter and its count, which opens all five, and the menu. The state word MUST be in the accessible name. The views, details, Settings and account MUST be in the menu.
-- **FR-013**: Screens outside this feature (Settings, Runs, a Changes view filling the pane) MUST keep their own content and headers; the bar there shows what it shows today, without Go to.
+- **FR-011**: When the bar lacks room it MUST give up, in this order: the product's name beside its mark; cost and tool calls (in the details); Settings and account (into the bar's menu); the leading parts of the path; cut the name; last, All sessions' filters become the one filter control of FR-012. It MUST stay one line, without overlap, from 600 px up, in English and Polish, and keep the state in words and the views or filters. The needs-you count and the details control are never dropped.
+- **FR-012**: On a phone the bar MUST show the menu button (with today's mark) and the home mark, then: on the desk the coordinator's name and state mark, the needs-you count, the details control and the menu; on a session the way back, the title, the state mark, the details control and the menu; on All sessions the title, one filter control naming the chosen filter and its count, which opens all five, and the menu. The state word MUST be in the accessible name. The views, Settings and account MUST be in the menu.
+- **FR-013**: Screens outside this feature (Settings, Runs, a Changes view filling the pane) MUST keep their own content and headers. Where they have the top bar (Runs, Changes) it shows what it shows today, without Go to; Settings only loses the Go to dialog and shortcut.
 
 **Part 1: the status**
 
-- **FR-014**: The status under the coordinator list MUST be one line: connection in words with a mark, daemons online of all, and the highest plan percentage among online daemons.
-- **FR-015**: A press on the line, by pointer, touch or keyboard, MUST open a panel with the connection, the daemons online of all, and the plan usage. Daemons whose readings show the same windows, percentages and reset times MUST share one entry that says how many daemons it covers and, on hover and to screen readers, which.
+- **FR-014**: The status under the coordinator list MUST be one line: connection in words with a mark, daemons online of all, and one plan percentage: the highest among the windows at or over their warning level, else the highest of all windows of the online daemons.
+- **FR-015**: A press on the line, by pointer, touch or keyboard, MUST open a panel with the connection, the daemons online of all, and the plan usage. Daemons whose readings show the same windows, percentages, reset times and warning state MUST share one entry that says how many daemons it covers and, on hover and to screen readers, which.
 - **FR-016**: A window at or over the warning level and a lost connection MUST show on the closed line in words as well as colour. While not connected, only that is shown.
 - **FR-017**: The collapsed list's status mark and the phone's menu MUST open the same content.
 
@@ -236,6 +245,8 @@ The Workers view is a table over the full width that names each worker's task.
 - **FR-018**: The Go to control, its dialog, the Ctrl+K / Cmd+K shortcut, its line in the shortcut list and its mentions in the user guide and developer docs MUST be removed, with their texts in every language.
 
 **Across Part 1**
+
+- **FR-023**: The bar MUST show one state. For a structured session, and for a coordinator that is running, it is the run's state of the shown conversation (Running, Idle, Needs your answer, Ended, Disconnected). For a coordinator that is not running it is the coordinator's state; for a terminal session, or with no conversation shown, the session's or coordinator's own state.
 
 - **FR-019**: Every new or changed text MUST exist in English and Polish.
 - **FR-020**: The changes MUST use only the product's theme values and be correct in the dark and light themes.
@@ -258,7 +269,7 @@ The Workers view is a table over the full width that names each worker's task.
 ### What this replaces
 
 - #2989: FR-006 (the desk's header) and the part of FR-014 that keeps Go to working.
-- #3030: FR-012's "nothing else is added to the header"; in Part 2 also FR-007's unchanged bar on All sessions and the 720 px limit for the whole transcript.
+- #3030: FR-008's plan lines, FR-009 and FR-010 (the status under the list and on the rail); FR-012's "nothing else is added to the header"; in Part 2 also FR-007's unchanged bar on All sessions and the 720 px limit for the whole transcript.
 - The earlier top app bar contents (Go to; Settings and account always on the bar).
 
 ## Success Criteria *(mandatory)*
@@ -278,7 +289,7 @@ The Workers view is a table over the full width that names each worker's task.
 
 ## Assumptions
 
-- "First message starts within 80 px" is measured with no banner or notice showing.
+- "First message starts within 80 px" is measured scrolled to the top, with no banner or notice, no subagent list and no earlier entries hidden.
 - "At most one press" counts the press that opens the details or the menu, not the press that then uses a control inside.
 - Go to gets no replacement. A session is found through All sessions, its filters and "Find a session"; a coordinator through the list.
 - The bar's state filters filter All sessions' cards and sessions; they do not filter the sidebar's tree. Coordinators' waiting questions listed there show under All and Needs you.
