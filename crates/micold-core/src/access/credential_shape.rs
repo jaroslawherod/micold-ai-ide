@@ -179,7 +179,7 @@ fn line_holds_credential(line: &str) -> bool {
         if parts.clone().any(is_known_token) || has_password(word) {
             return true;
         }
-        if before.eq_ignore_ascii_case("bearer") && is_literal(word) {
+        if before.eq_ignore_ascii_case("bearer") && is_literal(word) && looks_made_up(word) {
             return true;
         }
         before = word;
@@ -202,18 +202,79 @@ fn given_to_a_name(line: &str) -> bool {
                 .map_or(before.len(), |(start, _)| start);
             let name = before[start..].trim_start_matches('-');
             let value = line[at + 1..].trim_start_matches([' ', '=']);
-            let value = match value.chars().next() {
-                Some(quote @ ('"' | '\'')) => value[1..].split(quote).next(),
+            let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
+            let value = match quote {
+                Some(quote) => value[1..].split(quote).next(),
                 _ => value.split([' ', '\t', ';', ',', '&', ')']).next(),
             };
-            is_credential_name(name) && value.is_some_and(is_literal)
+            // Prose has a colon after a word too ("the tests pass: linking fails").
+            let said = line[at..].starts_with(':')
+                && !(quote.is_some() && line[..at].trim_end().ends_with(['"', '\'']));
+            let is_given = |value: &str| is_literal(value) && (!said || looks_made_up(value));
+            is_credential_name(name) && value.is_some_and(is_given)
         })
 }
 
-/// Whether `value` is itself what it stands for, not a reference to it: no expansion, no path.
+/// Whether `value` is itself what it stands for, not a reference to it: an expansion, a path or an
+/// address.
 fn is_literal(value: &str) -> bool {
-    let refers = value.contains(['$', '`', '/', '{', '<', '*']);
-    value.len() >= MIN_LITERAL && !refers && !value.contains(char::is_whitespace)
+    if value.contains(char::is_whitespace) || !value.contains(char::is_alphanumeric) {
+        return false;
+    }
+    if is_random(value.trim_start_matches('/')) {
+        return true;
+    }
+    let is_place = ["/", "./", "../", "~/"]
+        .iter()
+        .any(|p| value.starts_with(p));
+    if is_place || value.contains("://") {
+        return false;
+    }
+    let own = without_expansions(value);
+    // `pre-$NAME` has a part of its own that is none of the credential.
+    let is_whole = own.len() == value.len() || looks_made_up(&own);
+    own.len() >= MIN_LITERAL && is_whole
+}
+
+/// Whether `value` is no word of a language: it has a digit, or capitals in the middle of a long one.
+fn looks_made_up(value: &str) -> bool {
+    let capitals = value.chars().filter(char::is_ascii_uppercase).count();
+    let small = value.chars().any(|c| c.is_ascii_lowercase());
+    value.contains(|c: char| c.is_ascii_digit()) || (value.len() >= 16 && capitals >= 3 && small)
+}
+
+/// `value` without what a shell puts something else for: `$NAME`, `${…}`, `$(…)` and `` `…` ``.
+fn without_expansions(value: &str) -> String {
+    let mut own = String::new();
+    let mut rest = value;
+    while let Some(at) = rest.find(['$', '`']) {
+        own.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let end_of = |close: char| after[1..].find(close).map_or("", |end| &after[end + 2..]);
+        rest = match after.chars().next() {
+            _ if rest[at..].starts_with('`') => after.split_once('`').map_or("", |(_, r)| r),
+            Some('{') => {
+                // What it falls back to is written there.
+                let inside = after[1..].split('}').next().unwrap_or_default();
+                let fallback = inside.split_once(":-").or_else(|| inside.split_once(":="));
+                own.push_str(fallback.map_or("", |(_, text)| text));
+                end_of('}')
+            }
+            Some('(') => end_of(')'),
+            Some(c) if c.is_ascii_alphabetic() || c == '_' => {
+                after.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_')
+            }
+            Some(c) if c.is_ascii_digit() => &after[1..],
+            next => {
+                // No expansion; the second of two is not the begin of one.
+                let len = 1 + usize::from(next == Some('$'));
+                own.push_str(&rest[at..at + len]);
+                &rest[at + len..]
+            }
+        };
+    }
+    own.push_str(rest);
+    own
 }
 
 /// `scheme://user:password@host`, with a password that is there and no reference.
@@ -224,7 +285,7 @@ fn has_password(word: &str) -> bool {
             .and_then(|a| a.rsplit_once('@'))
             .map(|(user, _)| user);
         user.is_some_and(|user| match user.split_once(':') {
-            Some((_, password)) => !password.is_empty() && !password.contains('$'),
+            Some((_, password)) => !without_expansions(password).is_empty(),
             None => is_known_token(user),
         })
     })
@@ -385,6 +446,20 @@ mod tests {
             "cat > k <<X\n-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\nX",
             "{\"api_key\": \"abcdef123\"}",
             "tool --token=abcdef123",
+            "DB_PASSWORD=hunter/22",
+            "DB_PASSWORD='hunter22$x'",
+            "DB_PASSWORD='$x-hunter22'",
+            "DB_PASSWORD='pa$$w0rd22'",
+            "DB_PASSWORD=hunter*22",
+            "DB_PASSWORD='hunter{22'",
+            "DB_PASSWORD='hunter<22'",
+            "DB_PASSWORD=correcthorse",
+            "\"password\": \"correcthorse\"",
+            "DB_PASSWORD=${OTHER:-hunter22}",
+            "DB_PASSWORD=${DB_PASSWORD:-hunter22}",
+            "SIGNING_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLE12KEY",
+            "SIGNING_KEY=/JalrXUtnFEMIzK7MDENG/bPxRfiCYEXAMPLE12KEY",
+            "postgres://app:pa$$w0rd@db/app",
         ] {
             assert!(holds_credential(text), "{text}");
         }
@@ -396,6 +471,13 @@ mod tests {
             "git clone https://github.com/a/b\nssh git@github.com",
             "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----",
             "DATABASE=postgres://app:$PW@db/app",
+            "unit tests pass: linking runs out of memory",
+            "the worker has no password: signing in is refused",
+            "it uses bearer authentication",
+            "A_TOKEN=${OTHER}\nB_TOKEN=\"pre-$X\"\nC_TOKEN=`cat x1`\nD_TOKEN=$OTHER_2",
+            "A_KEY=./keys/id_ed25519\nB_KEY=~/.ssh/id_ed25519\nC_KEY=../key1.pem",
+            "TOKEN_URL=https://auth.example.com/v2/token",
+            "password=********",
         ] {
             assert!(!holds_credential(text), "{text}");
         }
