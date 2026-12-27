@@ -15,7 +15,18 @@ phase: spec
 next_step: "Dispatch the fresh spec reviewer with /tmp/scratch-3069/spec-review-prompt.txt (opus), act on it, then clarify"
 prs: []
 milestones: []
-tasks: []
+tasks:
+  - id: S
+    unit: Spec 3069
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: spec-review
+        status: excluded
+        result: "not run in this unit (no Agent tool); the orchestrator dispatches the reviewer"
+        reason: "the unit has no Agent tool"
 decisions:
   - id: D1
     phase: spec
@@ -25,6 +36,6 @@ decisions:
     evidence: "spec.md#parts-and-approval"
 reviews: []
 declined: []
-handover: "Spec, checklist and design/proposed.md are written and committed. Spec review not yet run (no Agent tool in the unit); prompt at /tmp/scratch-3069/spec-review-prompt.txt. Cloud: do not push or open a PR."
+handover: "Spec, checklist and design/proposed.md are written and committed. Spec review not yet run (no Agent tool in the unit); prompt at /tmp/scratch-3069/spec-review-prompt.txt, round 1 snapshot 9411a44962ce36cc93fd88cd53bd89668b4a41a1:32bfd1b980532edc0f579a6c7191290ec58a3a1a. Cloud: do not push or open a PR."
 escalation: None.
 followups: []
