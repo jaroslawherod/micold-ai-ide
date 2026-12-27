@@ -71,25 +71,28 @@ struct Look {
 type Audited = BTreeMap<String, String>;
 
 impl Loop {
-    /// Look every `every`, until the orchestrator stops.
-    pub(crate) async fn run(self, every: Duration) {
+    /// Look every `every`, until the orchestrator stops. The first hour and the first minute count
+    /// from this call, not from when the future is first polled.
+    pub(crate) fn run(self, every: Duration) -> impl std::future::Future<Output = ()> + Send {
         let mut upkeep = Upkeep::new(self.shared.wall_secs());
-        let mut audited = Audited::new();
-        let mut failing = false;
-        let stopping = self.shared.shutdown().token().clone();
-        while !stopping.is_cancelled() {
-            match self.look(&upkeep).await {
-                Ok(look) => {
-                    failing = false;
-                    self.carry_out(&mut upkeep, &mut audited, look).await;
+        async move {
+            let mut audited = Audited::new();
+            let mut failing = false;
+            let stopping = self.shared.shutdown().token().clone();
+            while !stopping.is_cancelled() {
+                match self.look(&upkeep).await {
+                    Ok(look) => {
+                        failing = false;
+                        self.carry_out(&mut upkeep, &mut audited, look).await;
+                    }
+                    Err(error) if !failing => {
+                        failing = true;
+                        tracing::warn!(error, "upkeep: the daemons were not read; nothing is done");
+                    }
+                    Err(_) => {}
                 }
-                Err(error) if !failing => {
-                    failing = true;
-                    tracing::warn!(error, "upkeep: the daemons were not read; nothing is done");
-                }
-                Err(_) => {}
+                tokio::time::sleep(every).await;
             }
-            tokio::time::sleep(every).await;
         }
     }
 

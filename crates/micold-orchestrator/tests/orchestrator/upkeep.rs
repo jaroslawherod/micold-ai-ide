@@ -37,7 +37,9 @@ use tokio::sync::Semaphore;
 
 use crate::coordinator_pods::{create, read};
 use crate::history::{ai_session, catalog};
-use crate::support::{announcement, record_when, within, FakeDaemon, TestClock};
+use crate::support::{
+    announcement, offline_after_drop, record_when, within, FakeDaemon, TestClock,
+};
 use crate::ws_support::{fast, Api};
 
 /// When the orchestrators of these tests start.
@@ -476,9 +478,18 @@ async fn a_revoked_and_an_emptied_daemon_are_lost_and_another_is_made() {
         .filter(|row| row.created_by == "orchestrator")
         .collect();
     assert_eq!(made.len(), 1, "{rows:?}");
-    let mut gone = lost(&rig.snapshot().await);
-    gone.sort();
-    assert_eq!(gone, ["prov-emptied", "prov-revoked"]);
+    // The feed takes the rows a moment after they are written.
+    within("both are said to be lost", async {
+        loop {
+            let mut gone = lost(&rig.snapshot().await);
+            gone.sort();
+            if gone == ["prov-emptied", "prov-revoked"] {
+                return;
+            }
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
     let calls = rig.given.fake.calls();
     assert!(
         !calls.iter().any(|call| call.starts_with("remove")),
@@ -583,8 +594,7 @@ async fn a_daemon_unseen_for_30_days_is_forgotten() {
     let daemon = rig.api.daemon("d1", catalog).await;
     rig.furnished().await;
     daemon.drop_link();
-    rig.later(120);
-    record_when(&rig.api.orchestrator, "d1", |r| r["health"] == "offline").await;
+    offline_after_drop(&rig.api.orchestrator, "d1").await;
 
     rig.later(29 * DAY);
     rig.stays_listed(&["d1"]).await;
@@ -617,6 +627,9 @@ async fn a_forgotten_daemon_is_logged() {
         .with_ansi(false)
         .with_writer(move || writer.clone())
         .finish();
+    // While one subscriber is all there is, a log line that another test's thread reaches first is
+    // turned off for everyone. A second one makes `tracing` ask both.
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
     let _guard = tracing::subscriber::set_default(subscriber);
     let last_seen = START - STALE_SECS;
     let rig = Rig::with(Given {
