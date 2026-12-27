@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-kqxbdw
 started: 2026-12-27
-phase: design
-next_step: "Dispatch a fresh reviewer with /tmp/scratch-3069/plan-review-prompt.txt (opus), act on it; then implement M1 (spec, plan and M1 in one PR, no design PR)"
+phase: implement
+next_step: "Implement M1 (T001-T024), then review A and B prompts"
 prs: []
 milestones:
   - id: M1
@@ -21,7 +21,7 @@ milestones:
     tier: full
     state: queued
   - id: M2
-    name: "Content uses the space (pending the user's answer)"
+    name: "Content uses the space"
     tasks: "T025-T038"
     tier: full
     state: queued
@@ -38,8 +38,14 @@ tasks:
         result: "not run in this unit (no Agent tool); the orchestrator dispatches the reviewer"
         reason: "the unit has no Agent tool"
 decisions:
-  - id: D2
+  - id: D3
     phase: design
+    question: "Is Part 2 approved?"
+    answer: "Yes, the user chose \"Build all of it\" on a decision card, 2026-12-27 17:45 UTC; M2 stays its own milestone after M1"
+    by: user
+    evidence: "card cmsg_01RyHdfvmnDGyHasLedRFLeQKNBiz3RzHSWK8yPDuB45KR"
+  - id: D2
+    phase: implement
     question: "Which units ran together?"
     answer: "Orchestrator's override: one unit folds in the spec review, then clarify, plan and tasks; no separate design PR; spec, plan and M1 ship in one PR"
     by: orchestrator
@@ -47,7 +53,7 @@ decisions:
   - id: D1
     phase: spec
     question: "How are the two parts delivered?"
-    answer: "M1 = Part 1 (US1-3, asked for). M2 = Part 2 (US4-9, proposed, pending the user's answer on a card; droppable whole; do not escalate it again)"
+    answer: "M1 = Part 1 (US1-3, asked for). M2 = Part 2 (US4-9, approved, see D3)"
     by: agent-resolved
     evidence: "spec.md#parts-and-approval"
   - id: P
@@ -66,9 +72,10 @@ decisions:
       - gate: analyze
         status: passed
         result: "2 CRITICAL, 2 HIGH, 3 MEDIUM, all fixed"
-reviews: []
-# pending: spec r2 + plan + tasks, one reviewer (opus), snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
+reviews:
+  - {review: "spec r2 + plan + tasks", round: 1, verdict: CHANGES, note: "F1-F8 folded in by unit M1"}
+# reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
-handover: "Spec findings fixed, clarify CLEAN, plan, research, data model, contracts/bar-slot.md, quickstart and tasks committed; analyze findings fixed. Waiting on one fresh review (spec round 2 + plan + tasks), prompt at /tmp/scratch-3069/plan-review-prompt.txt. Cloud: do not push or open a PR."
+handover: None.
 escalation: None.
 followups: []

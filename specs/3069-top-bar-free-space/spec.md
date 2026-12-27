@@ -19,11 +19,11 @@ This feature follows the coordinator desk (#2989) and the bottom of the main scr
 | Part | Stories | Milestone | Standing |
 |------|---------|-----------|----------|
 | 1 | 1, 2, 3 | M1 | Asked for by the user |
-| 2 | 4 to 9 | M2 | **Proposed, pending the user's answer.** Can be dropped whole |
+| 2 | 4 to 9 | M2 | Approved by the user on 2026-12-27 ("Build all of it") |
 
-Nothing in Part 1 depends on Part 2. If Part 2 is declined, User Stories 4 to 9, FR-201 to FR-210 and SC-201 to SC-204 are removed and Part 1 is complete as written.
+Nothing in Part 1 depends on Part 2.
 
-The visual reference for both parts is described in [design/proposed.md](design/proposed.md). It is **proposed, not approved**; where it and this specification differ, this specification wins.
+The visual reference for both parts is described in [design/approved.md](design/approved.md). Where it and this specification differ, this specification wins.
 
 ## Clarifications
 
@@ -35,7 +35,7 @@ The visual reference for both parts is described in [design/proposed.md](design/
 
 ## Terms
 
-- **Top bar**: the one bar at the top of the window, present on every signed-in screen.
+- **Top bar**: the one bar at the top of the window, present on every signed-in screen except Settings.
 - **Desk**: the main screen, built around one coordinator.
 - **All sessions**: the screen that lists every session, with the screens of one session opened from it.
 - **Details**: the panel a press on the top bar's details control opens, holding what the removed header rows showed.
@@ -102,11 +102,11 @@ The Go to button, its dialog and its shortcut are gone.
 
 ---
 
-### User Story 4 - Wide content uses the pane (Priority: P3) - Part 2, pending the user's answer
+### User Story 4 - Wide content uses the pane (Priority: P3) - Part 2
 
 Tables, code blocks and tool cards in a conversation take the pane's width; prose keeps a readable line.
 
-**Why this priority**: A proposal; it helps reading but hides nothing today.
+**Why this priority**: It helps reading but hides nothing today.
 
 **Independent Test**: Open a conversation with a long paragraph, a wide table and a tool card on a 1920 px window and compare their widths.
 
@@ -118,11 +118,11 @@ Tables, code blocks and tool cards in a conversation take the pane's width; pros
 
 ---
 
-### User Story 5 - Hide the side column (Priority: P3) - Part 2, pending the user's answer
+### User Story 5 - Hide the side column (Priority: P3) - Part 2
 
 I can hide the desk's right column. On the board it starts hidden.
 
-**Why this priority**: A proposal; it frees 340 px for the content.
+**Why this priority**: It frees 340 px for the content.
 
 **Independent Test**: Hide the column, see the centre widen, reload, and open a waiting question from the bar.
 
@@ -135,11 +135,11 @@ I can hide the desk's right column. On the board it starts hidden.
 
 ---
 
-### User Story 6 - A board that fills the width (Priority: P3) - Part 2, pending the user's answer
+### User Story 6 - A board that fills the width (Priority: P3) - Part 2
 
 Board columns share the available width; a card's actions sit in one menu.
 
-**Why this priority**: A proposal; cards become short and more fit on screen.
+**Why this priority**: Cards become short and more fit on screen.
 
 **Independent Test**: Open the board at 1920 px and count the empty width; use each card action from its menu.
 
@@ -151,11 +151,11 @@ Board columns share the available width; a card's actions sit in one menu.
 
 ---
 
-### User Story 7 - All sessions without dead space (Priority: P3) - Part 2, pending the user's answer
+### User Story 7 - All sessions without dead space (Priority: P3) - Part 2
 
 Session cards are as tall as their content and stack without gaps in their columns; the bottom status bar is gone and the status is in the sidebar.
 
-**Why this priority**: A proposal; more sessions fit on one screen.
+**Why this priority**: More sessions fit on one screen.
 
 **Independent Test**: With cards of one to five sessions, check no card is stretched or leaves a row gap, and that nothing lies below the list.
 
@@ -167,11 +167,11 @@ Session cards are as tall as their content and stack without gaps in their colum
 
 ---
 
-### User Story 8 - A short waiting list in the sidebar (Priority: P3) - Part 2, pending the user's answer
+### User Story 8 - A short waiting list in the sidebar (Priority: P3) - Part 2
 
 The sidebar's list of waiting sessions shows the first three and a way to show the rest.
 
-**Why this priority**: A proposal; with 32 waiting sessions the tree is pushed out of sight today.
+**Why this priority**: With 32 waiting sessions the tree is pushed out of sight today.
 
 **Independent Test**: With 32 waiting sessions, check three rows and "Show 29 more", then press it.
 
@@ -183,11 +183,11 @@ The sidebar's list of waiting sessions shows the first three and a way to show t
 
 ---
 
-### User Story 9 - Workers as a table (Priority: P3) - Part 2, pending the user's answer
+### User Story 9 - Workers as a table (Priority: P3) - Part 2
 
 The Workers view is a table over the full width that names each worker's task.
 
-**Why this priority**: A proposal; rows become comparable and each is identified by its work.
+**Why this priority**: Rows become comparable and each is identified by its work.
 
 **Independent Test**: Open Workers with several workers of one project and tell them apart by task.
 
@@ -201,7 +201,7 @@ The Workers view is a table over the full width that names each worker's task.
 ### Edge Cases
 
 - **Nothing to show**: no coordinator, coordinators not yet loaded, or no session: the bar shows the home mark and the global actions only, or the screen's title; the empty and loading states stay in the content.
-- **Empty filter**: a filter with a count of 0 is still selectable and shows a line saying there is nothing in it. When the last session of the selected group changes state, the list empties to that line and the filter stays.
+- **Empty filter**: a filter that lists nothing (FR-004) is still selectable and shows a line saying there is nothing in it; a filter with a count of 0 that lists an offline daemon's session or a coordinator's question is not empty. When the last session of the selected group changes state, the list empties to that line and the filter stays.
 - **Very long names**: coordinator, path and task names are cut with an ellipsis; the full text is available on hover and to screen readers. State words, views and filters are not cut.
 - **Narrow but wide layout** (600 px to about 900 px), and Polish: the bar gives up room in the order of FR-011 and stays one line.
 - **Little height**: with no header rows the composer and a notice still fit; nothing that was reachable in a low window becomes unreachable.
@@ -253,7 +253,7 @@ The Workers view is a table over the full width that names each worker's task.
 - **FR-021**: Each change MUST have a browser test that fails without it, wide and at phone width where the change shows there.
 - **FR-022**: The UI design rules MUST be changed in the same change where they describe what changes: the toolbar rule, the Coordinator desk section (header, views, status, plan lines' scrolling) and the principle on slim chrome. The user guide and developer docs MUST describe the new bar and status.
 
-**Part 2 (pending the user's answer)**
+**Part 2**
 
 - **FR-201**: Tables, code blocks and tool cards in a conversation MUST use the pane's content width; prose MUST stay at most 720 px wide; a block wider than the pane scrolls on its own.
 - **FR-202**: The user MUST be able to hide and show the desk's right column from the bar, with the choice remembered in the browser; on the board it MUST be hidden until shown there.

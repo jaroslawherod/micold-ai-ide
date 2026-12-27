@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Part 2 (stories 4 to 9) is pending the user's answer, asked on a card outside this run. It is not a clarification marker.
-- The design reference is proposed, not approved.
+- Part 2 (stories 4 to 9) was approved by the user on 2026-12-27.
+- The design reference is approved.

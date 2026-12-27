@@ -5,8 +5,8 @@
 ## Summary
 
 One top bar per screen, filled by the shown screen through a small slot store; the desk, session and transcript headers
-go. The status under the coordinator list becomes one pressable line with a popover. Go to is deleted. Part 2 (M2,
-pending the user's answer) widens content, hides the side column, and redraws the board, All sessions and Workers.
+go. The status under the coordinator list becomes one pressable line with a popover. Go to is deleted. Part 2 (M2)
+widens content, hides the side column, and redraws the board, All sessions and Workers.
 
 ## Technical Context
 
@@ -32,23 +32,28 @@ III, IV, V unaffected. No violations.
 
 ### The bar (contracts/bar-slot.md)
 
-- `AppShell` provides a per-shell slot store; screens publish parts with `useBarPart(source, part)`; a new
+- `AppShell` provides a per-shell slot store; screens publish parts with `useBarPart(source, part)` from
+  components inside `AppShell`'s children (`Home` and `Desk` render `AppShell` themselves, so a hook there is
+  above the provider; without a provider the hook warns in development); a new
   `ContextBar` is the only subscriber and renders them inside `TopAppBar`. Publishers never subscribe, so the bar
   re-rendering cannot re-render the page or the transcript. Composer drafts stay inside the composer: typing publishes
   nothing.
 - **State is not lifted.** `TranscriptView` keeps run status, usage, activity and `showRaw`, and publishes what it
   draws today in `TranscriptHeader` as source `run`. `SessionContent` publishes source `session` (back, path, state,
-  menu, paste, side by side). `Desk` and the All sessions screen publish source `screen`.
+  menu). The desk's `Coordinator` and `Overview` publish source `screen`. Parts are data (contracts), not nodes,
+  so `ContextBar` can drop path parts and collapse the filters.
 - State (FR-023): `run.state` if present and (no coordinator, or it is running); else `session.state` /
   the coordinator's mark. A pure `barState()` with a table test.
-- Menu (FR-008): `session.menu` then `screen.menu`, one `OverflowMenu`; `session-menu` and `desk-menu` keep their
+- Menu (FR-008): paste and side by side are menu items; their checks and dialog live in hooks in
+  `SessionContent`. `session.menu` then `screen.menu`, one `OverflowMenu`; `session-menu` and `desk-menu` keep their
   testIDs on it (`desk-menu` on the desk, `session-menu` elsewhere). On a phone Settings and Sign out are appended.
 - Fit (FR-011): pure `barFit(width, measured)` returns what to drop; widths come from `onLayout` of each droppable
   piece (product name, figures, globals, path lead, filters), cached per label. Names are `flexShrink` + `CutText`.
 - Notices (FR-010): read-only, start/restart failure, start failure, binding notice and env names stop being header
   text. Failures and notices are `AppBanner`s above the content, drawn by their owners where the header was; env
   names go to the details panel.
-- Level-down views (FR-005): `DeskView` and `WorkerTranscript` lose their back rows and publish back + title.
+- Level-down views (FR-005): `DeskView` and `WorkerTranscript` lose their back rows and publish nothing;
+  `Coordinator` alone publishes `screen`, computing back and title from the shown worker or view.
 - Default parts (Runs, Changes, Settings excluded): home link and global actions, as today without Go to.
 
 ### Popover and status
@@ -83,7 +88,7 @@ heights they contain (about 320 and 256; the final values are measured). `DESK_W
 | Story | Change |
 |---|---|
 | 4 | `TranscriptView` column loses `maxWidth`; prose blocks alone keep `COLUMN_WIDTH`, start-aligned; tables and code scroll in their block. |
-| 5 | `preferences.sideHidden` (persisted like `drawerCollapsed`) plus a session-only `boardSideShown`; bar toggle; the compact layout's Needs you button and menu views serve the hidden column. |
+| 5 | `preferences.sideHidden` and `preferences.boardSideShown` (both persisted like `drawerCollapsed`, default false); bar toggle; the compact layout's Needs you button and menu views serve the hidden column. |
 | 6 | `BoardColumn` flexes with a minimum width; card actions move into an `OverflowMenu`. |
 | 7 | `Overview` places cards by a pure `masonry(heights, columns, gap)` in one container (DOM order and focus kept); `StatusBar.tsx` is deleted and `DeskStatus` joins `useShellDrawer`'s footer. |
 | 8 | `AttentionList` shows 3 and a "Show N more" toggle. |
@@ -103,18 +108,18 @@ R-STATE-1..3; `#toolbars` R-TOOL-1; `#transcript-cards` R-TCARD-1 (M2); `#coordi
 - Rules edited with the code (FR-022, FR-210): R-TOOL-1 (the bar carries the screen's identity and views; icon
   buttons as `IconAction` draws them), R-PRIN-2 (chrome is one bar; M2 width), *Coordinator desk* header, views,
   status and plan-scroll bullets (and its pointer to the 3030 design); M2 also R-TCARD-1 and the right column.
-- Deviations: the Part 1 look is what the user asked for; no progress bar (the mock's is not specified). Part 2's
-  deviations wait with Part 2.
+- Deviations: the look is what the user approved; no progress bar (the mock's is not specified).
 
 ## Tests that change
 
 - Playwright: `topbar`, `shortcuts`, `desk`, `desk-bottom`, `rtl`, `default-models`, `pseudo`, `visual/screens.ts`,
   `drawer`, `sidebar`, `dialogs`, `phone`, `md3`, `screenshots`, `transcript-state`, `terminal`, `overview`,
   `navigation`, `changes`, `session-restart-refresh`, `new-session-picker`, `new-session-row`, `worktree-session`,
-  `issue-confirmation`, `coordinator-workers`, `helpers.ts`, and `scripts/e2e/e2e-desk-browser.mjs` (real stack). New: `contextbar.spec.ts` (SC-001, SC-002).
+  `issue-confirmation`, `coordinator-workers`, `helpers.ts`, and `scripts/e2e/e2e-desk-browser.mjs` (real stack; M2 adds hide side column and reload, the Workers table, All
+  sessions' sidebar status and no foot bar). New: `contextbar.spec.ts` (SC-001, SC-002).
 - Jest: `sessionHeader`, `SessionContent`, `TranscriptView`, `rawEvents`, `attachments`, `composerLayout`,
   `deskHeader`, `desk`, `deskNarrow`, `deskStatus`, `coordinatorList`, `coordinatorFlows`, `coordinatorChoices`,
-  `coordinatorModels`, `workerPod`, `board`, `AppShell`, `useShellDrawer`, `home`, `index`, `dialogsEscape`,
+  `coordinatorModels`, `workerPod`, `ui/IconAction`, `navigation/matches` (M1), `statusBar` (M2), `board`, `AppShell`, `useShellDrawer`, `home`, `index`, `dialogsEscape`,
   `shortcuts`, `kit`; delete `switcher`. Component tests that render a header alone render inside a test harness that
   mounts the slot store and `ContextBar`.
 - Kept testIDs: `coordinator-state`, `coordinator-tab-*`, `desk-menu`, `desk-needs-badge`, `coordinator-projects`,

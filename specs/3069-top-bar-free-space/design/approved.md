@@ -1,6 +1,6 @@
-# Design reference: proposed, not approved
+# Design reference: approved
 
-A text description of the mock for #3069 (four boards at 1600x900, dark theme, theme A colours). The user has not approved it. Where it differs from [spec.md](../spec.md), the specification wins. Sample names and figures are placeholders.
+A text description of the mock for #3069 (four boards at 1600x900, dark theme, theme A colours). The user approved all of it on 2026-12-27. Where it differs from [spec.md](../spec.md), the specification wins. Sample names and figures are placeholders.
 
 ## Shared frame
 
