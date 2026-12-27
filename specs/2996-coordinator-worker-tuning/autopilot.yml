@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M13 (part 0, the merge of main, is done, D100): fix the 3 minors of M12 review round 2 first, then T094-T097; then the delivery 2 PR (label run-e2e) and close."
+next_step: "M13: review rounds A and B (prompts /tmp/m13/review-a.md and review-b.md) and their fixes; then the delivery 2 PR (M11 to M13, label run-e2e, title and body in /tmp/m13/pr-title and pr-body) and close."
 prs:
   - pr: 2997
     purpose: Design
@@ -93,7 +93,7 @@ milestones:
     tasks: T094-T097
     tier: full
     deliverable: "the end-to-end test of delivery 2 passes on kind; the pages and guide cover script, variables and additions."
-    state: queued
+    state: running
 tasks:
   - id: SPEC
     unit: Spec 2996
@@ -433,7 +433,7 @@ tasks:
     model: opus
     effort: default
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: fmt-clippy
         status: run
@@ -453,6 +453,40 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "no kind here: workers::additions::a1 (T093) compiles and has never run; what it reads was seen by hand with the pinned CLI (cycle 65). The PR needs the label run-e2e"
+  - id: M13
+    unit: Milestone M13 2996
+    model: opus
+    effort: default
+    executes: unit
+    state: running
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all; clippy -D warnings on micold-core and micold-e2e, all targets (the other crates have no change of M13)"
+      - gate: core-tests
+        status: run
+        result: "the whole crate, 4243 passed; red are only the four that need a user that is not root, as in M12"
+      - gate: daemon-tests
+        status: run
+        result: "green: main (126), mcp_binding_spawn (24), startup_script (12): what credential_shape.rs reaches. No file of the crate changed"
+      - gate: orchestrator-tests
+        status: run
+        result: "green with SQLite: --test orchestrator worker_tuning (89). No file of the crate changed"
+      - gate: client
+        status: run
+        result: "green: lint, tsc, jest (client 3251, protocol 498); Playwright in Chromium: worker-tuning, desk, settings-project-card, geometry (95 passed, 1 skipped). Firefox and WebKit are not installed here: CI, with run-e2e"
+      - gate: visual
+        status: run
+        result: "the steps of ui-design before and of ui-review after, in this unit since it cannot fork a skill: proposal and settings, wide and phone, light and dark; no finding (cycles 74, 75)"
+      - gate: docs
+        status: run
+        result: "green: documentation-set, agent-tools-parent-docs, check-doc-set-complete; the contract test of the role prompts (6)"
+      - gate: kind-e2e-scripts
+        status: run
+        result: "green: e2e-inventory (red once: workers::additions::a1 had no row since T093), ci-plan, ci-plan-select, ci-plan-miss, e2e-images, e2e-kind, check-ci-paths"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here: workers::additions::a1 (T097) compiles and has never run; its parts were seen by hand (cycle 77). The PR needs the label run-e2e"
 decisions:
   - id: D1
     phase: spec
@@ -1054,6 +1088,24 @@ decisions:
     answer: "The migration is 0042_worker_script, since main took 0041 (#3064). The two holds, the starts that wait for the script and the sessions that resume after it are in sessions/input_queues.rs, under the lock of the input that waits: a turn, a typed line or a start checks them in that section. The orchestrator code reads the masks through CoordinationService. To keep platform/ free of domains: ScriptResult is a type of the client API, worker_file and the launch arguments of the additions are in sessions/startup_script.rs, hook-guard is wired in runtime.rs. Hold, Release and WorkerStart are new in platform-imports.baseline, as the parts that #3006 gave DaemonState."
     by: agent-resolved
     evidence: "scripts/checks/check-platform-imports.py; sessions/input_queues.rs each_hold_ends_by_itself_and_a_start_waits_for_the_script_only"
+  - id: D101
+    phase: milestones
+    question: "Main removed .claude/skills/coordinator/ (#3086), which T096 and FR-036 name. Where is it described now?"
+    answer: "In the role prompt crates/micold-core/prompts/coordinator.md, which is what a coordinator is told since M4; a contract test names each setting. The other paths of T094 to T097 are still there after #3083, #3051 and #3070."
+    by: agent-resolved
+    evidence: "git show 594e3ddaa; tasks.md T096; tests/role_prompt_contract.rs"
+  - id: D102
+    phase: milestones
+    question: "How is a long text shown in the narrow card of a proposal (T094)?"
+    answer: "As two parts that fold, the difference and the whole new text, open from the start up to 12 lines and 800 characters; the label of the whole text says its number of lines, so a folded one is seen before Confirm. With only one of the old and the new text there is one part. A change in the settings shows both texts, not a difference: the server sends none for it."
+    by: agent-resolved
+    evidence: "FR-009, FR-031; plan.md 7. Client; SettingText.tsx"
+  - id: D103
+    phase: milestones
+    question: "Where does the end-to-end test get a repository that has harness parts of its own (T097)?"
+    answer: "From a commit in the worker's own worktree before its container starts again: a push to the stand's repository would stay for every later test of the shard."
+    by: agent-resolved
+    evidence: "tests/workers/additions.rs OF_THE_REPOSITORY"
 reviews:
   - review: Spec review
     round: 1
@@ -1889,13 +1941,13 @@ tokens:
     rebuilds: 0
     review_rounds: "-"
 handover: |
-  Milestone M12. Done: N1 to N3 of the review of M11, T089 to T093, the scoped gate; pushed. Review round 1 and its fixes (cycles 70 to 72), the scoped gate again (core, daemon and the worker tests of the orchestrator). Next: review round 2 (prompt /tmp/m12/review-round2.md; this unit cannot start a subagent), its fixes, state done, then M13. No PR: delivery 2 is one PR after M13.
-  For M13: Setting::is_long says which settings have a diff in WorkerProposal (script, instructions, each addition). Repository names: skills and commands in .claude/, scripts in .claude/hooks/ (hooks have no other name), servers in .mcp.json. T097 extends workers/additions.rs a1.
+  Milestone M13. Done: N1 to N3 of review round 2 of M12, T094 to T097, the scoped gate; pushed. Next: reviews A and B (prompts /tmp/m13/review-a.md, /tmp/m13/review-b.md; this unit cannot start a subagent), their fixes, state done, then the PR of delivery 2 by the orchestrator (/tmp/m13/pr-title, /tmp/m13/pr-body, label run-e2e).
 escalation: None.
 followups:
+  - "M13: Playwright on main asks for Chromium 1255; the cloud image has 1243, so a local run needs a config that names the browser."
   - "M13 part 0: orchestrator_route link_drop::a_request_in_flight_across_a_link_drop_is_answered_unknown_every_time fails in 5 of 8 runs at a load of 15, also on main (7a2cbf6ec): it links again at once after it dropped a link. Not touched by #2996; it can turn the PR's CI red."
   - "M12 (review round 1, F1): the guard closes its own output to a hook, not the CLI's side: a hook runs as the CLI's user, so it may reach the CLI's own descriptors and files (/proc/<cli>/fd, its settings). Not tried with the pinned CLI. Closing it needs another user for the hooks."
-  - "M12: workers::additions::a1 has never run; watch it on the first run with run-e2e, with the time of the shard that has it."
+  - "M13: workers::additions::a1 has never run; watch it on the first run with run-e2e, with the time of the shard workers (about 25 of 35 minutes before it; it starts two workers and restarts one container)."
   - "M11 (review round 1): the_newest_report_of_the_values_in_force_... polls the client's socket, so when a mark never comes it fails by the rate limit (20/s) and not by its deadline."
   - "M11: hold_terminal::input_that_waited_counts_as_typed_when_the_hold_ends (micold-daemon, of M8) failed once in a whole run of the crate, with a log line of its count missing, and is green 6 of 6 alone."
   - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."
@@ -1909,5 +1961,4 @@ followups:
   - "Delivery 1: a daemon without worker-hold/1 (D74) has no test."
   - "M9: on a phone the buttons of a proposal are below the fold of the item area (35% of the height), which scrolls. Raising that cap is a question to the user (plan, 7. Client)."
   - "M9: FoldToggle is 30 px high on a phone too, below the 40 px of R-DENS-1, everywhere it is used. Older than #2996."
-  - "M9: WorkerProposal has no diff before delivery 2, so DiffView is not used yet (T094)."
   - "M9: the follow-up PR needs the label run-e2e, so that Firefox and WebKit run worker-tuning.spec.ts."
