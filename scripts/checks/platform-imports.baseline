@@ -411,11 +411,6 @@ crates/micold-daemon/src/platform/server.rs crate::sessions::output_log::LogChun
 crates/micold-daemon/src/platform/server.rs crate::sessions::output_log::Opening
 crates/micold-daemon/src/platform/server.rs crate::sessions::output_log::OutputLog
 crates/micold-daemon/src/platform/server.rs crate::sessions::plan_usage::drain
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::ResumeConfig::from_settings
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::after_restore
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::launch_resume
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::run_waiting
-crates/micold-daemon/src/platform/server.rs crate::sessions::resume::startup
 crates/micold-daemon/src/platform/server.rs crate::sessions::structured::EventStream
 crates/micold-daemon/src/platform/server.rs crate::sessions::structured::UserMessageUndelivered::WriteFailed
 crates/micold-daemon/src/platform/server.rs crate::sessions::structured::history_messages
@@ -557,8 +552,6 @@ crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Decided
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Endings
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Opened
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Opened::Pending
-crates/micold-daemon/src/platform/state.rs crate::sessions::permission::PromptRegistry
-crates/micold-daemon/src/platform/state.rs crate::sessions::permission::PromptRegistry::default
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Prompts
 crates/micold-daemon/src/platform/state.rs crate::sessions::plan_usage::Feed
 crates/micold-daemon/src/platform/state.rs crate::sessions::plan_usage::Feed::default
@@ -641,7 +634,6 @@ crates/micold-daemon/src/platform/state.rs micold_core::coordination::role_promp
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::role_prompt::RoleFacts
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::unit_ladder::backoff
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::work_order::HandedToken
-crates/micold-daemon/src/platform/state.rs micold_core::coordination::work_order::LEASE_SECS
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::work_order::TaskId
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::work_order::WorkspaceAccess
 crates/micold-daemon/src/platform/state.rs micold_core::review::Side::Old

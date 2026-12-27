@@ -11,7 +11,7 @@ use crate::access::{
 };
 use crate::coordination::{
     area_backups, coordinator_hooks, messages, pr_watch, queue, task_book, unit_supervision,
-    worker_pods,
+    worker_pods, worker_proposals, worker_settings,
 };
 use crate::fleet::{
     directory, edge_controller, edge_registry, facts, hub, link, link_listener, list, listener_api,
@@ -28,13 +28,18 @@ use std::time::Instant;
 use interprocess::local_socket::traits::tokio::Listener as _;
 use micold_core::access::enroll::EnrollmentService;
 use micold_core::access::revocation::{NoRevocations, RevocationSource};
+use micold_core::coordination::message::StoredMessage;
 use micold_core::fleet::endpoint::Endpoint;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::registry::{Registry, Snapshot};
 use micold_core::fleet::store::RegistryStore;
 use micold_core::platform::backend::BindScope;
+use micold_core::platform::client_api::messages::{
+    ProposalOutcome, RevertOutcome, WorkerSettingsView,
+};
 use micold_core::platform::daemon_config::DatabaseConfig;
 use micold_core::platform::metrics::Metrics;
+use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 /// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
 const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
@@ -1775,6 +1780,36 @@ impl SessionProbe {
             _ => None,
         }
     }
+}
+
+// What the web socket asks of `coordination`, wired here (#2996).
+
+/// The user `by` confirms proposal `id`: what came of it and the messages that were stored.
+pub(super) async fn confirm_proposal(
+    tokens: Arc<tokens::TokenService>,
+    by: (String, String),
+    id: String,
+    note: Option<&str>,
+) -> Result<(ProposalOutcome, Vec<StoredMessage>), CoordinatorCallError> {
+    worker_proposals::confirm(tokens, by, id, note).await
+}
+
+/// How the workers of `project` run, for a user, with the changes before `before`.
+pub(super) async fn worker_settings(
+    tokens: &Arc<tokens::TokenService>,
+    project: String,
+    before: Option<String>,
+) -> Result<WorkerSettingsView, CoordinatorCallError> {
+    worker_settings::view(tokens, project, before).await
+}
+
+/// The user `by` takes the change `id` back.
+pub(super) async fn revert_worker_change(
+    tokens: Arc<tokens::TokenService>,
+    by: (String, String),
+    id: String,
+) -> Result<RevertOutcome, CoordinatorCallError> {
+    worker_settings::revert(tokens, by, id).await
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ They are in `crates/micold-orchestrator/src/sessions/`:
 |---|---|---|
 | `create_session.rs` | create and start a session | `CreateHost` |
 | `end_session.rs` | kill a session and delete its record | `EndHost`, `TaskRelease` |
+| `stop_session.rs` | stop a session's process and keep its record | `StopHost` |
 | `restart_session.rs` | restart with what the project maps now | `RestartHost` |
 | `rename_session.rs` | set or clear the display name | `RenameHost` |
 | `prompt_session.rs` | deliver a prompt | `PromptHost` |

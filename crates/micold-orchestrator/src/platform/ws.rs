@@ -23,6 +23,7 @@ use micold_core::platform::client_api::messages::{
     ServerMessage, SignedInUser,
 };
 use micold_core::platform::client_api::origin::OriginAllowList;
+use micold_core::platform::client_api::session_input::QueueChange;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -41,13 +42,12 @@ use crate::access::user_ops::wire_role;
 use crate::coordination::coordinator_runtime;
 use crate::coordination::coordinator_runtime::Removal;
 use crate::coordination::worker_loss::Accept;
-use crate::coordination::worker_proposals::confirm;
-use crate::coordination::worker_settings;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
-    QueueChange, ReviewedFile,
+    ReviewedFile,
 };
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
+use crate::platform::runtime;
 use crate::sessions::lifecycle::{
     self, record, LifecycleAudit, LifecycleCommand, Outcome, Refusal,
 };
@@ -988,12 +988,6 @@ impl Connection {
         crate::coordination::worker_loss::refuse_on_worker(
             self.directory.github_token_store(),
             &*self.directory,
-            &request.body,
-        )
-        .await
-        .map_err(|e| Box::new(e.to_message(id)))?;
-        crate::coordination::worker_loss::refuse_on_coordinator(
-            self.directory.github_token_store(),
             &request.body,
         )
         .await
@@ -2077,7 +2071,10 @@ impl Connection {
                     ProposalAnswer::Decline => None,
                     ProposalAnswer::Confirm => {
                         let (tokens, id) = (self.coordinator_tokens(id)?, proposal.clone());
-                        Some(confirm(tokens, user.clone(), id, note.as_deref()).await)
+                        Some(
+                            runtime::confirm_proposal(tokens, user.clone(), id, note.as_deref())
+                                .await,
+                        )
                     }
                 };
                 self.messages(id, move |s| {
@@ -2096,7 +2093,7 @@ impl Connection {
             }
             RequestBody::WorkerSettings { project, before } => {
                 let tokens = self.coordinator_tokens(id)?;
-                let shown = worker_settings::view(&tokens, project, before).await;
+                let shown = runtime::worker_settings(&tokens, project, before).await;
                 let body = shown.map(|settings| ServerBody::WorkerSettings {
                     settings: Box::new(settings),
                 });
@@ -2104,7 +2101,7 @@ impl Connection {
             }
             RequestBody::RevertWorkerChange { change } => {
                 let tokens = self.coordinator_tokens(id)?;
-                let came = worker_settings::revert(tokens, self.named_user(), change).await;
+                let came = runtime::revert_worker_change(tokens, self.named_user(), change).await;
                 let body = came.map(|outcome| ServerBody::WorkerChangeReverted { outcome });
                 body.map_err(|error| refused_call(id, error))?
             }
