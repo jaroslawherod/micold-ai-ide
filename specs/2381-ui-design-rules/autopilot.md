@@ -73,14 +73,10 @@ Done:
 - tsc and `eslint .` clean on f9f135b12.
 - Jest: shards 1-4 of 8 passed (448, 342, 324, 358 tests); 5-8 not confirmed (session restarted).
 
-Left:
-- Jest shards 5-8, from the worktree root:
-  `NODE_OPTIONS=--max-old-space-size=900 apps/client/node_modules/.bin/jest --config apps/client/jest.config.js -i --shard=N/8`
-- Fresh-context diff review + ui-review (no subagents alongside heavy steps).
-- Before/after screenshots (wide/narrow, light/dark) if memory allows (/tmp scratch is lost on restart), else say so in the PR.
-- Push, PR titled "(#2381)", `Refs #2381`, label `visual-update`; `report_pr`; then handoff.
+PR #3087 opened and reported (report_pr). Reviews done and fixed. Screenshots not captured (memory), said in the PR.
 
-Memory: one heavy step at a time; no export/playwright alongside eslint/jest; commit early.
+Left: CI green (fix if `returned`); then handoff: tick M5.8 in #2381, Tokens comment, file the PR body's follow-ups,
+report_done. Never merge.
 
 ### Follow-ups (not filed)
 
