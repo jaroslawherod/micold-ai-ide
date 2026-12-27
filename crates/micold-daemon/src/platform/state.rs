@@ -56,6 +56,7 @@ use crate::sessions::structured::StructuredSession;
 use crate::sessions::supervision::{ExitOutcome, SupervisionAction};
 use crate::sessions::supervisor::{PtySession, TEARDOWN_WAIT};
 use crate::sessions::terminal::TerminalColors;
+use crate::workspaces::worktrees::Worktrees;
 use micold_core::platform::settings::DEFAULT_SCROLLBACK_LINES;
 
 /// A per-connection client identity (ephemeral; never persisted).
@@ -121,6 +122,8 @@ fn first_input_id() -> u64 {
 /// The daemon's shared, mutable runtime state.
 pub struct DaemonState {
     inner: Mutex<Inner>,
+    /// The discovered worktrees and their gates (#3006); `Inner` holds it too.
+    worktrees: Arc<Worktrees>,
     next_id: AtomicU64,
     /// Respawns that wait out the unit ladder's backoff (#2286 M9): the crash was counted when it
     /// was seen, so the dead process is left alone until its turn instead of counted again.
@@ -294,12 +297,8 @@ struct Inner {
     /// Cleared for an instance when it is closed or restarted, which is what makes a restart
     /// announceable again.
     announced_dead_shells: std::collections::HashSet<(SessionId, ShellInstanceId)>,
-    /// The worktrees discovered live from git + the filesystem, per project (FR-018, T053). Git is
-    /// the single source of truth for worktrees; this is a cache refreshed at well-defined points
-    /// (client attach, and after each worktree mutation) so the catalog snapshot can surface them
-    /// **without** running a git subprocess under the state lock. Absent for a project not yet
-    /// attached/refreshed — the snapshot then shows no worktrees for it until the first refresh.
-    worktrees: HashMap<PathBuf, Vec<Worktree>>,
+    /// The discovered worktrees and their gates, with their own lock (#3006).
+    worktrees: Arc<Worktrees>,
     /// Why a session's last start attempt failed, when the reason is worth telling the user
     /// (feature 026, FR-010 — today, a CLI that is not installed).
     ///
@@ -400,19 +399,13 @@ struct Inner {
     /// filled cell whose attempt failed is reported, for as long as the cell is here. Projected
     /// into what is sent to clients only, never into the catalog file, like `start_failures`.
     env_include_cache: HashMap<PathBuf, EnvIncludeCell>,
-    /// One mutual-exclusion gate per project for mutating worktree work (BUG-009, T120). Worktree
-    /// creates run as spawned tasks now — they must not park the connection loop that dispatched
-    /// them (FR-026a) — so the serialization the old inline `.await` provided as a side effect is
-    /// stated explicitly here instead of being lost. Keyed by project because two projects share no
-    /// git state to race over. Entries are cheap (`Arc<Mutex<()>>`) and bounded by project count.
-    worktree_gates: HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>,
     /// Sessions whose start is in flight, each holding the input typed while it runs, in arrival
     /// order (BUG-009, T125). Present only for the duration of a start — see
     /// [`DaemonState::session_input`] for why the input is held rather than dropped, and
     /// [`DaemonState::finish_start`] for how the buffer is closed without a gap.
     starting: HashMap<SessionId, Vec<HeldInput>>,
     /// One mutual-exclusion gate per session for starts (T125), for the same reason
-    /// [`Self::worktree_gates`] exists: spawning the work removed the serialization the connection
+    /// the per-project worktree gate exists: spawning the work removed the serialization the connection
     /// loop provided incidentally, and two concurrent starts would spawn two processes.
     session_gates: HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>,
     /// The `(cols, rows)` a client last asked for per session — the size of its terminal pane —
@@ -1358,6 +1351,7 @@ impl DaemonState {
         let setup_runs = setup_store.as_ref().map_or_else(Default::default, |store| {
             store.load(catalog.workspace().projects.iter().map(|p| p.path.clone()))
         });
+        let worktrees = Arc::new(Worktrees::default());
         Self {
             inner: Mutex::new(Inner {
                 catalog,
@@ -1365,7 +1359,7 @@ impl DaemonState {
                 clients: HashMap::new(),
                 sessions: HashMap::new(),
                 announced_dead_shells: std::collections::HashSet::new(),
-                worktrees: HashMap::new(),
+                worktrees: Arc::clone(&worktrees),
                 start_failures: HashMap::new(),
                 resume_skips: HashMap::new(),
                 resume_waiting: HashMap::new(),
@@ -1385,7 +1379,6 @@ impl DaemonState {
                 event_bounds: crate::sessions::structured::StreamBounds::default(),
                 ended: HashMap::new(),
                 env_include_cache: HashMap::new(),
-                worktree_gates: HashMap::new(),
                 starting: HashMap::new(),
                 session_gates: HashMap::new(),
                 sizes: HashMap::new(),
@@ -1412,6 +1405,7 @@ impl DaemonState {
             peer_gateway: Mutex::new(None),
             area_watches: Mutex::new(BTreeMap::new()),
             dirty_areas: Arc::default(),
+            worktrees: Arc::clone(&worktrees),
             credentials: TaskCredentials::new(crate::access::task_tokens::TaskTokens::in_base(
                 &crate::access::task_tokens::TaskTokens::base_dir(),
             )),
@@ -3020,8 +3014,7 @@ impl DaemonState {
     /// refresh found, from the cache (no `git` per call, feature 1210 R6). Empty when the project
     /// has not been refreshed yet, which the guard reads as unknown and allows (FR-009).
     pub fn guard_worktrees(&self, project: &Path) -> Vec<PathBuf> {
-        let inner = self.lock();
-        let Some(found) = inner.worktrees.get(project) else {
+        let Some(found) = self.worktrees.of(project) else {
             return Vec::new();
         };
         std::iter::once(project.to_path_buf())
@@ -4310,7 +4303,7 @@ impl DaemonState {
                 project.clone = Some(clone.clone());
             }
             Self::overlay_live_summaries(inner, &mut project.sessions);
-            if let Some(discovered) = inner.worktrees.get(&project.path) {
+            if let Some(discovered) = inner.worktrees.of(&project.path) {
                 let names = overrides.get(&project.path);
                 let parents = inner.catalog.worktree_parent_views(&project.path);
                 project.worktrees = discovered
@@ -4583,12 +4576,7 @@ impl DaemonState {
     /// use. Callers `lock()` it inside the spawned operation — never on the connection loop, which
     /// must stay free to answer this client's other frames (FR-026a).
     pub fn worktree_gate(&self, project: &Path) -> Arc<tokio::sync::Mutex<()>> {
-        Arc::clone(
-            self.lock()
-                .worktree_gates
-                .entry(project.to_path_buf())
-                .or_default(),
-        )
+        self.worktrees.gate(project)
     }
 
     /// Send one message to a specific client (best-effort; a dead channel is ignored).
@@ -5661,12 +5649,9 @@ impl DaemonState {
         let (repo, _) = inner.catalog.project_repo(project)?;
         match location {
             micold_core::sessions::session::SessionLocation::Default => Some(repo),
-            micold_core::sessions::session::SessionLocation::Worktree(dir) => inner
-                .worktrees
-                .get(project)?
-                .iter()
-                .find(|w| &w.dir_name == dir)
-                .map(|w| w.path.clone()),
+            micold_core::sessions::session::SessionLocation::Worktree(dir) => {
+                inner.worktrees.find(project, dir).map(|w| w.path)
+            }
         }
     }
 
@@ -5685,10 +5670,8 @@ impl DaemonState {
         };
         inner
             .worktrees
-            .get(project)?
-            .iter()
-            .find(|w| w.dir_name == dir)
-            .map(|w| (w.path.clone(), w.branch.clone()))
+            .find(project, dir)
+            .map(|w| (w.path, w.branch))
     }
 
     /// The environment a session spawned in `cwd` gets, and its `PATH`, for a setup run there
@@ -7038,10 +7021,10 @@ impl DaemonState {
                         tracing::warn!(%e, "recording worktree ids failed");
                     }
                 }
-                inner.worktrees.insert(project.to_path_buf(), discovered);
+                inner.worktrees.set(project, discovered);
             }
             _ => {
-                self.lock().worktrees.remove(project);
+                self.worktrees.forget(project);
             }
         }
     }
@@ -7225,7 +7208,7 @@ impl DaemonState {
     /// attached to the project since the service started. **Blocking**, like
     /// [`Self::refresh_worktrees`].
     pub fn ensure_worktrees(&self, project: &Path) {
-        if !self.lock().worktrees.contains_key(project) {
+        if !self.worktrees.discovered(project) {
             self.refresh_worktrees(project);
         }
     }
@@ -7241,7 +7224,7 @@ impl DaemonState {
         let (live, known) = {
             let inner = self.lock();
             (
-                inner.worktrees.get(project).cloned().unwrap_or_default(),
+                inner.worktrees.of(project).unwrap_or_default(),
                 inner
                     .catalog
                     .known_session_ids(project)
@@ -7333,7 +7316,7 @@ impl DaemonState {
         let (locations, known, occupied) = {
             let inner = self.lock();
             let mut locations = vec![SessionLocation::Default];
-            if let Some(worktrees) = inner.worktrees.get(project) {
+            if let Some(worktrees) = inner.worktrees.of(project) {
                 locations.extend(
                     worktrees
                         .iter()
@@ -7767,13 +7750,7 @@ impl DaemonState {
     /// (an orphan/invalid directory) — the caller treats that as "nothing to delete", never as
     /// an error.
     pub fn worktree_branch(&self, project: &Path, dir_name: &str) -> Option<String> {
-        let inner = self.lock();
-        inner
-            .worktrees
-            .get(project)?
-            .iter()
-            .find(|w| w.dir_name == dir_name)
-            .and_then(|w| w.branch.clone())
+        self.worktrees.find(project, dir_name)?.branch
     }
 
     /// Archive (durably) every session of `project`'s `dir_name` worktree and drop each from the live
@@ -7928,7 +7905,7 @@ impl DaemonState {
         let (ids, ptys) = {
             let mut inner = self.lock();
             let ids = inner.catalog.forget_project(path)?;
-            inner.worktrees.remove(path);
+            inner.worktrees.forget(path);
             // Feature 482 (W11): the catalog deleted its review file; memory forgets them too.
             inner.reviews.forget_project(path);
             let ptys = Self::remove_live_by_ids(&mut inner, ids.clone());
