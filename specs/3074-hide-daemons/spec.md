@@ -109,7 +109,7 @@ project and start a session, with no daemon request sent by the client.
     the upgrade, **When** the orchestrator looks or restarts, **Then** it stays stopped and can be edited, no second
     one is made, and the client says that no daemon is connected; **and when** it is started through the API,
     **then** its projects and conversations are there.
-12. **Given** the only user's daemon ran and is not linked now (its node is down, or the orchestrator just
+12. **Given** the only user's daemon, made by the orchestrator, ran and is not linked now (its node is down, or the orchestrator just
     restarted), **When** the orchestrator looks, **Then** no second one is made, nothing of it is deleted, and the
     client says that it waits for it.
 13. **Given** a user's daemon on the default backend, whose version is not supported after an upgrade, **When** the
@@ -261,7 +261,8 @@ look at the list, then let the first dial in again.
   counts, and the orchestrator does not try to start it. Daemons made for coordinators and workers do not count.
   In the first hour after the orchestrator starts, FR-007 treats no listed daemon as stale (FR-018).
 - **FR-009**: A user's daemon that a person stopped, whose start a person stopped (also when
-  the stop itself failed), or that a person added and did not start, MUST stay as it is until someone starts it. It counts as existing (FR-008).
+  the stop itself failed), or that a person added and did not start, MUST NOT be started by the orchestrator; one
+  that links by itself counts as running. It counts as existing (FR-008).
 - **FR-010**: At most one daemon MUST result from FR-007 at any time, also with several orchestrator replicas,
   restarts and concurrent requests.
 - **FR-011**: The daemon MUST be made with the settings the install configures for daemons; nobody is asked for
@@ -281,7 +282,8 @@ look at the list, then let the first dial in again.
 - **FR-014**: What the orchestrator does by itself under FR-007 and FR-012 MUST be in the audit trail, told apart from
   a person's action. Repeated tries of the same failure need not each be recorded.
 - **FR-015**: Where the client has no online daemon to work with (the empty project list, adding a project,
-  starting a session), it MUST say which holds: one is being prepared or is waited for; its start failed, with the
+  starting a session), it MUST say which holds: one is being prepared or is waited for (also one that is refused for
+  its version, until it is rolled out or replaced); its start failed, with the
   recorded cause, and is tried again; or none is connected (also when the only one was stopped by a person) and the
   person who runs the install connects one. It MUST change by itself when the state changes.
 

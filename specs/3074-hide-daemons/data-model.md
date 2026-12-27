@@ -45,7 +45,8 @@ it carries out an effect; `rows()` puts them on the snapshot's rows as `lost`. A
 
 ## Rules, in this order
 
-1. **Make** (FR-007): offered and none exists.
+1. **Make** (FR-007): offered and none exists. The effect inserts the row and starts it (`start_by_itself`) in the same look,
+   so a daemon just made is never left `stopped` for a later look and the client never counts it as stopped.
 2. **Start** (FR-012): offered, none is up, and one is to be started. The one last seen most recently, then the one
    created last. In its pause, or in the loop's first minute when it was tried before: nothing.
 3. **Forget** (FR-016 to FR-019): each listed daemon that is stale and not owned.
@@ -60,7 +61,8 @@ restart the first try comes after the first minute. The count goes when the daem
 ## States of a user's row (existing table; new are the marked arrows)
 
 ```text
-(none)  --rule 1--> stopped, attempt 0 --rule 2--> starting --> running
+(none)  --rule 1, same look--> stopped, attempt 0 --> starting --> running
+stopped, attempt 0 (a restart came between the two) --rule 2--> starting
 starting --> failed --rule 2, after the pause--> starting ...
 failed  --the daemon links (new)--> running                 not when the cause is `cancelled`; also for a link that
                                                             came while the failed start was being closed

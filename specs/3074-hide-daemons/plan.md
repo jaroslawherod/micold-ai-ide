@@ -104,8 +104,10 @@ client API. Each look: read, `step`, carry out one effect after the other.
   `ProvisioningService::set_lost` before it carries out an effect; `rows()` marks those rows `lost`, and a change wakes the
   feed (`changed`). So the client leaves a revoked or emptied daemon out by the same rule by which another one is made.
 - **Make** (FR-007, FR-011): inserts a row made for `MadeFor::Owner`, `created_by` = `orchestrator`, named
-  `daemon-<4 hex of its id>` (another id when the name is taken). Rule 2 starts it: at once, not after the first
-  minute, because it was never tried. Its settings come from the install: `ProvisioningService` gets
+  `daemon-<4 hex of its id>` (another id when the name is taken), and starts it in the same look with
+  `start_by_itself`, not after the first minute, so it is never left `stopped` for a later look, where the client would
+  say that none is connected (FR-015). A restart between the insert and the start leaves it `stopped` with `attempt` 0,
+  which rule 2 starts. Its settings come from the install: `ProvisioningService` gets
   `set_user_daemon(KindSettings)` from `build_provisioning`. Without that call the automatic part is off, which
   is how the existing tests with a fake cluster stay as they are.
 - **Start** (FR-012): `Supervisor::start_by_itself` (section 3). A row that the orchestrator made gets the install's
