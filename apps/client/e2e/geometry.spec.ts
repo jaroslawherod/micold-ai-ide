@@ -44,6 +44,13 @@ for (const width of [1280, 390]) {
       expect(card.width).toBeGreaterThanOrEqual(Math.min(400, width - 40));
       expect(Math.abs(card.x - (width - card.x - card.width))).toBeLessThanOrEqual(1);
     });
+    test("a refused sign-in says why, with the retry", async ({ page }) => {
+      await openScreen(page, screens.find((s) => s.name === "sign-in")!, width < 600);
+      await page.evaluate(() => (globalThis as unknown as { __micoldMock: { setSignInOutcome(o: string): void } }).__micoldMock.setSignInOutcome("uninvited"));
+      await page.getByRole("button", { name: /GitHub/ }).click();
+      await expect(page.getByText(/has not been invited/)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    });
     test("the enrollment token dialog cuts no value off", async ({ page }) => {
       await signIn(page);
       await openSettings(page, "daemons");
