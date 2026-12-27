@@ -33,6 +33,7 @@ use crate::platform::catalog::Catalog;
 use crate::platform::idle::{self, StopReason};
 use crate::platform::logging;
 use crate::platform::progress::ProgressThrottle;
+use crate::platform::runtime;
 use crate::platform::singleton::{self, Acquisition};
 use crate::platform::state::DaemonState;
 use crate::sessions::hooks;
@@ -421,18 +422,13 @@ pub async fn run() -> io::Result<()> {
         // #2996: before the link tells its first facts.
         let starts = crate::platform::memory::count_start(&std::env::temp_dir());
         state.memory().started_in_pod(starts);
-        let settings = crate::platform::settings::current();
-        let config = settings.config_path.as_deref();
-        if config.is_some_and(|config| crate::sessions::resume_hold::holds(config, starts)) {
-            tracing::info!("another start in this pod: the orchestrator says when to resume");
-            state.hold_resume();
-        }
+        runtime::hold_resume_on_another_start(&state, starts);
         tokio::spawn(crate::workspaces::unsaved_work::keep(Arc::clone(&state)));
     }
     spawn_history_saver(Arc::clone(&state));
     // #2383 (FR-010, FR-011): the sessions that were running resume on their own. Before the
     // sampler, which rewrites `memory-last.json` the sweep compares the `oom_kill` counter against.
-    resume_after_restart(Arc::clone(&state)).await;
+    runtime::resume_after_restart(Arc::clone(&state)).await;
     spawn_memory_sampler(Arc::clone(&state));
     spawn_plan_usage_feed(Arc::clone(&state));
     tokio::spawn(crate::sessions::claude_state::run(Arc::clone(&state)));
@@ -499,7 +495,7 @@ pub async fn run() -> io::Result<()> {
     let areas = tokio::task::spawn_blocking(move || restoring.restore_existing_areas()).await;
     if areas.is_ok_and(|sessions| sessions > 0) {
         // Only a coordinator's daemon has an area, and only a worker's waits here (#2996).
-        resume_restored(Arc::clone(&state)).await;
+        runtime::resume_restored(Arc::clone(&state)).await;
     }
 
     // The claim (above) is served now that state is restored.
@@ -552,7 +548,7 @@ fn spawn_history_saver(state: Arc<DaemonState>) {
 }
 
 /// The memory source of this host: the daemon's cgroup on Linux, nothing elsewhere.
-fn memory_source() -> Box<dyn micold_core::platform::memory::MemorySource> {
+pub(super) fn memory_source() -> Box<dyn micold_core::platform::memory::MemorySource> {
     if cfg!(target_os = "linux") {
         Box::new(micold_core::platform::memory::CgroupSource::host())
     } else {
@@ -560,69 +556,10 @@ fn memory_source() -> Box<dyn micold_core::platform::memory::MemorySource> {
     }
 }
 
-/// The startup resume sweep (#2383, FR-010): resume what was running, and keep planning for the
-/// sessions queued behind the memory gate until none waits.
-async fn resume_after_restart(state: Arc<DaemonState>) {
-    let held = state.turns_held();
-    let config =
-        crate::sessions::resume::ResumeConfig::from_settings(&crate::platform::settings::current());
-    let source = memory_source();
-    let launch = crate::sessions::resume::launch_resume(&state);
-    let data_dir = micold_core::platform::paths::data_dir();
-    // At once also when the pass has to wait for the orchestrator (#2996): the sampler rewrites what
-    // it reads.
-    let begun =
-        crate::sessions::resume::begin(&state, config, source.as_ref(), data_dir.as_deref());
-    let Some(oom_lost) = begun else {
-        return;
-    };
-    let resuming = async move {
-        use crate::sessions::resume::first_pass;
-        let waiting = first_pass(&state, config, source.as_ref(), oom_lost, &launch).await;
-        keep_waiting(state, config, source, waiting);
-    };
-    if held {
-        // Not awaited: the link that brings the answer comes up after it.
-        tokio::spawn(resuming);
-    } else {
-        resuming.await;
-    }
-}
-
-/// Plan again for the `waiting` sessions that are queued behind the memory gate, if any.
-fn keep_waiting(
-    state: Arc<DaemonState>,
-    config: crate::sessions::resume::ResumeConfig,
-    source: Box<dyn micold_core::platform::memory::MemorySource>,
-    waiting: usize,
-) {
-    if waiting > 0 {
-        tracing::info!(waiting, "sessions wait for memory before they resume");
-        tokio::spawn(crate::sessions::resume::run_waiting(
-            state,
-            config,
-            source,
-            micold_core::platform::memory::sample_interval(None),
-        ));
-    }
-}
-
 /// A workspace's worktrees as the link carries them, by path.
 fn located(worktrees: Vec<(String, String)>) -> Vec<(String, std::path::PathBuf)> {
     let path = |(label, at): (String, String)| (label, at.into());
     worktrees.into_iter().map(path).collect()
-}
-
-/// The resume sweep for sessions restored after the startup one (#2479); those it queues behind the
-/// memory gate are left to a loop of its own.
-async fn resume_restored(state: Arc<DaemonState>) {
-    let config =
-        crate::sessions::resume::ResumeConfig::from_settings(&crate::platform::settings::current());
-    let source = memory_source();
-    let launch = crate::sessions::resume::launch_resume(&state);
-    let waiting =
-        crate::sessions::resume::after_restore(&state, config, source.as_ref(), &launch).await;
-    keep_waiting(state, config, source, waiting);
 }
 
 /// Spawn the memory sampler (#2383, FR-012): the daemon's cgroup on Linux, nothing elsewhere,
@@ -2747,7 +2684,7 @@ where
             // #2996: whether this worker's sessions may work in this pod.
             ClientMsg::WorkerResume { req, go } => {
                 if go {
-                    crate::sessions::resume_hold::release(state).await;
+                    runtime::release_held_resume(state).await;
                 }
                 send_ack(state, id, req);
             }
@@ -2775,7 +2712,7 @@ where
                     Ok(restored) => {
                         if restored {
                             state.broadcast_catalog();
-                            tokio::spawn(resume_restored(Arc::clone(state)));
+                            tokio::spawn(runtime::resume_restored(Arc::clone(state)));
                         }
                         send_ack(state, id, req);
                     }
@@ -3449,7 +3386,7 @@ async fn refresh_worktrees_off_runtime(state: &Arc<DaemonState>, project: &std::
                 "adopted sessions started outside this application"
             );
             // #2479: a stateless daemon restores its sessions here, after the startup sweep.
-            tokio::spawn(resume_restored(Arc::clone(state)));
+            tokio::spawn(runtime::resume_restored(Arc::clone(state)));
         }
         if origins > 0 {
             tracing::info!(

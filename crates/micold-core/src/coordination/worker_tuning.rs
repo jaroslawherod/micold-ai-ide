@@ -5,10 +5,10 @@
 
 pub mod proposal;
 
-use schemars::JsonSchema;
+pub use crate::platform::client_api::worker_tuning::EvidenceKind;
+
 use serde::{Deserialize, Serialize};
 
-use super::coordinator_pod::text_enum;
 use super::worker_pod::{WorkerRecord, WorkerState};
 use super::worker_resize::Resize;
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
@@ -33,66 +33,6 @@ pub const CUT_OFF_SECS: i64 = 50;
 
 /// What the source of the end of a container begins with.
 const ENDED: &str = "end:";
-
-/// What a record is evidence of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum EvidenceKind {
-    /// A process of the worker, or all of it, was killed for want of memory.
-    OutOfMemory,
-    /// It ended with an error.
-    Error,
-    /// The cluster evicted it.
-    Evicted,
-    /// The cluster has no room for it.
-    NoRoom,
-    /// The project's start-up script failed.
-    ScriptFailed,
-    /// It could not start for another reason.
-    CouldNotStart,
-    /// It failed and nothing says why.
-    Unknown,
-    /// Its memory was above 90% of the limit.
-    MemoryUse,
-    /// Its processor use was above 90% of the limit over [`CPU_HIGH_SECS`] or longer.
-    CpuUse,
-}
-
-text_enum!(EvidenceKind {
-    OutOfMemory => "out_of_memory",
-    Error => "error",
-    Evicted => "evicted",
-    NoRoom => "no_room",
-    ScriptFailed => "script_failed",
-    CouldNotStart => "could_not_start",
-    Unknown => "unknown",
-    MemoryUse => "memory_use",
-    CpuUse => "cpu_use",
-});
-
-impl EvidenceKind {
-    /// Whether it is a failure (FR-002), not a use of a limit.
-    #[must_use]
-    pub fn is_failure(self) -> bool {
-        !matches!(self, Self::MemoryUse | Self::CpuUse)
-    }
-
-    /// What happened to the worker, in plain words after "it" or "its workspace".
-    #[must_use]
-    pub fn words(self) -> &'static str {
-        match self {
-            Self::OutOfMemory => "ran out of memory",
-            Self::Error => "ended with an error",
-            Self::Evicted => "was evicted by the cluster",
-            Self::NoRoom => "finds no room in the cluster",
-            Self::ScriptFailed => "had a start-up script that failed",
-            Self::CouldNotStart => "could not start",
-            Self::Unknown => "failed for an unknown reason",
-            Self::MemoryUse => "used nearly all its memory",
-            Self::CpuUse => "used nearly all its processor time",
-        }
-    }
-}
 
 /// One thing that was seen of a worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
