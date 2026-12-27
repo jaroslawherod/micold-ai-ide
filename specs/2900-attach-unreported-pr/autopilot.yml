@@ -11,10 +11,15 @@ model: opus
 supervised: false
 worktree_branch: task-e2e67d1e
 started: 2026-12-27
-phase: plan
-next_step: "tasks unit. Everything ships in ONE PR: no design PR."
+phase: tasks
+next_step: "milestone M1: T001-T021, test-first; one PR with spec, plan, tasks and code; no design PR"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T021
+    tier: full
+    deliverable: an unreported ready pull request on a task's branch is attached at the unfinished turn end; a draft is only monitored
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2900
@@ -36,6 +41,16 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2900
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: run
+        result: check-doc-set-complete green
 decisions:
   - id: D1
     phase: spec
@@ -85,6 +100,12 @@ decisions:
     answer: "Skipped: the spec has no open marker."
     by: supervisor
     evidence: "the Plan unit's prompt; no NEEDS CLARIFICATION in spec.md"
+  - id: D9
+    phase: tasks
+    question: "Split M1 (21 tasks, likely over 800 changed lines)?"
+    answer: "No. US1 alone would attach where US2 and US3 forbid it, and the run asks for one PR."
+    by: agent-resolved
+    evidence: "tasks/milestones.md rules 3 and 6; the Tasks unit's scope"
 reviews:
   - review: Spec 2900
     round: 1

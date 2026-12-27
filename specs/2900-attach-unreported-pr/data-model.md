@@ -36,6 +36,8 @@ A marked link is not in `Facts::prs` and not in `readiness`. It is in `links()`,
 | `Asking`, `Attaching`, same key | `Ended` | `Over` | none; when attached, the spell counts as told |
 | `Over` | `Due` | unchanged | `Tell` |
 
+Fit: the unit is not parked and the latest observation of its session gave the spell of the job. `Ended` in `Over`, or with another key (a late job), changes nothing and does not count the spell as told.
+
 `Attaching` lasts for two store writes. A restart loses the state: the lookup may run once more.
 
 ## Derived: `awaits_report(task)`

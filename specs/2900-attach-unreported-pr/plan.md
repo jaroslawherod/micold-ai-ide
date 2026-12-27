@@ -73,7 +73,7 @@ New `crates/micold-core/src/coordination/turn_lookup.rs`, a pure step function b
 - `About` gets `awaits_report`, filled by `queue::about` from a new `Loaded::awaits_report(task)`: `wants_session` holds, the phase is IMPLEMENT, no question is open, and no pull request in its `Facts::prs` is open. `wants_session` already excludes hold, pause, a pending move and a lost worker.
 - `Telling` gets `look_up: &dyn Fn(&StoredUnit, &str)`, which starts the lookup of a spell and returns at once.
 - In `spell`, after every check of today and only for the idle event, the step gets `Due`. `LookUp` calls `look_up` and tells nothing, `Hold` tells nothing, `Tell` goes on as today.
-- `lookup_found`, `lookup_attaches` and `lookup_ended` pass the job's observations. The unit is fit when it is not parked and its session does not work. After an attachment the spell counts as told.
+- `lookup_found`, `lookup_attaches` and `lookup_ended` pass the job's observations. The unit is fit when it is not parked and the latest observation of its session gave the spell of the job (`Spell::of`): a session that works, stands at a prompt, runs a background agent, or ended another turn since gives none or another one. The row records that of every observation. After an attachment the spell counts as told.
 
 A turn end that an earlier process already told of returns before the lookup, as today.
 
