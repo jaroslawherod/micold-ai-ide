@@ -10,20 +10,20 @@ Paths: `core` = `crates/micold-core/src`, `orch` = `crates/micold-orchestrator/s
 
 ## Phase 1: Setup
 
-- [ ] T001 Create migration `0042_auto_fix.sql` in `crates/micold-orchestrator/migrations/{postgres,sqlite}/` (next free number if taken) with `queue_tasks.trouble TEXT` and `pr_monitors.base TEXT`; T014 adds the other two columns to the same files
+- [x] T001 Create migration `0042_auto_fix.sql` in `crates/micold-orchestrator/migrations/{postgres,sqlite}/` (next free number if taken) with `queue_tasks.trouble TEXT` and `pr_monitors.base TEXT`; T014 adds the other two columns to the same files
 
 ## Phase 2: Foundational (the trouble record and base branch)
 
-- [ ] T002 [P] Test in `core/coordination/pr_monitor.rs`: the read query asks `baseRefName` and the facts carry `base` and `conflict_unknown`; in `crates/micold-orchestrator/tests/orchestrator/pr_monitors.rs` `base` is stored and loaded, null before the first read ("its base branch")
-- [ ] T003 Add `baseRefName` to `read_query`, `PrFacts.{checks, conflict_unknown, base}` and `PrDetails.base` in `core/coordination/pr_monitor.rs` (R12, data-model *Changed core types*); store and load `base` in `orch/coordination/pr_monitors_store.rs`
+- [x] T002 [P] Test in `core/coordination/pr_monitor.rs`: the read query asks `baseRefName` and the facts carry `base` and `conflict_unknown`; in `crates/micold-orchestrator/tests/orchestrator/pr_monitors.rs` `base` is stored and loaded, null before the first read ("its base branch")
+- [x] T003 Add `baseRefName` to `read_query`, `PrFacts.{checks, conflict_unknown, base}` and `PrDetails.base` in `core/coordination/pr_monitor.rs` (R12, data-model *Changed core types*); store and load `base` in `orch/coordination/pr_monitors_store.rs`
 
 ## Phase 3: User Story 1 - trouble is fixed without anyone asking (P1, MVP)
 
 **Goal**: with the value ON (the only value so far) every failed check and conflict reaches the worker. **Independent test**: spec.md US1.
 
 - [ ] T004 [US1] T6 M1 in a new `crates/micold-orchestrator/tests/orchestrator/auto_fix_e2e.rs` (add to `main.rs`; real orchestrator and daemon process as `worker_tuning_e2e.rs`, fake `gh`): with nothing touched a conflict returns the task and the worker reads the method; a re-report is refused. Written first in this phase and seen red; green at the checkpoint
-- [ ] T005 [US1] T1 tests in `core/coordination/board/returns.rs` and a new `core/coordination/board/trouble.rs`: a conflict that cleared and comes back on the same commit is new (FR-011), "behind" evidence stays behind (R3), `conflict_unknown` keeps the answer, a conflict in IMPLEMENT is told once and its quiet cases (R4), a task back in PLAN told on entering IMPLEMENT, `StillConflicts` (R5), a failed check in IMPLEMENT is not told, stored `returned`/`told` survive a check rerun, and a replay of the same facts tells nothing twice
-- [ ] T006 [US1] Create `core/coordination/board/trouble.rs` (`PrTrouble`, `Trouble`, `TroubleRecord`, `Given`, `ToldConflict`, *What is trouble now*) and extend `core/coordination/board.rs`: `PrEvidence.behind`, `Facts.trouble`, `Observation.{record, tell_conflict, forget}`, `Judged::StillConflicts`, `observe`, `judge`, `forget` (research.md R3-R5)
+- [x] T005 [US1] T1 tests in `core/coordination/board/returns.rs` and a new `core/coordination/board/trouble.rs`: a conflict that cleared and comes back on the same commit is new (FR-011), "behind" evidence stays behind (R3), `conflict_unknown` keeps the answer, a conflict in IMPLEMENT is told once and its quiet cases (R4), a task back in PLAN told on entering IMPLEMENT, `StillConflicts` (R5), a failed check in IMPLEMENT is not told, stored `returned`/`told` survive a check rerun, and a replay of the same facts tells nothing twice
+- [x] T006 [US1] Create `core/coordination/board/trouble.rs` (`PrTrouble`, `Trouble`, `TroubleRecord`, `Given`, `ToldConflict`, *What is trouble now*) and extend `core/coordination/board.rs`: `PrEvidence.behind`, `Facts.trouble`, `Observation.{record, tell_conflict, forget}`, `Judged::StillConflicts`, `observe`, `judge`, `forget` (research.md R3-R5)
 - [ ] T007 [US1] T2 tests in a new `crates/micold-orchestrator/tests/orchestrator/auto_fix.rs` (add `mod auto_fix;` to `main.rs`; SQLite and PostgreSQL as the store suite): one `returned` per trouble, also after a boot; conflict told in IMPLEMENT without a move; `conflict_not_resolved` and both kinds at once; message rests on the stored `returned`/`told` when the check is rerunning; a stop between commit and telling rebuilds the full body
 - [ ] T008 [US1] Load, store and evidence of the trouble record in `orch/coordination/board_store.rs` (`facts_in`, `step`, `change_beside`, `advance` counts a changed record; `conflict` `returned` event in IMPLEMENT with key `returned:<task>:conflict:<n>`)
 - [ ] T009 [US1] In `orch/coordination/board.rs` and `orch/coordination/messages.rs`: `returned_body` for conflicts, both kinds, `prs[].base` and the method for a conflict; refusal `conflict_not_resolved` in `report_pr`, `report_answer`, `tell_resumed`, and `conflict_not_resolved` on the later read (contracts/agent-tools-and-events.md)

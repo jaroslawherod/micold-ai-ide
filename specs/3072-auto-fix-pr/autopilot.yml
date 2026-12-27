@@ -13,15 +13,15 @@ model: sonnet
 supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
-phase: tasks
-next_step: "implement M1 (T001-T009). Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
+phase: implement
+next_step: "finish M1 (T007, T004, T008, T009; see handover). Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T009
     tier: full
     deliverable: "ON without gaps: a conflict returns the task or reaches the worker"
-    state: queued
+    state: running
   - id: M2
     tasks: T010-T016
     tier: full
@@ -172,7 +172,22 @@ reviews:
     head: 8242291c2c32b5ea0d1870d232e3e29162f72218
     verdict: CLEAN
 declined: []
-handover: None.
+handover: |
+  M1 done: T001-T003, T005, T006 (core). `cargo test -p micold-core --lib coordination::` is green (352 passed).
+  Not run in part 4: the orchestrator tests of T002/T003 (`--test orchestrator pr_monitors`). No orchestrator code of T007-T009 or T004 is written.
+  Next: T007 and T004 tests first (red), then T008, T009. No other file needs a full read; the places are below.
+  T008, store (orch/coordination):
+  - queue_store.rs: `StoredTask.trouble: TroubleRecord`; add `trouble` to COLUMNS (line 32) and `json_of(row, "trouble")?` in decode. board_store.rs `store_task`: `trouble = $42`, `json_text(&t.trouble, t.trouble == TroubleRecord::default())`.
+  - `facts_in`: `trouble: t.trouble.clone()`. `Facts.resuming` = `t.hold_note` has `untold().is_some()`; set it in `step` just before `observe`, because `Loaded::resume` changes the note in the same transaction after the facts were read.
+  - `step`: after `observe` apply to the stored task: `evidence.forget(&seen.forget)`, `evidence.add(seen.tell_conflict)`, `trouble = seen.record`; keep `seen.trouble` by id beside `evidence` and call `t.trouble.moved(to, cause, trouble)` in `Loaded::moved`, also in its RejectedToTodo branch, which returns early. `write_back` compares `t != old`, so `advance` then counts a changed record by itself.
+  - `Loaded::report`: refuse for `StillConflicts` as for `StillFailed` (put the old `reported_at` back); its error must carry both failures and conflicts. GitHub may say unknown then: name a pull request whose head is still in `evidence.conflicts`, not only `PrReport.conflict`. Give `PrReport` the base.
+  T009, messages (orch/coordination/board.rs):
+  - `tell` (line 234): the loop over StillFailed also takes StillConflicts (cause `conflict_not_resolved`, same `:still:<at>` key); a task in IMPLEMENT, not on hold, with a new `trouble.told` gets `returned:<task>:conflict:<n>`, cause `conflict`. `tell_again` (boot) tells `told` again.
+  - `returned_body` (357): for a move, prs/checks/conflict/base come from `trouble.returned`, for a told conflict from `told.trouble`, for the still causes from the reports. Add `prs[].base`; `next` has the method of contracts/agent-tools-and-events.md, both steps for both kinds. `rule`, `go_ahead`, `cleared` belong to later milestones.
+  - `tell_resumed` (413): `conflict_not_resolved` beside `checks_still_failed`; with GOES_ON and a conflict in `trouble.returned`, cause `conflict`. `still_failed` (1006) names conflicts too; new refusal `conflict_not_resolved`; `reported` (1114) maps it. Add its row beside `checks_still_failed` in crates/micold-core/src/platform/mcp/errors.rs:316 and in docs/user-guide/agent-tools.md.
+  T007: reuse `World`, `each`, `report`, `store_read`, `read_at`, `message` of tests/orchestrator/board.rs (`bodies`, `bounced`, `at_the_bounce_limit`, `order` are private there: make them pub(super)). The bounce-limit answer test is at line 1775, the boot test at 584.
+  T004: helpers are in tests/orchestrator/worker_pods.rs (`Stand`) and worker_pods/done.rs (`with_pull_request`, `worker_calls`). Reads go over HTTP to MICOLD_GITHUB_API_URL, read at each call, and `no_github()` sets it once for the whole test process to a closed port; there is no fake `gh` program. A loopback fake must keep other tests unanswered. MICOLD_PR_POLL_SECS sets the poll interval.
+  Running cargo: a hook refuses a foreground call with a timeout over 250 s; `timeout 235` in a call of 245 s keeps to it and a second run continues the build. No OOM in part 4.
 escalation: None.
 followups: []
 tokens:
