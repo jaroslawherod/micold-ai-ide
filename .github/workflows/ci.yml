@@ -469,7 +469,8 @@ jobs:
           # #3045: a test tagged @latency measures time in Chromium, so it runs there by itself, after the rest.
           if [ "${{ matrix.browser }}" = chromium ]; then
             run --grep-invert @latency
-            run --grep @latency --workers=1
+            # A directory of its own, so this second run keeps the first one's traces and report.
+            PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report/latency run --grep @latency --workers=1 --output=test-results/latency
           else
             run
           fi
