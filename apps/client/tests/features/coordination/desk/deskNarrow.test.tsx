@@ -250,3 +250,16 @@ it.each(["needs", "board", "workers", "queue"])("the phone's view %s keeps the s
   expect(screen.getByTestId("desk-view-title")).toBeTruthy();
   expect({ state: has("coordinator-state"), details: has("bar-details") }).toEqual({ state: true, details: true });
 });
+
+it("the collapsed view control names the desk view that is shown", async () => {
+  await desk(620, { view: "queue" });
+  type Node = { props: Record<string, unknown>; parent: Node | null };
+  const measured = async (testID: string, width: number) => {
+    let node = screen.getByTestId(testID) as unknown as Node | null;
+    while (node && !node.props.onLayout) node = node.parent;
+    await act(async () => void fireEvent(node as never, "layout", { nativeEvent: { layout: { width, height: 30 } } }));
+  };
+  await measured("desk-view-title", 200);
+  await measured("coordinator-tab-chat", 600);
+  expect(screen.getByTestId("bar-views")).toHaveTextContent("Queue");
+});

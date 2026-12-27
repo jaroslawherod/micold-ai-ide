@@ -26,5 +26,7 @@ export of that source, Chromium. Green: the same tests after the fixes. Jest: `n
 | B3, chosen view's fill | `contextbar.spec` B3, light and dark: `surfaceContainer`'s colour | pass |
 | B6, "Workers 1" | none: it held before; the assertion was missing | `contextbar.spec` B6 |
 | U4, empty filter | `Overview.test`: "Nothing here." alone | passes |
+| Round 2: filter lists what its chip counts (3075's workers) | `triage.test`: failed, run again with the old call | passes; `needs-you-workers.spec` passes |
+| Round 2: status panel stands on its line; collapsed control on Queue | none: not run before the change (panel), it held before (control) | `desk-bottom.spec` A6, `deskNarrow` pass |
 
 U3 and U5 are words and captures: no test.

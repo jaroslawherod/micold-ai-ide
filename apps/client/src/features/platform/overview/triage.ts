@@ -25,6 +25,8 @@ export interface Triage {
   needsYou: Session[];
   /** Sessions of offline daemons, left out of the counts. */
   offline: number;
+  /** The workers the groups were told with, so that a filter lists what its count says (3075). */
+  workers: Workers;
 }
 
 /** The group a session belongs in. */
@@ -75,7 +77,7 @@ export function triage(snapshot: Snapshot, connection: ConnectionState, open: Se
     .flatMap((g) => g.cards)
     .filter((c) => !offlineIds.has(c.row.project.daemonId))
     .flatMap((c) => c.sessions.map((r) => r.session).filter((s) => needsYou(s, open, workers)));
-  const board: Triage = { groups, counts, needsYou: attention, offline };
+  const board: Triage = { groups, counts, needsYou: attention, offline, workers };
   if (!cached) {
     cached = new Map();
     boards.set(snapshot, cached);
@@ -98,7 +100,7 @@ export function filterTriage(board: Triage, filter: SessionFilter, open: Session
   const cards = board.groups
     .flatMap((g) => g.cards)
     .flatMap((card) => {
-      const sessions = card.sessions.filter((r) => triageGroup(r.session, open) === filter);
+      const sessions = card.sessions.filter((r) => triageGroup(r.session, open, board.workers) === filter);
       return sessions.length ? [{ ...card, group: filter, sessions }] : [];
     });
   return { ...board, groups: cards.length ? [{ id: filter, cards }] : [] };

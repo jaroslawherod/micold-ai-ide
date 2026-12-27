@@ -13,7 +13,7 @@ import { shape, spacing } from "../../../theme/tokens.generated";
 import { AppChip, AppMenu, AppPopover, AppText, StateMark } from "../../../ui";
 import { AppIcon } from "../../../ui/AppIcon";
 import { Tooltip } from "../../../ui/Tooltip";
-import { BACK_ICON, ICON_TARGET, IconAction } from "../../../ui/IconAction";
+import { BACK_ICON, ICON_TARGET, IconAction, TOUCH_TARGET } from "../../../ui/IconAction";
 import { OverflowMenu, type OverflowMenuItem } from "../../../ui/OverflowMenu";
 import { useMenuOverlay } from "../../../ui/useMenuOverlay";
 import { barFit, type BarFit } from "./barFit";
@@ -250,8 +250,6 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
     </TopAppBar>
   );
 }
-
-const TOUCH_TARGET = 40;
 
 const optionLabel = (o: { label: string; count?: number }) => (o.count === undefined ? o.label : `${o.label} ${o.count}`);
 

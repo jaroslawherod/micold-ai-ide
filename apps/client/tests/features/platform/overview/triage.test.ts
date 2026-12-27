@@ -57,6 +57,10 @@ describe("triage of workers (3075)", () => {
     expect(board.counts["needs-you"]).toBe(1);
     expect(board.counts.idle).toBe(2);
     expect(board.needsYou.map((x) => x.id)).toEqual(["asks"]);
+    // A filter lists what its chip counts (3069 FR-004).
+    const listed = (group: "needs-you" | "idle") => filterTriage(board, group, undefined).groups.flatMap((g) => g.cards.flatMap((c) => c.sessions.map((r) => r.session.id)));
+    expect(listed("needs-you")).toEqual(["asks"]);
+    expect(listed("idle")).toEqual(["done", "gone"]);
   });
 });
 

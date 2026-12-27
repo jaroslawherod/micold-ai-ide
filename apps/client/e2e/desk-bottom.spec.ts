@@ -280,6 +280,9 @@ test("A6 the open status panel stays in the window as readings arrive", async ({
   const dialog = page.getByTestId("desk-status-popover");
   await expect.poll(async () => (await box(dialog)).y + (await box(dialog)).height).toBeLessThanOrEqual(WIDE.height);
   expect((await box(dialog)).y).toBeGreaterThanOrEqual(0);
+  // It stands on its line, and does not cover it.
+  const top = (await box(line(page))).y;
+  expect((await box(dialog)).y + (await box(dialog)).height).toBeLessThanOrEqual(top);
 });
 
 test("US2.3-4 two readings give two entries and the higher percentage; a warning is said in words", async ({ page }) => {
