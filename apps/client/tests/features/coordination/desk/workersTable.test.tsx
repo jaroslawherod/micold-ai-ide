@@ -100,4 +100,6 @@ it("titles the view with a heading", async () => {
   const title = within(screen.getByTestId("coordinator-children")).getByRole("heading", { name: "Workers" });
   expect(title.props["aria-level"]).toBe(2);
   expect(title.props.role).toBe("heading");
+  // The bar already says Workers: the view's title has the Board's size, titleMedium.
+  expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 16 });
 });

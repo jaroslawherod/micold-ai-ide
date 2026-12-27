@@ -667,7 +667,7 @@ for (const [width, height] of [[390, 667], [390, 844]] as const)
     });
 
 // 3069 US5, FR-202, FR-203: the right column hides, the choice survives a reload, and the board starts without it.
-test("the side column hides and shows from the bar, is kept after a reload, and starts hidden on the board", async ({ page }) => {
+test("the side column hides and shows from the bar, is kept after a reload, and starts hidden on the board and the Workers view", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signInToDesk(page, TWO);
   const side = page.getByTestId("desk-side");
@@ -700,4 +700,11 @@ test("the side column hides and shows from the bar, is kept after a reload, and 
   await github(page);
   await expect(page.getByTestId("coordinator-board")).toBeVisible();
   await expect(side).toBeVisible();
+  // The Workers view is as wide as the board and shares its choice.
+  await page.getByTestId("coordinator-tab-children").click();
+  await expect(side).toBeVisible();
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(side).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(side).toHaveCount(0);
 });

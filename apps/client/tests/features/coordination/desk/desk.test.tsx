@@ -14,7 +14,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   localeStore.getState().setLocale("en");
-  preferences.setState({ sideHidden: false, boardSideShown: false });
+  preferences.setState({ sideHidden: false, wideSideShown: false });
 });
 
 // The top bar's name (3069): the coordinator shown.
@@ -132,10 +132,34 @@ describe("hiding the side column", () => {
     expect(side()).toBeNull();
     await press("desk-side-toggle");
     expect(side()).toBeTruthy();
-    expect(window.localStorage.getItem("micold.desk.boardSideShown")).toBe("true");
+    expect(window.localStorage.getItem("micold.desk.wideSideShown")).toBe("true");
     expect(preferences.getState().sideHidden).toBe(false);
     await press("coordinator-tab-chat");
     expect(side()).toBeTruthy();
+  });
+
+  it("is hidden on the Workers view until shown there, by the board's choice", async () => {
+    const { mock, ids } = await withCoordinators("alpha");
+    await openDesk(mock, { id: ids.alpha! });
+    await press("coordinator-tab-children");
+    expect(side()).toBeNull();
+    await press("desk-side-toggle");
+    expect(side()).toBeTruthy();
+    await press("coordinator-tab-kanban");
+    expect(side()).toBeTruthy();
+    await press("desk-side-toggle");
+    await press("coordinator-tab-children");
+    expect(side()).toBeNull();
+    expect(preferences.getState().sideHidden).toBe(false);
+  });
+
+  it("goes from a worker's row to its question in the Needs you view while the column is hidden", async () => {
+    const { mock, ids } = await withCoordinators("alpha");
+    await openDesk(mock, { id: ids.alpha! });
+    await push(mock, { type: "question", value: questionRow(ids.alpha!, "q1") }, { type: "child", value: childRow(ids.alpha!, "u1", { state: "waiting_on_user", question: "q1" }) });
+    await press("coordinator-tab-children");
+    await press("child-question-u1");
+    expect(within(screen.getByTestId("desk-view")).getByTestId("question-q1")).toBeTruthy();
   });
 
   it("with the column hidden, one press shows what needs you, and the menu has the queue", async () => {

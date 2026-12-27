@@ -100,6 +100,8 @@ async function hideSide(name) {
 async function workers() {
   await id("coordinator-tab-children").click();
   await see(id("coordinator-children"));
+  // Like the board, it starts without the right column.
+  await expect(id("desk-side")).toHaveCount(0);
   await expect(id("coordinator-children").getByRole("heading", { name: "Workers" })).toBeVisible();
   // A coordinator that did start one shows it in the table, named by its task or project.
   await see(id("children-empty").or(page.getByRole("table", { name: "Workers" })));

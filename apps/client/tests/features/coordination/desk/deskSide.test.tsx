@@ -5,7 +5,9 @@ import en from "../../../../src/i18n/en.json";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { resetDrafts } from "../../../../src/platform/drafts";
 import { preferences } from "../../../../src/platform/preferences";
-import { openDesk, press, push, questionRow, run, withCoordinators } from "./support";
+import { childRow, openDesk, press, push, questionRow, run, withCoordinators } from "./support";
+
+const { routerCalls } = require("../../../support/mockRouter");
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
@@ -14,7 +16,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   localeStore.getState().setLocale("en");
-  preferences.setState({ sideHidden: false, boardSideShown: false });
+  preferences.setState({ sideHidden: false, wideSideShown: false });
   resetDrafts();
 });
 
@@ -44,6 +46,18 @@ it("a tab leaves a view that the address names and the column shows instead", as
   await press("coordinator-tab-chat");
   await press("desk-side-toggle");
   expect(view()).toBeNull();
+});
+
+it("showing the column drops a view under an open worker, and keeps the worker", async () => {
+  preferences.setState({ sideHidden: true });
+  const { mock, id } = await desk({ view: "queue" });
+  await push(mock, { type: "child", value: childRow(id, "u1") });
+  // A worker opened over the view, so there is an entry behind it, as after a reload's Back and Forward.
+  await act(async () => routerCalls.push({ pathname: "/coordinator", params: { id, view: "queue", worker: "u1" } }));
+  expect(screen.getByTestId("child-transcript")).toBeTruthy();
+  await press("desk-side-toggle");
+  expect(screen.getByTestId("child-transcript")).toBeTruthy();
+  expect(routerCalls.back).not.toHaveBeenCalled();
 });
 
 it.each([

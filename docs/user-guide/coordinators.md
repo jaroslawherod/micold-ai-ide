@@ -195,8 +195,8 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   workers, so that the message box fits: open them from **Workers**.
 - **The right column** shows [**Needs you**](#needs-you), the workers in short and the queue: the tasks still in **To do**, in the
   order they are to be taken, marked when they are first, on hold or blocked. The column button in the top bar
-  hides it and shows it again, and the browser remembers the choice. The **Board** starts without it, with a choice
-  of its own. While it is hidden, the top bar counts what needs you, and the **⋮** menu opens **Needs you** and
+  hides it and shows it again, and the browser remembers the choice. The **Board** and **Workers** start without it, with one
+  choice of their own for both. While it is hidden, the top bar counts what needs you, and the **⋮** menu opens **Needs you** and
   **Queue**.
 - **All sessions**, at the foot of the list, says how many sessions there are and how many wait for you, and opens
   the [Overview](web-client.md#the-overview) with the tree of projects, worktrees and sessions. **Coordinators**
@@ -273,15 +273,16 @@ needs you and the workers' row are above the chat, and the **⋮** menu opens **
 The **Workers** tab lists the workers the coordinator started in a table across the pane, one row each:
 **Task** (its name, or the project's where it has no task), **State**, **Project** (with its repository count),
 **Model and effort**, **Last activity** and **Pull requests**, each as `#number · state · CI status`. Where the
-table is narrower than 800 pixels, as on a phone or beside the right column of a small window, each worker is a
+table is narrower than 800 pixels, as on a phone or with the right column shown in a small window, each worker is a
 stacked row. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
 (its task is done, or the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
 is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept and unreachable ones come first, then rows that need you, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A worker's name opens its
 own transcript, with **Back to** the coordinator. With no workers yet, the list tells you
-to give the coordinator a goal. The right column has the same workers in short: the task's title, the state and
-the pull requests.
+to give the coordinator a goal. A worker that waits for your answer has **Go to its question**, which shows it in
+the right column, or in the **Needs you** view while the column is hidden. The right column has the same workers in
+short: the task's title, the state and the pull requests.
 
 ### Board
 

@@ -54,8 +54,8 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 ## Phase 6: User Story 5, hide the side column (P3, M2)
 
-- [x] T027 [US5] Tests (persisted choices `sideHidden` and `boardSideShown`, both after a reload, hidden on the board until shown, Needs you one press, Workers and Queue reachable) in `tests/features/coordination/desk/desk.test.tsx` and `e2e/desk.spec.ts`
-- [x] T028 [US5] `sideHidden` and `boardSideShown` (default false) in `src/platform/preferences.ts`, bar toggle and hidden layout in `desk/Desk.tsx`
+- [x] T027 [US5] Tests (persisted choices `sideHidden` and `wideSideShown`, both after a reload, hidden on the board and Workers until shown, Needs you one press, Workers and Queue reachable) in `tests/features/coordination/desk/desk.test.tsx` and `e2e/desk.spec.ts`
+- [x] T028 [US5] `sideHidden` and `wideSideShown` (default false) in `src/platform/preferences.ts`, bar toggle and hidden layout in `desk/Desk.tsx`
 
 ## Phase 7: User Story 6, fluid board (P3, M2)
 

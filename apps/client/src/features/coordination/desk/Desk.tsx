@@ -159,18 +159,18 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const { question } = address;
   const addressed = useMemo(() => (question ? { question } : undefined), [question]);
   const actions = useCoordinatorActions(c);
-  // The right column hides (3069 FR-202); the board starts without it and keeps its own choice. A layout
-  // without the column then serves what it held (FR-203).
+  // The right column hides (3069 FR-202); the board and the Workers view, both as wide as the pane, start
+  // without it and share a choice of their own. A layout without the column then serves what it held (FR-203).
   const sideHidden = usePreferences((s) => s.sideHidden);
-  const boardSideShown = usePreferences((s) => s.boardSideShown);
+  const wideSideShown = usePreferences((s) => s.wideSideShown);
   const worker = useSnapshot((s) => (address.worker ? s.snapshot?.children?.find((x) => x.unit === address.worker && x.coordinator === c.id) : undefined));
-  const onBoard = !worker && tab === "kanban";
-  const side = full && (onBoard ? boardSideShown : !sideHidden);
+  const wideTab = !worker && tab !== "chat";
+  const side = full && (wideTab ? wideSideShown : !sideHidden);
   const toggleSide = () => {
     // The column takes over what a view in the chat's place held: it does not come back when it is hidden again.
-    if (!side && address.view) address.closeView();
-    const { setSideHidden, setBoardSideShown } = preferences.getState();
-    if (onBoard) setBoardSideShown(!side);
+    if (!side && address.view) address.dropView();
+    const { setSideHidden, setWideSideShown } = preferences.getState();
+    if (wideTab) setWideSideShown(!side);
     else setSideHidden(side);
   };
   // A press is for the column it was made beside: a column that comes back takes no keyboard.

@@ -83,15 +83,15 @@ describe("browser preferences", () => {
 // 3069 FR-202: the desk's right column, hidden or shown, and on the board only when asked.
 describe("the side column's choices", () => {
   it("default to shown beside the chat and hidden on the board", () => {
-    expect(load({})).toMatchObject({ sideHidden: false, boardSideShown: false });
+    expect(load({})).toMatchObject({ sideHidden: false, wideSideShown: false });
   });
 
   it("are written and read again", () => {
     const { data, storage } = fakeStorage();
     const store = createPreferencesStore({ storage });
     store.getState().setSideHidden(true);
-    store.getState().setBoardSideShown(true);
-    expect(data).toMatchObject({ "micold.desk.sideHidden": "true", "micold.desk.boardSideShown": "true" });
-    expect(createPreferencesStore({ storage }).getState()).toMatchObject({ sideHidden: true, boardSideShown: true });
+    store.getState().setWideSideShown(true);
+    expect(data).toMatchObject({ "micold.desk.sideHidden": "true", "micold.desk.wideSideShown": "true" });
+    expect(createPreferencesStore({ storage }).getState()).toMatchObject({ sideHidden: true, wideSideShown: true });
   });
 });

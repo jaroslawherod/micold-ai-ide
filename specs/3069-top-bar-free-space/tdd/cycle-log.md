@@ -74,3 +74,24 @@ U6 also turned `md3.spec` "distinct tones" red in the full suite (2 failed): it 
 while the Overview card was on the highest surface. It now asks what R-CARD-1 says (the card has the drawer's tone and
 a 1 px border, both off the content) and that menus and dialogs take the card surface.
 
+
+## M2 review round 2 fixes
+
+Red (Jest, `npx jest`): the new tests over `5730a44`'s `src/`, before any fix was written. The browser assertions for
+R5 were written after it and run afterwards over that `src/` (stashed, mock export, Chromium). Green: the same tests
+after the fixes.
+
+| Finding | Red | Green |
+|---|---|---|
+| R1, a refusal outlives a retry | `cardRequests.test`, proposal Confirm and Dismiss: `question-failure-*` still there | pass |
+| R2, an answer while the card is gone | `cardRequests.test`, each over a hidden column and the Board: no refusal and no outcome, buttons live again, a proposal's card held after its answer was taken (10 failed). The two cases of a question's taken answer passed before: guards | pass |
+| R3, a view under a worker | `deskSide.test`: no `child-transcript` after showing the column | passes |
+| R4, the chip in table mode | A guard: `coordinator-workers.spec` checks it at 1920, at a table of about 804 and at 1280; it was not red | passes |
+| R5, Workers without the column | `desk.test` (2), `preferences.test` (2): the column shown on Workers, no `desk-view`; `coordinator-workers.spec` and `desk.spec` over the old source: `desk-side` 1, wanted 0 | pass. `deskHeader.test`, `rtl.spec`'s helper now show the column before reading it |
+| R6, the Workers title | `workersTable.test`: font size not 16 | passes |
+
+R5 renames the board's preference to `wideSideShown` (not released, so no migration).
+
+The full Chromium suite after these fixes: 603 passed, 1 skipped, 1 failed: M1's `shortcuts.spec` "there is no Go
+to" timed out, its key arriving before its listener (1 of 20 runs alone). The listener is now installed first; the
+assertions are the same.

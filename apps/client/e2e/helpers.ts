@@ -177,8 +177,11 @@ export async function seedChildren(page: Page): Promise<void> {
       },
     },
   });
-  // On a wide desk the question is at the side of the workers.
-  if ((page.viewportSize()?.width ?? 1280) >= 1100) await expect(page.getByTestId("question-rq-1")).toBeVisible();
+  // On a wide desk the Workers view starts without the right column (3069 FR-202), which has the question.
+  if ((page.viewportSize()?.width ?? 1280) >= 1100) {
+    await page.getByTestId("desk-side-toggle").click();
+    await expect(page.getByTestId("question-rq-1")).toBeVisible();
+  }
   await expect(page.getByTestId("child-state-u1")).toBeVisible();
 }
 

@@ -10,7 +10,7 @@ export const DRAWER_WIDTH_KEY = "micold.drawer.width";
 export const DRAWER_COLLAPSED_KEY = "micold.drawer.collapsed";
 
 export const SIDE_HIDDEN_KEY = "micold.desk.sideHidden";
-export const BOARD_SIDE_SHOWN_KEY = "micold.desk.boardSideShown";
+export const WIDE_SIDE_SHOWN_KEY = "micold.desk.wideSideShown";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type ThemePreference = (typeof THEMES)[number];
@@ -23,12 +23,12 @@ export interface PreferencesState {
   theme: ThemePreference;
   drawerWidth: number;
   drawerCollapsed: boolean;
-  /** The desk's right column is hidden beside the chat and the workers. */
+  /** The desk's right column is hidden beside the chat. */
   sideHidden: boolean;
-  /** The column is shown on the board, which starts without it. */
-  boardSideShown: boolean;
+  /** The column is shown on the board and the Workers view, which start without it. */
+  wideSideShown: boolean;
   setSideHidden(hidden: boolean): void;
-  setBoardSideShown(shown: boolean): void;
+  setWideSideShown(shown: boolean): void;
   setTheme(theme: ThemePreference): void;
   setDrawerWidth(width: number): void;
   setDrawerCollapsed(collapsed: boolean): void;
@@ -50,14 +50,14 @@ export function createPreferencesStore({ storage }: { storage: KeyValueStorage |
     drawerWidth: parseWidth(safeRead(storage, DRAWER_WIDTH_KEY)),
     drawerCollapsed: safeRead(storage, DRAWER_COLLAPSED_KEY) === "true",
     sideHidden: safeRead(storage, SIDE_HIDDEN_KEY) === "true",
-    boardSideShown: safeRead(storage, BOARD_SIDE_SHOWN_KEY) === "true",
+    wideSideShown: safeRead(storage, WIDE_SIDE_SHOWN_KEY) === "true",
     setSideHidden: (sideHidden) => {
       set({ sideHidden });
       safeWrite(storage, SIDE_HIDDEN_KEY, String(sideHidden));
     },
-    setBoardSideShown: (boardSideShown) => {
-      set({ boardSideShown });
-      safeWrite(storage, BOARD_SIDE_SHOWN_KEY, String(boardSideShown));
+    setWideSideShown: (wideSideShown) => {
+      set({ wideSideShown });
+      safeWrite(storage, WIDE_SIDE_SHOWN_KEY, String(wideSideShown));
     },
     setTheme: (theme) => {
       if (!(THEMES as readonly string[]).includes(theme)) return;

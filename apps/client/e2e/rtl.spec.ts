@@ -223,6 +223,8 @@ test("the coordinator desk mirrors and passes axe", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await axe();
   await page.setViewportSize(size);
+  // The board shares the Workers view's choice and is checked without the column.
+  await page.getByTestId("desk-side-toggle").click();
   // #2814: the board's columns, its items and their controls mirror too.
   await seedBoard(page);
   const menu = await page.getByTestId("task-menu-t3").boundingBox();

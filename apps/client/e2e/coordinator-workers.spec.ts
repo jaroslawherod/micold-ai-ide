@@ -200,20 +200,36 @@ test("the workers are a table across the pane, each named by its task; a phone s
   const pane = (await page.getByTestId("coordinator-children").boundingBox())!;
   const box = (await table.boundingBox())!;
   expect(Math.abs(box.width - pane.width)).toBeLessThanOrEqual(1);
+  // The view starts without the right column, as the board does: the table has the whole pane.
   const column = (await page.getByTestId("content-pane").boundingBox())!;
-  const side = await page.getByTestId("desk-side").boundingBox();
-  expect(column.width - (side?.width ?? 0) - box.width).toBeLessThanOrEqual(40);
+  await expect(page.getByTestId("desk-side")).toHaveCount(0);
+  expect(column.width - box.width).toBeLessThanOrEqual(40);
   expect(await violations(page, "coordinator-children")).toEqual([]);
-  // At 1280 beside the right column there is no room for six columns: the rows stack, the column stays, and
-  // a pull request's chip still says all of it (CI's fonts are wider).
+  // A pull request's chip says all of it in the table's cell (CI's fonts are wider).
+  const chip = page.getByTestId("child-pr-u1");
+  const whole = async () => {
+    await expect(chip).toContainText("#7");
+    expect(await chip.evaluate((el) => [el, ...Array.from(el.querySelectorAll("*"))].every((n) => n.scrollWidth <= n.clientWidth + 1))).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  };
+  await whole();
+  // Just over the width the table needs, where its columns are narrowest.
+  await page.setViewportSize({ width: Math.round(1920 - (box.width - 804)), height: 900 });
+  await expect(page.getByRole("columnheader")).toHaveCount(6);
+  const narrowest = (await table.boundingBox())!.width;
+  expect(narrowest).toBeGreaterThanOrEqual(800);
+  expect(narrowest).toBeLessThanOrEqual(812);
+  await whole();
+  // At 1280 the pane holds the six columns.
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByRole("columnheader")).toHaveCount(6);
+  await whole();
+  // With the column shown there is no room for them: the rows stack beside it.
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(page.getByTestId("desk-side")).toBeVisible();
   await expect(page.getByRole("list", { name: "Workers" })).toBeVisible();
   await expect(page.getByRole("columnheader")).toHaveCount(0);
-  await expect(page.getByTestId("desk-side")).toBeVisible();
-  const chip = page.getByTestId("child-pr-u1");
-  await expect(chip).toContainText("#7");
-  expect(await chip.evaluate((el) => [el, ...Array.from(el.querySelectorAll("*"))].every((n) => n.scrollWidth <= n.clientWidth + 1))).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await whole();
   await page.setViewportSize({ width: 390, height: 844 });
   await openDeskPart(page, "children");
   await expect(page.getByTestId("child-name-u1")).toHaveText("Fix the parser");

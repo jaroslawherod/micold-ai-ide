@@ -102,7 +102,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
   };
   return (
     <View testID="coordinator-children" role="region" accessibilityLabel={t("coordinator.page.children")} style={{ gap: spacing.xs }}>
-      <AppText role="title" heading level={2}>
+      <AppText role="heading" heading level={2}>
         {t("coordinator.page.children")}
       </AppText>
       {sorted.length === 0 ? (

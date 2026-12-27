@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-kqxbdw
 started: 2026-12-27
 phase: milestones
-next_step: "M2: review round 2 of the fixes on local branch m2-3069; merge origin/main (PR #3083 is squash 94e194a1) into it, then open the M2 PR"
+next_step: "M2: open the M2 PR from claude/project-thread-kqxbdw (review round 2 fixed), CI, merge"
 prs:
   - pr: 3083
     purpose: "Spec, plan and M1"
@@ -85,6 +85,9 @@ tasks:
       - gate: "scripts/e2e/e2e-desk-browser.mjs on kind"
         status: excluded
         reason: "needs the kind stack, not available here; CI runs it"
+      - gate: "after review round 2: client tsc, eslint, Jest, Chromium, scripts/tests (the five above)"
+        status: run
+        result: "tsc and eslint clean; Jest 298 suites, 3281 tests; Chromium 603 passed, 1 skipped, 1 failed (shortcuts.spec, a race in the test, fixed and run 15 times, not the whole suite again); scripts green"
       - gate: "speckit-tdd-verify"
         status: excluded
         reason: "left to the close unit"
@@ -152,9 +155,9 @@ reviews:
 # reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
 handover: |
-  M1 is merged (PR #3083). M2 (T025-T038 ticked) and the fixes of its review round 1 (A1-A6, B1-B4, U1-U6) are
-  committed on the local branch m2-3069, not pushed. Checks are under tasks M2; red runs in tdd/cycle-log.md;
-  paths and the T038 gap in drift-M2.md. Next: review round 2, merge origin/main, open the M2 PR, CI, merge;
-  then the close unit (speckit-tdd-verify, pixel baselines in CI).
+  M1 is merged (PR #3083). M2 (T025-T038 ticked) and the fixes of its review rounds 1 and 2 (R1-R6) are
+  committed on claude/project-thread-kqxbdw (restarted from main), not pushed. Checks are under tasks M2 and in
+  tdd/cycle-log.md; paths and the T038 gap in drift-M2.md. Next: open the M2 PR, CI, merge; then the close unit
+  (speckit-tdd-verify, pixel baselines in CI).
 escalation: None.
 followups: []
