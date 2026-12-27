@@ -3,6 +3,7 @@
 // session of an unreachable daemon is listed but unavailable and never counted as running.
 import { assertNever, type LocationId, type Session, type SessionState, type Snapshot } from "@micold/protocol";
 import { triageGroup, TRIAGE_ORDER } from "../../platform/overview/triage";
+import { workersOf } from "../../sessions/attention/attention";
 
 export interface Run {
   session: Session;
@@ -37,8 +38,6 @@ export function isRunning(state: SessionState): boolean {
   }
 }
 
-const rank = (s: Session) => TRIAGE_ORDER.indexOf(triageGroup(s, undefined));
-
 /** The location's sessions in the two groups, each in Overview urgency order, then snapshot order. */
 export function worktreeRuns(snapshot: Snapshot, location: LocationId): WorktreeRuns {
   const loc = snapshot.locations.find((l) => l.id === location);
@@ -53,6 +52,8 @@ export function worktreeRuns(snapshot: Snapshot, location: LocationId): Worktree
       isError: session.state === "error",
     }));
   // A stable sort keeps snapshot order within a rank.
+  const workers = workersOf(snapshot.children);
+  const rank = (s: Session) => TRIAGE_ORDER.indexOf(triageGroup(s, undefined, workers));
   runs.sort((a, b) => rank(a.session) - rank(b.session));
   const running = runs.filter((r) => r.running);
   return { running, notRunning: runs.filter((r) => !r.running), parallelCount: running.filter((r) => r.available).length };

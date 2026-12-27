@@ -53,7 +53,7 @@ async function sidebar(open?: SessionId) {
   await view;
   await act(async () => {});
   const flag = (s: Session, attention: boolean) => act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...s, attention } } }));
-  return { snap, opened, flag };
+  return { snap, opened, flag, mock };
 }
 
 describe("attention list", () => {
@@ -83,6 +83,28 @@ describe("attention list", () => {
     expect(opened).toEqual([s.id]);
     await flag(s, false);
     expect(screen.queryByTestId("attention-list")).toBeNull();
+  });
+
+  it("leaves a finished worker alone, and flags and notifies it once it waits for the user (3075)", async () => {
+    const { snap, mock } = await sidebar();
+    const s = snap.sessions[0]!;
+    const worker = (state: "done" | "waiting_on_user") =>
+      act(async () =>
+        mock.control.pushChange({
+          kind: "upsert",
+          entity: { type: "child", value: { unit: "u1", session: s.id, coordinator: "c", project: "p", workspace: [], state, last_activity: 0, prs: [], ready_to_close: false } },
+        }),
+      );
+    await worker("done");
+    await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...s, state: "waiting", attention: true } } }));
+    expect(screen.queryByTestId("attention-list")).toBeNull();
+    expect(screen.queryByTestId("session-attention")).toBeNull();
+    expect(screen.getAllByLabelText(new RegExp(`${s.displayName || s.name}\\b.*Idle`)).length).toBeGreaterThan(0);
+    expect(FakeNotification.shown).toEqual([]);
+    await worker("waiting_on_user");
+    expect(screen.getAllByTestId("session-attention")).toHaveLength(1);
+    expect(screen.getByTestId("attention-list")).toBeTruthy();
+    expect(FakeNotification.shown).toHaveLength(1);
   });
 
   it("does not notify the session in view, nor without permission, and offers to ask", async () => {

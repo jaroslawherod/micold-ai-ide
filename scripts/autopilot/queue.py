@@ -204,7 +204,8 @@ def cmd_resume_check(doc, args):
     if running < doc["cap"]:
         return "ok", False
     msg = "cap-breach: %d running, cap %d" % (running, doc["cap"])
-    doc.setdefault("notes", []).append({"date": now_utc()[:10], "text": "%s (resume of %s refused)" % (msg, args[0])})
+    doc.setdefault("events", []).append({"at": now_utc(), "event": "failure", "unit": args[0], "cause": "cap-breach",
+                                         "text": "%s (resume refused)" % msg})
     BREACH.append(msg)
     return "", True
 

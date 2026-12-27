@@ -94,6 +94,8 @@ full|tokens|resume::a_session_resumed_after_a_daemon_restart_gets_its_projects_t
 full|tokens|settings::a_jira_edit_reaches_the_daemon_with_the_next_work_order|crates/micold-orchestrator/tests/orchestrator/ws_project_settings.rs::a_jira_edit_reaches_the_next_work_order_and_the_daemon_applies_it|a work order leaves out the project's Jira settings|the order and the daemon have no Jira connection
 pr|tokens|stateless::a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token
 full|tokens|stateless::a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts|crates/micold-orchestrator/tests/orchestrator/ws_registry_sync.rs::a_project_added_is_listed_again_when_orchestrator_and_daemon_both_restart crates/micold-orchestrator/tests/orchestrator/ws_stateless_restart.rs::a_restarted_daemon_with_an_empty_catalog_lists_its_placed_projects_again|a restarted daemon is not given its placed projects|the project is never listed again
+pr|tokens|web_requests::a_daemons_label_mapping_and_jira_token_are_kept_and_its_own_github_token_is_retired
+pr|tokens|web_requests::a_worktrees_changes_are_made_read_commented_and_marked
 
 # A worker's access (#2816): what stays needs the images' gh and git, a pod that is replaced, or has no twin (#2852).
 pr|access|issues::a_coordinator_finds_reads_files_and_comments_once_the_user_allows_it

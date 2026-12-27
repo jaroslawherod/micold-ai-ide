@@ -19,14 +19,20 @@ use crate::coordination::{
     worker_pods, worker_proposals, worker_settings,
 };
 use crate::fleet::daemon_migrations_store::SqlMigrationStore;
+use crate::fleet::directory::{ApiError, LinkDirectory};
 use crate::fleet::{
     directory, edge_controller, edge_registry, facts, hub, link, link_listener, list, listener_api,
     provisioning, upkeep,
 };
 use crate::platform::{config, ops, shutdown, store as db, ws};
 use crate::sessions::env_notices_store::SqlEnvNoticeStore;
-use crate::trackers::tokens;
+use crate::trackers::host::TokenHolders;
+use crate::trackers::replace_token::Replacement;
+use crate::trackers::{remove_token, replace_token, tokens};
+use crate::workspaces::host::WorkInHand;
 use crate::workspaces::service::ProjectService;
+use crate::workspaces::setup::SetupHandle;
+use crate::workspaces::{map_project_token, update_project};
 use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
@@ -36,6 +42,7 @@ use std::time::Instant;
 use interprocess::local_socket::traits::tokio::Listener as _;
 use micold_core::access::enroll::EnrollmentService;
 use micold_core::access::revocation::{NoRevocations, RevocationSource};
+use micold_core::access::scoped_credential::SecretToken;
 use micold_core::coordination::message::StoredMessage;
 use micold_core::fleet::endpoint::Endpoint;
 use micold_core::fleet::provisioning::settings::KubernetesSettings;
@@ -45,11 +52,13 @@ use micold_core::fleet::registry::{Registry, Snapshot};
 use micold_core::fleet::store::RegistryStore;
 use micold_core::platform::backend::BindScope;
 use micold_core::platform::client_api::messages::{
-    ProposalOutcome, RevertOutcome, WorkerSettingsView,
+    GithubTokenRow, ProjectPatch, ProposalOutcome, RegistryProject, RequestBody, RevertOutcome,
+    ServerBody, ServerMessage, WorkerSettingsView,
 };
 use micold_core::platform::daemon_config::DatabaseConfig;
 use micold_core::platform::metrics::Metrics;
-use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::platform::protocol::messages::{CoordinatorCallError, SecretText};
+use tokio::sync::mpsc;
 
 /// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
 const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
@@ -1178,6 +1187,196 @@ async fn open_store(
     .map_err(io::Error::other)?
 }
 
+/// The review, tracker and workspace operations over this orchestrator's links, for the web client:
+/// the use cases are the domains', and this is their wiring.
+#[derive(Clone)]
+pub struct Operations(Arc<directory::InProcess>);
+
+impl std::fmt::Debug for Operations {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Operations")
+    }
+}
+
+impl Operations {
+    /// The operations over the daemons of `links`.
+    pub fn new(links: Arc<directory::InProcess>) -> Self {
+        Self(links)
+    }
+
+    /// The answer to the review request `body`.
+    pub(crate) async fn review(&self, body: RequestBody) -> Result<ServerBody, ApiError> {
+        crate::review::requests::answer(&self.0, body).await
+    }
+
+    /// The answer to the tracker request `body`.
+    pub(crate) async fn tracker(&self, body: RequestBody) -> Result<ServerBody, ApiError> {
+        crate::trackers::requests::answer(&self.0, body).await
+    }
+
+    /// The answer to the workspace request `body`.
+    pub(crate) async fn workspace(&self, body: RequestBody) -> Result<ServerBody, ApiError> {
+        crate::workspaces::requests::answer(&self.0, body).await
+    }
+
+    /// Follow `location`'s latest setup run; what comes later goes to `sink` until the handle
+    /// drops.
+    pub(crate) async fn follow_setup(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+        sink: mpsc::Sender<ServerMessage>,
+    ) -> Result<(ServerBody, SetupHandle), ApiError> {
+        crate::workspaces::follow_setup::run(&*self.0, daemon, project, location, sink).await
+    }
+
+    /// Name the daemons that cannot follow the tracker of each of `projects`.
+    pub(crate) fn mark_lagging(&self, projects: &mut [RegistryProject]) {
+        crate::trackers::lagging::mark(&*self.0, projects);
+    }
+
+    /// The operations that change the store and then the work in hand; `None` without a store.
+    pub(crate) fn stored(&self) -> Option<Stored> {
+        Some(Stored {
+            services: self.0.services()?,
+            links: Arc::clone(&self.0),
+        })
+    }
+}
+
+/// The store, and the links to the daemons whose work in hand follows it.
+pub(crate) struct Stored {
+    services: Arc<Services>,
+    links: Arc<directory::InProcess>,
+}
+
+impl Stored {
+    /// Replace the value of a GitHub token.
+    pub(crate) async fn replace_token(
+        &self,
+        actor: &str,
+        token: String,
+        value: SecretText,
+        owner: Option<String>,
+    ) -> Result<Vec<GithubTokenRow>, tokens::TokenFailure> {
+        let change = Replacement {
+            token,
+            value,
+            owner,
+        };
+        replace_token::run(self, actor, change).await
+    }
+
+    /// Remove a GitHub token.
+    pub(crate) async fn remove_token(
+        &self,
+        actor: &str,
+        token: &str,
+        confirm: bool,
+    ) -> Result<Vec<GithubTokenRow>, tokens::TokenFailure> {
+        remove_token::run(self, actor, token, confirm).await
+    }
+
+    /// Map a project to a GitHub token.
+    pub(crate) async fn map_project_token(
+        &self,
+        actor: &str,
+        project: &str,
+        token: Option<String>,
+    ) -> Result<Vec<GithubTokenRow>, tokens::TokenFailure> {
+        map_project_token::run(self, actor, project, token).await
+    }
+
+    /// Change a registry project's settings.
+    pub(crate) async fn update_project(
+        &self,
+        actor: &str,
+        project: &str,
+        patch: ProjectPatch,
+    ) -> Result<Vec<RegistryProject>, tokens::TokenFailure> {
+        update_project::run(self, actor, project, patch).await
+    }
+
+    /// `call` on the store off the runtime's thread.
+    async fn on_store<T: Send + 'static>(
+        &self,
+        call: impl FnOnce(&Services) -> Result<T, tokens::TokenFailure> + Send + 'static,
+    ) -> Result<T, tokens::TokenFailure> {
+        let services = Arc::clone(&self.services);
+        tokio::task::spawn_blocking(move || call(&services))
+            .await
+            .unwrap_or_else(|e| Err(tokens::TokenFailure::Store(e.to_string())))
+    }
+}
+
+impl TokenHolders for Stored {
+    async fn tell_holders(&self, token: &str, value: Option<SecretToken>) {
+        self.links.tell_holders(token, value).await;
+    }
+}
+
+impl WorkInHand for Stored {
+    async fn hand_over_again(&self, identity: &str) {
+        self.links.hand_over_again(identity).await;
+    }
+}
+
+impl replace_token::ReplaceStore for Stored {
+    async fn replace(
+        &self,
+        actor: &str,
+        change: Replacement,
+    ) -> Result<Vec<GithubTokenRow>, tokens::TokenFailure> {
+        let actor = actor.to_owned();
+        self.on_store(move |s| {
+            let owner = change.owner.as_deref();
+            s.tokens
+                .replace(&actor, &change.token, &change.value, owner)
+        })
+        .await
+    }
+}
+
+impl remove_token::RemoveStore for Stored {
+    async fn remove(
+        &self,
+        actor: &str,
+        token: &str,
+        confirm: bool,
+    ) -> Result<Vec<GithubTokenRow>, tokens::TokenFailure> {
+        let (actor, token) = (actor.to_owned(), token.to_owned());
+        self.on_store(move |s| s.tokens.remove(&actor, &token, confirm))
+            .await
+    }
+}
+
+impl map_project_token::MapStore for Stored {
+    async fn map(
+        &self,
+        actor: &str,
+        project: &str,
+        token: Option<String>,
+    ) -> Result<(Vec<GithubTokenRow>, bool), tokens::TokenFailure> {
+        let (actor, project) = (actor.to_owned(), project.to_owned());
+        self.on_store(move |s| s.projects.map_changed(&actor, &project, token.as_deref()))
+            .await
+    }
+}
+
+impl update_project::UpdateStore for Stored {
+    async fn update(
+        &self,
+        actor: &str,
+        project: &str,
+        patch: ProjectPatch,
+    ) -> Result<Vec<RegistryProject>, tokens::TokenFailure> {
+        let (actor, project) = (actor.to_owned(), project.to_owned());
+        self.on_store(move |s| s.update_project(&actor, &project, &patch))
+            .await
+    }
+}
+
 /// The coordinators and their work, with the daemons their operations ask (#3007): what the web
 /// socket's requests about them run on.
 pub struct Coordinating {
@@ -1807,11 +2006,15 @@ async fn serve_all(
             coordinators: hooked.map(|services| Arc::clone(&services.coordination)),
         };
         let upkeep = AbortOnDrop(tokio::spawn(upkeep.run(api.options.upkeep_poll)));
+        let options = ws::ApiOptions {
+            operations: Some(Operations::new(Arc::clone(&directory))),
+            ..api.options
+        };
         let serving = AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,
             directory,
-            api.options,
+            options,
         )));
         (serving, migrating, driving, keeping, upkeep)
     });

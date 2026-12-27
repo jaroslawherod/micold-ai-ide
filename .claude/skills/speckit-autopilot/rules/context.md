@@ -30,7 +30,8 @@ and everything you read is re-read on each later call.
 At each checkpoint (a finished step, a gate or review round) run
 `scripts/autopilot/checkpoint.sh "<description>" <ledger>` with the exact description your prompt
 gives you. It prints branch, changed files, unmerged commits, the ledger's phase, next step and
-open handover or escalation, and a `CONTEXT` line. It is the one probe you need at a checkpoint.
+open handover or escalation, and a `CONTEXT` line. `RECORDED <phase>` means it wrote the finished
+phase's rows to the ledger: commit them. It is the one probe you need at a checkpoint.
 
 - `OVER`: write `handover` in the ledger (what is done, the next step, open findings, your PR if
   you opened one), commit, push only if your PR is already open, and return `STATUS: HANDOVER`. A

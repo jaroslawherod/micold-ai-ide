@@ -19,11 +19,14 @@ Generated from the schemas shared with the `speckit-autopilot` skill
 | `units` | list of bot-row | no |  |
 | `events` | list | no |  |
 | `events[].at` | string | yes |  |
-| `events[].event` | enum:event | yes | started, merged, done, answered, restart, reset, deleted, left |
+| `events[].event` | enum:event | yes | started, merged, done, answered, restart, reset, deleted, left, failure |
 | `events[].unit` | string | yes |  |
 | `events[].pr` | int | no |  |
 | `events[].sha` | sha | no |  |
 | `events[].text` | string | no |  |
+| `events[].cause` | enum:cause | no | parent-lost, delete-unconfirmed, cap-breach, oom, restart, stalled, ci-infra, verdict-refused, bash-blocked, invalid-message, gh-auth, orphan, watcher-dead |
+| `events[].tokens` | text | no | done events: the Tokens line of the done message, read by token-report.sh --done |
+| `events[].wall` | text | no | done events: the Wall line of the done message |
 | `notes` | list | no |  |
 | `notes[].date` | date | yes |  |
 | `notes[].text` | string | yes |  |
@@ -144,11 +147,12 @@ order:
 | `queue[].issue` | int | yes |  |
 | `queue[].blocked_by` | text | yes |  |
 | `events` | list | yes |  |
-| `events[].event` | enum:event | yes | started, merged, done, answered, restart, reset, deleted, left |
+| `events[].event` | enum:event | yes | started, merged, done, answered, restart, reset, deleted, left, failure |
 | `events[].unit` | string | yes |  |
 | `events[].pr` | int | no |  |
 | `events[].sha` | sha | no |  |
 | `events[].text` | string | no |  |
+| `events[].cause` | enum:cause | no | parent-lost, delete-unconfirmed, cap-breach, oom, restart, stalled, ci-infra, verdict-refused, bash-blocked, invalid-message, gh-auth, orphan, watcher-dead |
 | `cleanup` | map | yes |  |
 | `cleanup.deleted` | list | yes |  |
 | `cleanup.pending` | list | no | units whose delete_worktree awaits the owner (left_reason delete-unconfirmed) |
