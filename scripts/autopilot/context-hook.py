@@ -24,7 +24,7 @@ AUTOPILOT_BATCH_CTX (default 30000), the hook says so once, and not again for th
 What counts as read-only is autopilot-tokens.py's `unbatched` rule.
 
 Beat (#2720): on every tool call it also writes .autopilot/beat, the unit's liveness for the
-coordinator's tick, but only in a worktree that holds .autopilot/unit-state.json.
+parent session, but only in a worktree that holds .autopilot/unit-state.json.
 """
 
 import glob

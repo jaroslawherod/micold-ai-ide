@@ -43,11 +43,8 @@ __pycache__/
 # speckit-autopilot bug and chore runs keep their ledger local (flows/bug.md, flows/chore.md).
 /specs/quick/
 
-# The autopilot supervisor keeps its ledger local (specs/1813-supervisor-skill).
+# Autopilot unit state and beat (scripts/autopilot/unit-state.sh).
 /.autopilot/
-
-# Coordinators keep their ledgers local in .orchestrator/ (path kept for existing ledgers; .claude/skills/coordinator, #2286).
-/.orchestrator/
 lcov.info
 mutants-diff-out/
 

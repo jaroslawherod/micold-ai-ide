@@ -190,7 +190,7 @@ gates:
 <!-- schema:end gates -->
 
 <!-- schema:begin issue -->
-**issue** (`schema:issue`): The body of an issue the bot or an orchestrator files. `schema.sh render issue <file>` writes the Markdown; labels carry flow and effort.
+**issue** (`schema:issue`): The body of an issue a parent session or an orchestrator files. `schema.sh render issue <file>` writes the Markdown; labels carry flow and effort.
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|
@@ -296,7 +296,7 @@ PostToolUse hook `context-hook.py`) or of the last turn of a background wait loo
 three. `schema.sh validate unit-state <file>` reads the JSON record.
 
 <!-- schema:begin unit-state -->
-**unit-state** (`schema:unit-state`): A unit's durable state record, .autopilot/unit-state.json in its worktree (never /tmp). checkpoint.sh and unit-state.sh write it; the coordinator's tick reads it by worktree path.
+**unit-state** (`schema:unit-state`): A unit's durable state record, .autopilot/unit-state.json in its worktree (never /tmp). checkpoint.sh and unit-state.sh write it; a parent session reads it by worktree path.
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|
