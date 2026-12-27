@@ -2,7 +2,7 @@
 // idle (stopped with idle). A worktree card sits in the group of its most urgent session; counts are
 // per session. An offline daemon's sessions stay on their (stale) cards but out of the counts.
 import type { ConnectionState, Session, SessionId, Snapshot } from "@micold/protocol";
-import { needsYou } from "../../sessions/attention/attention";
+import { needsYou, workersOf, type Workers } from "../../sessions/attention/attention";
 import { isStale, sidebarTree, type LocationRowModel, type SessionRowModel } from "../sidebar/store";
 
 export type TriageGroup = "needs-you" | "errors" | "working" | "idle";
@@ -28,8 +28,8 @@ export interface Triage {
 }
 
 /** The group a session belongs in. */
-export function triageGroup(s: Session, open: SessionId | undefined): TriageGroup {
-  if (needsYou(s, open)) return "needs-you";
+export function triageGroup(s: Session, open: SessionId | undefined, workers?: Workers): TriageGroup {
+  if (needsYou(s, open, workers)) return "needs-you";
   if (s.state === "error") return "errors";
   if (s.state === "working") return "working";
   return "idle";
@@ -47,13 +47,14 @@ export function triage(snapshot: Snapshot, connection: ConnectionState, open: Se
   const counts: Record<TriageGroup, number> = { "needs-you": 0, errors: 0, working: 0, idle: 0 };
   const byGroup = new Map<TriageGroup, TriageCard[]>(TRIAGE_ORDER.map((g) => [g, []]));
   let offline = 0;
+  const workers = workersOf(snapshot.children);
   for (const d of sidebarTree(snapshot)) {
     const stale = isStale(d.daemon.status, connection);
     const counted = d.daemon.status !== "offline";
     for (const p of d.projects) {
       for (const row of p.locations) {
         if (row.sessions.length === 0) continue;
-        const lines = row.sessions.map((r) => ({ r, g: triageGroup(r.session, open) }));
+        const lines = row.sessions.map((r) => ({ r, g: triageGroup(r.session, open, workers) }));
         for (const { g } of lines) {
           if (counted) counts[g] += 1;
           else offline += 1;
@@ -73,7 +74,7 @@ export function triage(snapshot: Snapshot, connection: ConnectionState, open: Se
   const attention = groups
     .flatMap((g) => g.cards)
     .filter((c) => !offlineIds.has(c.row.project.daemonId))
-    .flatMap((c) => c.sessions.map((r) => r.session).filter((s) => needsYou(s, open)));
+    .flatMap((c) => c.sessions.map((r) => r.session).filter((s) => needsYou(s, open, workers)));
   const board: Triage = { groups, counts, needsYou: attention, offline };
   if (!cached) {
     cached = new Map();
