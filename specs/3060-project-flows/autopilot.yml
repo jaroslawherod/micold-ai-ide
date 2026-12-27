@@ -23,6 +23,10 @@ tasks:
     effort: high
     executes: unit
     state: running
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "plan only, no code; reviewed by a fresh subagent"
   - id: SPEC
     unit: Spec 3060
     model: opus
@@ -134,7 +138,8 @@ reviews:
   - review: Plan 3060
     round: 1
     scope: design
-    snapshot: "41af6ecd39f5b6acb3b8ded5715e83c990f0edb1:b5de43d53795a28159f832dd0f5db36b28749d95"
+    snapshot: "7cd6a875fda35085d3f65e274dd807b4ee951008:126ba350bbb0eac2e2125d88567d0ef7e73d7889"
+    head: 126ba350bbb0eac2e2125d88567d0ef7e73d7889
     verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: None.

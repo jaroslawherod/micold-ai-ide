@@ -195,6 +195,7 @@ crates/micold-orchestrator/migrations/{sqlite,postgres}/0042_task_flows.sql
 crates/micold-orchestrator/src/coordination/    # new flow_source.rs, flow_program.rs, task_flows_store.rs, hand_offs_store.rs,
                                                 # operations/report_not_ready.rs, operations/report_hand_off.rs;
                                                 # start_task.rs, merge_gate.rs, board_sessions.rs, worker_pods.rs
+crates/micold-e2e/src/bin/micold-fake-model.rs  # new, for the image check and the kind suite (tests only)
 crates/micold-orchestrator/tests/orchestrator/  # new flow_start.rs, flow_worker.rs, flow_hand_off.rs
 apps/client/src/features/coordination/StartRefusal.tsx, apps/client/e2e/flow-refusal.spec.ts
 docs/user-guide/project-flows.md, coordinators.md, docs/development/role-prompts.md

@@ -195,8 +195,9 @@ flow the daemon reads no file of the worktree, and `first_prompt` leaves out its
 today stays as `prompts/worker_before_flows.md`, used only for a worker task without a stored flow, and is
 removed in a follow-up once no such task can be left.
 
-This repository gets `.micold/prompts/worker.md` with the replace marker and today's text without *Handoff*,
-in the milestone that turns flows on. `role_prompt_contract.rs` reads it too, so that it names real tools only.
+This repository gets `.micold/prompts/worker.md` with the replace marker and today's text in M3, which
+turns flows on. Its *Handoff* section goes in M4, with the hand-off that takes it over. `role_prompt_contract.rs`
+reads the file too, so that it names real tools only.
 
 ## R12. End-to-end tests
 
@@ -206,7 +207,8 @@ in the milestone that turns flows on. `role_prompt_contract.rs` reads it too, so
   `claude` runs a scripted worker that reads its launch arguments and calls the real runner and tools.
 - *The real `claude`*: the script `scripts/checks/flow-plugin-smoke.sh` runs the CLI of each image against a
   recording model server (R2's probe as a script) in the image job, and the kind suite `workers` takes the non-Rust
-  project through a real pod. So the stand-in hides no missing CLI and no changed flag (Principle I).
+  project through a real pod. The model server there is a new test binary `micold-fake-model` of `micold-e2e`,
+  built and installed as `micold-fake-github` is. So the stand-in hides no missing CLI and no changed flag (Principle I).
 
 **Rejected.** *Everything on kind*: minutes for each case, and only the image and the launch need a cluster.
 *A real model*: costs money, needs a secret and is not repeatable.
