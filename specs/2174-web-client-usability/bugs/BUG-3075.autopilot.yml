@@ -80,6 +80,12 @@ reviews:
     head: 0150fede8f94ac6bcc11ff2498d73d5ce941fafb
     snapshot: "523c567f2cc21c973135b67501ffb3dd790eec85:0150fede8f94ac6bcc11ff2498d73d5ce941fafb"
     verdict: "CHANGES (F1 F2 MAJOR, F3 MINOR; all fixed in spec, data-model, tasks and BUG record)"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "9e8d99193132117579ee1cd20e26108086068440:f93302854afbc6d931c5410dd418977abd2fe6d7"
+    head: f93302854afbc6d931c5410dd418977abd2fe6d7
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
