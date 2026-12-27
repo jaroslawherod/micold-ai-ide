@@ -1244,7 +1244,7 @@ mod tests {
             let looked = r.looked.borrow().clone();
             assert_eq!(looked.len(), 1);
             assert!(r.told().is_empty());
-            let unit = r.units.units().unwrap()[0].record.id.to_string();
+            let unit = r.unit().record.id.to_string();
             assert!(r.sup.lookup_found(&unit, &looked[0], 136));
             r.sup.lookup_ended(&unit, &looked[0], 137);
             assert!(!r.sup.lookup_found(&unit, &looked[0], 138));
