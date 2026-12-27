@@ -58,6 +58,36 @@ The daemon's own agent tools run in the daemon, which does not build on the orch
 they share with the web client is a constant in `micold-core`
 (`sessions::naming::ROOT_NOT_RENAMABLE`).
 
+## A service per domain
+
+The orchestrator keeps one database. Each domain has a service over its own tables:
+
+| Service | Owns |
+|---|---|
+| `TokenService` (`trackers/tokens.rs`) | GitHub tokens: rows and value files |
+| `ProjectService` (`workspaces/service.rs`) | the project registry, setup commands, Jira tokens |
+| `CoordinationService` (`coordination/service.rs`) | coordinators, units, queues, messages, pull request monitors, workers |
+| `UpstreamService` (`access/upstreams.rs`) | upstream credentials |
+
+A service reads other domains through their services: `ProjectService` takes the tokens at `open`,
+and `CoordinationService` is handed the projects and the tokens by `read_from`. `Services` in
+`platform/runtime.rs` is the wiring; an operation that spans domains, such as changing a project,
+which the coordinators hear of, or importing a daemon's migration, is written on it.
+
+A test of a domain's own rules opens only that domain:
+
+| Rules under test | The test opens |
+|---|---|
+| tokens | `TokenService::open` |
+| coordination's own data (queue changes, parked messages, pull request monitors, default models) | `CoordinationService::open` (`coordination::service::alone`); an operation that reaches for projects or tokens panics there |
+
+`ProjectService` cannot open without the tokens, so a project test opens both. A test of a rule that
+spans domains opens what it spans: creating a coordinator or changing its projects reads the
+registry, a clone order takes the URL owner's token, and `update_project` runs on `Services`.
+
+A change that must be stored together is one database transaction in one store, also when it
+touches another domain's table: removing a token deletes the projects' mappings to it with it.
+
 ## The import check
 
 `scripts/checks/check-platform-imports.py` refuses a new import of a product domain from any

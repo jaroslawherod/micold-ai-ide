@@ -84,9 +84,11 @@ impl Projects {
     }
 
     /// Reads them from the stores; empty when either cannot be read.
-    pub(crate) fn read(tokens: &crate::trackers::tokens::TokenService) -> Self {
-        let (Ok(coordinators), Ok(rows)) = (tokens.coordinators.list(), tokens.projects.list())
-        else {
+    pub(crate) fn read(coordination: &crate::coordination::service::CoordinationService) -> Self {
+        let (Ok(coordinators), Ok(rows)) = (
+            coordination.coordinators.list(),
+            coordination.projects().rows.list(),
+        ) else {
             return Self::default();
         };
         let identity_of = |entry: &String| {

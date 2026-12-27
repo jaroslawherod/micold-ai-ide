@@ -27,7 +27,7 @@ use super::messages::{event, Pointer};
 use super::queue::{internal, loaded, one_value, phase_row, refusal, waiting, QueueEnv, Sessions};
 use super::queue_store::{SqlQueueStore, StoredTask};
 use super::worker_pods_store::PodWrite;
-use crate::trackers::tokens::TokenService;
+use crate::coordination::service::CoordinationService;
 
 /// The event of a coordinator whose task a user put on hold (FR-023).
 pub const TASK_ON_HOLD_EVENT: &str = "task_on_hold";
@@ -737,7 +737,7 @@ pub fn first_room(
     })
 }
 
-impl TokenService {
+impl CoordinationService {
     /// A user runs `task` before all others (`run_task_first`). Wakes the feed. **Blocking.**
     pub fn run_first_as_user(
         &self,

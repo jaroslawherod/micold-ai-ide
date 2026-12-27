@@ -32,10 +32,10 @@ use super::coordinator_calls::{
 use super::worker_evidence::absence_from;
 use super::worker_evidence_store::LastChanges;
 use super::worker_pods::{cause_text, WorkerPods};
+use crate::coordination::service::CoordinationService;
 use crate::fleet::directory::LinkDirectory;
 use crate::fleet::provisioning::worker_settings::SettingsView;
 use crate::platform::runtime::Shared;
-use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::ProjectRow;
 
 /// The tools that this file serves.
@@ -53,7 +53,7 @@ const UNAVAILABLE: &str = "unavailable";
 /// Serve `tool`, one of [`TOOLS`], for `caller`; `rows` are the registry's projects.
 pub(super) async fn answer(
     shared: &Shared,
-    tokens: Arc<TokenService>,
+    coordination: Arc<CoordinationService>,
     directory: Arc<dyn LinkDirectory>,
     caller: CallerRole,
     rows: Vec<ProjectRow>,
@@ -67,24 +67,36 @@ pub(super) async fn answer(
     let answer = if tool == "get_worker_diagnostics" {
         let unit = text_arg(&args, "unit")?.to_owned();
         let coordinator = id.as_str().to_owned();
-        diagnostics(shared, &tokens, &*directory, rows, coordinator, unit).await?
+        diagnostics(shared, &coordination, &*directory, rows, coordinator, unit).await?
     } else {
         let project = text_arg(&args, "project")?.to_owned();
         let before = args.get("before").and_then(Value::as_str);
-        settings(&tokens, caller, rows, project, before.map(str::to_owned)).await?
+        settings(
+            &coordination,
+            caller,
+            rows,
+            project,
+            before.map(str::to_owned),
+        )
+        .await?
     };
-    blocking(&tokens, move |tokens| {
-        Ok(tokens.files.mask().apply_to(answer).to_string())
+    blocking(&coordination, move |coordination| {
+        Ok(coordination
+            .tokens()
+            .files
+            .mask()
+            .apply_to(answer)
+            .to_string())
     })
     .await
 }
 
 pub(super) async fn blocking<T: Send + 'static>(
-    tokens: &Arc<TokenService>,
-    work: impl FnOnce(&TokenService) -> Result<T, CoordinatorCallError> + Send + 'static,
+    coordination: &Arc<CoordinationService>,
+    work: impl FnOnce(&CoordinationService) -> Result<T, CoordinatorCallError> + Send + 'static,
 ) -> Result<T, CoordinatorCallError> {
-    let tokens = Arc::clone(tokens);
-    tokio::task::spawn_blocking(move || work(&tokens))
+    let coordination = Arc::clone(coordination);
+    tokio::task::spawn_blocking(move || work(&coordination))
         .await
         .map_err(internal)?
 }
@@ -102,9 +114,13 @@ impl Cluster {
         values: None,
     };
 
-    pub(super) async fn read(pods: &WorkerPods, tokens: &TokenService, project: &str) -> Self {
+    pub(super) async fn read(
+        pods: &WorkerPods,
+        coordination: &CoordinationService,
+        project: &str,
+    ) -> Self {
         let template = &pods.hands.template;
-        let name = tokens.worker_pods.settings_name(project);
+        let name = coordination.worker_pods.settings_name(project);
         let (spec, values) = tokio::join!(
             in_time("template", template.api.get(&template.name)),
             in_time("values", template.settings.get(&name)),
@@ -115,8 +131,11 @@ impl Cluster {
             values,
         };
         if let (Some(template), Some(_)) = (&read.template, &read.values) {
-            if tokens.settings_seen.note(project, read.spec(), template) {
-                tokens.messages_changed();
+            if coordination
+                .settings_seen
+                .note(project, read.spec(), template)
+            {
+                coordination.messages_changed();
             }
         }
         read
@@ -195,18 +214,18 @@ struct Known {
 /// The worker of `coordinator` that `named` names. Without a pod of its own it is over with its
 /// unit; one that has a pod is there until that is released.
 fn known(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     rows: &[ProjectRow],
     coordinator: &str,
     named: &str,
 ) -> Result<Known, CoordinatorCallError> {
-    let row = super::worker_calls::named(tokens, rows, coordinator, named)?;
+    let row = super::worker_calls::named(coordination, rows, coordinator, named)?;
     // After the row: one that starts and has no unit in between would be a start that failed.
-    let units = tokens.units.units().map_err(internal)?;
+    let units = coordination.units.units().map_err(internal)?;
     if let Some(row) = row {
-        let health = tokens.worker_evidence.health(&row.unit);
+        let health = coordination.worker_evidence.health(&row.unit);
         let health = health.map_err(internal)?.ok_or(CallRefusal::NotFound)?;
-        let changes = tokens.worker_evidence.last_changes(&row.project);
+        let changes = coordination.worker_evidence.last_changes(&row.project);
         return Ok(Known {
             unit: units
                 .into_iter()
@@ -233,23 +252,27 @@ fn or(value: Option<impl Into<Value>>, word: &str) -> Value {
 
 async fn diagnostics(
     shared: &Shared,
-    tokens: &Arc<TokenService>,
+    coordination: &Arc<CoordinationService>,
     directory: &dyn LinkDirectory,
     rows: Vec<ProjectRow>,
     coordinator: String,
     named: String,
 ) -> Result<Value, CoordinatorCallError> {
     let of = coordinator.clone();
-    let known = blocking(tokens, move |tokens| known(tokens, &rows, &of, &named)).await?;
+    let known = blocking(coordination, move |coordination| {
+        known(coordination, &rows, &of, &named)
+    })
+    .await?;
     let mut cluster = Cluster::NOTHING;
     let mut status = None;
-    if let (Some((row, _)), Some(pods)) = (&known.pod, tokens.worker_service()) {
+    if let (Some((row, _)), Some(pods)) = (&known.pod, coordination.worker_service()) {
         let of_instance = async {
             let id = instance_name(row.instance.as_deref()?);
             let instances = &pods.hands.template.instances;
             in_time("status", instances.get(&id)).await??.status
         };
-        (cluster, status) = tokio::join!(Cluster::read(pods, tokens, &row.project), of_instance);
+        (cluster, status) =
+            tokio::join!(Cluster::read(pods, coordination, &row.project), of_instance);
     }
     let snapshot = directory.list().await;
     let facts = known.pod.as_ref().and_then(|(row, _)| {
@@ -257,9 +280,9 @@ async fn diagnostics(
         let at = i64::try_from(facts.wall_secs).unwrap_or(i64::MAX);
         Some((facts.facts, at))
     });
-    blocking(tokens, move |tokens| {
+    blocking(coordination, move |coordination| {
         let row = known.pod.as_ref().map(|(row, _)| row);
-        let env = tokens.queue_env();
+        let env = coordination.queue_env();
         let does =
             super::worker_state::of_unit(&env, &coordinator, &snapshot, known.unit.as_ref(), row)?;
         let session = known.unit.as_ref().and_then(|unit| {
@@ -456,8 +479,8 @@ fn of_start(row: &WorkerRecord, known: Option<&WorkerFailure>) -> Option<Evidenc
 }
 
 /// What stands for a value that nobody tells: whether somebody could.
-fn no_word(tokens: &TokenService) -> &'static str {
-    match tokens.worker_service() {
+fn no_word(coordination: &CoordinationService) -> &'static str {
+    match coordination.worker_service() {
         Some(_) => UNKNOWN,
         None => UNAVAILABLE,
     }
@@ -466,13 +489,13 @@ fn no_word(tokens: &TokenService) -> &'static str {
 /// What the next workers of `project` get, whose newest changes are `last`, and what the cluster says
 /// of it.
 pub(super) async fn project_settings(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     project: &str,
     last: &LastChanges,
 ) -> (Cluster, [SettingView; 4]) {
-    let word = no_word(tokens);
-    let cluster = match tokens.worker_service() {
-        Some(pods) => Cluster::read(pods, tokens, project).await,
+    let word = no_word(coordination);
+    let cluster = match coordination.worker_service() {
+        Some(pods) => Cluster::read(pods, coordination, project).await,
         None => Cluster::NOTHING,
     };
     let named = |which| match (&cluster.values, word) {
@@ -489,39 +512,41 @@ pub(super) async fn project_settings(
 }
 
 async fn settings(
-    tokens: &Arc<TokenService>,
+    coordination: &Arc<CoordinationService>,
     caller: CallerRole,
     rows: Vec<ProjectRow>,
     named: String,
     before: Option<String>,
 ) -> Result<Value, CoordinatorCallError> {
-    let (project, open, coordinator, last, evidence, page) = blocking(tokens, move |tokens| {
-        let row = row_of(&rows, &named);
-        let key = row.map_or_else(
-            || ProjectKey {
-                identity: named.clone(),
-                name: named.clone(),
-            },
-            |row| ProjectKey {
-                identity: row.identity.clone(),
-                name: display_name(&row.identity, &row.name),
-            },
-        );
-        let stores = &*tokens.coordinators;
-        let record = authorize(stores, &caller, "list_worker_settings", &key)?;
-        let store = &tokens.worker_evidence;
-        let last = store.last_changes(&key.identity).map_err(internal)?;
-        let evidence = store.of_project(&key.identity, tokens.now());
-        let evidence = evidence.map_err(internal)?;
-        let id = record.id.as_str().to_owned();
-        let proposals = tokens.worker_proposals.of_project(&key.identity);
-        let open = super::worker_proposals::listed(&proposals.map_err(internal)?, &id);
-        let page = super::worker_settings::page(tokens, &key.identity, before.as_deref())?;
-        Ok((key, open, id, last, evidence, page))
-    })
-    .await?;
-    let (cluster, settings) = project_settings(tokens, &project.identity, &last).await;
-    let word = no_word(tokens);
+    let (project, open, coordinator, last, evidence, page) =
+        blocking(coordination, move |coordination| {
+            let row = row_of(&rows, &named);
+            let key = row.map_or_else(
+                || ProjectKey {
+                    identity: named.clone(),
+                    name: named.clone(),
+                },
+                |row| ProjectKey {
+                    identity: row.identity.clone(),
+                    name: display_name(&row.identity, &row.name),
+                },
+            );
+            let stores = &*coordination.coordinators;
+            let record = authorize(stores, &caller, "list_worker_settings", &key)?;
+            let store = &coordination.worker_evidence;
+            let last = store.last_changes(&key.identity).map_err(internal)?;
+            let evidence = store.of_project(&key.identity, coordination.now());
+            let evidence = evidence.map_err(internal)?;
+            let id = record.id.as_str().to_owned();
+            let proposals = coordination.worker_proposals.of_project(&key.identity);
+            let open = super::worker_proposals::listed(&proposals.map_err(internal)?, &id);
+            let page =
+                super::worker_settings::page(coordination, &key.identity, before.as_deref())?;
+            Ok((key, open, id, last, evidence, page))
+        })
+        .await?;
+    let (cluster, settings) = project_settings(coordination, &project.identity, &last).await;
+    let word = no_word(coordination);
     let limits = cluster.template.as_ref().map(|template| {
         let limits = template.limits();
         json!({ "memory": limits.memory, "cpu": limits.cpu })

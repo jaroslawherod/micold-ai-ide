@@ -15,7 +15,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::coordination::coordinator_runtime_store::BackupRow;
-use crate::trackers::tokens::TokenService;
+use crate::coordination::service::CoordinationService;
 use micold_daemon::fleet::orchestrator_link::area_parts::Received;
 
 /// The most bundle bytes the pending slots hold together: sixteen bundles at the cap.
@@ -140,7 +140,7 @@ async fn write_all(inner: Arc<Inner>, writer: Arc<dyn BackupWriter>) {
     }
 }
 
-impl BackupWriter for TokenService {
+impl BackupWriter for CoordinationService {
     fn write(&self, received: Received) {
         let store = &self.coordinator_runtime;
         let now = self.now();

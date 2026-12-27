@@ -14,9 +14,9 @@ use micold_orchestrator::access::audit_store::SqlAuditStore;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
+use micold_orchestrator::platform::runtime::Services;
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::trackers::issues::serve;
-use micold_orchestrator::trackers::tokens::TokenService;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
@@ -102,20 +102,20 @@ fn request(stream: &mut std::net::TcpStream) -> (String, Value) {
 struct World {
     dir: tempfile::TempDir,
     db: Arc<StoreHandle>,
-    tokens: TokenService,
+    services: Services,
     github: FakeGithub,
     coordinator: String,
 }
 
-fn open(dir: &std::path::Path) -> (Arc<StoreHandle>, TokenService) {
+fn open(dir: &std::path::Path) -> (Arc<StoreHandle>, Services) {
     let db = StoreHandle::open_sqlite(dir).unwrap();
-    let tokens = TokenService::open(Arc::clone(&db), dir, TestClock::new(1)).unwrap();
-    (db, tokens)
+    let services = Services::open(Arc::clone(&db), dir, TestClock::new(1)).unwrap();
+    (db, services)
 }
 
 fn world() -> World {
     let dir = tempfile::tempdir().unwrap();
-    let (db, tokens) = open(dir.path());
+    let (db, services) = open(dir.path());
     let projects = SqlProjectStore::new(Arc::clone(&db), TenantId::default());
     for identity in [APP, SHOP, "remote:github.com/acme/other"] {
         assert!(projects.ensure(identity, "d1", "/srv/p").unwrap());
@@ -124,21 +124,25 @@ fn world() -> World {
         .add_repository(SHOP, "https://github.com/acme/web.git")
         .unwrap();
     let pat = SecretText::new(TOKEN);
-    tokens.add("client:o", "acme", &pat, Some("acme")).unwrap();
-    let coordinator = coordinator(&tokens, &db, "api", SESSION);
+    services
+        .tokens
+        .add("client:o", "acme", &pat, Some("acme"))
+        .unwrap();
+    let coordinator = coordinator(&services, &db, "api", SESSION);
     World {
         dir,
         db,
-        tokens,
+        services,
         github: FakeGithub::start(),
         coordinator,
     }
 }
 
 /// A coordinator over `app` and `shop` whose session is `session`: its id.
-fn coordinator(tokens: &TokenService, db: &Arc<StoreHandle>, name: &str, session: &str) -> String {
+fn coordinator(services: &Services, db: &Arc<StoreHandle>, name: &str, session: &str) -> String {
     let selected = vec![APP.to_owned(), SHOP.to_owned()];
-    let made = tokens
+    let made = services
+        .coordination
         .create_coordinator("client:o", name, selected, &Default::default())
         .unwrap();
     in_session(db, &made.id, session);
@@ -168,7 +172,7 @@ fn in_session(db: &Arc<StoreHandle>, coordinator: &str, session: &str) {
 impl World {
     fn by(&self, session: &str, tool: &str, args: &Value) -> Result<Value, (String, String)> {
         serve(
-            &self.tokens,
+            &self.services.coordination,
             &self.github.base,
             session,
             tool,
@@ -298,8 +302,8 @@ fn what_is_refused_never_reaches_github() {
     ] {
         assert_eq!(w.code(tool, &args), "invalid_argument", "{tool} {args}");
     }
-    let token = w.tokens.list().unwrap()[0].id.clone();
-    w.tokens.remove("client:o", &token, true).unwrap();
+    let token = w.services.tokens.list().unwrap()[0].id.clone();
+    w.services.tokens.remove("client:o", &token, true).unwrap();
     for (tool, args) in each("app") {
         let (code, message) = w.call(tool, &args).unwrap_err();
         assert_eq!(code, "access_missing", "{tool}");
@@ -569,10 +573,10 @@ fn an_allow_covers_the_sessions_later_writes_to_the_repository_and_nothing_else(
         let elsewhere = json!({"project":"shop","repository":repository,"title":"t","body":"b"});
         assert!(asks(&w, SESSION, &elsewhere), "{repository}");
     }
-    let other = coordinator(&w.tokens, &w.db, "other", "session-2");
+    let other = coordinator(&w.services, &w.db, "other", "session-2");
     assert!(asks(&w, "session-2", &filing("Broken")));
     // The orchestrator restarts: the approval is still there.
-    (w.db, w.tokens) = open(w.dir.path());
+    (w.db, w.services) = open(w.dir.path());
     assert!(!asks(&w, SESSION, &filing("Another")));
     assert!(asks(&w, "session-2", &filing("Another")), "{other}");
     // A new session of the coordinator has none, and once it has its own the old one's is gone.
@@ -631,7 +635,7 @@ fn a_write_github_does_not_answer_is_unknown_and_the_same_draft_asks_again() {
         }
         w.github.says(willing);
         // Also once the orchestrator stopped in between.
-        (w.db, w.tokens) = open(w.dir.path());
+        (w.db, w.services) = open(w.dir.path());
         let again = w.call(tool, &args).unwrap();
         assert!(again["confirm"].is_object(), "{tool}: {again}");
         let other = w.call("create_issue", &filing(tool)).unwrap();
@@ -675,7 +679,7 @@ fn a_write_whose_answer_the_daemon_never_had_asks_again() {
     w.allowed("create_issue", &filing("Broken")).unwrap();
     w.call("create_issue", &filing("Other")).unwrap();
     // Also once the orchestrator restarted.
-    (w.db, w.tokens) = open(w.dir.path());
+    (w.db, w.services) = open(w.dir.path());
     w.github.asked();
     for title in ["Broken", "Other"] {
         let again = w.call("create_issue", &filing(title)).unwrap();
@@ -707,7 +711,7 @@ fn a_draft_the_user_was_asked_about_needs_its_own_allow() {
     assert!(asks(&w, "Declined"));
     w.allowed("create_issue", &filing("Allowed")).unwrap();
     assert!(asks(&w, "Declined"));
-    (w.db, w.tokens) = open(w.dir.path());
+    (w.db, w.services) = open(w.dir.path());
     assert!(asks(&w, "Declined"), "also after a restart");
     assert!(!asks(&w, "Never asked about"));
     w.allowed("create_issue", &filing("Declined")).unwrap();

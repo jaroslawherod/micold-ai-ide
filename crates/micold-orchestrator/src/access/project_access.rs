@@ -18,6 +18,7 @@ use micold_core::workspaces::naming::dir_name_from_branch;
 use micold_core::workspaces::project_identity::ProjectIdentity;
 use micold_core::workspaces::project_registry::GitIdentity;
 
+use crate::coordination::service::CoordinationService;
 use crate::trackers::github_writes::repository;
 use crate::trackers::tokens::{ChosenToken, TokenService};
 use crate::workspaces::projects_store::ProjectRow;
@@ -94,19 +95,19 @@ pub fn chosen(
 /// no unit, `repository` itself. Units of several projects may have worked there one after the
 /// other: the one that runs counts, else the last one started. **Blocking.**
 pub fn project_of_location(
-    tokens: &TokenService,
+    coordination: &CoordinationService,
     daemon: &str,
     repository: &ProjectIdentity,
     location: &str,
     dir: &str,
 ) -> Result<String, UnitError> {
     let own = || repository.as_str().to_owned();
-    let mut units = tokens.units.units()?;
+    let mut units = coordination.units.units()?;
     units.retain(|unit| unit.daemon == daemon);
     if units.is_empty() {
         return Ok(own());
     }
-    let rows = tokens.projects.list()?;
+    let rows = coordination.projects().rows.list()?;
     let there = |unit: &StoredUnit| match &unit.workspace {
         Some(workspace) => workspace.sources.iter().any(|(_, at)| at == location),
         None => {
