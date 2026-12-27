@@ -240,6 +240,12 @@ reviews:
     snapshot: "756522f23d535f9b79f2c78c830c780e655f01ee:e644a368e044ddea93b5e008e262d5bdd1f4e710"
     head: 990f5cb49efb4aad21522e06f267fb8499eabe18
     verdict: "CHANGES: 2 MAJOR (F1, F2), 3 MINOR (F3 to F5); all fixed in this head, round 2 due"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "756522f23d535f9b79f2c78c830c780e655f01ee:e644a368e044ddea93b5e008e262d5bdd1f4e710"
+    head: 7873f363621bb3a825b0234cc91619961fef1118
+    verdict: "MINOR-ONLY: 2 MINOR, declined as cosmetic"
 declined: []
 handover: None.
 escalation: None.
