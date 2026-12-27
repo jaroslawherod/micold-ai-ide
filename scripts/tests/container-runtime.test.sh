@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/container-runtime.sh (#2045): runtime detection and image loading with fake docker and
+# scripts/lib/container-runtime.sh (#2045): runtime detection and image loading with fake docker and
 # podman on PATH. No container runtime is needed.
 
 set -uo pipefail
@@ -26,7 +26,7 @@ printf '#!/usr/bin/env bash\necho "podman version 5.7.0"\n' >"$tmp/shim/docker";
 probe() {
   local dirs="$1"; shift
   env -i PATH="$dirs:$tmp/base" STUB_LOG="$tmp/log" "$@" bash -c \
-    ". '$ROOT/scripts/container-runtime.sh' && detect_container_runtime && echo \"\$CONTAINER_RT \${KIND_EXPERIMENTAL_PROVIDER:-}\"" 2>&1
+    ". '$ROOT/scripts/lib/container-runtime.sh' && detect_container_runtime && echo \"\$CONTAINER_RT \${KIND_EXPERIMENTAL_PROVIDER:-}\"" 2>&1
 }
 check() { [ "$2" = "$3" ] && pass "$1" || fail "$1: got '$3', want '$2'"; }
 
@@ -43,7 +43,7 @@ case "$out" in *"docker is not installed"*) pass "an uninstalled override is ref
 # kind_load_image: <rt> save -o <tar> <image>, then kind load image-archive, tar removed.
 : >"$tmp/log"
 env -i PATH="$tmp/podman:$tmp/base" STUB_LOG="$tmp/log" TMPDIR="$tmp" bash -c \
-  ". '$ROOT/scripts/container-runtime.sh' && detect_container_runtime && kind_load_image c img:1"
+  ". '$ROOT/scripts/lib/container-runtime.sh' && detect_container_runtime && kind_load_image c img:1"
 if grep -q "^podman tag img:1 docker.io/library/img:1" "$tmp/log" \
   && grep -q "^podman save -o $tmp/micold-image-.*\.tar docker.io/library/img:1" "$tmp/log" \
   && grep -q "^kind load image-archive --name c $tmp/micold-image-.*\.tar" "$tmp/log" \
@@ -53,7 +53,7 @@ else fail "load: $(cat "$tmp/log")"; fi
 # A failing kind load under set -e still removes the tar.
 printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/kindfail"; mkdir "$tmp/kf"; cp "$tmp/kindfail" "$tmp/kf/kind"; chmod +x "$tmp/kf/kind"
 env -i PATH="$tmp/kf:$tmp/podman:$tmp/base" STUB_LOG="$tmp/log" TMPDIR="$tmp" bash -c \
-  "set -euo pipefail; . '$ROOT/scripts/container-runtime.sh'; detect_container_runtime; kind_load_image c img:1" && rc=0 || rc=$?
+  "set -euo pipefail; . '$ROOT/scripts/lib/container-runtime.sh'; detect_container_runtime; kind_load_image c img:1" && rc=0 || rc=$?
 if [ "$rc" -ne 0 ] && ! ls "$tmp"/micold-image-* >/dev/null 2>&1; then pass "failed load removes the tar"
 else fail "failed load: rc=$rc, $(ls "$tmp")"; fi
 
@@ -69,13 +69,13 @@ STUB
 chmod +x "$tmp/lh/podman"
 : >"$tmp/log"
 env -i PATH="$tmp/lh:$tmp/base" STUB_LOG="$tmp/log" TMPDIR="$tmp" NODE_HAS=localhost/img:1 bash -c \
-  ". '$ROOT/scripts/container-runtime.sh' && detect_container_runtime && kind_load_image c img:1" && rc=0 || rc=$?
+  ". '$ROOT/scripts/lib/container-runtime.sh' && detect_container_runtime && kind_load_image c img:1" && rc=0 || rc=$?
 if [ "$rc" = 0 ] && grep -q "^podman exec c-control-plane ctr -n k8s.io images tag localhost/img:1 docker.io/library/img:1" "$tmp/log"
 then pass "localhost/ name in the node is retagged to docker.io/library/"
 else fail "retag: rc=$rc $(cat "$tmp/log")"; fi
 : >"$tmp/log"
 env -i PATH="$tmp/lh:$tmp/base" STUB_LOG="$tmp/log" TMPDIR="$tmp" NODE_HAS=docker.io/library/img:1 bash -c \
-  ". '$ROOT/scripts/container-runtime.sh' && detect_container_runtime && kind_load_image c img:1"
+  ". '$ROOT/scripts/lib/container-runtime.sh' && detect_container_runtime && kind_load_image c img:1"
 if ! grep -q "images tag" "$tmp/log"; then pass "no retag when the node already has docker.io/library/"
 else fail "needless retag: $(cat "$tmp/log")"; fi
 
@@ -104,7 +104,7 @@ chmod +x "$tmp/cri/docker"
 load_cri() {
   : >"$tmp/log"; rm -f "$tmp/log.cri"
   env -i PATH="$tmp/cri:$tmp/base" STUB_LOG="$tmp/log" TMPDIR="$tmp" "$@" bash -c \
-    "set -euo pipefail; . '$ROOT/scripts/container-runtime.sh'; detect_container_runtime; kind_load_image c img:1" >"$tmp/cri.out" 2>&1 && rc=0 || rc=$?
+    "set -euo pipefail; . '$ROOT/scripts/lib/container-runtime.sh'; detect_container_runtime; kind_load_image c img:1" >"$tmp/cri.out" 2>&1 && rc=0 || rc=$?
 }
 load_cri NODE_CTR=docker.io/library/img:1 CRI_AFTER=3
 if [ "$rc" = 0 ] && [ "$(cat "$tmp/log.cri" 2>/dev/null)" = 3 ] \
@@ -127,7 +127,7 @@ else fail "import unnamed: rc=$rc $(cat "$tmp/cri.out")"; fi
 # containerd_ref: the name containerd stores an image under.
 for c in "img:1=docker.io/library/img:1" "img=docker.io/library/img:latest" "org/img:2=docker.io/org/img:2" \
   "ghcr.io/o/img=ghcr.io/o/img:latest" "localhost:5000/img@sha256:ab=localhost:5000/img@sha256:ab"; do
-  check "containerd_ref ${c%%=*}" "${c#*=}" "$(bash -c ". '$ROOT/scripts/container-runtime.sh'; containerd_ref '${c%%=*}'")"
+  check "containerd_ref ${c%%=*}" "${c#*=}" "$(bash -c ". '$ROOT/scripts/lib/container-runtime.sh'; containerd_ref '${c%%=*}'")"
 done
 
 exit "$failures"

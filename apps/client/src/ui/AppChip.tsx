@@ -1,0 +1,88 @@
+// The kit's one chip (#2381 M5.4, R-CHIP-1): `shape.small`, `labelMedium`, `surfaceContainer` fill, one
+// line. A choice and an action are buttons; with `onClose` it is an item with a button that removes it.
+// Its tooltip says its whole name, of which it may show less (#3030: "Default" for "Model: Default").
+// It has no translator: a chip also renders in a dialog's portal, outside the intl provider.
+import React, { forwardRef, useEffect } from "react";
+import { useWindowDimensions, View } from "react-native";
+import { Text, TouchableRipple, useTheme } from "react-native-paper";
+import { useFocusRing } from "../platform/focusRing";
+import type { AppTheme } from "../theme/buildTheme";
+import { isWide } from "../theme/layout";
+import { shape, spacing } from "../theme/tokens.generated";
+import { IconAction } from "./IconAction";
+import { Tooltip } from "./Tooltip";
+
+export interface AppChipProps {
+  label: string;
+  /** When the accessible name, which the tooltip shows, says more than the chip. */
+  accessibilityLabel?: string;
+  onPress?(): void;
+  disabled?: boolean;
+  /** For a chip that opens something: whether that is shown. */
+  expanded?: boolean;
+  onClose?(): void;
+  /** The close button's accessible name. */
+  closeLabel?: string;
+  testID?: string;
+}
+
+/** Touch target (R-DENS-1): 30 px, 40 px on a phone. */
+const HEIGHT = 30;
+const HEIGHT_NARROW = 40;
+
+export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>(function AppChip(
+  { label, accessibilityLabel = label, onPress, disabled = false, expanded, onClose, closeLabel = "", testID },
+  ref,
+) {
+  const { colors, extraColors } = useTheme<AppTheme>();
+  const ring = useFocusRing(colors.primary);
+  // A browser tells no blur of a control that went off while it had the focus.
+  const { onBlur } = ring;
+  useEffect(() => {
+    if (disabled) onBlur();
+  }, [disabled]);
+  const wide = isWide(useWindowDimensions().width);
+  const height = wide ? HEIGHT : HEIGHT_NARROW;
+  const ink = disabled ? colors.onSurfaceDisabled : expanded ? colors.onPrimaryContainer : colors.onSurface;
+  const box = {
+    minHeight: height,
+    maxWidth: "100%" as const,
+    flexShrink: 1,
+    justifyContent: "center" as const,
+    borderRadius: shape.small,
+    backgroundColor: expanded ? colors.primaryContainer : extraColors.surfaceContainer,
+  };
+  const text = (
+    <Text variant="labelMedium" numberOfLines={1} style={{ color: ink, flexShrink: 1 }}>
+      {label}
+    </Text>
+  );
+  if (onClose) {
+    return (
+      <View ref={ref} testID={testID} style={[box, { flexDirection: "row", alignItems: "center", justifyContent: "flex-start", paddingStart: spacing.sm, gap: spacing.xs }]}>
+        {text}
+        <IconAction compact={wide} icon="close" label={closeLabel} onPress={onClose} disabled={disabled} />
+      </View>
+    );
+  }
+  return (
+    <Tooltip title={accessibilityLabel} fit>
+      <TouchableRipple
+        ref={ref as never}
+        testID={testID}
+        onPress={disabled ? undefined : onPress}
+        disabled={disabled}
+        onFocus={ring.onFocus}
+        onBlur={ring.onBlur}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={{ disabled, expanded }}
+        aria-expanded={expanded}
+        rippleColor={ink}
+        style={[box, { paddingHorizontal: spacing.sm }, ring.style]}
+      >
+        {text}
+      </TouchableRipple>
+    </Tooltip>
+  );
+});

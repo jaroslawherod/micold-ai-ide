@@ -1,12 +1,12 @@
 //! 550 FR-005: the daemon reads the label-to-type mapping from the settings file at call time.
 
-use micold_core::issue_types::{default_mapping, LabelTypeEntry};
-use micold_core::naming::ConventionalType;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::FakeProjectStore;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::trackers::issue_types::{default_mapping, LabelTypeEntry};
+use micold_core::workspaces::naming::ConventionalType;
+use micold_core::workspaces::store::FakeProjectStore;
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 fn state_over(dir: &std::path::Path) -> DaemonState {
     DaemonState::new(Catalog::load(

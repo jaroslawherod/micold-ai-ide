@@ -79,14 +79,18 @@ fn violations_in(label: &str, text: &str) -> Vec<Violation> {
 
 #[test]
 fn no_daemon_source_adopts_an_inherited_listener() {
-    let src = crate_dir().join("src");
-    let sources = rust_sources(&src);
-    assert!(
-        !sources.is_empty(),
-        "found no sources under {} — if the layout moved, this guard must move with it, or \
-         §1.3 goes unchecked",
-        src.display()
-    );
+    let mut sources = Vec::new();
+    for src in ["src", "../micold-orchestrator/src"] {
+        let src = crate_dir().join(src);
+        let found = rust_sources(&src);
+        assert!(
+            !found.is_empty(),
+            "found no sources under {} — if the layout moved, this guard must move with it, or \
+             §1.3 goes unchecked",
+            src.display()
+        );
+        sources.extend(found);
+    }
 
     let mut found = Vec::new();
     for path in &sources {

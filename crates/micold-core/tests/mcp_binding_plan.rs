@@ -3,8 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::mcp::binding::{plan, SkipReason, PROMPT_TOOL_TIMEOUT_MS, TOOL_TIMEOUT_MS};
-use micold_core::provider::ToolServerSupport;
+use micold_core::platform::mcp::binding::{
+    plan, SkipReason, PROMPT_TOOL_TIMEOUT_MS, TOOL_TIMEOUT_MS,
+};
+use micold_core::sessions::provider::ToolServerSupport;
 use serde_json::{json, Value};
 
 const URL: &str = "http://127.0.0.1:41234/mcp";
@@ -128,7 +130,6 @@ fn no_plan_ever_passes_strict_mcp_config() {
 #[test]
 fn each_skip_reason_renders_its_contract_text() {
     let cases = [
-        (SkipReason::Disabled, "disabled in settings".to_string()),
         (
             SkipReason::Unsupported("Pi has no MCP support"),
             "Pi has no MCP support".to_string(),

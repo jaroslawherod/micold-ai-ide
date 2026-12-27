@@ -15,13 +15,13 @@
 mod conn;
 
 use conn::connect_as;
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
-use micold_core::session::SessionId;
-use micold_daemon::supervisor::PtySession;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 /// The visible screen as text (rows joined by newlines), for content assertions.
@@ -139,15 +139,15 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
-    use micold_core::project::{Availability, Project};
-    use micold_core::protocol::messages::WireLifecycle;
-    use micold_core::session::AiCli;
-    use micold_core::settings::JsonFileSettingsStore;
-    use micold_core::store::{JsonFileStore, ProjectStore};
-    use micold_core::terminal::{launch_args, LaunchMode, LaunchSpec};
-    use micold_core::workspace::Workspace;
-    use micold_daemon::catalog::Catalog;
-    use micold_daemon::state::DaemonState;
+    use micold_core::platform::protocol::messages::WireLifecycle;
+    use micold_core::platform::settings::JsonFileSettingsStore;
+    use micold_core::sessions::session::AiCli;
+    use micold_core::sessions::terminal::{launch_args, LaunchMode, LaunchSpec};
+    use micold_core::workspaces::project::{Availability, Project};
+    use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+    use micold_core::workspaces::workspace::Workspace;
+    use micold_daemon::platform::catalog::Catalog;
+    use micold_daemon::platform::state::DaemonState;
 
     let project = PathBuf::from("/repo/alpha");
     let store = tempfile::tempdir().unwrap();
@@ -188,7 +188,7 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
                 "feat-x",
                 AiCli::Copilot,
                 Some(false),
-                micold_core::occupancy::Additional::No,
+                micold_core::sessions::occupancy::Additional::No,
                 Standing::worker(Depth(0)),
             )
             .expect("create must succeed");
@@ -198,7 +198,7 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
                 "",
                 AiCli::ClaudeCode,
                 Some(false),
-                micold_core::occupancy::Additional::No,
+                micold_core::sessions::occupancy::Additional::No,
                 Standing::worker(Depth(0)),
             )
             .expect("create must succeed");
@@ -253,7 +253,7 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
     let summary = |id| {
         summaries
             .iter()
-            .find(|s: &&micold_core::protocol::messages::SessionSummary| s.id == id)
+            .find(|s: &&micold_core::platform::protocol::messages::SessionSummary| s.id == id)
             .expect("session survived the restart")
     };
     assert_eq!(
@@ -273,7 +273,7 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
 
     // And the resume the reloaded record implies is Copilot's own — its conversation, not a fresh
     // one, and in Copilot's argv form rather than `claude`'s.
-    let argv = |id: micold_core::session::SessionId, provider: AiCli| {
+    let argv = |id: micold_core::sessions::session::SessionId, provider: AiCli| {
         launch_args(&LaunchSpec {
             cwd: project.clone(),
             session_id: id.0,
@@ -319,14 +319,14 @@ async fn a_session_outlives_the_client_that_was_connected_when_it_started() {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use micold_core::project::{Availability, Project};
+    use micold_core::workspaces::project::{Availability, Project};
 
-    use micold_core::session::AiCli;
-    use micold_core::settings::JsonFileSettingsStore;
-    use micold_core::store::{JsonFileStore, ProjectStore};
-    use micold_core::workspace::Workspace;
-    use micold_daemon::catalog::Catalog;
-    use micold_daemon::state::DaemonState;
+    use micold_core::platform::settings::JsonFileSettingsStore;
+    use micold_core::sessions::session::AiCli;
+    use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+    use micold_core::workspaces::workspace::Workspace;
+    use micold_daemon::platform::catalog::Catalog;
+    use micold_daemon::platform::state::DaemonState;
 
     let project = PathBuf::from("/repo/alpha");
     let store = tempfile::tempdir().unwrap();
@@ -357,7 +357,7 @@ async fn a_session_outlives_the_client_that_was_connected_when_it_started() {
             "feat-x",
             AiCli::ClaudeCode,
             Some(false),
-            micold_core::occupancy::Additional::No,
+            micold_core::sessions::occupancy::Additional::No,
             Standing::worker(Depth(0)),
         )
         .expect("create must succeed");

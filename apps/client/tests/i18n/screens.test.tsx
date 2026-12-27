@@ -5,7 +5,7 @@ import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, screen } from "@testing-library/react-native";
 import { buildFixture } from "@micold/protocol/mock";
-import Index from "../../app/(app)/index";
+import Index from "../../app/(app)/sessions";
 import { localeStore } from "../../src/i18n/localeStore";
 import { createTranslator } from "../../src/i18n/translator";
 import { renderWithApi } from "../support/renderWithApi";

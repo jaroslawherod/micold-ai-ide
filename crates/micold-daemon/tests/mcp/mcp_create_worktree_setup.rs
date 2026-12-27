@@ -6,9 +6,9 @@ use crate::mcp_support;
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::session::{AiCli, TerminalMode};
-use micold_core::setup::SetupCommand;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{AiCli, TerminalMode};
+use micold_core::workspaces::setup::SetupCommand;
+use micold_daemon::platform::state::DaemonState;
 use serde_json::json;
 
 struct Fixture {

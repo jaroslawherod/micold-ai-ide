@@ -1,7 +1,7 @@
 # The client API types and drift check
 
 The orchestrator's browser API (`/api/ws`, issue #1732) is defined once, by the Rust wire types in
-`crates/micold-core/src/client_api/messages.rs`. Three checked-in files are generated from them:
+`crates/micold-core/src/platform/client_api/messages.rs`. Three checked-in files are generated from them:
 
 | File | Made by |
 |---|---|
@@ -14,7 +14,7 @@ The orchestrator's browser API (`/api/ws`, issue #1732) is defined once, by the 
 After changing a wire type, run (needs `pnpm install` once):
 
 ```sh
-scripts/api-types.sh        # or: mise run api-types
+scripts/dev/api-types.sh        # or: mise run api-types
 ```
 
 and commit the three files. Never edit them by hand. `packages/protocol/src/wire.ts` maps the
@@ -22,10 +22,10 @@ generated (snake_case) types onto the client's own types.
 
 ## The drift check
 
-`scripts/api-types.sh --check` regenerates into a temporary directory and fails when the schema or
+`scripts/dev/api-types.sh --check` regenerates into a temporary directory and fails when the schema or
 the TypeScript differs from the checked-in copy, naming the file and the command above. It runs:
 
-- in the local gate (`scripts/gate.sh`), when `pnpm install` has been run;
+- in the local gate (`scripts/dev/gate.sh`), when `pnpm install` has been run;
 - in CI's web client job as `--check --ts-only` (TypeScript against the checked-in schema, no cargo),
   with its self-test `scripts/tests/api-types.test.sh`;
 - on the Rust side as tests in every `cargo test` run: `client_api_schema` fails when the schema is
@@ -44,7 +44,7 @@ hand and read by three tests:
 | Reader | What it checks |
 |---|---|
 | `crates/micold-core/tests/client_api_vectors.rs` | every frame parses as its Rust type and prints back the same JSON |
-| `crates/micold-daemon/tests/orchestrator/ws_board_contract.rs` | the orchestrator with its store answers every request as written and pushes exactly the listed changes |
+| `crates/micold-orchestrator/tests/orchestrator/ws_board_contract.rs` | the orchestrator with its store answers every request as written and pushes exactly the listed changes |
 | `packages/protocol/tests/mockBoardContract.test.ts` | the fake backend gives the app what the real client decodes from the written answer, and its changes lead to the same rows in the same order |
 
 The file is a list of `{ name, seed, steps }`. `seed.tasks` holds the rows a backend starts with. A

@@ -1,5 +1,5 @@
 //! The Changes view's git reads (research R1): the commands, run through the helpers of
-//! [`crate::git`], their output handed to the pure parsers of this module.
+//! [`crate::workspaces::git`], their output handed to the pure parsers of this module.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -16,8 +16,8 @@ use super::changes::{
 use super::diff::{added_file, parse_unified, FileDiff, LoadedDiff, SideLines, Spans};
 use super::marks::WholeChange;
 use super::{limits, RelPath};
-use crate::git::{git_failed, local_only, run_git, GitCli};
-use crate::process::{no_window, run_bounded_with_input, RunOutcome};
+use crate::platform::process::{no_window, run_bounded_with_input, RunOutcome};
+use crate::workspaces::git::{git_failed, local_only, run_git, GitCli};
 
 /// Options every review read passes before the subcommand (R1).
 const GLOBAL: [&str; 4] = [
@@ -518,7 +518,7 @@ impl GitCli {
     }
 
     /// The subject of the latest commit on the checked-out branch of `dir` that the default branch
-    /// lacks (feature 1504, L7). See [`crate::git::Git::own_commit_subject`].
+    /// lacks (feature 1504, L7). See [`crate::workspaces::git::Git::own_commit_subject`].
     pub fn own_commit_subject(&self, dir: &Path) -> Option<String> {
         self.checked_out_branch(dir)?;
         let Base::MergeBase { commit, .. } = self.review_base(dir) else {

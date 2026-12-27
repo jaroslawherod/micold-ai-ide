@@ -95,3 +95,21 @@ test("+ New worktree… from Settings does the same", async ({ page }) => {
   await expect(dialogOf(page).getByTestId("new-session-start")).toBeVisible();
   await expect(dialogOf(page).getByText("project-11 / from-settings")).toBeVisible();
 });
+
+// #1737: the New session dialog offers a model for a Claude Code session, and the new session has it.
+test("a model picked in the New session dialog is the new session's model", async ({ page }) => {
+  await signIn(page);
+  await openPicker(page);
+  const dialog = dialogOf(page);
+  await dialog.getByTestId("new-session-next").click();
+  await expect(dialog.getByTestId("new-session-model-select")).toContainText("Default");
+  await dialog.getByTestId("new-session-model-select").click();
+  await page.getByTestId("new-session-model-select-opus").click();
+  await expect(dialog.getByTestId("new-session-model-select")).toContainText("Opus");
+  await dialog.getByRole("radio", { name: "Terminal" }).click();
+  await expect(dialog.getByTestId("new-session-model-select")).toHaveCount(0);
+  await dialog.getByRole("radio", { name: "claude_code" }).click();
+  await dialog.getByTestId("new-session-start").click();
+  await expect(page.getByTestId("session-header")).toBeVisible();
+  await expect(page.getByTestId("composer-actions").getByTestId("model-chip")).toHaveAccessibleName("Model: Opus");
+});

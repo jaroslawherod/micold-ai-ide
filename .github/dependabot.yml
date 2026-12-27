@@ -45,7 +45,7 @@ updates:
         patterns:
           - "*"
 
-  # The sandbox image's base. Its tag names a Node major on purpose — the current LTS — so a major bump
+  # The daemon image's base. Its tag names a Node major on purpose — the current LTS — so a major bump
   # (which would be a non-LTS odd release half the time) is a deliberate change, not a weekly one.
   - package-ecosystem: docker
     directory: /packaging/sandbox

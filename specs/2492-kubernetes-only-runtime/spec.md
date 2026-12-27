@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft (no open questions; Q4 answered by the owner)
+**Status**: Closed 2026-12-27 — shipped in PRs #2505, #2506, #2507, #2511, #2512, #2590, #2595, #2613, #2853, #3013, #3023, #3040. SC-002, SC-004 and SC-005 are not met as written: see `ci-baseline.md`
 
 **Input**: Issue #2492 "Kubernetes is the only runtime: remove the container sandbox, SSH daemons, sidecar and local modes". Owner decision (2026-12-13): Kubernetes is the only runtime. Daemons run as Kubernetes pods; the local setup is the kind stack. No container sandbox (Docker or Podman), no SSH daemon transport, no sidecar mode, no loopback local mode, no desktop app (#2491, closed).
 

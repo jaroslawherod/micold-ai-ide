@@ -1,0 +1,18 @@
+# The tigera-operator chart's values for the policy environment (#2913): Calico as the only CNI of the cluster of
+# deploy/kind/policy.yaml, with its pod range, and none of the operator's extras.
+installation:
+  cni:
+    type: Calico
+  calicoNetwork:
+    bgp: Enabled
+    ipPools:
+      - cidr: 10.244.0.0/16
+        encapsulation: IPIP
+        natOutgoing: Enabled
+        nodeSelector: all()
+apiServer:
+  enabled: false
+goldmane:
+  enabled: false
+whisker:
+  enabled: false

@@ -20,11 +20,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::mcp::binding::BindingNotice;
-use micold_core::session::{AiCli, Session, SessionId, SessionLifecycle, TerminalMode};
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::terminal::LaunchMode;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::mcp::binding::BindingNotice;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLifecycle, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 /// The tests change process-wide variables (`PATH`, `HOME`, …); one at a time.
@@ -124,7 +124,6 @@ impl Sandbox {
             vec![(self.repo().to_path_buf(), true, sessions)],
             self.store.path(),
         );
-        state.set_pi_activity_component(false).unwrap();
         state
     }
 
@@ -167,7 +166,7 @@ fn install_recording_cli(bin: &Path, command: &str) {
 }
 
 fn kill(state: &DaemonState, id: SessionId) {
-    if let Some(session) = state.live_session(id) {
+    if let Some(session) = state.primary_pty(id) {
         let _ = session.kill();
     }
 }
@@ -260,6 +259,7 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
         "create_worktree",
         "rename_worktree",
         "delete_worktree",
+        "adopt_worktree",
         "create_session",
         "start_session",
         "stop_session",
@@ -277,15 +277,28 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
         "close_unit",
         "enqueue_task",
         "list_queue",
+        "get_worker_diagnostics",
+        "list_worker_settings",
+        "propose_worker_setting",
+        "withdraw_worker_proposal",
         "start_task",
         "reorder_task",
         "set_task_after",
         "cancel_task",
+        "hold_task",
+        "resume_task",
+        "run_task_first",
+        "clear_task_first",
         "record_plan",
+        "report_plan_invalid",
         "report_pr",
         "watch_pr",
         "list_prs",
         "get_pr",
+        "list_issues",
+        "get_issue",
+        "create_issue",
+        "comment_on_issue",
     ];
     expected.sort_unstable();
     assert_eq!(names, expected, "tools/list names the full catalog");
@@ -299,7 +312,7 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
 async fn the_service_keeps_binding_files_under_its_own_data_directory() {
     let _guard = ENV.lock().await;
     let sandbox = Sandbox::new();
-    let dir = micold_daemon::mcp::server::default_binding_dir();
+    let dir = micold_daemon::platform::mcp::server::default_binding_dir();
     assert!(
         dir.starts_with(sandbox.home.path()),
         "under the data directory: {dir:?}"
@@ -340,7 +353,7 @@ async fn a_copilot_session_ends_with_the_additional_mcp_config_arguments() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_pi_session_spawns_with_its_pre_feature_argv_and_one_skip_line() {
+async fn a_pi_session_spawns_without_a_tool_server_argument_and_with_one_skip_line() {
     let _guard = ENV.lock().await;
     let sandbox = Sandbox::new();
     let pi = sid(0x34_0005);
@@ -351,7 +364,9 @@ async fn a_pi_session_spawns_with_its_pre_feature_argv_and_one_skip_line() {
     let args = sandbox.launch(AiCli::Pi, 0).await;
     kill(&state, pi);
 
-    assert_eq!(args, ["--session-id", pi.0.to_string().as_str()]);
+    assert_eq!(args[..2], ["--session-id", pi.0.to_string().as_str()]);
+    // Only the activity component follows: nothing about a tool server.
+    assert!(args.len() == 4 && args[2] == "-e", "{args:?}");
     // #2630 U5: the session says why it has no tools, not only the log.
     assert!(
         matches!(
@@ -415,7 +430,7 @@ async fn bound_spawns_leave_every_user_configuration_file_byte_identical() {
             .start_session_gated(
                 *id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .unwrap();
         let args = sandbox.launch(*cli, n / 2).await;
@@ -455,7 +470,7 @@ async fn bound_spawns_create_no_user_configuration_file_that_was_absent() {
             .start_session_gated(
                 id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .unwrap();
         let args = sandbox.launch(cli, 0).await;
@@ -558,7 +573,7 @@ async fn a_crash_respawn_reuses_the_credential_and_rewrites_the_file() {
     std::fs::remove_file(&file).unwrap();
 
     // The CLI dies under it; supervision respawns it (`Restarting`).
-    let pty = state.live_session(id).unwrap();
+    let pty = state.primary_pty(id).unwrap();
     pty.kill().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while pty.is_alive() {
@@ -585,7 +600,7 @@ async fn a_crash_respawn_reuses_the_credential_and_rewrites_the_file() {
     assert!(
         matches!(
             session.lifecycle,
-            micold_core::protocol::messages::WireLifecycle::Restarting { .. }
+            micold_core::platform::protocol::messages::WireLifecycle::Restarting { .. }
         ),
         "{:?}",
         session.lifecycle
@@ -702,72 +717,9 @@ async fn an_unwritable_binding_starts_the_session_unbound_and_says_so_once() {
     );
 }
 
-/// A6 (US1-AS6, FR-004, FR-005). With the toggle off, a new session starts unbound and the log says
-/// why; a session bound before the change keeps its binding and still answers.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn with_the_toggle_off_a_new_session_starts_unbound_and_a_running_one_keeps_answering() {
-    let _guard = ENV.lock().await;
-    let sandbox = Sandbox::new();
-    let (running, new) = (sid(0x34_0070), sid(0x34_0071));
-    let state = sandbox.state(vec![claude(0x34_0070, None), claude(0x34_0071, Some("b"))]);
-    let addr = serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.start_session(running, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 0).await;
-    let (_, bearer) = binding_of(&sandbox.binding_dir().join(format!("{}.json", running.0)));
-
-    state.set_tool_server_enabled(false).unwrap();
-    state.start_session(new, LaunchMode::Fresh).unwrap();
-    let args = sandbox.launch(AiCli::ClaudeCode, 1).await;
-    kill(&state, new);
-
-    assert_eq!(
-        args,
-        ["--session-id", new.0.to_string().as_str()],
-        "a session started with the toggle off carries no binding arguments"
-    );
-    let lines = skip_lines(new);
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(
-        lines[0].contains("INFO") && lines[0].contains("no tool server: disabled in settings"),
-        "the log says the binding was skipped and why: {lines:?}"
-    );
-    let who = call_ok(addr, &bearer, "whoami", json!({})).await;
-    kill(&state, running);
-    assert_eq!(
-        who["session"],
-        running.0.to_string(),
-        "turning the toggle off affects sessions started afterwards only"
-    );
-}
-
-/// U71 (FR-004). Turning the toggle back on binds the next session again: off is a setting, not a
-/// latch.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn turning_the_toggle_back_on_binds_the_next_session_again() {
-    let _guard = ENV.lock().await;
-    let sandbox = Sandbox::new();
-    let id = sid(0x34_0072);
-    let state = sandbox.state(vec![claude(0x34_0072, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
-    state.set_tool_server_enabled(true).unwrap();
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
-    kill(&state, id);
-
-    assert_eq!(
-        args.get(2).map(String::as_str),
-        Some("--mcp-config"),
-        "re-enabled, the next session is bound again: {args:?}"
-    );
-    assert!(skip_lines(id).is_empty());
-}
-
 /// Kill `id`'s process and let supervision respawn it (`Restarting`), returning once it has exited.
 async fn crash(state: &DaemonState, id: SessionId) {
-    let pty = state.live_session(id).unwrap();
+    let pty = state.primary_pty(id).unwrap();
     pty.kill().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while pty.is_alive() {
@@ -780,7 +732,7 @@ async fn crash(state: &DaemonState, id: SessionId) {
 /// The user quits the CLI (Ctrl-D ends the stand-in's `cat` with status 0): a clean exit, so the
 /// session stops rather than being respawned, and the next start is a new one.
 async fn quit(state: &DaemonState, id: SessionId) {
-    let pty = state.live_session(id).unwrap();
+    let pty = state.primary_pty(id).unwrap();
     pty.write_input(b"\x04").unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while pty.is_alive() {
@@ -790,74 +742,17 @@ async fn quit(state: &DaemonState, id: SessionId) {
     state.supervise_exited_sessions();
 }
 
-/// U220 (FR-004, FR-006). Restarting a session with the toggle off is how the user drops its tools
-/// (the user guide says so), so the credential and file its earlier bound start left must go too.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_session_restarted_with_the_toggle_off_loses_its_earlier_credential() {
-    let _guard = ENV.lock().await;
-    let sandbox = Sandbox::new();
-    let id = sid(0x34_0073);
-    let state = sandbox.state(vec![claude(0x34_0073, None)]);
-    let addr = serve_tool_server(&state, sandbox.binding_dir()).await;
-    let file = sandbox.binding_dir().join(format!("{}.json", id.0));
-
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 0).await;
-    let (_, bearer) = binding_of(&file);
-    quit(&state, id).await;
-
-    state.set_tool_server_enabled(false).unwrap();
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 1).await;
-    kill(&state, id);
-
-    let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
-    assert_eq!(
-        post_mcp(addr, Some(&bearer), ping).await.0,
-        401,
-        "a session started unbound must not keep the credential of its earlier start"
-    );
-    assert!(!file.exists(), "nor the file that holds it");
-}
-
-/// U221 (FR-004). A crash respawn is the same session continuing, not a session started afterwards,
-/// so it keeps the binding it started with when the toggle has since been turned off.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_crash_respawn_keeps_the_binding_after_the_toggle_is_turned_off() {
-    let _guard = ENV.lock().await;
-    let sandbox = Sandbox::new();
-    let id = sid(0x34_0074);
-    let state = sandbox.state(vec![claude(0x34_0074, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 0).await;
-    state.set_tool_server_enabled(false).unwrap();
-    crash(&state, id).await;
-    let args = sandbox.launch(AiCli::ClaudeCode, 1).await;
-    kill(&state, id);
-
-    assert_eq!(
-        args.get(args.len().saturating_sub(4)).map(String::as_str),
-        Some("--mcp-config"),
-        "a running session keeps what it started with, across a crash: {args:?}"
-    );
-}
-
 /// U222 (FR-004). The reverse: a session started unbound does not gain the tools because it crashed
-/// after the toggle was turned on.
+/// once the tool server runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_crash_respawn_stays_unbound_after_the_toggle_is_turned_on() {
+async fn a_crash_respawn_stays_unbound_once_the_tool_server_runs() {
     let _guard = ENV.lock().await;
     let sandbox = Sandbox::new();
     let id = sid(0x34_0075);
     let state = sandbox.state(vec![claude(0x34_0075, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 0).await;
-    state.set_tool_server_enabled(true).unwrap();
+    serve_tool_server(&state, sandbox.binding_dir()).await;
     crash(&state, id).await;
     let args = sandbox.launch(AiCli::ClaudeCode, 1).await;
     kill(&state, id);
@@ -875,19 +770,19 @@ async fn a_crash_respawn_stays_unbound_after_the_toggle_is_turned_on() {
 }
 
 /// #2630 U6 (FR-010, US3 AS4): a fully bound start clears the notice an unbound one left, and the
-/// session's summary carries it while it is there; deleting the session drops it (FR-012).
+/// session's summary carries it while it is there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_bound_start_clears_the_notice_an_unbound_one_left() {
     let _guard = ENV.lock().await;
     let sandbox = Sandbox::new();
     let id = sid(0x34_0076);
     let state = sandbox.state(vec![claude(0x34_0076, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 0).await;
-    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    assert_eq!(
+        state.binding_notice(id),
+        Some(BindingNotice::ServerUnavailable)
+    );
     let summary = |state: &DaemonState| {
         state
             .catalog_snapshot()
@@ -897,10 +792,10 @@ async fn a_bound_start_clears_the_notice_an_unbound_one_left() {
             .find(|s| s.id == id)
             .and_then(|s| s.binding_notice)
     };
-    assert_eq!(summary(&state), Some(BindingNotice::Disabled));
+    assert_eq!(summary(&state), Some(BindingNotice::ServerUnavailable));
     quit(&state, id).await;
 
-    state.set_tool_server_enabled(true).unwrap();
+    serve_tool_server(&state, sandbox.binding_dir()).await;
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 1).await;
     assert_eq!(
@@ -910,17 +805,6 @@ async fn a_bound_start_clears_the_notice_an_unbound_one_left() {
     );
     assert_eq!(summary(&state), None);
     quit(&state, id).await;
-
-    state.set_tool_server_enabled(false).unwrap();
-    state.start_session(id, LaunchMode::Fresh).unwrap();
-    sandbox.launch(AiCli::ClaudeCode, 2).await;
-    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
-    state.delete_session(id).unwrap();
-    assert_eq!(
-        state.binding_notice(id),
-        None,
-        "a deleted session leaves no notice"
-    );
 }
 
 /// #2630 U7 (FR-012): the server's delete route removes a session through `remove_session`, which
@@ -931,12 +815,12 @@ async fn removing_a_session_drops_its_binding_notice() {
     let sandbox = Sandbox::new();
     let id = sid(0x34_0077);
     let state = sandbox.state(vec![claude(0x34_0077, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 0).await;
-    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    assert_eq!(
+        state.binding_notice(id),
+        Some(BindingNotice::ServerUnavailable)
+    );
     for pty in state.remove_session(id) {
         let _ = pty.kill();
     }
@@ -954,16 +838,217 @@ async fn a_session_the_exit_sweep_drops_leaves_no_binding_notice() {
     let sandbox = Sandbox::new();
     let id = sid(0x34_0078);
     let state = sandbox.state(vec![claude(0x34_0078, None)]);
-    serve_tool_server(&state, sandbox.binding_dir()).await;
-
-    state.set_tool_server_enabled(false).unwrap();
     state.start_session(id, LaunchMode::Fresh).unwrap();
     sandbox.launch(AiCli::ClaudeCode, 0).await;
-    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    assert_eq!(
+        state.binding_notice(id),
+        Some(BindingNotice::ServerUnavailable)
+    );
     quit(&state, id).await;
     assert_eq!(
         state.binding_notice(id),
         None,
         "the sweep that drops a quit session drops its notice"
     );
+}
+
+// --- #2894: the role prompt of a coordinator or worker session ---
+
+/// A session with `standing`, which the role prompt reads.
+fn with_standing(
+    mut session: Session,
+    standing: micold_core::workspaces::depth::Standing,
+) -> Session {
+    session.standing = Some(standing);
+    session
+}
+
+/// A project extension that replaces the template with one line, so the recorded launch is one
+/// line and the test can find it.
+fn write_role_file(dir: &Path, file: &str, text: &str) {
+    let dir = dir.join(".micold/prompts");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(file),
+        format!("<!-- micold: replace -->\n{text}\n"),
+    )
+    .unwrap();
+}
+
+/// The text after `--append-system-prompt` in a launch's arguments.
+fn role_prompt_of(args: &[String]) -> Option<&str> {
+    let at = args.iter().position(|a| a == "--append-system-prompt")?;
+    args.get(at + 1).map(String::as_str)
+}
+
+fn coordinator_standing() -> micold_core::workspaces::depth::Standing {
+    micold_core::workspaces::depth::Standing::coordinator_area()
+}
+
+fn worker_standing() -> micold_core::workspaces::depth::Standing {
+    micold_core::workspaces::depth::Standing::worker(micold_core::workspaces::depth::Depth(1))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_session_starts_with_its_role_prompt_before_the_binding() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9401);
+    write_role_file(sandbox.repo(), "coordinator.md", "COORDINATOR ROLE");
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9401, None),
+        coordinator_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    kill(&state, id);
+
+    assert_eq!(role_prompt_of(&args), Some("COORDINATOR ROLE"), "{args:?}");
+    let flag = args
+        .iter()
+        .position(|a| a == "--append-system-prompt")
+        .unwrap();
+    let binding = args.iter().position(|a| a == "--mcp-config").unwrap();
+    assert!(flag < binding, "the binding stays last: {args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resumed_coordinator_session_carries_the_role_prompt_again() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9402);
+    write_role_file(sandbox.repo(), "coordinator.md", "COORDINATOR ROLE");
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9402, None),
+        coordinator_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.start_session(id, LaunchMode::Resume).unwrap();
+    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    kill(&state, id);
+
+    assert_eq!(args[..2], ["--resume", id.0.to_string().as_str()]);
+    assert_eq!(role_prompt_of(&args), Some("COORDINATOR ROLE"), "{args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crash_respawn_of_a_coordinator_carries_the_role_prompt_once() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9403);
+    write_role_file(sandbox.repo(), "coordinator.md", "COORDINATOR ROLE");
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9403, None),
+        coordinator_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    assert!(role_prompt_of(&sandbox.launch(AiCli::ClaudeCode, 0).await).is_some());
+    crash(&state, id).await;
+    let args = sandbox.launch(AiCli::ClaudeCode, 1).await;
+    kill(&state, id);
+
+    assert_eq!(args[..2], ["--resume", id.0.to_string().as_str()]);
+    assert_eq!(role_prompt_of(&args), Some("COORDINATOR ROLE"), "{args:?}");
+    assert_eq!(
+        args.iter()
+            .filter(|a| *a == "--append-system-prompt")
+            .count(),
+        1,
+        "{args:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_session_of_a_task_gets_the_worker_prompt_on_start_resume_and_respawn() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9404);
+    write_role_file(sandbox.repo(), "worker.md", "WORKER ROLE");
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9404, None),
+        worker_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+    state
+        .begin_session_task(
+            &micold_core::coordination::work_order::TaskId::generate(),
+            "p",
+            None,
+            &[],
+            &[],
+            None,
+            sandbox.repo(),
+        )
+        .unwrap();
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let fresh = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    crash(&state, id).await;
+    let respawn = sandbox.launch(AiCli::ClaudeCode, 1).await;
+    kill(&state, id);
+
+    assert_eq!(role_prompt_of(&fresh), Some("WORKER ROLE"), "{fresh:?}");
+    assert_eq!(role_prompt_of(&respawn), Some("WORKER ROLE"), "{respawn:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_shipped_template_is_the_role_prompt_without_a_project_file() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9405);
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9405, None),
+        coordinator_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    kill(&state, id);
+
+    // The stand-in records its arguments one line each, so only the first line is compared.
+    let first = micold_core::coordination::role_prompt::COORDINATOR_TEMPLATE
+        .lines()
+        .next()
+        .unwrap();
+    let role = args
+        .iter()
+        .find(|a| a.starts_with(first))
+        .expect("the template is passed");
+    assert!(role.starts_with("# Your role: coordinator"), "{role}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_with_no_role_gets_no_role_prompt() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    write_role_file(sandbox.repo(), "worker.md", "WORKER ROLE");
+    // A user's own session (a worker standing, but no task) and a CLI with no system-prompt flag.
+    let state = sandbox.state(vec![
+        with_standing(claude(0x0028_9406, Some("b")), worker_standing()),
+        with_standing(
+            session(sid(0x0028_9407), None, TerminalMode::AiCli, AiCli::Copilot),
+            coordinator_standing(),
+        ),
+    ]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state
+        .start_session(sid(0x0028_9406), LaunchMode::Fresh)
+        .unwrap();
+    let plain = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    state
+        .start_session(sid(0x0028_9407), LaunchMode::Fresh)
+        .unwrap();
+    let copilot = sandbox.launch(AiCli::Copilot, 0).await;
+    kill(&state, sid(0x0028_9406));
+    kill(&state, sid(0x0028_9407));
+
+    assert_eq!(role_prompt_of(&plain), None, "{plain:?}");
+    assert_eq!(role_prompt_of(&copilot), None, "{copilot:?}");
 }

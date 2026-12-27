@@ -9,26 +9,26 @@
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::SinkExt;
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::{AiCli, PermissionMode, SessionId, SessionKind};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::structured::model::{session_model, ModelChoice, ModelName};
-use micold_core::structured::StructuredEvent;
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, PermissionMode, SessionId, SessionKind};
+use micold_core::sessions::structured::model::{session_model, ModelChoice, ModelName};
+use micold_core::sessions::structured::StructuredEvent;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -195,8 +195,8 @@ impl Saved {
             })
             .unwrap();
         let state = Arc::new(DaemonState::new(load_catalog(store.path())));
-        micold_daemon::server::spawn_input_driver(Arc::clone(&state));
-        micold_daemon::server::spawn_model_answers(Arc::clone(&state));
+        micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
+        micold_daemon::platform::server::spawn_model_answers(Arc::clone(&state));
         let ids = projects
             .iter()
             .map(|p| {
@@ -338,10 +338,12 @@ async fn an_idle_pick_is_one_set_model_line_and_every_window_sees_it_within_a_se
                 .history(0)
                 .into_iter()
                 .enumerate()
-                .map(|(seq, event)| micold_core::structured::SequencedEvent {
-                    seq: seq as u64,
-                    event
-                })
+                .map(
+                    |(seq, event)| micold_core::sessions::structured::SequencedEvent {
+                        seq: seq as u64,
+                        event
+                    }
+                )
                 .collect::<Vec<_>>()
         )
         .as_deref(),

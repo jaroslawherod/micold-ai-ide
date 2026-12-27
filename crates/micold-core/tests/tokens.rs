@@ -6,11 +6,11 @@
 //! Contrast is computed with the WCAG 2.x relative-luminance formula so a future palette
 //! tweak that breaks legibility fails CI (contracts/design-tokens.md).
 
-use micold_core::naming::ConventionalType;
-use micold_core::theme::ColorScheme;
+use micold_core::platform::theme::ColorScheme;
+use micold_core::workspaces::naming::ConventionalType;
 // `contrast` comes from the crate that owns the colours, not from a copy here — see
 // the note in `tokens_contrast.rs`.
-use micold_core::tokens::{
+use micold_core::platform::tokens::{
     contrast, roles, terminal_defaults, typography, Rgb, Roles, TerminalDefaults, AA_NON_TEXT,
     AA_TEXT,
 };
@@ -191,9 +191,18 @@ fn every_field_state_layer_stays_legible() {
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let r = roles(scheme);
         for (state, opacity) in [
-            ("hovered", micold_core::tokens::state::HOVER as f64),
-            ("focused", micold_core::tokens::state::FOCUS as f64),
-            ("pressed", micold_core::tokens::state::PRESSED as f64),
+            (
+                "hovered",
+                micold_core::platform::tokens::state::HOVER as f64,
+            ),
+            (
+                "focused",
+                micold_core::platform::tokens::state::FOCUS as f64,
+            ),
+            (
+                "pressed",
+                micold_core::platform::tokens::state::PRESSED as f64,
+            ),
         ] {
             let background = composite(r.on_surface, r.surface_container_highest, opacity);
             for (what, fg) in [
@@ -222,7 +231,7 @@ fn every_field_state_layer_stays_legible() {
 fn the_checkboxs_hover_layer_stays_legible() {
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let r = roles(scheme);
-        let hover = micold_core::tokens::state::HOVER as f64;
+        let hover = micold_core::platform::tokens::state::HOVER as f64;
         for (what, base, fg) in [
             ("unchecked box", r.surface, r.on_surface),
             ("checked box", r.primary, r.on_primary),
@@ -251,7 +260,7 @@ fn the_checkboxs_hover_layer_stays_legible() {
 fn the_checkboxs_focus_layer_stays_legible() {
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let r = roles(scheme);
-        let focus = micold_core::tokens::state::FOCUS as f64;
+        let focus = micold_core::platform::tokens::state::FOCUS as f64;
         for (what, base, fg) in [
             ("unchecked box", r.surface, r.on_surface),
             ("checked box", r.primary, r.on_primary),
@@ -283,8 +292,11 @@ fn the_selects_state_layers_stay_legible() {
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let r = roles(scheme);
         for (state, opacity) in [
-            ("hovered", micold_core::tokens::state::HOVER as f64),
-            ("open", micold_core::tokens::state::PRESSED as f64),
+            (
+                "hovered",
+                micold_core::platform::tokens::state::HOVER as f64,
+            ),
+            ("open", micold_core::platform::tokens::state::PRESSED as f64),
         ] {
             let background = composite(r.on_surface, r.surface_container_highest, opacity);
             for (what, fg) in [("value", r.on_surface), ("chevron", r.on_surface_variant)] {

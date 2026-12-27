@@ -15,21 +15,20 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ActivitySignal, ClientMsg, DaemonMsg, ErrorKind, InterruptAsk, OperationResult, PromptChoice,
     PromptId, QueueEntryId, QueuedSummary, Resolution, TurnPhase, WithdrawReason,
 };
-use micold_core::session::{SessionId, SessionLocation};
-use micold_core::structured::attachment::{admit, ImageAttachment};
-use micold_core::structured::control::encode_interrupt;
-use micold_core::structured::transcript::{EntryKind, Transcript};
-use micold_core::structured::{
+use micold_core::sessions::session::{SessionId, SessionLocation};
+use micold_core::sessions::structured::attachment::{admit, ImageAttachment};
+use micold_core::sessions::structured::control::encode_interrupt;
+use micold_core::sessions::structured::{
     encode_user_message, SequencedEvent, StructuredEvent, TurnId, UserMessageRefusal,
 };
-use micold_core::terminal::LaunchMode;
-use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -68,7 +67,7 @@ fn end_turn(dir: &Path, n: usize) {
 /// driver running.
 fn started(project: &Path, script: &str) -> (Arc<DaemonState>, SessionId) {
     let (state, id) = started_without_driver(project, script);
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     (state, id)
 }
 
@@ -250,6 +249,24 @@ impl Window {
             .map(|(_, at)| *at)
             .collect()
     }
+}
+
+/// For each turn that ended, in order: whether an `InterruptAsked` note was written while it ran,
+/// which is what a client draws as an interrupted turn.
+fn closed_interrupted(events: &[SequencedEvent]) -> Vec<bool> {
+    let mut closed = Vec::new();
+    let mut asked = false;
+    for e in events {
+        match e.event {
+            StructuredEvent::InterruptAsked => asked = true,
+            StructuredEvent::Result { .. } | StructuredEvent::TurnEndedWithoutResult => {
+                closed.push(asked);
+                asked = false;
+            }
+            _ => {}
+        }
+    }
+    closed
 }
 
 fn assert_ack(answer: &DaemonMsg, what: &str) {
@@ -559,6 +576,37 @@ async fn the_sessions_activity_follows_the_turn() {
     state.stop_session(id);
 }
 
+/// BUG-2995: the CLI begins a turn by itself, as when a background command ends. Its tools set the
+/// session to Working, and its `result`, which ends no turn of the daemon's, ends that too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_the_cli_began_itself_ends_with_its_result() {
+    let project = tempfile::tempdir().unwrap();
+    let turn = fixture("text-turn.jsonl");
+    let turn = turn.display();
+    let script =
+        format!("await-stdin\nreplay {turn}\nawait-file own\nreplay {turn}\nawait-stdin\n");
+    let (state, id) = started(project.path(), &script);
+    let mut window = Window::viewing(&state, project.path(), id).await;
+    window.sees(id, "idle", idle).await;
+    let sent = window.request(message(1, id, "work", vec![]), 1).await;
+    assert_ack(&sent, "the send");
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "from the result").await;
+    let since = |state: &DaemonState| {
+        let projects = state.catalog_snapshot().projects;
+        let mut all = projects.into_iter().flat_map(|p| p.sessions);
+        all.find(|s| s.id == id).unwrap().state_since.unwrap()
+    };
+    let before = since(&state);
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+
+    state.note_activity(id, ActivityEvent::Hook(HookKind::PreToolUse));
+    assert_eq!(activity(&state, id), ActivitySignal::Working);
+    std::fs::write(project.path().join("own"), "").unwrap();
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "from its result").await;
+    assert!(since(&state) > before, "a new spell");
+    state.stop_session(id);
+}
+
 /// FR-005: a write that fails is answered `IoFailed`, and nothing is queued.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_write_is_answered_io_failed_and_queues_nothing() {
@@ -609,14 +657,14 @@ async fn one_sessions_input_never_reaches_another() {
     ];
     let (a, b) = (sessions[0].id, sessions[1].id);
     let state = service(project.path(), sessions);
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     for (id, dir) in [(a, &a_dir), (b, &b_dir)] {
         stream_script(dir, &gated());
         state
             .start_session_gated(
                 id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .expect("starts");
     }
@@ -697,6 +745,73 @@ async fn a_busy_send_is_queued_and_each_result_delivers_one() {
     state.stop_session(id);
 }
 
+/// #3001 (contracts/client-api.md): a refused queue change names why in `detail`, for a client to
+/// word it; an edit made against other pictures changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_queue_change_names_why() {
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = started(project.path(), &gated());
+    let mut window = Window::connect(&state).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(&window.request(message(1, id, "m1", vec![]), 1).await, "m1");
+    let pictures = vec![png("a.png", 5), png("b.png", 6)];
+    assert_ack(
+        &window.request(message(2, id, "q1", pictures), 2).await,
+        "q1",
+    );
+    let seen = window.sees(id, "queued", |s| s.queue.len() == 1).await;
+    let entry = seen.queue[0].id;
+    let missing = QueueEntryId(entry.0 + 1);
+    let edit = |entry, text: &str, pictures| ClientMsg::QueueEdit {
+        req: 0,
+        session: id,
+        entry,
+        text: text.into(),
+        keep: vec![],
+        pictures,
+    };
+    let remove = ClientMsg::QueueRemove {
+        req: 0,
+        session: id,
+        entry: missing,
+    };
+    let take = ClientMsg::QueueTake {
+        req: 0,
+        session: id,
+        entry: missing,
+    };
+    for (n, (change, name)) in [
+        (edit(missing, "/model", None), "gone"),
+        (edit(entry, "/model", Some(1)), "app_handled"),
+        (edit(entry, "q1b", Some(1)), "pictures_changed"),
+        (edit(entry, "  ", Some(2)), "blank"),
+        (remove, "gone"),
+        (take, "gone"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let req = 10 + n as u64;
+        let mut change = change;
+        match &mut change {
+            ClientMsg::QueueEdit { req: r, .. }
+            | ClientMsg::QueueRemove { req: r, .. }
+            | ClientMsg::QueueTake { req: r, .. } => *r = req,
+            _ => unreachable!(),
+        }
+        match window.request(change, req).await {
+            DaemonMsg::OperationError { detail, .. } => {
+                assert_eq!(detail.as_deref(), Some(name), "change {n}");
+            }
+            other => panic!("change {n}: not refused: {other:?}"),
+        }
+    }
+    let seen = window.last(id).cloned().expect("seen");
+    assert_eq!(seen.texts(), ["q1"]);
+    assert_eq!(seen.queue[0].attachments.len(), 2);
+    state.stop_session(id);
+}
+
 /// R2: a send that opened the next turn before the driver handled the last one's end leaves the
 /// queue for that turn's result; nothing is written during it.
 #[tokio::test(flavor = "multi_thread")]
@@ -715,7 +830,7 @@ async fn a_turn_opened_before_the_driver_woke_keeps_the_queue_for_its_result() {
     // section delivers q1 as the next turn.
     assert_ack(&window.request(message(3, id, "m2", vec![]), 3).await, "m2");
     delivered_is(project.path(), &["m1", "q1"]).await;
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     delivered_stays(project.path(), &["m1", "q1"]).await;
     let seen = window.sees(id, "m2 waits", |s| s.texts() == ["m2"]).await;
     assert!(seen.busy());
@@ -755,6 +870,7 @@ async fn queue_edits_name_their_entry() {
         entry,
         text: text.into(),
         keep,
+        pictures: None,
     };
     assert_ack(
         &one.request(edit(5, ids[1], "q2 edited", vec![0]), 5).await,
@@ -828,6 +944,12 @@ async fn queue_edits_name_their_entry() {
         gone,
         "an edit of a delivered entry",
     );
+    // #3001: the entry is looked for before its new text is judged.
+    assert_refused(
+        &two.request(edit(90, ids[1], "/model", vec![]), 90).await,
+        gone,
+        "an edit of a delivered entry to a command",
+    );
     assert_refused(
         &two.request(remove(10, ids[1]), 10).await,
         gone,
@@ -865,11 +987,11 @@ async fn a_late_exit_of_an_earlier_process_leaves_the_running_queue_alone() {
     assert!(!seen.hold && seen.busy());
 
     // Serials start at 1 and count up: 0 is a process of an earlier life of this daemon run.
-    let late = micold_daemon::structured::TurnClosed {
+    let late = micold_daemon::sessions::structured::TurnClosed {
         session: id,
         process: 0,
         turn: None,
-        by: micold_daemon::structured::ClosedBy::Exit,
+        by: micold_daemon::sessions::structured::ClosedBy::Exit,
         interrupted: false,
     };
     let closer = Arc::clone(&state);
@@ -1123,19 +1245,10 @@ async fn an_interrupt_ends_the_turn_and_the_same_process_runs_on() {
         .filter(|e| e.event == StructuredEvent::InterruptAsked)
         .count();
     assert_eq!(notes, 20, "one InterruptAsked note per interrupt");
-    let mut transcript = Transcript::new();
-    transcript.apply(0, &events, false);
-    let interrupted = transcript
-        .entries()
-        .filter(|e| matches!(e.kind(), EntryKind::Interrupted))
-        .count();
-    assert_eq!(interrupted, 20, "each turn closes Interrupted");
-    assert!(
-        matches!(
-            transcript.entries().last().map(|e| e.kind()),
-            Some(EntryKind::Interrupted)
-        ),
-        "the transcript ends Interrupted"
+    assert_eq!(
+        closed_interrupted(&events),
+        vec![true; 20],
+        "each turn closes interrupted"
     );
     state.stop_session(id);
 }
@@ -1155,7 +1268,7 @@ async fn an_ignored_interrupt_goes_overdue_and_may_be_asked_again() {
     state.set_interrupt_overdue(Duration::from_millis(400));
     stream_script(dir, &ignoring());
     state.start_session(id, LaunchMode::Fresh).expect("starts");
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     let mut one = Window::connect(&state).await;
     let mut two = Window::connect(&state).await;
     one.sees(id, "idle", idle).await;
@@ -1192,8 +1305,7 @@ async fn an_ignored_interrupt_goes_overdue_and_may_be_asked_again() {
 }
 
 /// FR-016, FR-017, US3 AS3: an interrupt of an idle, a not-running or an unknown session, or
-/// naming a turn that is not the open one, writes nothing and answers nothing; `SessionInterrupt`
-/// on a structured primary is still refused.
+/// naming a turn that is not the open one, writes nothing and answers nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_interrupt_that_names_no_open_turn_writes_nothing() {
     let project = tempfile::tempdir().unwrap();
@@ -1229,14 +1341,6 @@ async fn an_interrupt_that_names_no_open_turn_writes_nothing() {
         window.answers
     );
     assert!(!window.last(id).unwrap().hold, "no queue, nothing held");
-
-    assert!(
-        state.refuses_terminal_request(id, None),
-        "SessionInterrupt on the structured primary is refused (FR-017)"
-    );
-    window
-        .send(ClientMsg::SessionInterrupt { session: id })
-        .await;
     state.stop_session(id);
     window
         .sees(id, "not running", |s| s.phase == TurnPhase::NotRunning)
@@ -1257,18 +1361,12 @@ async fn an_interrupt_asked_before_its_message_is_written_follows_it() {
     let (state, id) = started(dir, &honouring());
     let mut window = Window::connect(&state).await;
     window.sees(id, "idle", idle).await;
-    let (client, _rx) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (client, _rx) = state.register();
     let delivery = state
         .submit_user_message(
             client,
             id,
-            micold_core::structured::input::Message {
+            micold_core::sessions::structured::input::Message {
                 text: "m1".into(),
                 images: vec![],
             },
@@ -1279,7 +1377,7 @@ async fn an_interrupt_asked_before_its_message_is_written_follows_it() {
     let pending = state
         .ask_interrupt(id, turn)
         .expect("an interrupt to write");
-    let writer = tokio::spawn(micold_daemon::input_driver::interrupt(
+    let writer = tokio::spawn(micold_daemon::sessions::input_driver::interrupt(
         Arc::clone(&state),
         pending,
     ));
@@ -1362,7 +1460,7 @@ async fn a_late_interrupt_naming_the_last_turn_holds_the_queue() {
         .await;
     window.send(interrupt(id, turn)).await;
     window.sees(id, "held", |s| s.hold).await;
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     delivered_stays(dir, &["m1"]).await;
     assert!(interrupts(dir).is_empty(), "no turn was interrupted");
     let seen = window.last(id).cloned().unwrap();
@@ -1402,7 +1500,7 @@ async fn an_interrupt_withdraws_the_turns_pending_permission_request() {
     mcp::serve_tool_server(&state, bindings.path().to_path_buf()).await;
     stream_script(dir, &script);
     state.start_session(id, LaunchMode::Fresh).expect("starts");
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     let mut one = Window::viewing(&state, dir, id).await;
     let mut two = Window::viewing(&state, dir, id).await;
     one.sees(id, "idle", idle).await;
@@ -1462,14 +1560,10 @@ async fn an_interrupt_withdraws_the_turns_pending_permission_request() {
     );
 
     let events: Vec<SequencedEvent> = one.events.iter().map(|(e, _)| e.clone()).collect();
-    let mut transcript = Transcript::new();
-    transcript.apply(0, &events, false);
-    assert!(
-        matches!(
-            transcript.entries().last().map(|e| e.kind()),
-            Some(EntryKind::Interrupted)
-        ),
-        "the turn closes Interrupted"
+    assert_eq!(
+        closed_interrupted(&events).last(),
+        Some(&true),
+        "the turn closes interrupted"
     );
     assert_eq!(stand_in_pid(dir), pid, "the same process runs on");
     assert_eq!(structured::starts(dir), 1, "never restarted");

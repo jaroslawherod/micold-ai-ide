@@ -9,29 +9,24 @@
 mod history;
 #[path = "support/mcp.rs"]
 mod mcp;
-#[path = "support/runs.rs"]
-mod runs_support;
+#[path = "support/review.rs"]
+mod review_support;
 #[allow(dead_code)]
 #[path = "../../micold-core/tests/support/test_wiring.rs"]
 mod test_wiring;
 
 mod clone_restart;
-mod config_check;
 mod config_load;
 mod config_migrate;
 mod config_projects;
 mod config_reload;
 mod every_test_file_is_wired;
 mod image_binaries;
-mod kube_adapters;
 mod log_redaction;
 mod mcp_relay;
 mod pasted_cleanup;
-mod pod_unreachable;
 mod project_registered_before_create;
-mod provisioned_store;
-mod provisioning_minter;
-mod remote_prepare_link;
-mod run_group_persist;
+mod relay;
 mod state_area;
+mod unsaved_work;
 mod upstream_holdings;

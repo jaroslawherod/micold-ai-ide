@@ -4,7 +4,7 @@
 // phone's modal drawer opens on the right.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openSeeded, seedChildren, seedBoard, signIn } from "./helpers";
+import { createCoordinator, openSeeded, seedChildren, openDecision, seedBoard, signIn, signInToDesk } from "./helpers";
 
 // The init script runs before the page's own document element exists in some browsers: set `dir` the
 // moment one does, ahead of the first render.
@@ -164,26 +164,76 @@ test("the subagent group line and permission card mirror and pass axe", async ({
   expect(result.violations).toEqual([]);
 });
 
-// #2778 T016: a coordinator's page under right to left keeps its regions and passes axe.
-test("the coordinator page mirrors and passes axe", async ({ page }) => {
+// #3030: the message box, the status under the list and its mark on the rail mirror too.
+test("the message box and the desk's status mirror and pass axe", async ({ page }) => {
   await rtl(page);
-  await signIn(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInToDesk(page, "/?mock-coordinators=alpha,beta");
+  const x = async (id: string) => (await page.getByTestId(id).boundingBox())!.x;
+  // The rows of the list and the rail name their badge in words ("13 wait for you") where they show a number,
+  // as every badge there does, so that one rule is left out there; the box and the top bar pass every rule.
+  const axe = async (region: string, without: string[] = []) => {
+    const result = await new AxeBuilder({ page }).include(`[data-testid="${region}"]`).disableRules(without).analyze();
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  };
+  expect(await x("composer-attach")).toBeGreaterThan(await x("model-chip"));
+  expect(await x("model-chip")).toBeGreaterThan(await x("composer-send"));
+  expect(await x("desk-status-connection")).toBeGreaterThan(await x("desk-status-daemons"));
+  await axe("composer");
+  await axe("drawer", ["label-content-name-mismatch"]);
+  await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("desk-status-mark").focus();
+  await expect(page.getByTestId("tooltip")).toBeInViewport({ ratio: 1 });
+  await axe("rail", ["label-content-name-mismatch"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("composer-menu")).toBeVisible();
+  expect(await x("composer-menu")).toBeGreaterThan(await x("composer-send"));
+  await axe("composer");
+  await axe("top-app-bar");
+});
+
+// #2778 T016: the coordinator desk under right to left keeps its regions and passes axe.
+test("the coordinator desk mirrors and passes axe", async ({ page }) => {
+  await rtl(page);
+  await signInToDesk(page);
   await createCoordinator(page, "rtl-c");
+  await page.getByTestId("coordinator-tab-children").click();
   await expect(page.getByTestId("coordinator-children")).toBeVisible();
+  const axe = async () => {
+    const result = await new AxeBuilder({ page })
+      .include('[data-testid="desk"]')
+      .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
+      .analyze();
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  };
   // #2778 T053: with child rows and a question, so the panes' rows mirror too.
   await seedChildren(page);
+  const state = await page.getByTestId("child-state-u1").boundingBox();
+  const chip = await page.getByTestId("child-project-u1").boundingBox();
+  // Right to left: the project chip starts the row on the right, the state follows to its left.
+  expect(state!.x).toBeLessThan(chip!.x);
+  await axe();
+  // #2989: the right column is at the left of the chat, and on a phone the badge and menu at the left of the name.
+  const column = (await page.getByTestId("desk-side").boundingBox())!;
+  expect(column.x).toBeLessThan((await page.getByTestId("coordinator-children").boundingBox())!.x);
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("desk-item-area")).toBeVisible();
+  expect((await page.getByTestId("desk-needs-badge").boundingBox())!.x).toBeLessThan((await page.getByTestId("coordinator-state").boundingBox())!.x);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await axe();
+  await page.setViewportSize(size);
   // #2814: the board's columns, its items and their controls mirror too.
   await seedBoard(page);
   const up = await page.getByTestId("task-up-t3").boundingBox();
   const cancel = await page.getByTestId("task-cancel-t3").boundingBox();
   expect(cancel!.x).toBeLessThan(up!.x);
-  const state = await page.getByTestId("child-state-u1").boundingBox();
-  const chip = await page.getByTestId("child-project-u1").boundingBox();
-  // Right to left: the project chip starts the row on the right, the state follows to its left.
-  expect(state!.x).toBeLessThan(chip!.x);
-  const result = await new AxeBuilder({ page })
-    .include('[data-testid="coordinator-page"]')
-    .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
-    .analyze();
-  expect(result.violations.map((v) => v.id)).toEqual([]);
+  await axe();
+  // #2814 US4: the decision dialog's buttons run from right to left.
+  await openDecision(page);
+  const cancelBox = (await page.getByTestId("decision-cancel").boundingBox())!;
+  const submitBox = (await page.getByTestId("decision-submit").boundingBox())!;
+  expect(submitBox.x).toBeLessThan(cancelBox.x);
+  const inDialog = await new AxeBuilder({ page }).include('[data-testid="decision-dialog"]').withRules(["color-contrast", "button-name", "label"]).analyze();
+  expect(inDialog.violations.map((v) => v.id)).toEqual([]);
 });

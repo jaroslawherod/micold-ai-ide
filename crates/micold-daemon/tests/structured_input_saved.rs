@@ -12,16 +12,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, OperationResult, QueueEntryId, QueuedSummary, TurnPhase,
 };
-use micold_core::session::{Session, SessionId, SessionLocation};
-use micold_core::structured::attachment::{admit, ImageAttachment};
-use micold_core::structured::StructuredEvent;
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::{HistoryStore, QueueLoad};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{Session, SessionId, SessionLocation};
+use micold_core::sessions::structured::attachment::{admit, ImageAttachment};
+use micold_core::sessions::structured::StructuredEvent;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::{HistoryStore, QueueLoad};
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -87,7 +87,7 @@ impl Case {
         state
             .start_session(self.id(), LaunchMode::Fresh)
             .expect("starts");
-        micold_daemon::server::spawn_input_driver(Arc::clone(state));
+        micold_daemon::platform::server::spawn_input_driver(Arc::clone(state));
     }
 
     fn queue_file(&self) -> PathBuf {
@@ -384,6 +384,48 @@ async fn the_queue_file_goes_when_the_queue_empties_and_with_the_session() {
     assert!(!other.queue_file().exists(), "forgotten with the project");
 }
 
+/// #3001 R5: no entry or turn of the run after a restart has an id of the run before, so an edit or
+/// a stop kept open over it can never name another message or turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn ids_after_a_daemon_restart_do_not_repeat() {
+    let case = Case::new();
+    let state = case.daemon();
+    let _sender = queued(&state, case.id(), &[("q1", vec![]), ("q2", vec![])]).await;
+    case.saved_is(Some(&["q1", "q2"])).await;
+    let mut client = conn::connect(&state).await;
+    let (phase, _, before) =
+        input_until(&mut client, case.id(), "queued", |_, _, q| q.len() == 2).await;
+    let TurnPhase::Busy { turn: old_turn, .. } = phase else {
+        panic!("a turn is open: {phase:?}")
+    };
+    state.stop_session(case.id());
+    drop(state);
+
+    let restarted = case.daemon();
+    let mut sender = conn::connect(&restarted).await;
+    input_until(&mut sender, case.id(), "restored", |p, _, q| {
+        *p == TurnPhase::Idle && q.len() == 2
+    })
+    .await;
+    ack(&mut sender, message(1, case.id(), "m2", vec![]), 1).await;
+    let mut client = conn::connect(&restarted).await;
+    let (phase, _, after) = input_until(&mut client, case.id(), "restored, busy", |p, _, q| {
+        q.len() == 2 && matches!(p, TurnPhase::Busy { .. })
+    })
+    .await;
+    let TurnPhase::Busy { turn, .. } = phase else {
+        unreachable!()
+    };
+    assert!(turn > old_turn, "{turn:?} after {old_turn:?}");
+    assert!(
+        after[0].id > before[1].id,
+        "{:?} after {:?}",
+        after[0].id,
+        before[1].id
+    );
+    restarted.stop_session(case.id());
+}
+
 /// FR-021c's rule for the queue: a damaged `.queue` file restores an empty queue, and the session's
 /// events still load.
 #[tokio::test(flavor = "multi_thread")]
@@ -392,7 +434,11 @@ async fn a_damaged_queue_file_restores_an_empty_queue_and_the_events_load() {
     let state = case.daemon();
     let _client = queued(&state, case.id(), &[("q1", vec![])]).await;
     case.saved_is(Some(&["q1"])).await;
-    micold_daemon::history::save_all_live(&state, micold_daemon::history::STOP_SAVE_BOUND).await;
+    micold_daemon::sessions::history::save_all_live(
+        &state,
+        micold_daemon::sessions::history::STOP_SAVE_BOUND,
+    )
+    .await;
     state.stop_session(case.id());
     drop(state);
     std::fs::write(case.queue_file(), b"not a queue").unwrap();
@@ -436,6 +482,7 @@ async fn quick_edits_are_saved_in_order() {
                 entry,
                 text: format!("edit {n}"),
                 keep: vec![],
+                pictures: None,
             }))
             .await
             .expect("sent");

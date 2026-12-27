@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::support::{cloned_project, ready, Api, DAEMONS};
@@ -30,7 +30,7 @@ fn a_jira_edit_reaches_the_daemon_with_the_next_work_order() {
             .expect("update_settings"),
         "update_settings",
     );
-    let tickets = |ws: &mut micold_e2e::ws::Ws| -> Value {
+    let tickets = |ws: &mut micold_e2e::platform::ws::Ws| -> Value {
         ws.ask(json!({"type":"list_tickets","daemon":daemon,"project":project}))
             .expect("list_tickets")
     };

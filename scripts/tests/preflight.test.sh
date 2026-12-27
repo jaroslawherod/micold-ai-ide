@@ -5,7 +5,7 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-REAL_LIST="$PWD/scripts/image-binaries.list"
+REAL_LIST="$PWD/scripts/checks/image-binaries.list"
 BASH_BIN="$(command -v bash)"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
@@ -20,10 +20,10 @@ trap 'rm -rf "$work"' EXIT
 
 # The script under test runs from a copy beside a list of its own (it resolves the list relative to
 # itself), so a case can swap the list.
-mkdir -p "$work/tree/scripts/autopilot"
+mkdir -p "$work/tree/scripts/autopilot" "$work/tree/scripts/checks"
 cp "$PWD/scripts/autopilot/preflight.sh" "$work/tree/scripts/autopilot/preflight.sh"
 SCRIPT="$work/tree/scripts/autopilot/preflight.sh"
-use_list() { cp "${1:-$REAL_LIST}" "$work/tree/scripts/image-binaries.list"; }
+use_list() { cp "${1:-$REAL_LIST}" "$work/tree/scripts/checks/image-binaries.list"; }
 use_list
 
 # Stand-in tool: prints nothing, exits 0.

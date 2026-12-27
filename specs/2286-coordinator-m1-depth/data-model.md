@@ -2,7 +2,7 @@
 
 ## Depth (`micold_core::depth::Depth`, `u8` newtype)
 
-- 0 for `default`; a worktree's is fixed at creation (FR-002, FR-003).
+- 0 for `default`; a worktree's is fixed at creation (FR-002, FR-003). Changes only on an adoption the user confirms (spec 1857 FR-018, BUG-2600).
 - Derived when not stored: see [plan.md](plan.md) D1.
 
 ## MaxDepth (`micold_core::depth::MaxDepth`, `u8` newtype)
@@ -44,7 +44,7 @@ Private fields; built only by `worktree_parent::place`, which applies the limit.
 | Field | Type | Rule |
 |---|---|---|
 | `parent`, `removed`, `last_name` | unchanged | spec 1857 |
-| `depth` | `Option<u8>`, `#[serde(default, skip_serializing_if = "Option::is_none")]` | the child's depth; set by `record`, backfilled by `reconcile`; never changed afterwards |
+| `depth` | `Option<u8>`, `#[serde(default, skip_serializing_if = "Option::is_none")]` | the child's depth; set by `record`, backfilled by `reconcile`; changed afterwards only by an adoption the user confirms (spec 1857 FR-018, BUG-2600) |
 
 ## ParentView (existing, `micold_core::worktree_parent::ParentView`) — one field added
 
@@ -56,5 +56,8 @@ for a removed parent (1 when nothing is stored).
 - Create (MCP, admitted): link written with `depth = parent depth + 1`.
 - Create (app dialog / unparented): no link; depth 1.
 - Parent renamed or removed: link's `removed`/`last_name` change as before; `depth` unchanged.
+- Adoption *(BUG-2600, spec 1857 FR-018)*: the adopted worktree gets a link with `depth = parent depth
+  + 1`; each live worktree below it moves by as much. Refused when any would pass `max_depth`. A create
+  in flight is recorded one below where its parent is by then.
 - Upgrade: first `reconcile` fills `depth` on links lacking it.
 - `max_depth` lowered: nothing stored changes; roles and refusals read the new maximum.

@@ -5,9 +5,9 @@
 use std::process::Command;
 use std::time::Duration;
 
-use micold_e2e::cluster::Cluster;
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::ws::Ws;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::ws::Ws;
 use serde_json::json;
 
 use crate::support::{sub_of, Api, ORIGIN};
@@ -15,12 +15,12 @@ use crate::support::{sub_of, Api, ORIGIN};
 /// The fresh-install release's cluster handle, after reinstalling it empty.
 fn fresh_release(shared: &Cluster) -> Cluster {
     let namespace = std::env::var("MICOLD_E2E_FRESH_NAMESPACE")
-        .expect("MICOLD_E2E_FRESH_NAMESPACE: run by scripts/e2e-kind.sh");
+        .expect("MICOLD_E2E_FRESH_NAMESPACE: run by scripts/e2e/e2e-kind.sh");
     let script = std::env::var("MICOLD_E2E_FRESH_REINSTALL")
-        .expect("MICOLD_E2E_FRESH_REINSTALL: run by scripts/e2e-kind.sh");
+        .expect("MICOLD_E2E_FRESH_REINSTALL: run by scripts/e2e/e2e-kind.sh");
     let status = Command::new(script)
         .status()
-        .expect("scripts/e2e-fresh-release.sh runs");
+        .expect("scripts/e2e/e2e-fresh-release.sh runs");
     assert!(status.success(), "the fresh release reinstalls");
     let cluster = Cluster {
         namespace,

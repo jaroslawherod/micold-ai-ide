@@ -9,6 +9,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const outDir = process.env.OUT_DIR ? resolve(process.env.OUT_DIR) : here; // ui-capture.sh points it outside the worktree
 const client = resolve(here, "..", "..", "..", "apps", "client");
 const pw = createRequire(client + "/package.json")("@playwright/test");
 // PW_BROWSER=firefox when Chromium cannot start (missing system libraries); the reference is Chromium.
@@ -73,10 +74,10 @@ const screens = [
 for (const scheme of ["light", "dark"]) {
   for (const [wname, width, height] of [["wide", 1280, 800], ["narrow", 390, 800]]) {
     for (const [name, query, steps] of screens) {
-      if (process.env.SKIP_EXISTING && existsSync(resolve(here, `${name}.${wname}.${scheme}.png`))) continue; // resume an interrupted run
+      if (process.env.SKIP_EXISTING && existsSync(resolve(outDir, `${name}.${wname}.${scheme}.png`))) continue; // resume an interrupted run
       const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, reducedMotion: "reduce" });
       const page = await ctx.newPage();
-      const file = resolve(here, `${name}.${wname}.${scheme}.png`);
+      const file = resolve(outDir, `${name}.${wname}.${scheme}.png`);
       try {
         if (query !== null) await signIn(page, query);
         await steps(page, width < 600);

@@ -1,6 +1,6 @@
 //! A daemon registers, is listed, and is listed offline once it disconnects.
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 
 use crate::SETTLE;
 

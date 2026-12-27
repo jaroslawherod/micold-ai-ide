@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::mcp::binding::{name_taken, ConfigLocations};
-use micold_core::provider::ToolServerSupport;
+use micold_core::platform::mcp::binding::{name_taken, ConfigLocations};
+use micold_core::sessions::provider::ToolServerSupport;
 use serde_json::json;
 use tempfile::TempDir;
 

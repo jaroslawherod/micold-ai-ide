@@ -7,7 +7,7 @@
 
 use std::ops::Range;
 
-use micold_core::github::{Issue, RowEmphasis};
+use micold_core::trackers::github::{Issue, RowEmphasis};
 
 /// The separator between the parts of a line: two spaces, a middle dot (2 bytes), two spaces.
 const SEPARATOR_BYTES: usize = 6;

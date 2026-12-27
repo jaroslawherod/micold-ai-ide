@@ -9,45 +9,47 @@ English or Polish. Use it to watch sessions and read what they said; it does not
 mise run local-stack
 ```
 
-This needs `docker` (or `podman`; set `MICOLD_CONTAINER_RUNTIME` to choose), `kind`, `kubectl` and `helm` (`scripts/install-kube-tools.sh kind kubectl helm`
-installs the last three at the versions the project uses). It creates a kind cluster named
+This needs `docker` (or `podman`; set `MICOLD_CONTAINER_RUNTIME` to choose), `kind`, `kubectl`, `helm` and `helmfile` (`scripts/dev/install-kube-tools.sh kind kubectl helm helmfile`
+installs the last four at the versions the project uses). It creates a kind cluster named
 `micold-local` and runs in it:
 
 | What | Address on this computer |
 |---|---|
 | The orchestrator's client API, keeping its state in Postgres | `ws://127.0.0.1:8730/api/ws` |
 | The web client | `http://127.0.0.1:8731` |
-| Two daemons, `local-0` and `local-1`, linked to the orchestrator: each a container `daemon-<i>` of the orchestrator pod with its own data directory `daemon-<i>/` | no address; they dial the orchestrator inside the cluster |
 | Postgres | none; only the orchestrator uses it |
-| The daemon provisioner (backend `crd`) and one daemon listener: provisioned daemons you add run in pods of their own from the `default` [daemon template](daemon-templates.md) (`micold-daemon:local`, at most 2). The script applies the chart's `crds/` before every release and makes the CA and link Secrets once | none |
+| The daemon provisioner (backend `crd`) and one daemon listener: provisioned daemons you add run in pods of their own from the `default` [daemon template](daemon-templates.md) (`micold-daemon:local`, 8 places). The script applies the chart's `crds/` before every release and makes the CA and link Secrets once | none |
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
-orchestrator**, and both daemons are listed; add your own project to either from there. The tests need a session
-to open, so they set `MICOLD_LOCAL_DEMO=1`, which seeds a demo project with a second worktree and
-two sessions on `local-0`; you do not need it.
+orchestrator**, then open **Settings > Daemons** and choose **Add provisioned daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
+to the orchestrator. The stack runs no fixed daemons (#2838).
 
-Each daemon container is bounded: it requests 500m CPU and 512Mi of memory and can use at most 4
-CPUs and 8Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
-CPUs together, and a daemon whose sessions (a large build, say) pass 8Gi is stopped by the cluster
-and restarted, taking its running sessions with it: raise the limit for such work. The orchestrator
-container has no requests or limits. To change them, set `daemons.resources` in a values file the
-chart reads, for the local stack `deploy/helm/micold/ci/local.yaml`:
+Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
+`deploy/environments/local/micold.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
+2Gi, requests equal to limits. A daemon whose sessions (a large build, say) pass the memory limit is stopped by the
+cluster and restarted, taking its running sessions with it: raise the limit for such work
+([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.
 
-```yaml
-daemons:
-  resources:
-    requests: {cpu: 500m, memory: 512Mi}
-    limits: {cpu: "2", memory: 4Gi}
-```
+The template has 8 places, so one coordinator and 7 workers run at once. Their pods request 7.5 CPUs and 22 GiB of
+memory, so allow about 9 CPUs and 24 GiB for the container runtime with the rest of the cluster. With less, the stack
+still works: a pod that does not fit waits, and its task goes back to **Todo**. A second coordinator takes a place and
+8 GiB.
 
-A key set to `null` removes that request or limit; a request removed while its limit stays becomes
-equal to the limit.
+The command returns once the stack is up, and the stack keeps running in the cluster. Both
+addresses are published by the cluster itself, on `127.0.0.1` only, so nothing has to stay open in
+a terminal, and they answer again after a pod is restarted. Running the command again reuses the
+cluster, rebuilds the images and restarts the pods on them, and the web client lists the same
+projects, worktrees and sessions as before. Only one copy of the command runs at a time; a second
+one says `another local-stack is running; stop it first` and changes nothing. To stop the stack,
+run `mise run local-stack-down`.
 
-Press `Ctrl+C` to stop: the cluster is kept. Running the command again reuses it, rebuilds the
-images and restarts the pods on them, and the web client lists the same projects, worktrees and
-sessions as before. Only one copy runs at a time; a second one says
-`another local-stack is running; stop it first` and changes nothing.
+The ports are set when the cluster is created. A cluster that does not publish them (one made
+before this version, or with other ports) is refused: run `mise run local-stack-down`, which keeps
+your data, then the command again.
+
+Programs in other pods of this local cluster can also reach the API. Every request still needs a
+sign-in token.
 
 All state (Postgres, the orchestrator's data and each daemon's worktrees and sessions) lives in a
 directory on this computer, mounted into the cluster:
@@ -55,10 +57,11 @@ directory on this computer, mounted into the cluster:
 one. A kept cluster made for another directory, or before this directory existed, is refused with
 a message to delete it first.
 
-- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 0 to 8 (default 0: no static daemon pods; coordinators and daemons you add in the web client get their own pods; kind mode only). Any other
-  value is refused before the cluster is touched. Lowering it (an older stack ran two) keeps the removed daemons' data
-  directories, and those daemons show offline.
-- `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
+- `MICOLD_LOCAL_DAEMONS` is no longer supported: the stack runs no fixed daemons, so any value is refused before the
+  cluster is touched. Coordinators and daemons you add in the web client get their own pods. Old `daemon-pvc-<i>`
+  data directories are left alone.
+- `MICOLD_LOCAL_EPHEMERAL=1` makes the command stay, and delete the cluster when you press
+  `Ctrl+C` (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
 - After a reboot the cluster's node is stopped: run the command again and it starts the node and
   waits for it to be ready. If the node does not become ready, the command says so and keeps your
@@ -70,10 +73,52 @@ a message to delete it first.
   (and an ephemeral stop) writes a dump first and notes it in `dumps/LAST_DOWN`; if that dump is
   not the newest, the command warns that it is restoring a periodic snapshot and how old it is. A
   snapshot is taken every 10 minutes, so after a cluster that was deleted without `local-stack-down`
-  you lose at most the last 10 minutes of changes. `local-stack-down` refuses, and deletes nothing,
-  when the cluster holds a database it cannot dump (a stopped node, no database pod). If restoring
+  you lose at most the last 10 minutes of changes. If the node is stopped (after a reboot),
+  `local-stack-down` starts it first. It refuses, and deletes nothing, when the node does not become
+  ready or the cluster holds a database it cannot dump (no database pod). If restoring
   the dump fails, the orchestrator is left stopped; run `mise run local-stack-down` (it does not dump
   the half-restored database) and then the command again.
+- [Coordinators](coordinators.md) keep their pods' volumes too, each in `instance-pvc/<claim>/volume` in the data directory: the Claude
+  Code sign-in, clones, worktrees, conversations and sessions of a coordinator and its workers are back after the command runs again,
+  after a reboot, and after `local-stack-down`. A cluster made before this version still holds those
+  volumes inside its node. `local-stack-down` copies them into the data directory the cluster mounts (not another one that
+  `MICOLD_LOCAL_DATA_DIR` names by then) first, and refuses, deleting nothing, when it
+  cannot; delete such a cluster in another way and they are lost.
+
+### What daemon pods can reach
+
+The pods that agents work in are limited on the network from the first start: they reach DNS, the orchestrator and public addresses on port 443, and not your
+home network, the database or each other. [Limit coordinator and worker
+pods](kubernetes-install.md#limit-coordinator-and-worker-pods) has the rules and what they do not stop. To let them reach a service in your
+network, or to turn the limit off, write a file `network-policy.yaml` into the data directory, also before the first start:
+
+```yaml
+enabled: true          # false turns the limit off
+exceptions:
+  - cidr: 192.168.1.20/32
+    ports: [443]
+```
+
+Leave out what you do not want to change. The entries of `exceptions` are the ones of the guide above. Run `mise run local-stack` to apply
+the file; it is read at every start and never changed. A file that is not valid stops the start with a message, and a running stack goes on as
+it was. `mise run local-stack-reset` deletes the file with the rest of the data directory.
+
+Each start tries whether the limit works and prints one of these lines after the addresses. A warning does not stop the start.
+
+| Line | It means |
+|---|---|
+| `network       daemon pods are restricted (checked)` | the limit works |
+| `network       daemon pods are not restricted: turned off in <file>` | your file turned it off; nothing was tried |
+| `WARNING: daemon pods are not restricted: …` | a pod with the daemons' label reached another pod: the policy was deleted (start the stack again), or your file opens port 8080 of the pods |
+| `WARNING: the network check did not work, so it is not known whether daemon pods are restricted: …` | the check itself failed, for example because its image could not be fetched; try again |
+
+To try it at any time:
+
+```sh
+mise run local-stack-policy   # exit status 1 with either warning
+```
+
+### Remove the local stack
 
 Remove the cluster, or the cluster and its data, with:
 
@@ -82,7 +127,7 @@ mise run local-stack-down    # deletes the cluster; the data directory stays, an
 mise run local-stack-reset   # deletes the cluster and the data directory: the next run starts empty
 ```
 
-Both take the same one-at-a-time lock (stop a running stack first) and exit 0 when there is
+Both take the same one-at-a-time lock (not while the command is still running) and exit 0 when there is
 nothing to remove; `local-stack-reset` prints `removed <dir>` or `nothing to remove at <dir>`. It
 needs no `sudo`: files the pods wrote belong to their users, so it removes them inside a container
 run by your container runtime. With podman (or docker absent), set
@@ -92,9 +137,10 @@ it exits 1 and names the path.
 
 To use other ports on this computer, set `MICOLD_LOCAL_API_PORT` and `MICOLD_LOCAL_WEB_PORT`.
 
-Before anything starts, both ports are checked. If one is already in use, for example by a stack
-that is still running, the command names the port and, where it can tell, the process holding it,
-and exits without starting a second copy. Stop the other stack or choose other ports:
+Before the cluster is created, or its stopped node started, both ports are checked. If one is
+already in use, the command names the port and, where it can tell, the process holding it, and
+exits without creating or starting anything. Stop the program or choose other ports (for a kept
+cluster, after `mise run local-stack-down`):
 
 ```sh
 MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731 mise run local-stack
@@ -116,18 +162,16 @@ starts a structured Claude Code session in it with a short first prompt, as **Ne
 issue does, and prints what the transcript shows (it uses a little of your Claude plan, and keeps
 the worktree).
 
-Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. The start-up
-summary prints one command per daemon (the local stack runs none by default; with `MICOLD_LOCAL_DAEMONS=2`, sign in to each):
+Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. A provisioned daemon
+runs in the pod `micold-<id>` (`kubectl --context kind-micold-local -n micold get pods` lists them):
 
 ```sh
-kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-0 -c daemon -- claude auth login
-kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-1 -c daemon -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it pod/micold-<id> -c daemon -- claude auth login
 ```
 
-The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon
-by name and names the ones that are not signed in.
+`mise run doctor` reports each daemon by name and names the ones that are not signed in.
 
-Coordinator pods, which the stack starts on demand (provisioned daemons), have no shell of yours to
+Coordinator pods, which the stack starts on demand, have no shell of yours to
 sign in from and their volume starts empty. They use a long-lived token instead: run `claude
 setup-token` once, save the token it prints in `~/.local/share/micold/local-stack/secrets/claude-token`
 (mode 600; under `MICOLD_LOCAL_DATA_DIR` when set) and run `mise run local-stack` again. The stack
@@ -157,7 +201,9 @@ updates live, as it does for anyone, but there is no composer below it (no promp
 effort or mode chips), the header has no ⋮ menu (no **Rename worktree** or **End session**), and a
 permission prompt or a question shows as information with no **Allow** or **Deny**. A terminal
 session shows the notice *You are a viewer: you can read this session, but not use its terminal*
-instead of the terminal; no terminal is opened for a viewer. Until the client knows the role (just
+instead of the terminal; no terminal is opened for a viewer. A viewer sees that a turn has not
+stopped, the waiting messages and whether they are on hold, and can open a cut permission request
+with **Show all of it**, but has no **Stop**, **Send queued**, edit, take back or remove. Until the client knows the role (just
 after it connects) it shows the session the same way.
 
 The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
@@ -193,8 +239,9 @@ already had keep the kind they were created with.
 - **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
   Your prompts sit in a bubble at the end of the line; the agent's replies start at the other end
   beside one Micold avatar for each run of replies, with no "You" or "Assistant" caption lines
-  (screen readers still hear whose message it is). Status lines are muted. A long entry may be
-  shortened, and the client says so.
+  (screen readers still hear whose message it is). In a wide window the conversation is one
+  centered column of a readable width; in a narrow one it uses the full width, as the prompt box always does. Status
+  lines are muted. A long entry may be shortened, and the client says so.
 - **Formatting**: the agent's replies, your own prompts and the plan on a permission card render
   markdown: headings, bold, italic, strikethrough, inline code, code blocks, quotes, nested and
   numbered lists, task lists with their checked state, and tables. A wide table or a long code line
@@ -217,12 +264,13 @@ already had keep the kind they were created with.
 - **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
   of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
   **Failed** when the result is an error (an icon and the word, not colour alone). Cards start
-  collapsed; select a card, or focus it and press **Enter**, to read the input and the result as
-  written. A result whose call is not shown, such as one older than the entries drawn, is a card of
+  folded, except a failed one: it opens itself, so you see what went wrong. Select a card, or focus it
+  and press **Enter**, to open it and read the input and the result as written, or to fold it again; a
+  card you opened or folded yourself stays that way. A result whose call is not shown, such as one older than the entries drawn, is a card of
   its own, and a call that never gets a result stays visible.
 - **Prompt**: write in the **Prompt** box under the transcript and press **Enter** or choose
   **Send**; **Alt+Enter** (**Option+Enter** on a Mac) or **Shift+Enter** adds a new line, and the hint
-  beside **Send** names the keys for your system. On a touch-only device Enter adds a new line and only
+  above the box names the keys for your system while the field has the focus. On a touch-only device Enter adds a new line and only
   **Send** sends. The box stays at the bottom of the session pane while the transcript scrolls above
   it, and the transcript follows the newest reply until you scroll up to read (scroll back down, or send,
   to follow again). This holds in a window 600 px or wider whose session pane is 600 px or taller; in a
@@ -230,6 +278,15 @@ already had keep the kind they were created with.
   the prompt; if it was refused, the text stays and the client says why. A session that is not running,
   as every session is after the daemon restarts, is resumed by the prompt you send it; if it does not
   start, the client says so and the session shows why.
+- **Earlier messages**: with the caret on the first line of the box, **Up** shows the last message sent
+  to this session. Until you edit a shown message or move the caret in it, **Up** and **Down** keep
+  stepping to older and newer ones, however many lines it has; **Down** ends on what you had typed. Change
+  a shown message if you like and send it as any other. Once you edited it or moved the caret, **Up**
+  steps on from the first line of the box and **Down** from the last. With text selected, with **Shift**,
+  **Ctrl**, **Alt** or **Cmd** held, or on any line where the arrows do not step, they move the caret as in
+  any text field. Where a long line wraps, one more press may be needed. The messages are those in the
+  session's transcript, so they are there after a reload too, and include what others sent to it. Attached
+  pictures stay as they are.
 - **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
   (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
   the box as it was. Only the text is in the dialog; attached pictures stay where they are.
@@ -239,39 +296,89 @@ already had keep the kind they were created with.
   does not know a session's own command list, so only these are offered, and any other text is sent
   as written. Commands that need Claude Code's terminal (`/config`, `/mcp`, `/agents`, `/login`,
   `/logout`) are listed with the reason, fill nothing, and are not sent.
-- **Lost connection**: prompts cannot be sent while disconnected, and the client says so. Once the
+- **Lost connection**: prompts cannot be sent while disconnected, and a banner above the conversation
+  says so; what was already shown stays readable. The same banner says why a transcript could not be
+  opened. Once the
   connection is back, the transcript is read again from the daemon and continues live.
 - **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has
   ended; it opens again when the daemon is back. A session ended elsewhere leaves the list.
+- **Stopping a turn**: while the agent works, the message box has **Stop** beside **Send**. It asks the
+  agent to end its turn; the session, the conversation and the running agent stay. The message box
+  says **Stopping…** until the turn ends, in every window that shows the session, and the transcript then
+  says **The turn was stopped before it finished.**, also after a reload. A permission request the
+  turn was waiting on can no longer be answered. If the turn has not ended after 10 seconds, a notice
+  says **The turn has not stopped yet.** and offers **Stop again** or **Stop the session**. The
+  second ends the agent's process but keeps the session, its conversation and the waiting messages;
+  your next message starts the agent again. Nothing stops the session on its own. In a coordinator's
+  own chat only **Stop again** is offered, because a coordinator whose session ends gets a new one,
+  without the conversation.
+- **Waiting messages**: a message sent while the agent works waits its turn, and is not yet in the
+  transcript. A card above the composer lists the waiting messages in order, with the names of their
+  pictures, in every window that shows the session. Each row has three actions:
+  - **Edit message**: change the text, or drop pictures, then **Save**. The message keeps its place
+    and the agent gets the new text. A save that leaves no text and no picture, or makes a command
+    that cannot be sent, is refused. If the message was sent or removed meanwhile, the card says so
+    and keeps what you typed until you choose **Discard**.
+  - **Take back into the prompt**: the message leaves the queue, and its text and pictures become
+    your draft. This works only while the prompt is empty, so no draft is overwritten; until the
+    message arrives the prompt cannot be sent. If no answer
+    comes and the message has left the queue, its text is put in the prompt with a notice that it may
+    have been sent already, naming any pictures that were not returned.
+  - **Remove message**: it is never sent. You are asked to confirm.
+
+  A long queue scrolls inside the card. On a phone's coordinator desk, and
+  wherever there is little height, the card starts folded to its header, and on a very short screen with a waiting item above the chat its list shows only once the
+  item is answered.
+- **Queue on hold**: stopping a turn, or the agent stopping, puts the waiting messages **On hold**:
+  none is sent on its own. A message you send now is answered first and the queue stays on hold.
+  Press **Send queued** to release it: the waiting messages go out in order, one per turn. While the
+  agent is not running there is no **Send queued**; send a message to start it again first. Editing,
+  taking back and removing work as before. After the background service restarts, waiting messages
+  are shown again, on hold, if **Save terminal history** is on; otherwise the queue is empty.
 - **Permission prompts**: when the agent asks before running a tool, a card shows under that tool
   call with what it wants to run. Choose **Allow**, **Always allow** (when offered; the card says
   which rule it adds for the session) or **Deny**, optionally with a message for the agent. A plan
   offers **Approve and accept edits**, **Approve** or **Keep planning**; questions take one choice
   each, then **Answer**, or **Decline**. Once answered, here or in another window, the card says how
   it ended and the agent continues. A prompt the agent no longer needs says so.
-  A card that waits for you is marked **Needs your answer** with a tinted fill and a thick edge on
-  its start side; it keeps the same buttons.
+  A card that waits for you is marked **Needs your answer** and has a colored edge, thicker on its
+  start side. Its buttons sit at the end of the card, with **Allow**, **Approve and accept
+  edits** or **Answer** last.
+  A long input shows as a preview, with **The input is cut.** and **Show all of it** while the
+  request waits. That opens the whole input in a read-only dialog, which you can scroll to its end;
+  closing it leaves your answer and your note as they were. If the request has been answered or
+  withdrawn meanwhile, the dialog says that the input is gone; if it cannot be loaded, it says that
+  the preview is cut and offers **Try again**.
 - **Subagent runs in the transcript**: a subagent the agent starts shows as one group line under its
   call: its type, how many entries it has and its state (running, finished, failed, or ended when
   the CLI exited). **Show the run** opens its entries; **Hide the run** folds them. A permission
   card from inside a subagent shows under the group line even while it is folded.
-- **The composer**: one bar under the transcript. The round **More actions** (+) button opens a menu
-  of **Attach**, **Slash commands**, **Permission mode**, **Effort** and **Expand editor**; **Permission
-  mode** and **Effort** show their chip below the bar. The **Model** chip always shows below the bar,
-  without the menu. The prompt field is a rounded pill with
-  attach, slash-command and expand icons at its end, and the round **Send** arrow sits beside it. The
-  line naming the send keys shows while the field has the focus.
-- **Effort**: the **Effort** chip (from the + menu) names how hard the agent reasons and opens the
+- **The message box**: one box at the foot of the pane, as wide as the pane, with nothing below it; the
+  conversation above keeps its reading width. In a coordinator's session its prompt names the coordinator.
+  Under the field is one row: **Attach**, **Commands**, **Mode**, **Effort** and **Model** at its start, the
+  large editor and the round **Send** arrow at its end; the row wraps where it needs to. Where the box is narrower than
+  600 px the row is **More actions** (+), **Model**, which shows only its value (such as *Default*), and **Send**: the
+  + menu holds the rest, and **Mode** and **Effort** open their choices in its place. What the box has to say (a
+  failed send, a refused file, the pictures you attached, the list of commands, the send keys) is above it and
+  scrolls when there is little room, so the box stays where it is.
+- **Effort**: the **Effort** chip (in the + menu of a narrow box) names how hard the agent reasons and opens the
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
 - **Model**: the **Model** chip names the model the session runs on and opens the choices: **Default**
   (Claude Code's own), **Sonnet**, **Opus** or **Haiku**; a name set elsewhere, such as a full model
-  name, shows as is and is listed too. The choice is kept with the session, also after a restart, and
+  name, shows as is and is listed too. Once Claude Code has reported the models it accepts, the
+  chip lists those instead, by the names it gave. The chip shows the model with its version, such
+  as **Sonnet 5.5** or **Sonnet 5.6**, read from the full model id Claude Code reports (also for
+  **Default**); an id it cannot read is shown as it is. The choice is kept with the session, also after a restart, and
   applies from the next turn: a turn already running finishes on the model it started with. Every
   window shows the change. If the change is refused, the chip says the model was not changed and why,
   and keeps naming the session's model. A choice made while a turn runs is accepted at once; if Claude
-  Code refuses it when the turn ends, the chip goes back to the previous model without a message. With the client in Polish the chip reads **Model: ...** and the
+  Code refuses it when the turn ends, the chip goes back to the previous model without a message.
+  The last choice, **Other model…**, opens a dialog for any model name: one word, not starting with
+  `-`, at most 128 bytes; a name that breaks the rule shows why and cannot be confirmed, and
+  nothing is sent. The transcript marks each change (**Model: Sonnet 5.5**) and each refusal
+  (**Model gpt-9 not used: …**). With the client in Polish the chip reads **Model: ...** and the
   default is **Domyślny**.
 - **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
   **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new
@@ -282,7 +389,7 @@ already had keep the kind they were created with.
     mode** dropdown shows **Auto** with its one-line description; open it to see the five modes and pick
     another to start the session in it (**Bypass** asks first). The list is not shown for a terminal session, which has no
     permission mode.
-  - **Changing it later**: the **Mode** chip (from the + menu) names the
+  - **Changing it later**: the **Mode** chip (in the + menu of a narrow box) names the
     session's mode; choose another from its list at any time. The change takes effect for the next
     request without a restart and without losing the conversation, and every window shows it. If the
     change is refused, the chip says the mode was not changed and why.
@@ -299,6 +406,9 @@ already had keep the kind they were created with.
   - **Polish**: with the client in Polish the mode names are **Auto**, **Domyślny**, **Akceptuj
     edycje**, **Plan** and **Bypass**, the list is **Tryb uprawnień**, the chip reads **Tryb: ...**, and the
     confirmation and the notice are in Polish too.
+  - **Choosing the model at the start**: for a Claude Code session the dialog also has a **Model**
+    dropdown, **Default** preselected, with **Sonnet**, **Opus**, **Haiku** and **Other model…**. The
+    session's first prompt runs on the model you picked.
   - **Web API**: a client of the API picks the mode with `permission_mode` on `create_session`
     (`auto`, `default`, `accept_edits`, `plan` or `bypass`) and changes a running session's with
     `set_permission_mode`; a `create_session` of a Claude session (structured unless it sends
@@ -306,7 +416,10 @@ already had keep the kind they were created with.
     on a daemon that supports it, in Default on one that does not. The session's row carries
     `auto_unavailable` after a fallback, and choosing a mode clears it. A client sets a session's
     model with `set_model`: a name such as `sonnet`, `opus` or `haiku`, or none for Claude Code's
-    default. The session's row carries `model`, absent for the default.
+    default. The session's row carries `model`, absent for the default, and `provider`, the id `list_providers` uses, for a structured session. `create_session` takes `model` too, stored before the first launch (refused `invalid_model`, `not_structured` for a terminal or another provider's session, and `daemon_outdated` for an older daemon). Transcript entries `model_changed` and `model_refused` mark each change. `transcript_opened` carries
+    `models` (the list Claude Code reported: `value`, `display_name`, `description`) and
+    `resolved_model` (the full id the session runs, from `system/init` or an accepted change);
+    `transcript_models` pushes both again when either changes.
 - Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode, set effort and set the model.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
   output) and cost so far, and the subagents the agent started, with their state (running or
@@ -325,8 +438,8 @@ already had keep the kind they were created with.
   arrives or the agent's turn ends (for example when you interrupt it), and while the transcript is
   closed.
 - **Run header**: above the transcript, and in view while it scrolls, the header shows the session's
-  title, a status pill (**Running**, **Needs your answer**, **Ended** or **Disconnected**; each has an
-  icon and a word, never colour alone) and the figures so far: tokens, cost, tool calls and subagents.
+  title, a status pill (**Running** while a turn is in progress, **Idle** while none is, **Needs your
+  answer**, **Ended** or **Disconnected**; each has an icon and a word, never colour alone) and the figures so far: tokens, cost, tool calls and subagents.
 - **Raw events**: turn on **Raw events** in the run header to also see the agent's
   thinking and the lines the CLI wrote that the transcript does not otherwise show, such as the
   session start and compaction markers. Each raw line starts collapsed under **Raw event**; **Show
@@ -334,7 +447,7 @@ already had keep the kind they were created with.
   again. The switch is off each time a session is opened. Subagent runs fold the same way with the
   switch on: a subagent's thinking and raw lines stay under its run. An orchestrator from before
   this switch ignores it: the transcript stays as it was, with nothing more shown.
-- **Pictures**: choose **Attach** (the paperclip, or in the + menu) to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
+- **Pictures**: choose **Attach** (in the + menu of a narrow box) to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a
   chip you can remove before sending. A file that does not fit is refused with a line naming it and
@@ -344,7 +457,8 @@ already had keep the kind they were created with.
 
 ## The Overview
 
-The Overview is the page you land on. It is a triage board: the number of sessions in each group on
+The Overview is the page of **All sessions**, one press from the [coordinator desk](coordinators.md#in-the-web-client) the app opens
+on. It is a triage board: the number of sessions in each group on
 top (**Needs you**, **Errors**, **Working**, **Idle**), then the groups in that order, each with the
 worktree cards whose most urgent session is in it. Stopped sessions count as idle, and a group with
 no card is left out. When a session changes state the card moves to its new group and the counts
@@ -385,17 +499,23 @@ the card's count, right after the card itself.
 
 Rows move between the groups as soon as a session changes state, without a reload.
 
+## The sidebar tree
+
+The sidebar lists each daemon, its projects, their worktrees and the sessions in each. A **D**, **P** or
+**W** badge marks a daemon, a project or a worktree, and the line under the tree says so; the rows
+under a worktree are its sessions.
+
 ## Sessions that need you
 
 A session needs you when it is waiting for you (a permission prompt, a question, a finished turn) or
-the daemon flagged it for your attention. The status bar's **Need you: N**, the Overview's **Needs
+the daemon flagged it for your attention. The status bar's **Need you: N** (on the pages of **All sessions**), the Overview's **Needs
 you** group and the **Needs attention** list above the sidebar all count the same sessions, and the
-session open in your pane is never one of them. Press **Need you: N** to open the first session of
+session open in your pane is never one of them. On the coordinator desk **All sessions** says how many wait. Press **Need you: N** to open the first session of
 the **Needs you** group; it does nothing when no session needs you.
 
 Flagged sessions also carry a **Needs you** flag on their sidebar row. Choose **Allow notifications**
-once to get a browser notification when a session is flagged while the page is hidden; clicking it
-opens that session.
+(there, or at the end of "Needs you" on the coordinator desk) once to get a browser notification when a
+session that is not in view is flagged; clicking it opens that session.
 
 The web client tells the orchestrator which session it shows, so the daemon reads it: the flag
 clears when the session is open in a browser window that has focus, and no new **Needs you** is
@@ -483,7 +603,9 @@ report their own session.
   back to reopen it.
 - **End**: choose **End session** in the session header's ⋮ menu (**More session actions**) and confirm. The process stops on the
   daemon and the session leaves the list; **Cancel** keeps it running. An ended session takes no more
-  input and shows its exit status.
+  input and shows its exit status. In a very low window the chat of the
+  [coordinator desk](coordinators.md#in-the-web-client) has no session header: open the session from **All sessions** for
+  **Rename worktree**, **Restart and refresh configuration** and **End session**.
 - **Refusals**: when the daemon refuses a request (for example you may not use that daemon, or the
   session has already ended), the client shows why, in your language.
 - **Daemons that need an update**: a daemon older than the orchestrator is listed as **Needs update**.
@@ -599,9 +721,12 @@ page opened is tagged but not notified.
 ### Checking a repository's changes
 
 The **Changes** icon button on a worktree's row in the sidebar, and on the project's root row
-("Default"), opens that location's changes in the right-hand pane. There is no separate "Changes"
-line under the row. Close it with the back arrow at the start of its header to get back to
-where you were. The view has its own address (`?changes=…`), so the browser's Back closes it too.
+("Default"), opens that location's changes. There is no separate "Changes" line under the row.
+Where there is room (the page beside the navigation drawer is 760 px or wider), they open in a panel
+on the right, beside the Overview or the open session, which stays in view; the panel's header says
+how many files changed, and the **✕** at its end closes it. In a narrower window they fill the page, and the back arrow gets you
+back to where you were. The view has its own address (`?changes=…`, after `?session=…` when a session
+is beside it), so the browser's Back closes it too.
 
 The header shows the branch, what it is compared with, and the pull request and checks badge as the
 sidebar shows it, including "PR status off" and a refused status read. A worktree is compared with the
@@ -613,12 +738,12 @@ against `HEAD`.
 Below it is one row per changed file, sorted by path: its status (added, modified, deleted, renamed),
 the lines added and removed, and a mark for an untracked, binary or large file. A renamed file shows
 its old and new path. When more files changed than the list holds, a note says how many are not
-listed. A location with no changes says "No changes."
+listed. A location with no changes says "No changes." and that **Refresh** reads the files again.
 
-The view opens on the first file, its diff already shown; when the view itself is 600 px or wider
-(beside the drawer, a window of about 950 px) the list and the diff sit side by side. Narrower, the
-list comes first with the first file marked; tapping a file opens its diff as a level of its own
-(`&file=…`), with a back arrow, and the browser's Back, returning to the list. Select another file,
+The view opens on the first file, its diff already shown. In the panel the list is above the diff.
+Where the view fills the page: at 600 px or wider the list and the diff sit side by side; narrower,
+the list comes first with the first file marked, and tapping a file opens its diff as a level of its
+own (`&file=…`), with a back arrow, and the browser's Back, returning to the list. Select another file,
 with the pointer or with the arrow keys and Enter, to read its diff:
 hunks with the old and new line numbers, added lines marked `+` and removed lines `-`. An untracked
 file is shown as all added lines. A binary or non-UTF-8 file is marked as such and shows no content. A
@@ -693,8 +818,8 @@ edge it holds:
   narrow rail and expands it again; the client remembers your choice in this browser, so the rail
   stays after a reload until you expand it. Its tooltip says what it will do (**Hide navigation** or
   **Show navigation**). Narrower, it opens the drawer over the page (see *On a phone*).
-- **Micold**, the app's mark and name, one link (**Micold home**) that opens the Overview from anywhere:
-  Settings, an open session or a worktree's Changes. On the Overview itself it changes nothing.
+- **Micold**, the app's mark and name, one link (**Micold home**) that opens the coordinator desk from anywhere:
+  the Overview, an open session or a worktree's Changes. On the desk itself it changes nothing.
 - **Go to… Ctrl+K** (**Cmd+K** on a Mac), which opens the quick switcher (see below).
 - **Settings** (the gear icon), which opens the Settings page.
 - **Account** (the person icon), whose menu offers **Sign out**. Signing out ends the session and
@@ -707,12 +832,14 @@ tone so you can see where the page continues.
 
 ## The navigation drawer
 
-In a window 600 px or wider the home screen has a navigation drawer at its start edge, 300 px wide, on
-a slightly different tone from the page, with a thin line between them. From the top it holds:
+In a window 600 px or wider a page has a navigation drawer at its start edge, 300 px wide, on
+a slightly different tone from the page, with a thin line between them. On the coordinator desk it holds the
+[list of coordinators](coordinators.md#in-the-web-client). In **All sessions** it holds, from the top:
 
 - **New session**, a floating action button with a plus icon. It opens the New session dialog on its
   list, with the worktree selected in the tree picked if there is one. While no daemon is online it is greyed out and
   its tooltip says why.
+- **Coordinators**, which leads back to the coordinator desk.
 - **Overview**, which shows the Overview; it is highlighted while the Overview is shown.
 - A **filter** box: type part of a project's name, a worktree's name or branch, or a session's name, and
   the tree shows only the rows that match, with the rows above them opened so you can see where they
@@ -731,7 +858,9 @@ narrows it by 16 px (swapped in a right-to-left language), **Home** and **End** 
 and the widest. The client remembers the width in this browser.
 
 The navigation icon collapses the drawer to a rail 80 px wide holding, from the top, **New session**
-as a plus-only button, **Overview**, and an expand button (**Show navigation**) at its foot. The page
+as a plus-only button, **Coordinators**, **Overview**, and an expand button (**Show navigation**) at its foot. On the
+desk it holds an icon for each coordinator, with its badge, **All sessions** with the number that wait for you, and
+a [mark for the connection](coordinators.md#connection-and-plan-usage). The page
 takes the room the drawer gave up. To reach the filter, the tree or **Add project**, expand the rail
 again with that button or the navigation icon: the drawer comes back at the width you left it.
 
@@ -771,15 +900,16 @@ open menu or dialog.
 
 ## On a phone
 
-Below 600 px the client shows one level at a time:
+Below 600 px the app opens on the [coordinator desk in one column](coordinators.md#on-a-phone-and-in-a-narrow-window). **All sessions**, in
+the drawer behind the navigation icon, shows one level at a time:
 
 - The **list level** is the Overview. **New session** floats at its bottom end corner; the list
   leaves room for it, so it never covers the last card.
 - Tapping a session or a worktree's changes opens the **detail level** in its place, its header at the
   top of the screen. The back arrow at the start of the header, or the browser's Back, returns to the
   list where you had scrolled to. The detail level has no New session button.
-- **The navigation icon** opens the drawer over a dimmed page: **Overview**, the tree and **Add
-  project**. The keyboard moves to **Overview** and stays in the drawer. Choosing **Overview**, a
+- **The navigation icon** opens the drawer over a dimmed page: **Coordinators**, **Overview**, the tree and **Add
+  project**. The keyboard moves to **Coordinators** and stays in the drawer. Choosing one of them, a
   session or a worktree's **Changes** closes it and shows that; **Esc**, a tap on the dimmed page or
   the browser's Back closes it without going anywhere and returns the keyboard to the navigation icon.
 
@@ -833,6 +963,7 @@ Press **?** anywhere outside a text field to see every shortcut in a sheet; **Es
 | **Alt+Down / Alt+Up** (**Option** on a Mac) | Opens the next / previous session |
 | **Enter** | Sends the message in the composer |
 | **Alt+Enter** (**Option+Enter** on a Mac), **Shift+Enter** | Adds a new line in the composer |
+| **Up / Down** | In the composer, shows the previous message sent to the session from the first line / the next one from the last line; a message shown this way steps on from any line until you edit it or move the caret. Otherwise moves the caret |
 | **Esc** | Closes the topmost dialog or menu |
 
 **?**, **Alt+N** and **Alt+Down / Alt+Up** do nothing while a text field has the keyboard or a dialog,
@@ -854,7 +985,7 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
 ## Moving between sessions
 
 - **Back and Forward.** Each session you open, and the Overview, is an entry in the browser's
-  history (the address shows `?session=<id>`), so the browser's Back and Forward buttons return to
+  history (the address shows `/sessions?session=<id>`; an older address without `/sessions` still works), so the browser's Back and Forward buttons return to
   the sessions you opened before. A session reached this way does
   not take the keyboard: press Tab or click the terminal to type in it. A copied address opens the
   same session, after sign-in if needed; one that has ended opens the Overview.
@@ -864,41 +995,37 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
   highlighted in the sidebar.
 - **Where you are.** Above a session's name, its header shows its project and worktree (and daemon,
   with more than one).
-- **Status bar.** The line at the foot of the page shows whether the client is connected and, while
-  it is, how many daemons are online, how many sessions there are, and how many need you.
-- **Claude plan usage.** After the counts, each online daemon shows its Claude plan usage: the
+- **Status bar.** On the pages of **All sessions**, the line at the foot of the page shows whether the client is connected and, while
+  it is, how many daemons are online, how many sessions there are, and how many need you. The coordinator desk has no
+  such line: its [list of coordinators](coordinators.md#connection-and-plan-usage) says it.
+- **Claude plan usage.** After the counts, and on the desk under the list of coordinators, each online daemon shows its Claude plan usage: the
   fullest limit window (for example the 5-hour or the weekly one), its percentage and when it
   resets, checked again every minute. With several daemons online each is named first. A window at
-  or over the daemon's warning threshold turns the label bold and red and adds "near the limit".
-  Nothing shows while the daemon's plan usage setting is off or it has read no usage yet; a session
-  has to report it first. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
+  or over 80 percent turns the label bold and red and adds "near the limit". The usage is always
+  read, and nothing shows until a session has reported it. An older daemon may have another warning
+  percentage, or the reading off. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
   its reset is left out.
 
 ## Coordinators
 
-The navigation drawer's **Coordinators** section lists your coordinators and offers **New
-coordinator**; a coordinator's page has its own address (`/coordinator?id=…`). See [Coordinators
-and their state area](coordinators.md#in-the-web-client). A project's repositories are in Settings
-› Projects ([Projects and their repositories](projects.md)).
-
-A coordinator's row carries a badge with the number of its questions waiting for you; the status
-bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
-coordinator. The page lists the coordinator's children and its **Needs you** inbox, where you
-answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)), its
-[board](coordinators.md#board) and the [pull requests](coordinators.md#pull-requests) its workers
-opened, read only, each child that may be closed marked **Ready to close**.
+The app opens on the coordinator desk, and each coordinator has its own address (`/coordinator?id=…`). What the
+desk shows and how to work with it: [Coordinators in the web client](coordinators.md#in-the-web-client), with
+its [workers](coordinators.md#workers), its [board](coordinators.md#board), where you
+[approve a task, ask for changes or reject it](coordinators.md#approval-and-merge), the
+[pull requests](coordinators.md#pull-requests) and [what needs you](coordinators.md#needs-you). A project's
+repositories are in Settings › Projects ([Projects and their repositories](projects.md)).
 
 ## Settings
 
 **Settings** in the top app bar opens the Settings page. It fills the whole window: the navigation
 drawer and the top app bar are not shown. The arrow at the top left (**Close settings**) returns to
-the page you came from, or to the Overview when you opened Settings from its address; the browser's
+the page you came from, or to the coordinator desk when you opened Settings from its address; the browser's
 **Back** does the same. The page has its own address (`/settings`, with the section in `?section=`,
 for example `/settings?section=tokens`), so you can bookmark a section; opening it scrolls to that
 section.
 
 The page is one scrolling column of cards. Each of its sections (Account, Appearance, Projects,
-Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
+Coordinators, Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
 of its own with a title and an outline, so you see where one ends and the next starts. A screen
 reader lists every card as a named region, and Tab moves through them in the order you see them.
 The section index stays in place while the cards scroll: on a wide window it is a column beside
@@ -910,7 +1037,7 @@ index marks the section you are looking at.
 One card per project, with its name and identity at the top; the arrow at its right hides and shows
 its groups. The groups are **Repository and branch**, **Token it uses** (map it to one of your named
 GitHub tokens, or **None** to fall back to the token of the repository's owner), **Git author**,
-**Jira**, **Default prompt**, **Board limits** ([what they do](projects.md#the-limits-of-a-projects-board)), **Environment variables** and **Placements** (the daemons that may run it, with its folder
+**Jira**, **Default prompt**, **Board limits** ([what they do](projects.md#the-limits-of-a-projects-board); the [approval before a merge](coordinators.md#approval-and-merge) is there too), **Environment variables** and **Placements** (the daemons that may run it, with its folder
 on each). Each group has its own save button and saves on its own: when a save is refused, the
 reason shows in that group, and what you typed in the other groups stays. A project no daemon has
 any more says **Placed nowhere** and offers to delete it, after a confirmation naming the credentials
@@ -937,8 +1064,8 @@ Who you are signed in as, and **Sign out**.
 ### Daemons
 
 The daemons the orchestrator knows, then, for each online daemon, its switches for the worktree
-guard, notifications and saving terminal history, the agent a new session runs by default (shown,
-not changed here), its default first prompt, its environment include and its start script. Each
+guard and saving terminal history, the agent a new session runs by default (shown, not changed
+here: always Claude Code; an older daemon may name another), its default first prompt, its environment include and its start script. Each
 switch is saved on that daemon as soon as you flip it, and shows what the daemon answered: when the
 daemon cannot write its settings file, the switch stays where it was and the page says it did not
 save.
@@ -967,21 +1094,13 @@ save.
   this start's run went: ran, skipped, or failed with the reason (exit status, signal, timeout, could
   not start, file unreadable) and the time. For a run that failed, the end of its output is shown;
   for one that went well, none is. **Refresh start script** reads it again. A note says when the
-  daemon's configuration changed since it started, so it needs a restart. **Edit start script**
-  opens a form: the script written here (the daemon keeps it as `web-startup.sh` beside its
-  configuration file, readable only by its user) or the absolute path of a script on the daemon's
-  machine; the shell (empty for the daemon's default); a timeout from 1 to 3600 seconds (empty for
-  the default, 300); whether a failure refuses the start or only warns; whether it runs on every start or once
-  until what it reads changes; and whether the variables it exports reach the daemon and its
-  sessions. **Save** has the daemon write the `[startup]` table of its configuration file, keeping
-  everything else in it, including the secrets file (`env_file`), which only the machine's owner
-  sets. **Remove start script** removes the table; while a secrets file is set it is refused,
-  since the owner set that file on the machine. The script runs at the daemon's next start, not
-  on save; the restart note then shows. A container or pod daemon, and a daemon started without a
-  configuration file, cannot be changed here: its script is set where it is provisioned.
+  daemon's configuration changed since it started, so it needs a restart. The script
+  cannot be changed here: it is set where the pod is provisioned
+  ([A start script for a pod](kubernetes-daemons.md#a-start-script-for-a-pod)).
 - **Daemons.** The **Connections** card at the top of the section lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered, as a relative time ("Last seen 3 hours
-  ago"); point at it or reach it with Tab for the full date and time. **Reconnect** ends a linked daemon's link;
+  ago"); point at it or reach it with Tab for the full date and time. An entry whose kind was removed
+  (`host`, `ssh`, `container`) stays in the list and reads "runtime no longer supported". **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online
   again. **Forget** is for a daemon that is not linked: after you confirm it leaves the list and its
   projects and sessions disappear from the web client. Nothing on the daemon's machine is removed,
@@ -1094,7 +1213,7 @@ warning under that daemon's name: `Memory is nearly full on <daemon>: <percent>%
 use.` Free memory by stopping sessions or builds you do not need; the warning goes away once use
 falls to 85% or below. The figure is read from the orchestrator every 30 seconds.
 
-A daemon that has no cgroup memory figures (macOS, or a host without cgroup files) shows no
+A daemon that has no cgroup memory figures shows no
 warning and no error.
 
 ### Sessions after a daemon restart

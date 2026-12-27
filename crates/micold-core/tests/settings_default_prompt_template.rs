@@ -1,8 +1,8 @@
 //! The default prompt template on disk (feature 1161, FR-001, FR-013).
 
-use micold_core::prompt_template::PromptTemplate;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::LoadStatus;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::prompt_template::PromptTemplate;
+use micold_core::workspaces::store::LoadStatus;
 
 fn store(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
     JsonFileSettingsStore::at(dir.path().join("settings.json"))

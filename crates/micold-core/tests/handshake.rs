@@ -7,9 +7,9 @@
 //! most releases don't touch the wire schema, so `PROTOCOL_VERSION`/`SCHEMA_HASH` alone never catch
 //! a `.deb` upgrade over an already-running daemon.
 
-use micold_core::protocol::handshake::evaluate;
-use micold_core::protocol::messages::RefusalReason;
-use micold_core::protocol::version::{PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH};
+use micold_core::platform::protocol::handshake::evaluate;
+use micold_core::platform::protocol::messages::RefusalReason;
+use micold_core::platform::protocol::version::{PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH};
 
 #[test]
 fn matching_version_hash_and_package_is_accepted() {
@@ -143,7 +143,7 @@ fn matching_package_version_is_accepted_even_with_differing_build_strings() {
 /// stranger every time, and the self-collision would look exactly like a second window again.
 #[test]
 fn a_client_instance_is_stable_for_the_life_of_the_process() {
-    use micold_core::protocol::messages::ClientInstance;
+    use micold_core::platform::protocol::messages::ClientInstance;
 
     assert_eq!(
         ClientInstance::current(),
@@ -161,7 +161,7 @@ fn a_client_instance_is_stable_for_the_life_of_the_process() {
 /// because the fix keeps both and either alone would be wrong.
 #[test]
 fn two_windows_of_one_build_share_a_build_string_and_differ_by_instance() {
-    use micold_core::protocol::messages::{ClientIdentity, ClientInstance};
+    use micold_core::platform::protocol::messages::{ClientIdentity, ClientInstance};
 
     let one = ClientIdentity::new(
         "micold-ai-ide/0.10.0",

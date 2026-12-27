@@ -89,7 +89,7 @@ handful of sessions. Touches ~10 source files plus tests and user-guide docs.
     happened and cannot be undone by failing here. A surviving directory is **partial success**
     (FR-023c) — the sessions are still archived and the row still leaves the sidebar — and its
     surviving paths are carried to the user as a non-fatal notice naming each path and its owner
-    (FR-023d). Only a failure of the *git* steps is a hard failure that leaves sessions intact.
+    (FR-023d). Only a failure of the *git* steps is a hard failure that leaves sessions intact: not archived, and stopped unless the worktree was locked (amended for #2763).
   - **BUG-002 note**: `std::fs::remove_dir_all` reports the first errno and never the path that
     produced it, so it cannot satisfy FR-023d on its own. Identifying the blockers needs a walk
     of what survived, which is observation only — the removal is never retried during reporting.

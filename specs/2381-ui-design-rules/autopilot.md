@@ -73,3 +73,15 @@ Append-only, written at each phase end and at the handoff by `scripts/autopilot-
 | spec | total | run | - | - | - | 456 | 13857924 | 922789 | 150372 | 3404808 | 690651 | 217 | 5 | 2 |
 | spec | model | model:opus-5-5 | opus-5-5 | - | - | 14 | 213371 | 46737 | 5396 | 106752 | 56 | 10 | 0 | - |
 | spec | model | model:sonnet-5-5 | sonnet-5-5 | - | - | 442 | 13644553 | 876052 | 144976 | 3298056 | 690595 | 207 | 5 | - |
+
+## M5.9 dialogs and menus
+
+- Unit of T067-T070, tier full, branch task-0722b2b5, no PR yet. State: `running`. Gates: client lint, typecheck, Jest, Chromium e2e,
+  `ui-review`, doc-set check. Excluded: the Rust gate (no Rust in the diff), Firefox and WebKit (left to CI).
+
+### M5.9 result
+
+Dialogs and menus moved to the kit; T067 and T070 done. T068 and T069 stay open: `AppDialog` keeps its `style` prop and
+`LargeEditor` (composer's file) still uses Paper's `Dialog`, pending a coordinator answer. Gates run here: lint,
+typecheck, Jest (8 shards), Chromium e2e (two specs fail on main's source too: the 100 ms indicator limit and the
+terminal URL), dialog screenshots before and after. Firefox, WebKit and the Rust gate are left to CI.

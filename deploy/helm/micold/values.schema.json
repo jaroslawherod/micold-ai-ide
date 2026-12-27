@@ -128,6 +128,11 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 65535
+            },
+            "nodePort": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
             }
           }
         }
@@ -238,6 +243,12 @@
             "relinkSeconds": {
               "type": "integer",
               "minimum": 1
+            },
+            "onUnlinked": {
+              "enum": [
+                "replace",
+                "keep"
+              ]
             }
           }
         }
@@ -278,6 +289,16 @@
             },
             "bindAll": {
               "type": "boolean"
+            },
+            "nodePort": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "relayPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
             }
           }
         },
@@ -495,7 +516,9 @@
                 "returnOverflow",
                 "reviewReminderHours",
                 "fastPathLabel",
-                "noChecksGreen"
+                "noChecksGreen",
+                "autoStart",
+                "maxWaitingInPlan"
               ],
               "properties": {
                 "maxCiBounces": {
@@ -521,6 +544,14 @@
                 },
                 "noChecksGreen": {
                   "type": "boolean"
+                },
+                "autoStart": {
+                  "type": "boolean"
+                },
+                "maxWaitingInPlan": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
                 }
               }
             }
@@ -532,59 +563,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "mode": {
-          "type": "string",
-          "default": "pod",
-          "enum": [
-            "sidecar",
-            "pod"
-          ]
-        },
-        "storage": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "size": {
-              "type": "string",
-              "minLength": 1
-            },
-            "storageClass": {
-              "type": "string"
-            }
-          }
-        },
-        "enroll": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "tokenSecret": {
-              "type": "string"
-            },
-            "caSha256": {
-              "type": "string",
-              "pattern": "^([0-9a-f]{64})?$"
-            }
-          }
-        },
-        "count": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 8
-        },
-        "demo": {
-          "type": "boolean"
-        },
-        "startGateMode": {
-          "enum": [
-            "",
-            "warn",
-            "block"
-          ]
-        },
-        "startGateMaxLoad": {
-          "type": "string",
-          "pattern": "^([0-9]+(\\.[0-9]+)?)?$"
-        },
         "env": {
           "type": "array",
           "items": {
@@ -607,60 +585,6 @@
         },
         "image": {
           "type": "string"
-        },
-        "seedImage": {
-          "type": "string",
-          "minLength": 1
-        },
-        "envByIndex": {
-          "type": "object",
-          "patternProperties": {
-            "^[0-9]+$": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name",
-                  "value"
-                ]
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "resources": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "requests": {
-              "type": "object",
-              "additionalProperties": {
-                "type": [
-                  "string",
-                  "number"
-                ]
-              }
-            },
-            "limits": {
-              "type": "object",
-              "additionalProperties": {
-                "type": [
-                  "string",
-                  "number"
-                ]
-              }
-            }
-          }
         }
       }
     },
@@ -1014,6 +938,62 @@
               "maximum": 65535
             }
           }
+        },
+        "daemons": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The NetworkPolicy of the daemon pods (#3015). Independent of networkPolicy.enabled.",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "exceptions": {
+              "type": "array",
+              "description": "Destinations daemon pods may reach besides DNS, the orchestrator and public addresses on 443.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "An address range (cidr) or pods by their labels (podLabels, namespace), and ports. The template refuses the rest with the place of the entry (_daemon-policy.tpl).",
+                "properties": {
+                  "cidr": {
+                    "type": "string"
+                  },
+                  "podLabels": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "namespace": {
+                    "type": "string",
+                    "description": "Empty: the namespace of the daemon pods."
+                  },
+                  "ports": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "integer",
+                        "object"
+                      ],
+                      "description": "A TCP port, or {port, endPort, protocol}.",
+                      "additionalProperties": false,
+                      "properties": {
+                        "port": {
+                          "type": "integer"
+                        },
+                        "endPort": {
+                          "type": "integer"
+                        },
+                        "protocol": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "required": [
@@ -1097,12 +1077,73 @@
         "caSecret": {
           "type": "string"
         },
+        "volumesPersist": {
+          "type": "boolean"
+        },
         "credential": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "existingSecret": {
               "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "workerLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory",
+        "cpu"
+      ],
+      "properties": {
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min",
+            "max"
+          ],
+          "properties": {
+            "min": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "pattern": "^[0-9]+(Ki|Mi|Gi|Ti|k|M|G|T)?$"
+            },
+            "max": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "pattern": "^[0-9]+(Ki|Mi|Gi|Ti|k|M|G|T)?$"
+            }
+          }
+        },
+        "cpu": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min",
+            "max"
+          ],
+          "properties": {
+            "min": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^([0-9]+m|[0-9]+(\\.[0-9]+)?)$"
+            },
+            "max": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^([0-9]+m|[0-9]+(\\.[0-9]+)?)$"
             }
           }
         }

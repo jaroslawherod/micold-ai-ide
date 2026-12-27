@@ -2,8 +2,8 @@
 //! has no use for it and ignores it, so the connection stays up and answers the next real message.
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
 
 use crate::conn::{connect, service};
 

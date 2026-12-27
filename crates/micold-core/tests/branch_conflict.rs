@@ -4,8 +4,8 @@
 //! `preflight` is the single classifier both the prompt and `create_worktree` use, so these tests
 //! pin the five situations, their precedence, and the guarantee that classifying mutates nothing.
 
-use micold_core::git::FakeGit;
-use micold_core::worktree::{
+use micold_core::workspaces::git::FakeGit;
+use micold_core::workspaces::worktree::{
     explain_directory_taken, preflight, BlockReason, BranchSituation, CreateError, CreateMode,
 };
 use std::path::{Path, PathBuf};
@@ -141,7 +141,7 @@ fn only_holders_the_sidebar_would_list_are_described_as_the_apps_own() {
             .with_branch("/repo", "feat/login")
             .with_worktree("/repo", &holder, "feat/login");
 
-        let listed = micold_core::worktree::discover(&git, &repo(), &[])
+        let listed = micold_core::workspaces::worktree::discover(&git, &repo(), &[])
             .iter()
             .any(|w| w.path == holder);
         let described_as_ours = matches!(
@@ -446,13 +446,13 @@ fn every_mode_situation_pair_matches_the_contract_and_incompatible_ones_never_mu
     for mode in &modes {
         for situation in &situations {
             let (git, dir_taken) = fake_for(situation);
-            let names = micold_core::naming::DerivedNames {
+            let names = micold_core::workspaces::naming::DerivedNames {
                 dir_name: "feat-login".to_string(),
                 branch: "feat/login".to_string(),
             };
             let before = snapshot(&git, &repo());
 
-            let result = micold_core::worktree::create_worktree(
+            let result = micold_core::workspaces::worktree::create_worktree(
                 &git,
                 &repo(),
                 &target(),
@@ -488,12 +488,12 @@ fn every_mode_situation_pair_matches_the_contract_and_incompatible_ones_never_mu
 fn a_situation_that_changed_since_the_prompt_is_reported_as_such() {
     // The user answered "reuse", but the branch vanished in the meantime.
     let git = FakeGit::new().with_repo("/repo");
-    let names = micold_core::naming::DerivedNames {
+    let names = micold_core::workspaces::naming::DerivedNames {
         dir_name: "feat-login".to_string(),
         branch: "feat/login".to_string(),
     };
 
-    let err = micold_core::worktree::create_worktree(
+    let err = micold_core::workspaces::worktree::create_worktree(
         &git,
         &repo(),
         &target(),
@@ -517,12 +517,12 @@ fn a_blocked_branch_reports_who_holds_it_rather_than_a_raw_git_failure() {
         .with_repo("/repo")
         .with_branch("/repo", "feat/login")
         .with_worktree("/repo", &holder, "feat/login");
-    let names = micold_core::naming::DerivedNames {
+    let names = micold_core::workspaces::naming::DerivedNames {
         dir_name: "feat-login".to_string(),
         branch: "feat/login".to_string(),
     };
 
-    let err = micold_core::worktree::create_worktree(
+    let err = micold_core::workspaces::worktree::create_worktree(
         &git,
         &repo(),
         &target(),
@@ -571,12 +571,12 @@ fn tracking_the_second_remote_creates_a_branch_tracking_that_remote() {
         .with_repo("/repo")
         .with_remote_branch("/repo", "origin", "feat/login")
         .with_remote_branch("/repo", "upstream", "feat/login");
-    let names = micold_core::naming::DerivedNames {
+    let names = micold_core::workspaces::naming::DerivedNames {
         dir_name: "feat-login".to_string(),
         branch: "feat/login".to_string(),
     };
 
-    micold_core::worktree::create_worktree(
+    micold_core::workspaces::worktree::create_worktree(
         &git,
         &repo(),
         &target(),
@@ -653,7 +653,7 @@ fn description_and_listing_agree_with_or_without_inclusion() {
     for included in [Vec::new(), vec![outsider()]] {
         let git = held_by_the_outsider();
 
-        let listed = micold_core::worktree::discover(&git, &repo(), &included)
+        let listed = micold_core::workspaces::worktree::discover(&git, &repo(), &included)
             .iter()
             .any(|w| w.path == outsider());
         let described_as_ours = matches!(
@@ -757,12 +757,12 @@ fn a_worktree_named_default_is_refused_before_anything_is_touched() {
     // Spec 1945 D2: `default` names the project folder in every tool, so no worktree may take it.
     for dir in ["default", "Default"] {
         let git = FakeGit::new().with_repo("/repo");
-        let names = micold_core::naming::DerivedNames {
+        let names = micold_core::workspaces::naming::DerivedNames {
             dir_name: dir.to_string(),
             branch: "default".to_string(),
         };
 
-        let err = micold_core::worktree::create_worktree(
+        let err = micold_core::workspaces::worktree::create_worktree(
             &git,
             &repo(),
             &repo().join(".claude/worktrees").join(dir),
@@ -786,7 +786,7 @@ fn a_worktree_named_default_is_refused_before_anything_is_touched() {
 
 #[test]
 fn the_reserved_name_is_explained_in_one_sentence_naming_the_reservation() {
-    let said = micold_core::worktree::explain_reserved_name("default");
+    let said = micold_core::workspaces::worktree::explain_reserved_name("default");
     assert!(said.contains("'default' is reserved"), "{said}");
     assert!(said.contains("project folder"), "{said}");
 }

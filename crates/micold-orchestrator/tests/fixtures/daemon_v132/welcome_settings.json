@@ -1,0 +1,37 @@
+{
+  "scrollback_lines": 500,
+  "env_include_enabled": false,
+  "env_include_script_path": "/srv/env.sh",
+  "env_include_timeout_secs": 20,
+  "default_ai_cli": "Codex",
+  "default_prompt_template": "Fix {issue}",
+  "pi_activity_component": false,
+  "save_terminal_history": false,
+  "tool_server_enabled": false,
+  "cross_session_access": "off",
+  "pr_status_enabled": true,
+  "worktree_guard_enabled": false,
+  "jira_enabled": true,
+  "jira_connections": {
+    "/srv/demo": {
+      "site": "https://demo.atlassian.net",
+      "project_key": "DEMO",
+      "email": "dev@example.com"
+    }
+  },
+  "github_issues_enabled": false,
+  "jira_base_urls": {
+    "/srv/demo": "https://demo.atlassian.net/browse"
+  },
+  "desktop_notifications": false,
+  "notification_kinds": {
+    "needs_permission": false,
+    "session_error": false,
+    "long_task_finished": false,
+    "turn_finished": true
+  },
+  "long_task_threshold_secs": 120,
+  "diff_layout": "side_by_side",
+  "plan_usage_enabled": false,
+  "plan_usage_warn_percent": 65
+}

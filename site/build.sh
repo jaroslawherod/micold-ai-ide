@@ -62,7 +62,7 @@ if [ "$render" -eq 1 ]; then
 
   step "theme: emitting site/theme/css/tokens.css from the design tokens"
   mkdir -p "$site/theme/css"
-  "$root/scripts/build-lock.sh" cargo run --quiet -p micold-core --bin micold-tokens-css \
+  "$root/scripts/dev/build-lock.sh" cargo run --quiet -p micold-core --bin micold-tokens-css \
     >"$site/theme/css/tokens.css.new"
   mv "$site/theme/css/tokens.css.new" "$site/theme/css/tokens.css"
 

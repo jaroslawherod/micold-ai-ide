@@ -69,7 +69,7 @@ shows the daemon's text (as it does for other `OperationError`s), so wording is 
 `session: Option<SessionId>` to `OperationResult::WorktreeCreated`, serde-defaulted (additive).
 `SessionDefinition { ai_cli: AiCli, prompt: Option<String> }` is one type, so a half definition
 cannot be sent. New `ops::create_worktree_with_session`: (1) `cli_unavailable` for the CLI at
-the worktree's future `cwd` before anything is created (spec US2 s4); (2) `ops::create_worktree`;
+the project root (the worktree does not exist yet, #2879) before anything is created (spec US2 s4); (2) `ops::create_worktree`;
 (3) `create_session_with_prompt` (which starts fresh and types the prompt). If step 3 fails the
 worktree stays and the error says so; the worktree is valid and has no session, which FR-010
 allows, and rolling a created worktree back would destroy the user's step. `PROTOCOL_VERSION`

@@ -1,11 +1,11 @@
 //! The fake identity provider of the `auth` e2e and the local stack (#1733, FR-024; tests only,
-//! never in a release image). The server is `micold_e2e::fake_idp`; see its documentation.
+//! never in a release image). The server is `micold_e2e::access::fake_idp`; see its documentation.
 //!
 //!   micold-fake-idp [--listen 0.0.0.0:8080] [--issuer http://fake-idp:8080]
 
 use std::net::TcpListener;
 
-use micold_e2e::fake_idp::FakeIdp;
+use micold_e2e::access::fake_idp::FakeIdp;
 
 fn main() {
     let mut listen = "0.0.0.0:8080".to_owned();

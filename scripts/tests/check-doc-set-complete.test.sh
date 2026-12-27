@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Cases for scripts/check-doc-set-complete.sh (#2476): each builds a throwaway repo, commits a base,
+# Cases for scripts/checks/check-doc-set-complete.sh (#2476): each builds a throwaway repo, commits a base,
 # changes it, and runs the check. The one that matters: deleting a required file turns it red.
 set -uo pipefail
-CHECK="$(git rev-parse --show-toplevel)/scripts/check-doc-set-complete.sh"
+CHECK="$(git rev-parse --show-toplevel)/scripts/checks/check-doc-set-complete.sh"
 failures=0
 
 new_repo() {

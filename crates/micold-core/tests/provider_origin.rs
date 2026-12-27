@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use micold_core::provider::{
+use micold_core::sessions::provider::{
     AiCliProvider, ClaudeProvider, CodexProvider, ConversationRef, CopilotProvider,
     FakeAiCliProvider, OpenCodeProvider, PiProvider,
 };

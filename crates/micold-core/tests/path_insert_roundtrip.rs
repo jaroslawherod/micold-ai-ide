@@ -6,8 +6,8 @@
 use std::ffi::OsStr;
 use std::process::Command;
 
-use micold_core::path_insert::quote::{quote, AWKWARD_NAMES};
-use micold_core::path_insert::ShellKind;
+use micold_core::sessions::path_insert::quote::{quote, AWKWARD_NAMES};
+use micold_core::sessions::path_insert::ShellKind;
 
 fn installed(program: &str) -> bool {
     Command::new(program)

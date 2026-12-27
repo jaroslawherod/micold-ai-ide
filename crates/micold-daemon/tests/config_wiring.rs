@@ -6,11 +6,11 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::connect::{connect, Connected};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::fleet::connect::{connect, Connected};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// Kills the daemon even when an assertion fails.
 struct Daemon(Child);
@@ -35,7 +35,7 @@ async fn a_daemon_started_with_a_file_reports_it_and_pushes_a_rejected_reload() 
     // The only test of this binary, so nothing else reads these; set before the daemon starts.
     std::env::set_var("XDG_RUNTIME_DIR", dir.path().join("run"));
     std::env::set_var("HOME", dir.path());
-    let endpoint = micold_core::endpoint::resolve().expect("resolve the isolated endpoint");
+    let endpoint = micold_core::fleet::endpoint::resolve().expect("resolve the isolated endpoint");
     let _daemon = Daemon(
         Command::new(DAEMON_BIN)
             .arg("--config")

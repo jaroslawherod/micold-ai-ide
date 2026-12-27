@@ -9,7 +9,7 @@ import { Redirect } from "expo-router";
 export default function SpikeRoute() {
   if (process.env.EXPO_PUBLIC_API_MODE === "mock") {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { SpikeScreen } = require("../src/spike/SpikeScreen") as typeof import("../src/spike/SpikeScreen");
+    const { SpikeScreen } = require("../src/platform/spike/SpikeScreen") as typeof import("../src/platform/spike/SpikeScreen");
     return <SpikeScreen />;
   }
   return <Redirect href="/" />;

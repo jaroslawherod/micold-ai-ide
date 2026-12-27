@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives `scripts/check-assertions-frozen.sh` over crafted histories (feature 021, FR-027).
+# Drives `scripts/checks/check-assertions-frozen.sh` over crafted histories (feature 021, FR-027).
 #
 # Every case builds its own throwaway repository in a temp dir and deletes it afterwards, so the
 # suite touches nothing real and cases cannot leak into one another.
@@ -23,7 +23,7 @@
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-CHECK="$ROOT/scripts/check-assertions-frozen.sh"
+CHECK="$ROOT/scripts/checks/check-assertions-frozen.sh"
 
 failures=0
 cases=0

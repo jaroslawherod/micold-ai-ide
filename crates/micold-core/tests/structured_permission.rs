@@ -2,10 +2,10 @@
 //! (`tests/fixtures/permission-prompt/README.md`): every call parses and classifies as its kind,
 //! and the answer core builds for the recorded choice equals the answer the CLI acted on (SC-004).
 
-use micold_core::protocol::messages::{PromptChoice, QuestionAnswer};
-use micold_core::session::PermissionMode;
-use micold_core::structured::control::encode_set_mode;
-use micold_core::structured::permission::{
+use micold_core::platform::protocol::messages::{PromptChoice, QuestionAnswer};
+use micold_core::sessions::session::PermissionMode;
+use micold_core::sessions::structured::control::encode_set_mode;
+use micold_core::sessions::structured::permission::{
     answer, classify, parse_call, validate, AllowRule, DecisionRefusal, PromptCall, RequestKind,
 };
 use serde_json::{json, Value};

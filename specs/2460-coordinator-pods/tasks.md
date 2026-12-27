@@ -83,6 +83,18 @@ first. **Documentation**: the user-guide tasks sit in the milestone that ships t
 
 **Checkpoint M5**: C7 passes with the restore check in the `coordinator` shard; `scripts/build-lock.sh cargo test -p micold-daemon --test main state_area` and `--test orchestrator coordinator_`.
 
+## Phase 7: BUG-2829 - state across a local-stack restart
+
+- [x] T049 (BUG-2829) Failing tests: core `running()` past the bound under `keep` keeps the instance and stays `running`, under `replace` is lost; the exit watch under `keep` ends no unit of a daemon offline over `AWAY_SECS`
+- [x] T050 (BUG-2829) D1: `Bounds` policy, env in `config.rs`, `CoordinatorTemplate`, exit watch, `deployment.yaml`, `values.yaml`, `values.schema.json`, `ci/overlays/local.yaml`
+- [x] T051 (BUG-2829) Failing test, then D2: `ProvisionSupervisor::restore` makes the missing instance of a `Running` row again under the same id, retries an API that does not answer, leaves a present one untouched
+- [x] T052 (BUG-2829) Failing test in `ws_stateless_restart.rs`, then D3: a daemon that already lists a coordinator's state area gets its placed projects listed and its worker session restored
+- [x] T053 (BUG-2829) D4: StorageClass in `hostdata-volumes.yaml`, overlay `className`, node link and `instance-pvc` directory in `local-stack-kind.sh`; `chart-local.test.sh`, `local-stack-kind.test.sh`
+- [x] T054 (BUG-2829) D5: `down` carries claims of another class; stub-tool test, also for a failed copy
+- [x] T055 (BUG-2829) Kind e2e in the new shards `local-c` (rerun, pod unlinked past a small `relinkSeconds`) and `local-d` (node restart, `down` and up, an older claim): login file, conversation and worker session record on the volume, same daemon id, coordinator `running`; a resumed worker only in process (no signed-in CLI in CI)
+- [x] T056 (BUG-2829) Docs: `coordinators.md`, `daemon-templates.md`, chart README, the header of `local-stack-kind.sh`
+- [x] T057 (BUG-2829) Failing tests, then: under `keep` a session ended by its daemon's restart is no failed attempt (core `running()`, a tick test of three restarts)
+
 ## Dependencies and order
 
 Phase 1 then 2 are M1; Phase 3 needs M1 (the area and runtime service); Phase 4 needs M2 (the reconcile task); Phase 5

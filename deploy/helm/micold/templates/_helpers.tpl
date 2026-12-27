@@ -92,61 +92,6 @@ hostPath:
 {{- end -}}
 
 {{/*
-Where daemon <i>'s directory (daemon.toml, catalog, clones) is inside its containers. On the
-persistent claim it is `daemon-<i>` under the whole data volume mounted at /var/lib/micold-daemons,
-created by the seed init container (a subPath mount would be root-owned and unwritable by UID 65532).
-Otherwise a volume of its own at /var/lib/micold-daemon.
-*/}}
-{{- define "micold.daemonDir" -}}
-{{- if include "micold.persistent" (index . 0) -}}{{ printf "/var/lib/micold-daemons/daemon-%d" (int (index . 1)) }}{{- else -}}/var/lib/micold-daemon{{- end -}}
-{{- end -}}
-
-{{/* The volumeMount of daemon <i>'s directory, for its seed init container and its sidecar. */}}
-{{- define "micold.daemonMount" -}}
-{{- if include "micold.persistent" (index . 0) -}}
-- name: data
-  mountPath: /var/lib/micold-daemons
-{{- else -}}
-- name: daemon-{{ index . 1 }}
-  mountPath: /var/lib/micold-daemon
-{{- end -}}
-{{- end -}}
-
-{{/*
-#2456: how the daemons run. `pod` (the default, #2492) runs each in a StatefulSet pod of its own, dialling the link Service over mTLS; `sidecar` puts `daemons.count` of them in the orchestrator
-pod beside its socket. The number of sidecars: 0 in `pod` mode.
-*/}}
-{{- define "micold.sidecarCount" -}}
-{{- if eq .Values.daemons.mode "pod" -}}0{{- else -}}{{ .Values.daemons.count }}{{- end -}}
-{{- end -}}
-
-{{/* Fails the render when `daemons.mode` is not usable. Included by the daemon StatefulSet. */}}
-{{- define "micold.daemonPodChecks" -}}
-{{- if not (has .Values.daemons.mode (list "sidecar" "pod")) -}}
-{{- fail (printf "daemons.mode=%s is not supported: use sidecar or pod" .Values.daemons.mode) -}}
-{{- end -}}
-{{- if eq .Values.daemons.mode "pod" -}}
-{{- if gt (int .Values.daemons.count) 0 -}}
-{{- if not .Values.link.enabled -}}
-{{- fail "daemons.mode=pod needs link.enabled=true: the daemon pods dial the orchestrator's link Service over mTLS" -}}
-{{- end -}}
-{{- if not .Values.orchestrator.enroll.enabled -}}
-{{- fail "daemons.mode=pod needs orchestrator.enroll.enabled=true: the daemon pods get their client certificate from the enrollment listener" -}}
-{{- end -}}
-{{- if not .Values.daemons.enroll.tokenSecret -}}
-{{- fail "daemons.mode=pod needs daemons.enroll.tokenSecret: a Secret with one enrollment token per daemon, key token-<ordinal>" -}}
-{{- end -}}
-{{- if not .Values.daemons.enroll.caSha256 -}}
-{{- fail "daemons.mode=pod needs daemons.enroll.caSha256: the SHA-256 of the orchestrator CA certificate the daemons pin" -}}
-{{- end -}}
-{{- if not .Values.daemons.image -}}
-{{- fail "daemons.mode=pod needs daemons.image: the enroll init container needs a shell, which the orchestrator image does not have (Dockerfile.orchestrator --target daemon)" -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 The pod security context every component uses (US1-1). Not a value: it cannot be weakened, except
 by the test-only seeded breakage `testing.breakage=user` (root), which the e2e suite must catch.
 */}}
@@ -344,7 +289,7 @@ provisioner.backend=crd needs orchestrator.ca.secret or listener.caSecret: the l
 {{- else if not .Values.daemons.image -}}
 {{- range $name, $t := .Values.daemonTemplates -}}
 {{- if not $t.image -}}
-provisioner.backend=crd needs daemons.image or daemonTemplates.{{ $name }}.image: the daemon pod's enroll step and the daemon need a shell and git, which the orchestrator image does not have (Dockerfile.orchestrator --target daemon)
+provisioner.backend=crd needs daemons.image or daemonTemplates.{{ $name }}.image: the daemon pod's enroll step and the daemon need a shell and git, which the orchestrator image does not have (packaging/orchestrator/Dockerfile --target daemon)
 {{- break -}}
 {{- end -}}
 {{- end -}}
@@ -390,4 +335,57 @@ fails the render on the first unmet one; false is off (SC-004). An unknown backe
 {{/* The in-cluster URL provisioned daemons dial: provisioner.advertiseUrl, else the link Service. */}}
 {{- define "micold.provisionAdvertiseUrl" -}}
 {{- default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl -}}
+{{- end }}
+
+{{/* BUG-2925: what orchestrator.api.nodePort and web.service.nodePort do not go with. */}}
+{{- define "micold.nodePortChecks" -}}
+{{- $api := .Values.orchestrator.api -}}
+{{- if $api.nodePort -}}
+{{- if not $api.enabled -}}{{- fail "orchestrator.api.nodePort needs orchestrator.api.enabled" -}}{{- end -}}
+{{- if $api.bindAll -}}{{- fail "orchestrator.api.nodePort does not go with orchestrator.api.bindAll: the API is already on every pod address" -}}{{- end -}}
+{{- end -}}
+{{- if and .Values.networkPolicy.enabled (or $api.nodePort (and .Values.web.enabled .Values.web.service.nodePort)) -}}
+{{- fail "orchestrator.api.nodePort and web.service.nodePort do not go with networkPolicy.enabled: the policies do not admit the node's traffic" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* #2996: a memory limit in bytes, as `Quantity::parse_k8s` reads it. */}}
+{{- define "micold.memoryBytes" -}}
+{{- $unit := dict "" 1 "k" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
+{{- mulf (regexFind "^[0-9]+" . | float64) (get $unit (regexFind "[A-Za-z]*$" .) | float64) | printf "%.0f" -}}
+{{- end }}
+
+{{/* #2996: the worker limits of every DaemonTemplate. The listener makes no pod of a template whose limits it refuses
+     (`limits_refusal`), so they are refused here, in its words. A number from a values file is a float to Helm. */}}
+{{- define "micold.workerLimits" -}}
+{{- $memory := dict -}}
+{{- $bytes := dict -}}
+{{- $cpu := dict -}}
+{{- $milli := dict -}}
+{{- range $end := list "min" "max" -}}
+{{- $m := index $.memory $end -}}
+{{- $m = kindIs "string" $m | ternary $m (int64 $m | toString) -}}
+{{- $_ := set $memory $end $m -}}
+{{- $_ := set $bytes $end (include "micold.memoryBytes" $m | float64) -}}
+{{- $c := index $.cpu $end | toString -}}
+{{- $_ := set $cpu $end $c -}}
+{{- $_ := set $milli $end (hasSuffix "m" $c | ternary (trimSuffix "m" $c | float64) (round (mulf (float64 $c) 1000) 0)) -}}
+{{- end -}}
+{{- if or (ge $bytes.min 18446744073709551616.0) (ge $bytes.max 18446744073709551616.0) -}}
+{{- fail "workerLimits.memory must be quantities like 8Gi" -}}
+{{- else if gt $bytes.min $bytes.max -}}
+{{- fail "workerLimits.memory.min must not be above max" -}}
+{{- else if gt $milli.min $milli.max -}}
+{{- fail "workerLimits.cpu.min must not be above max" -}}
+{{- else if lt $bytes.min 67108864.0 -}}
+{{- fail "workerLimits.memory.min must be at least 64Mi" -}}
+{{- else if or (lt $milli.min 50.0) (gt $milli.max 64000.0) -}}
+{{- fail "workerLimits.cpu must be 50m to 64" -}}
+{{- end -}}
+memory:
+  min: {{ $memory.min | quote }}
+  max: {{ $memory.max | quote }}
+cpu:
+  min: {{ $cpu.min | quote }}
+  max: {{ $cpu.max | quote }}
 {{- end }}

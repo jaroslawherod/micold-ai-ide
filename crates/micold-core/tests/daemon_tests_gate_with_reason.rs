@@ -22,9 +22,14 @@ const UNIX_GATE: &str = "#![cfg(unix)]";
 /// The prefix the line directly above the gate must carry.
 const REASON_PREFIX: &str = "// unix-only:";
 
-fn daemon_tests_dir() -> PathBuf {
-    // tests/ -> micold-core/ -> crates/ -> micold-daemon/tests
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-daemon/tests")
+fn daemon_tests_dirs() -> [PathBuf; 2] {
+    // tests/ -> micold-core/ -> crates/ -> <crate>/tests
+    ["micold-daemon", "micold-orchestrator"].map(|krate| {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(krate)
+            .join("tests")
+    })
 }
 
 /// `true` when `source` has a whole-file Unix gate with no reason line directly above it.
@@ -51,15 +56,17 @@ fn collect_rust_files(dir: &Path, into: &mut Vec<PathBuf>) {
 
 #[test]
 fn unix_gated_daemon_test_files_state_a_reason() {
-    let dir = daemon_tests_dir();
     let mut entries = Vec::new();
-    collect_rust_files(&dir, &mut entries);
+    for dir in daemon_tests_dirs() {
+        let before = entries.len();
+        collect_rust_files(&dir, &mut entries);
+        assert!(
+            entries.len() > before,
+            "found no test files in {} — the scan is broken, not the suite",
+            dir.display()
+        );
+    }
     entries.sort();
-    assert!(
-        !entries.is_empty(),
-        "found no test files in {} — the scan is broken, not the suite",
-        dir.display()
-    );
 
     let offenders: Vec<String> = entries
         .iter()

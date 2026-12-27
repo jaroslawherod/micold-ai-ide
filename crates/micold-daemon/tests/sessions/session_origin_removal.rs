@@ -1,18 +1,18 @@
 //! Feature 551 (FR-012, FR-018, US2 scenario 3): deleting an origin leaves its children where they
 //! are, marked removed, and says so in the same step through `SessionChanged`.
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::path::{Path, PathBuf};
 
-use micold_core::occupancy::Additional;
-use micold_core::origin::OriginStatus;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::{DaemonMsg, SessionSummary};
-use micold_core::session::{AiCli, SessionId};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
+use micold_core::platform::protocol::messages::{DaemonMsg, SessionSummary};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::origin::OriginStatus;
+use micold_core::sessions::session::{AiCli, SessionId};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
 
 const WT: &str = "feat-x";
 
@@ -141,23 +141,6 @@ fn deleting_an_origin_marks_each_direct_child_removed_in_the_same_step() {
     assert!(
         catalog.take_origin_events().is_empty(),
         "each event is delivered once"
-    );
-    check_children_stay(&catalog, &project, &t);
-}
-
-#[test]
-fn pruning_by_ids_marks_each_direct_child_removed() {
-    let dir = tempfile::tempdir().unwrap();
-    let project = PathBuf::from("/repo/alpha");
-    let mut catalog = catalog(dir.path(), &project);
-    let t = tree(&mut catalog, &project);
-
-    let archived = catalog.archive_session_ids(&[t.origin]).unwrap();
-    assert_eq!(archived, vec![t.origin]);
-
-    assert_eq!(
-        removed_ids(catalog.take_origin_events()),
-        sorted(t.children.to_vec())
     );
     check_children_stay(&catalog, &project, &t);
 }

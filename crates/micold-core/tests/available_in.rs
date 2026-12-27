@@ -6,8 +6,8 @@
 //! `npm install -g` under mise or nvm runs in a session but was never offered. The daemon now
 //! resolves the `PATH` a session would be spawned with and asks `available_in` about *that*.
 
-use micold_core::provider::available_in;
-use micold_core::session::AiCli;
+use micold_core::sessions::provider::available_in;
+use micold_core::sessions::session::AiCli;
 
 use std::ffi::OsString;
 use std::path::Path;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/playwright-install.sh retries a transient failure and gives up after the last try.
+# scripts/ci/playwright-install.sh retries a transient failure and gives up after the last try.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 dir="$(mktemp -d)"; trap 'rm -rf "$dir"' EXIT
@@ -19,11 +19,11 @@ SH
 chmod +x "$dir/flaky" "$dir/dead"
 export PLAYWRIGHT_INSTALL_PAUSE=0
 
-PLAYWRIGHT_INSTALL_CMD="$dir/flaky" scripts/playwright-install.sh chromium 2>/dev/null && rc=0 || rc=$?
+PLAYWRIGHT_INSTALL_CMD="$dir/flaky" scripts/ci/playwright-install.sh chromium 2>/dev/null && rc=0 || rc=$?
 check "a transient failure is retried to success" "$rc" 0
 check "it took three calls" "$(cat "$dir/n")" 3
 
-PLAYWRIGHT_INSTALL_TRIES=2 PLAYWRIGHT_INSTALL_CMD="$dir/dead" scripts/playwright-install.sh chromium 2>/dev/null && rc=0 || rc=$?
+PLAYWRIGHT_INSTALL_TRIES=2 PLAYWRIGHT_INSTALL_CMD="$dir/dead" scripts/ci/playwright-install.sh chromium 2>/dev/null && rc=0 || rc=$?
 check "a permanent failure still fails the job" "$rc" 1
 
 exit "$failures"

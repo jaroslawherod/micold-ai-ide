@@ -4,13 +4,13 @@
 
 use std::time::{Duration, Instant};
 
-use micold_core::github::{FakeIssueSource, GithubRepo, IssueLoadError};
-use micold_core::issue_details::{
+use micold_core::platform::process::RunOutcome;
+use micold_core::trackers::github::{FakeIssueSource, GithubRepo, IssueLoadError};
+use micold_core::trackers::issue_details::{
     details_args, details_error_json, parse_details, read_details_with, timeline_args, DetailLine,
     IssueDetails, IssueDetailsSource, Kind, PlainText, PrListState, Reference, RelatedIssue,
     RelatedList, DETAILS_BOUND, LIST_CAP,
 };
-use micold_core::process::RunOutcome;
 use serde_json::{json, Value};
 
 fn repo() -> GithubRepo {

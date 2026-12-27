@@ -2,9 +2,9 @@
 //! reason `settings_default_ai_cli.rs` gives for the default CLI: the daemon renders it for the MCP
 //! tools, and an unrelated settings change must not revert it.
 
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::JsonFileStore;
-use micold_daemon::catalog::Catalog;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::workspaces::store::JsonFileStore;
+use micold_daemon::platform::catalog::Catalog;
 
 fn catalog_at(dir: &std::path::Path) -> Catalog {
     Catalog::load(
@@ -47,7 +47,7 @@ fn an_unrelated_settings_change_does_not_revert_it() {
         catalog.settings_wire().default_prompt_template,
         "keep {issue}"
     );
-    catalog.set_scrollback(42_000).unwrap();
+    catalog.set_save_terminal_history(false).unwrap();
     assert_eq!(
         catalog.settings_wire().default_prompt_template,
         "keep {issue}"
@@ -64,11 +64,11 @@ fn setting_it_leaves_other_preferences_intact() {
     let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
     store
         .save(&Settings {
-            scrollback_lines: 33_000,
+            env_include_timeout_secs: 33,
             ..Settings::default()
         })
         .unwrap();
     let mut catalog = catalog_at(dir.path());
     catalog.set_default_prompt_template("x".into()).unwrap();
-    assert_eq!(store.load().settings.scrollback_lines, 33_000);
+    assert_eq!(store.load().settings.env_include_timeout_secs, 33);
 }

@@ -2,10 +2,10 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::OPS_PORT;
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::OPS_PORT;
+use micold_e2e::platform::env::cluster_or_skip;
 
-use crate::probe::{ensure_namespace, pod_ip, Probe};
+use micold_e2e::fleet::probe::{ensure_namespace, pod_ip, Probe};
 
 const API_PORT: u16 = 8730;
 const WEB_PORT: u16 = 8080;

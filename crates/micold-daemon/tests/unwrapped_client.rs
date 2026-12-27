@@ -5,16 +5,16 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::config_watch::ConfigRuntime;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::config_watch::ConfigRuntime;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 /// A state holding one session in the worktree `feat-x` of one project.
@@ -79,8 +79,7 @@ fn rows_carry_local_when_no_id_is_configured() {
 #[test]
 fn rows_carry_the_configured_daemon_id() {
     let dir = tempfile::tempdir().unwrap();
-    let config = "schema = 1\n[daemon]\nname = \"t\"\nid = \"dev-box\"\nkind = \"host\"\n\
-                  [listen]\nsocket = \"auto\"\n";
+    let config = "schema = 1\n[daemon]\nname = \"t\"\nid = \"dev-box\"\nkind = \"kubernetes\"\n";
     let (sessions, worktrees) = ids(&state(dir.path(), Some(config)));
     assert_eq!(sessions, ["dev-box"]);
     assert_eq!(worktrees, ["dev-box"]);

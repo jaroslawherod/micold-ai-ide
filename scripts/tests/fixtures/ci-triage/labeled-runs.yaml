@@ -1,7 +1,7 @@
 # Hand-labeled red CI runs (#2717, D6 of epic #2675): the 20 most recent failed runs of the CI
 # workflow (ci.yml) on 2026-12-18, PR and main, with every failed job except `ci complete`.
 #
-#   scripts/ci-triage.sh --accuracy scripts/tests/fixtures/ci-triage/labeled-runs.yaml
+#   scripts/ci/ci-triage.sh --accuracy scripts/tests/fixtures/ci-triage/labeled-runs.yaml
 #
 # classifies each job's excerpt offline and compares it with the label. Labels were judged from the
 # job logs (`gh run view --log-failed`), not from the classifier's output:

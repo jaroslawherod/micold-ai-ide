@@ -15,13 +15,13 @@ use std::io;
 use std::sync::{Arc, Mutex};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::{ClientCodec, Frame};
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind};
-use micold_core::protocol::version::{
+use micold_core::platform::protocol::codec::{ClientCodec, Frame};
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind};
+use micold_core::platform::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
 };
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use tokio_util::codec::Framed;
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -57,7 +57,7 @@ async fn a_refused_mutation_says_so_in_the_log() {
 
     let state = Arc::new(DaemonState::new(Catalog::ephemeral()));
     let (server_io, client_io) = tokio::io::duplex(64 * 1024);
-    let server = tokio::spawn(micold_daemon::server::serve_connection(
+    let server = tokio::spawn(micold_daemon::platform::server::serve_connection(
         Arc::clone(&state),
         server_io,
     ));
@@ -68,7 +68,7 @@ async fn a_refused_mutation_says_so_in_the_log() {
             protocol_version: PROTOCOL_VERSION,
             schema_hash: SCHEMA_HASH,
             client_build: "test".into(),
-            client_instance: micold_core::protocol::messages::ClientInstance::current(),
+            client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
             client_package_version: PACKAGE_VERSION.into(),
             auth_token: None,
             client_fingerprint: BUILD_FINGERPRINT.into(),
@@ -78,13 +78,12 @@ async fn a_refused_mutation_says_so_in_the_log() {
         .unwrap();
     let _welcome = client.next().await.unwrap().unwrap();
 
-    // A mutation this daemon refuses, decided on the connection loop so the answer is deterministic:
-    // the project is not one it knows, so no git command runs and no worktree is touched.
+    // A mutation this daemon refuses, and answers before anything else: the session is not one
+    // it knows, so nothing is touched.
     client
-        .send(Frame::Control(ClientMsg::WorktreeInclude {
+        .send(Frame::Control(ClientMsg::SessionDelete {
             req: 7,
-            project: "/no/such/project".into(),
-            path: "/no/such/project/wt".into(),
+            session: micold_core::sessions::session::SessionId::new(),
         }))
         .await
         .unwrap();
@@ -108,7 +107,7 @@ async fn a_refused_mutation_says_so_in_the_log() {
          only from a dialog they have already dismissed (S13):\n{logs}"
     );
     assert!(
-        logs.contains("unknown project"),
+        logs.contains("unknown session"),
         "the line has to name the cause, not merely that something was refused:\n{logs}"
     );
 

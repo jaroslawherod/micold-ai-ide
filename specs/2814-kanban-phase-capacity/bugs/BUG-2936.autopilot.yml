@@ -1,0 +1,143 @@
+flow: bugfix
+issue: 2936
+slug: bounce-limit-answer
+input: "#2936 The user's answer to a bounce_limit question given in the coordinator chat is not forwarded; a report with green checks does not leave the bounce limit"
+labels:
+  - "bug"
+  - "flow:bugfix"
+  - "area:coordinator"
+  - "in-progress"
+effort: high
+model: opus
+supervised: true
+worktree_branch: claude/project-thread-s11lfm
+started: 2026-12-24
+phase: milestones
+next_step: review A round 2 of milestone M5 (scoped to daebc408d), then the pull request
+prs: []
+milestones:
+  - id: M5
+    tasks: T034, T057-T064
+    tier: full
+    deliverable: the user answers the bounce question in the chat view, green checks move the item without it, and the worker is told why its report did not move the item
+    state: running
+tasks:
+  - id: Bugfix 2936
+    unit: Bugfix 2936
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: reproduction on e43191834 (cargo test -p micold-orchestrator --test orchestrator repro_2936)
+        status: run
+        result: "red as reported: left (implement, 3, [bounce_limit]), right (review_ship, 0, [])"
+      - gate: speckit-bugfix-verify
+        status: run
+        result: PASS; three minor notes on tasks.md fixed
+  - id: Milestone M5 2936
+    unit: Milestone M5 2936
+    model: opus
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: core board tables and orchestrator board tests (T058)
+        status: run
+        result: "core red as named, then green; the service tests did not compile before the code; the F1 test fails without the guard in tell_move"
+      - gate: cargo test --test bounce_limit (T057)
+        status: run
+        result: "3 passed; with the reset in absorb undone (b) is red: the item is implement 3 [bounce_limit], not review_ship 0 []"
+      - gate: fmt, clippy --workspace -D warnings; tests of micold-core and micold-orchestrator (orchestrator, main, bounce_limit), micold-daemon mcp
+        status: run
+        result: "green but for two micold-core tests that need a file the user cannot read; this machine runs as root. scoped-gate.sh itself runs the whole workspace here, which is left to CI"
+      - gate: web client and protocol unit tests, typecheck, lint
+        status: run
+        result: "352 passed; the new cases red (4) without the code"
+      - gate: Playwright coordinator and screenshots specs in Chromium
+        status: run
+        result: "52 passed; Firefox and WebKit are left to CI"
+      - gate: review A round 1 fixes; core board tests, orchestrator and main targets, bounce_limit, clippy of both crates, fmt
+        status: run
+        result: "green; the missing-check table is red (bounces 0, not 3) without the fix"
+      - gate: bounce_limit binary run in parallel on 4 cores
+        status: run
+        result: "96 of 96 passed at 16 at once, 48 of 48 at 24, no temp directory left; at 32 (load about 340) 19 of 64 failed: 17 in the shared link harness (link down, never listened), 2 as the daemon was unlinked at answer_question"
+      - gate: kind and sandbox jobs
+        status: excluded
+        reason: "the fault is not in Kubernetes and nothing about sandboxes changes (D3)"
+decisions:
+  - id: D1
+    phase: bugfix
+    question: May the coordinator relay the user's chat answer to the runtime (user_confirmed)?
+    answer: No. The user answers over the client API only; the question is shown and answerable on the Chat tab and under Needs you, and every text for the coordinator says so
+    by: supervisor
+    evidence: "issue #2936 options 2 and 3; the orchestrator's prompt, Chosen direction; FR-035"
+  - id: D2
+    phase: bugfix
+    question: Does a green report lift the mark without the user's answer?
+    answer: Yes, once the reported pull requests were read green since the report; the open question is dismissed with the mark
+    by: agent-resolved
+    evidence: "spec.md FR-035 (the user's answer, or green checks) and FR-036 (the mark clears when the cause is gone)"
+  - id: D3
+    phase: bugfix
+    question: Where does the end-to-end test run?
+    answer: cargo test with a real orchestrator and a linked daemon over sockets, and Playwright against the fake backend for the web client; no kind test
+    by: agent-resolved
+    evidence: "the fault is not in Kubernetes; spec.md change B and FR-062 split the backend and the browser tests over one contract"
+reviews:
+  - review: Review bug patch
+    round: 1
+    scope: M5
+    snapshot: "9b72d6732825759cc60262f549d7669d83202322:ca62cabdf77e56078484a0cf976904787a4b04d6"
+    head: ca62cabdf77e56078484a0cf976904787a4b04d6
+    verdict: pending
+  - review: Review bug patch
+    round: 1
+    scope: M5
+    snapshot: "9b72d6732825759cc60262f549d7669d83202322:ca62cabdf77e56078484a0cf976904787a4b04d6"
+    head: ca62cabdf77e56078484a0cf976904787a4b04d6
+    verdict: MINOR-ONLY
+  - review: Review A
+    round: 1
+    scope: M5
+    snapshot: "03bdd09f2de6e8e536bc1dc17b7fd317f464bdca:ab29b7539352485e1f19babae0ec4aaed4ac755e"
+    head: ab29b7539352485e1f19babae0ec4aaed4ac755e
+    verdict: pending
+  - review: Review A
+    round: 1
+    scope: M5
+    snapshot: "03bdd09f2de6e8e536bc1dc17b7fd317f464bdca:ab29b7539352485e1f19babae0ec4aaed4ac755e"
+    head: c228736c39c1b498167d9ecc4891bc9e8d58bbc1
+    verdict: "CHANGES (1 MAJOR, 4 MINOR; all fixed in daebc408d)"
+  - review: Review A
+    round: 2
+    scope: M5
+    snapshot: "42627c0811e88fc64fe8b841e6fc4a3819c51d14:daebc408dfb58bcdf0b7531687f4fc8d2db66b97"
+    head: daebc408dfb58bcdf0b7531687f4fc8d2db66b97
+    verdict: pending
+  - review: Visual pass
+    round: 1
+    scope: M5
+    snapshot: "03bdd09f2de6e8e536bc1dc17b7fd317f464bdca:ab29b7539352485e1f19babae0ec4aaed4ac755e"
+    head: c228736c39c1b498167d9ecc4891bc9e8d58bbc1
+    verdict: CLEAN
+  - review: Review A
+    round: 2
+    scope: M5
+    snapshot: "42627c0811e88fc64fe8b841e6fc4a3819c51d14:daebc408dfb58bcdf0b7531687f4fc8d2db66b97"
+    head: daebc408dfb58bcdf0b7531687f4fc8d2db66b97
+    verdict: "MINOR-ONLY (next text for bounce_limit says green checks move the item; a repository with no check does not count)"
+  - review: Review A
+    round: 3
+    scope: M5
+    snapshot: "061dcc79936f72c4a63f7c9b6c6fb461872403d0:86bbf370206782c224db9fe868a17a6729bc9091"
+    head: 86bbf370206782c224db9fe868a17a6729bc9091
+    verdict: "CLEAN (merge of main, one import line resolved)"
+declined: []
+handover: |
+  Done, committed and pushed: T034, T057-T064 and the fixes of review A round 1 (daebc408d). The visual pass is CLEAN.
+  Next: review A round 2, scoped to daebc408d, prompt /tmp/m5-2936-review-a2.md. Record its verdict, then open the PR as a
+  draft from /tmp/m5-2936-pr-title.txt and /tmp/m5-2936-pr-body.md; the ledger ends in it (phase done, next_step handoff).
+escalation: None.
+followups: []

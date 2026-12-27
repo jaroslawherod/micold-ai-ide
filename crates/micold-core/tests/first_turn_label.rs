@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::first_turn::{read_prefix, shape_label, LABEL_BUDGET_BYTES};
+use micold_core::sessions::first_turn::{read_prefix, shape_label, LABEL_BUDGET_BYTES};
 
 /// The longest label, in extended grapheme clusters (FR-003).
 const MAX_GRAPHEMES: usize = 80;
@@ -134,7 +134,7 @@ fn a_missing_file_has_no_prefix() {
 // C3 — `claude`'s first typed turn
 // ---------------------------------------------------------------------------------------
 
-use micold_core::first_turn::claude_first_turn;
+use micold_core::sessions::first_turn::claude_first_turn;
 
 /// A synthetic `claude` transcript from `tests/fixtures/first_turn/claude/`.
 fn claude_fixture(name: &str) -> Vec<u8> {
@@ -319,7 +319,7 @@ fn a_last_record_still_being_written_is_not_read() {
 // marks in the record rather than in the text.
 // ---------------------------------------------------------------------------------------
 
-use micold_core::first_turn::copilot_first_turn;
+use micold_core::sessions::first_turn::copilot_first_turn;
 
 /// A synthetic Copilot event log from `tests/fixtures/first_turn/copilot/`.
 fn copilot_label(fixture: &str) -> Option<String> {

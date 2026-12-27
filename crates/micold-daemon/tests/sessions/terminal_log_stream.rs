@@ -7,13 +7,13 @@
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, RefusedRequest, SessionProcess, TerminalLogCursor,
 };
-use micold_core::session::SessionId;
-use micold_core::terminal_log::TERMINAL_LOG_BYTES;
-use micold_daemon::supervisor::PtySession;
+use micold_core::sessions::session::SessionId;
+use micold_core::sessions::terminal_log::TERMINAL_LOG_BYTES;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 use crate::conn::{connect, service, Client};

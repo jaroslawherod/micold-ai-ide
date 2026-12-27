@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use micold_core::git::{parse_remote_list, FakeGit, Git, GitCli, GitRemote};
+use micold_core::workspaces::git::{parse_remote_list, FakeGit, Git, GitCli, GitRemote};
 
 fn remote(name: &str, url: &str) -> GitRemote {
     GitRemote {

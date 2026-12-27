@@ -1,11 +1,10 @@
 //! Feature 939 T002 — the stream-json fixture helpers shared by `structured_parse.rs` and
-//! `structured_transcript.rs` (each `#[path]`-includes this file), and a builder of synthetic
+//! its neighbours (`main.rs` declares it once), and a builder of synthetic
 //! events for cases the recordings do not hold.
 
 #![allow(dead_code)]
 
-use micold_core::structured::transcript::Transcript;
-use micold_core::structured::{
+use micold_core::sessions::structured::{
     parse_line, ContentBlock, LineSplitter, SequencedEvent, StructuredEvent,
 };
 use serde_json::{json, Value};
@@ -96,22 +95,6 @@ pub fn sequenced(events: impl IntoIterator<Item = StructuredEvent>) -> Vec<Seque
         .zip(0u64..)
         .map(|(event, seq)| SequencedEvent { seq, event })
         .collect()
-}
-
-/// A transcript built from `events` in one history message.
-pub fn built(events: &[SequencedEvent]) -> Transcript {
-    let mut transcript = Transcript::new();
-    transcript.apply(0, events, false);
-    transcript
-}
-
-/// A transcript built from `events` one live message at a time, as they stream.
-pub fn replayed(events: &[SequencedEvent]) -> Transcript {
-    let mut transcript = Transcript::new();
-    for event in events {
-        transcript.apply(0, std::slice::from_ref(event), true);
-    }
-    transcript
 }
 
 // ---------------------------------------------------------------------------------------

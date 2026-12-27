@@ -52,6 +52,16 @@
         ]
       },
       {
+        "matcher": "mcp__micold__send_parent_input|mcp__micold__send_session_input",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/autopilot/message-hook.sh\"; [ -x \"$f\" ] || exit 0; exec \"$f\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "Read",
         "hooks": [
           {

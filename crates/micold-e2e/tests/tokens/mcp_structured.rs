@@ -10,13 +10,13 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::{Cluster, PortForward};
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::{Cluster, PortForward};
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::json;
 
 use crate::relay::binding_files;
 use crate::support::{claude_sessions_lock, cloned_project, ok, tools_of, Api, DAEMONS};
-pub(crate) use micold_e2e::mcp_tools::Tools;
+pub(crate) use micold_e2e::platform::mcp_tools::Tools;
 
 /// The client API's id and `kind` of session `id` (an MCP session id), once it is listed.
 /// Asks on a new connection each time: a connection left unread while a tool call waits (the

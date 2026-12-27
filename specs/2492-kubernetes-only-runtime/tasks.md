@@ -8,7 +8,7 @@
 
 1. **Gate G1**: no task from M4 on starts until #2502 is merged (`gh issue view 2502 --json state -q .state` is `CLOSED` and the amended Principle IV is on `origin/main`). M0-M3 are pure additions (new files, tests, re-exports).
 2. **K2 moves first**: M1 merges before any of M5-M11; old paths re-export, nothing is deleted.
-3. **Gate G2**: M6 starts only when M2's `config --migrate` is in a **release tag**. **Settled by the owner**: a real release tag is required (no waiver).
+3. **Gate G2**: M6 starts only when M2's `config --migrate` is in a **release tag**. **Waived by the owner** (2026-12-25, ledger decision 7): no release tag is needed; old config files are migrated by hand with `micold-daemon config --migrate`.
 4. **Settled by the owner (R8)**: the plan's earlier assumption was plan assumes no release is needed between flipping the pod default and deleting sidecar mode (M5). The owner chose: a release is required between the two, so M5 is two milestones: M5a flips the chart default to `pod`, gate G3 (a release tag containing M5a, recorded in the ledger) follows, then M5b deletes sidecar mode. If the owner waives it, M5a and M5b merge into one PR.
 5. Every removal PR lists removed paths, runs `scripts/check-removed-paths.sh` (from M2), states none is in K1/K2, and carries its removed-test table. `kube-chart`, `kube-e2e`, `local-stack-kind` green on each merge (SC-002). A removal PR that changes no user-visible behaviour uses a `refactor`/`chore` title or the `docs-not-needed` label; the user-guide gate fires on `feat`.
 6. **Docs travel with the milestone (Constitution documentation gate, same PR)**: M5b, M6, M7, M8, M9 each carry the doc edits for what they remove; M12 keeps the README, site, `docs/SUMMARY.md` and the upgrade note. **Milestone e2e (Principle I)**: for M5a-M12 the kind e2e shards (`kube-e2e`, `local-stack-kind`, `kube-chart`) are the milestone's e2e test; M7 adds a client e2e check (`mise run client-e2e`). Deletion milestones are not split by the 800-line rule: splitting would leave dead code on `main`; each is split into the task groups below instead.
@@ -71,23 +71,25 @@
 
 ## Phase M5b: #2459 and #2457 removal half (US2)
 
-- [ ] T028 [US2] Chart tests first: `helm lint`/`template` fail with `daemons.mode was removed; pods are the only runtime` (contracts/chart-values.md) in `scripts/tests/chart-*.test.sh`.
-- [ ] T028a [US2] Docs: remove sidecar-mode text from `docs/user-guide/kubernetes-daemons.md` and chart README in the same PR.
-- [ ] T029 [US2] Delete sidecar mode: `daemons.mode` in `deploy/helm/micold/values.yaml` and `values.schema.json`, the `range` in `templates/deployment.yaml`, shared `run` emptyDir, `daemon-<i>` dirs, socket-only branch of `files/seed-catalog.sh`, `test-daemon`.
-- [ ] T030 [US2] Rework `crates/micold-daemon/src/e2e_link.rs` and `crates/micold-e2e` to pod-only; drop the shared-pod e2e matrix entry and `hostData`.
-- [ ] T031 [US2] `scripts/chart-check.sh` and `scripts/tests/chart-*.test.sh` for every `ci/*.yaml`; removed-path and removed-test tables in the PR; note R8 decision outcome; closes #2459 and #2457 on merge.
+Done by issue #2838 (PR #2853), outside this run.
+
+- [x] T028 [US2] Chart tests first: `helm lint`/`template` fail with `daemons.mode was removed; pods are the only runtime` (contracts/chart-values.md) in `scripts/tests/chart-*.test.sh`.
+- [x] T028a [US2] Docs: remove sidecar-mode text from `docs/user-guide/kubernetes-daemons.md` and chart README in the same PR.
+- [x] T029 [US2] Delete sidecar mode: `daemons.mode` in `deploy/helm/micold/values.yaml` and `values.schema.json`, the `range` in `templates/deployment.yaml`, shared `run` emptyDir, `daemon-<i>` dirs, socket-only branch of `files/seed-catalog.sh`, `test-daemon`.
+- [x] T030 [US2] Rework `crates/micold-daemon/src/e2e_link.rs` and `crates/micold-e2e` to pod-only; drop the shared-pod e2e matrix entry and `hostData`.
+- [x] T031 [US2] `scripts/chart-check.sh` and `scripts/tests/chart-*.test.sh` for every `ci/*.yaml`; removed-path and removed-test tables in the PR; note R8 decision outcome; closes #2459 and #2457 on merge.
 
 ## Gate G2: M2's migration released (or owner waiver; default release tag)
 
 ## Phase M6: Start only as kubernetes (US2, US5)
 
-- [ ] T033a [US5] Gate G2 evidence first: record in the ledger the release tag containing M2 (or the owner's waiver).
-- [ ] T032 [US2] Tests in `crates/micold-daemon/tests/` (contracts/daemon-startup.md): other or missing `kind` exits 2 before bind with the message; retired settings key exits 2 naming key and `config --migrate`.
-- [ ] T033 [US5] Test: registry with `Host`, `Container`, `Ssh` entries loads as `Unsupported`, none started, saved bytes equal input (FR-008, SC-007).
-- [ ] T034 [US2] Reduce `daemon_config::Kind` to `Kubernetes`; start-up failure in `crates/micold-daemon/src/main.rs`; `daemons.rs` `DaemonRuntime` to `Kubernetes` + `Unsupported { original }`.
-- [ ] T035 [US5] Drop the read path of retired settings keys in `settings.rs`; `image` on a pod config follows R5.
-- [ ] T034a [US2] Un-ignore the T016 runtime-variant test (FR-005); it passes once `Kind` and `DaemonRuntime` are reduced.
-- [ ] T036 [US5] User guide: failure message and the migration steps in `docs/user-guide/daemon-configuration.md`.
+- [x] T033a [US5] Gate G2 evidence first: record in the ledger the release tag containing M2 (or the owner's waiver). Waived: ledger decision 7.
+- [x] T032 [US2] Tests in `crates/micold-daemon/tests/` (contracts/daemon-startup.md): other or missing `kind` exits 2 before bind with the message; retired settings key exits 2 naming key and `config --migrate`.
+- [x] T033 [US5] Test: registry with `Host`, `Container`, `Ssh` entries loads as `Unsupported`, none started, saved bytes equal input (FR-008, SC-007).
+- [x] T034 [US2] Reduce `daemon_config::Kind` to `Kubernetes`; start-up failure in `crates/micold-daemon/src/platform/cli.rs` (was `crates/micold-daemon/src/main.rs`); `daemons.rs` `DaemonRuntime` to `Kubernetes` + `Unsupported { original }`.
+- [x] T035 [US5] Drop the read path of retired settings keys in `settings.rs`; `image` on a pod config follows R5.
+- [x] T034a [US2] Un-ignore the T016 runtime-variant test (FR-005); it passes once `Kind` and `DaemonRuntime` are reduced.
+- [x] T036 [US5] User guide: failure message and the migration steps in `docs/user-guide/daemon-configuration.md`.
 
 ## Phase M7: Client surface (US2)
 
@@ -98,56 +100,56 @@
 
 ## Phase M8: `sandbox/` (US2, US3)
 
-- [ ] T040 [US2] Run `check-removed-paths.sh crates/micold-core/src/sandbox`; save `--list`; removed-test table with a K1 test recount against T002.
-- [ ] T041a [US2] Core source: delete `crates/micold-core/src/sandbox/`, `MountSet`/`pathmap` with `link/` and `path_insert/` call sites to identity (R4), `STATE_CONTAINER_DIR` (cite T015 tests).
-- [ ] T041b [US2] Core tests: delete `sandbox_*` and `toolchain_path` tests (removed-test table, K1 recount).
-- [ ] T041c [US2] Daemon: delete container branches of `server.rs`, `supervisor.rs`, `state.rs`, `align_container_home`, setup turn, and `sandbox_real_*` tests.
-- [ ] T041d [US4] Delete `docs/user-guide/sandboxed-daemon.md` and fix its links in `docs/SUMMARY.md` and other pages.
-- [ ] T042a [US3] Docs: remove `sandbox-runtime` from `docs/development/ci-pipeline.md`; `mise run image`/`test-sandbox` from `CLAUDE.md` and `.specify/memory/tdd-profile.md`.
-- [ ] T042 [US3] Remove feature `sandbox-real-runtime`, job `sandbox-runtime` from `.github/workflows/ci.yml`, `ci-complete` and `ci_gate_covers_every_job` entries; `cargo tree -i` shows lockfile loses its dependencies.
+- [x] T040 [US2] Run `check-removed-paths.sh crates/micold-core/src/sandbox`; save `--list`; removed-test table with a K1 test recount against T002.
+- [x] T041a [US2] Core source: delete `crates/micold-core/src/sandbox/`, `MountSet`/`pathmap` with `link/` and `path_insert/` call sites to identity (R4), `STATE_CONTAINER_DIR` (cite T015 tests).
+- [x] T041b [US2] Core tests: delete `sandbox_*` and `toolchain_path` tests (removed-test table, K1 recount).
+- [x] T041c [US2] Daemon: delete container branches of `server.rs`, `supervisor.rs`, `state.rs`, `align_container_home`, setup turn, and `sandbox_real_*` tests.
+- [x] T041d [US4] Delete `docs/user-guide/sandboxed-daemon.md` and fix its links in `docs/SUMMARY.md` and other pages.
+- [x] T042a [US3] Docs: remove `sandbox-runtime` from `docs/development/ci-pipeline.md`; `mise run image`/`test-sandbox` from `CLAUDE.md` and `.specify/memory/tdd-profile.md`. (Deferred to T050b with the image.) Also the feature `sandbox-real-runtime`, the jobs `real-runtime-build` and `sandbox-runtime` with their `ci-complete` entries, and their mentions in `docs/development/ci-pipeline.md`, `CLAUDE.md` and `.specify/memory/tdd-profile.md` (from T042, T042a).
+- [x] T042 [US3] Remove feature `sandbox-real-runtime`, job `sandbox-runtime` from `.github/workflows/ci.yml`, `ci-complete` and `ci_gate_covers_every_job` entries; `cargo tree -i` shows lockfile loses its dependencies. (Deferred to T050b: since #2998 the feature and job only check the published basic image.)
 
 ## Phase M9: `ssh/` (US2, US3)
 
-- [ ] T043 [US2] Test: subcommands `remote bridge`, `status`, `stop`, `prune`, `prepare-link`, `hold-link` exit 2 with usage and are absent from `--help` (FR-004), red first.
-- [ ] T044a [US2] Core source: delete `crates/micold-core/src/ssh/`, `RemoteLocation` and `host:path` handling (FR-017; T017 stays green).
-- [ ] T044b [US2] Daemon: delete `remote.rs`, the SSH half of `runtime_status.rs`, and the subcommands.
-- [ ] T044c [US2] Tests: delete `remote_*`, `ssh_real*`, `daemons_ssh*` (removed-test table, K1 recount against T002).
-- [ ] T044d [US4] Delete `docs/user-guide/remote-daemons.md` and `remote-daemon-tailscale.md`; fix links.
-- [ ] T045a [US3] Docs: remove `ssh-remote` and `test-ssh` from `docs/development/ci-pipeline.md`, `CLAUDE.md`, `.specify/memory/tdd-profile.md`.
-- [ ] T045 [US3] Remove feature `ssh-real-runtime`, job `ssh-remote`, matching `ci-complete` entries.
+- [x] T043 [US2] Test: subcommands `remote bridge`, `status`, `stop`, `prune`, `prepare-link`, `hold-link` exit 2 with usage and are absent from `--help` (FR-004), red first.
+- [x] T044a [US2] Core source: delete `crates/micold-core/src/ssh/`, `RemoteLocation` and `host:path` handling (FR-017; T017 stays green).
+- [x] T044b [US2] Daemon: delete `remote.rs`, the SSH half of `runtime_status.rs`, and the subcommands.
+- [x] T044c [US2] Tests: delete `remote_*`, `ssh_real*`, `daemons_ssh*` (removed-test table, K1 recount against T002).
+- [x] T044d [US4] Delete `docs/user-guide/remote-daemons.md` and `remote-daemon-tailscale.md`; fix links.
+- [x] T045a [US3] Docs: remove `ssh-remote` and `test-ssh` from `docs/development/ci-pipeline.md`, `CLAUDE.md`, `.specify/memory/tdd-profile.md`. (Already gone.)
+- [x] T045 [US3] Remove feature `ssh-real-runtime`, job `ssh-remote`, matching `ci-complete` entries. (Already gone: #2826, #2998.)
 
 ## Phase M10: `provision/` and `kube/` (US2)
 
-- [ ] T046 [US2] Re-run the Q1 grep for callers of `crate::kube` and `crate::provision`; record in the PR.
-- [ ] T047a [US2] Delete `crates/micold-core/src/provision/` (K2 moved in M1).
-- [ ] T047b [US2] Delete `crates/micold-core/src/kube/`, `tests/daemons_kube.rs`, feature `kube-fake` (removed-test table, K1 recount against T002).
-- [ ] T048 [US2] Run T016 and the SC-001 grep; FR-005 still passes.
+- [x] T046 [US2] Re-run the Q1 grep for callers of `crate::kube` and `crate::provision`; record in the PR.
+- [x] T047a [US2] Delete `crates/micold-core/src/provision/` (K2 moved in M1).
+- [x] T047b [US2] Delete `crates/micold-core/src/kube/`, `tests/daemons_kube.rs`, feature `kube-fake` (removed-test table, K1 recount against T002). (`tests/daemons_kube.rs` kept: it covers the persisted `KubeSettings` entry; see drift-M8.md.)
+- [x] T048 [US2] Run T016 and the SC-001 grep; FR-005 still passes.
 
 ## Phase M11: Packaging, scripts, CI, release (US3)
 
-- [ ] T049 [US3] Update tests first: `scripts/tests/classify-change.test.sh`, `ci-plan.sh` tests and `ci_gate_covers_every_job` for the new job list.
-- [ ] T050a [US3] Remove `packaging/sandbox/`, `packaging/basic/`, `.github/workflows/basic-image.yml`.
-- [ ] T050b [US3] Remove scripts `basic-image-hash.sh`, `check-guide-own-image.sh`, `remote-daemon-bundle.sh`, `remote-daemon-tailscale-setup.sh` and their `scripts/tests/`, and `mise.toml` tasks `image`, `test-sandbox`, `test-ssh`, cross-build task.
-- [ ] T051a [US3] Docs: remove `linux-daemons`, release `image` jobs from `docs/development/ci-pipeline.md` and other developer docs.
-- [ ] T051 [US3] Remove jobs `linux-daemons`, release `image`, `image-manifest`, the `daemon_runtime` classifier output; move the `mise.sha256` pin read by `Dockerfile.orchestrator`.
+- [X] T049 [US3] Update tests first: `scripts/tests/classify-change.test.sh`, `ci-plan.sh` tests and `ci_gate_covers_every_job` for the new job list.
+- [X] T050a [US3] Remove `packaging/sandbox/`, `packaging/basic/`, `.github/workflows/basic-image.yml`. (`packaging/sandbox/` kept: it is the published daemon image; see the M11 drift record.)
+- [X] T050b [US3] Remove scripts `basic-image-hash.sh`, `check-guide-own-image.sh`, `remote-daemon-bundle.sh`, `remote-daemon-tailscale-setup.sh` and their `scripts/tests/`, and `mise.toml` tasks `image`, `test-sandbox`, `test-ssh`, cross-build task. (`check-guide-own-image.sh` and its test kept, with the example they check; see the M11 drift record.)
+- [X] T051a [US3] Docs: remove `linux-daemons`, release `image` jobs from `docs/development/ci-pipeline.md` and other developer docs.
+- [X] T051 [US3] Remove jobs `linux-daemons`, release `image`, `image-manifest`, the `daemon_runtime` classifier output; move the `mise.sha256` pin read by `Dockerfile.orchestrator`. (Release jobs `image` and `image-manifest` kept: they publish the daemon image; see the M11 drift record.)
 
 ## Phase M12: Docs (US4)
 
-- [ ] T052 [US4] Confirm the three deleted guide pages (T041d, T044d) leave no link in `docs/`, README or the site.
-- [ ] T053 [P] [US4] Rewrite `docs/daemon.md`, `README.md`, `docs/install.md`, `docs/SUMMARY.md`, the site, and finish `docs/user-guide/kubernetes-daemons.md` and `daemon-configuration.md`; one file per sub-step.
-- [ ] T054 [US4] Upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees, the replacement, the `daemons.mode: sidecar` move (R8), and the step to run `micold-daemon config --migrate` before upgrading to the release that carries M6 (FR-015, FR-018).
-- [ ] T055 [US4] Check SC-006 grep (also over `CLAUDE.md`, `docs/development/`, `.specify/memory/`) and the docs job.
+- [x] T052 [US4] Confirm the three deleted guide pages (T041d, T044d) leave no link in `docs/`, README or the site.
+- [x] T053 [P] [US4] Rewrite `docs/daemon.md`, `README.md`, `docs/install.md`, `docs/SUMMARY.md`, the site, and finish `docs/user-guide/kubernetes-daemons.md` and `daemon-configuration.md`; one file per sub-step.
+- [x] T054 [US4] Upgrade note (changelog entry and user-guide section) naming each removed runtime, what an existing install sees, the replacement, the `daemons.mode: sidecar` move (R8), and the step to run `micold-daemon config --migrate` before upgrading to the release that carries M6 (FR-015, FR-018). (Corrected order: migrate after upgrading, not before. The changelog entry is a commit override in the PR body; see the M11 drift record.)
+- [x] T055 [US4] Check SC-006 grep (also over `CLAUDE.md`, `docs/development/`, `.specify/memory/`) and the docs job.
 
 ## Phase M13: Close-out measurement (US3)
 
-- [ ] T056 [US3] Three `main` runs after M11, same table as T001 appended to `ci-baseline.md`; SC-004 (3 fewer jobs, longest pole and total minutes fall).
-- [ ] T057 SC-001 to SC-007 verification table, SC-003 counts vs T002, SC-005 line count; ledger and issues (#2459, #2457 confirmed closed). Executed by the close unit in the close PR (no code).
+- [x] T056 [US3] Three `main` runs after M11, same table as T001 appended to `ci-baseline.md`; SC-004 (3 fewer jobs, longest pole and total minutes fall).
+- [x] T057 SC-001 to SC-007 verification table, SC-003 counts vs T002, SC-005 line count; ledger and issues (#2459, #2457 confirmed closed). Executed by the close unit in the close PR (no code).
 
 ## Dependencies
 
 M0 none; M1 none; M2 after M1; M3 none; G1 before M4-M12; M4 after M1, M2, G1; M5a after M3, M4; G3 after M5a; M5b after G3; M6 after M4, G2; M7 after M4, G1; M8 after M1, M4, M6, M7; M9 after M1, M4, M6, M7; M10 after M8, M9; M11 after M8-M10; M12 after M5b, M6, M7, M11; M13 after M5b, M6, M7, M11, M12.
 
-**Blocking release tasks (owner decisions settled)**: (1) a release tag containing M2 (G2); (2) a release tag containing M5a (G3).
+**Blocking release tasks (owner decisions settled)**: (1) a release tag containing M2 (G2): waived, ledger decision 7; (2) a release tag containing M5a (G3).
 
 ## Implementation Strategy
 
@@ -225,7 +227,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T032–T036 (T033a, T034a)
 - **Deliverable**: any other kind or a retired key exits 2 with a named message; unsupported registry entries round-trip.
 - **Satisfies**: US2 scenario 1; US5 scenarios 1–2; FR-003, FR-005, FR-008, FR-018, SC-007
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon startup`; registry round-trip test
+- **Verify**: `scripts/dev/build-lock.sh cargo test -p micold-daemon --test main config_load`; registry round-trip `scripts/dev/build-lock.sh cargo test -p micold-core --test main runtime_variants`
 - **Depends on**: M2, M4, G1, G2 (migration released)
 - **Tier**: full
 

@@ -13,15 +13,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use micold_core::env_include::EnvIncludeOutcome;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
-    ClientIdentity, ClientInstance, DaemonMsg, EnvIncludeFailure,
-};
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::JsonFileStore;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{DaemonMsg, EnvIncludeFailure};
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::workspaces::env_include::EnvIncludeOutcome;
+use micold_core::workspaces::store::JsonFileStore;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -87,13 +85,7 @@ fn dirs() -> Dirs {
 }
 
 fn register(state: &DaemonState) -> UnboundedReceiver<Frame<DaemonMsg>> {
-    let (_client, rx) = state.register(ClientIdentity::new(
-        "test",
-        ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (_client, rx) = state.register();
     rx
 }
 

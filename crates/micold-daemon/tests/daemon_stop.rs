@@ -13,11 +13,11 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::endpoint::Endpoint;
+use micold_core::fleet::endpoint::Endpoint;
+use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
 
 /// The daemon binary Cargo built for this test run.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// How long a cold daemon gets to bind and write its pid record.
 const STARTUP_BUDGET: Duration = Duration::from_secs(20);
@@ -49,7 +49,7 @@ impl Drop for SpawnedDaemon {
 fn spawn_daemon() -> SpawnedDaemon {
     let home = tempfile::tempdir().expect("temp home");
     point_the_resolver_at(home.path());
-    let endpoint = micold_core::endpoint::resolve().expect("resolve the test endpoint");
+    let endpoint = micold_core::fleet::endpoint::resolve().expect("resolve the test endpoint");
 
     let mut command = Command::new(DAEMON_BIN);
     command
@@ -63,7 +63,7 @@ fn spawn_daemon() -> SpawnedDaemon {
         .env("XDG_STATE_HOME", home.path().join("state"))
         .env("XDG_CACHE_HOME", home.path().join("cache"))
         // Neither the container placement nor socket activation: the endpoint path under test.
-        .env_remove(micold_daemon::server::LISTEN_ADDR_ENV)
+        .env_remove(micold_daemon::platform::server::LISTEN_ADDR_ENV)
         .env_remove("LISTEN_FDS")
         .env_remove("LISTEN_PID")
         .stdin(Stdio::null())
@@ -124,7 +124,7 @@ async fn stop_running_daemon_ends_endpoint() {
     let daemon = spawn_daemon();
     recorded_pid_text(&daemon).await;
 
-    let stopped = micold_core::spawn::stop_running_daemon(&daemon.endpoint);
+    let stopped = micold_core::fleet::spawn::stop_running_daemon(&daemon.endpoint);
 
     assert!(
         matches!(stopped, Ok(true)),
@@ -143,7 +143,7 @@ async fn stop_running_daemon_ends_endpoint() {
 /// `true` iff a client can reach the daemon at `endpoint` right now.
 async fn endpoint_accepts(endpoint: &Endpoint) -> bool {
     matches!(
-        micold_core::connect::connect(endpoint, "daemon-stop-test").await,
+        micold_core::fleet::connect::connect(endpoint, "daemon-stop-test").await,
         Ok(Some(_))
     )
 }

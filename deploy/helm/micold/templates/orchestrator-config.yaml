@@ -59,6 +59,8 @@ data:
     review_reminder_hours = {{ int .rules.reviewReminderHours }}
     fast_path_label = {{ .rules.fastPathLabel | quote }}
     no_checks_green = {{ .rules.noChecksGreen }}
+    auto_start = {{ .rules.autoStart }}
+    max_waiting_in_plan = {{ int .rules.maxWaitingInPlan }}
     {{- end }}
     {{- if .Values.link.enabled }}
 
@@ -68,18 +70,4 @@ data:
     key_file = "/etc/micold/link-tls/tls.key"
     client_ca_file = "/var/lib/micold/ca/ca.crt"
     {{- end }}
-{{- end }}
-{{- if gt (int .Values.daemons.count) 0 }}
----
-{{- /* FR-021: the seed script the daemon sidecars' init containers run (files/seed-catalog.sh). */}}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "micold.fullname" . }}-seed
-  labels:
-    {{- include "micold.labels" . | nindent 4 }}
-    app.kubernetes.io/component: orchestrator
-data:
-  seed-catalog.sh: |
-    {{- .Files.Get "files/seed-catalog.sh" | nindent 4 }}
 {{- end }}

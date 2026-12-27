@@ -1,5 +1,5 @@
 //! The fake GitHub of the local stack and the kind e2e (#2126 M3, FR-021; tests only, never in a
-//! release image). The server is `micold_e2e::fake_github`; see its documentation.
+//! release image). The server is `micold_e2e::trackers::fake_github`; see its documentation.
 //!
 //!   micold-fake-github [--listen 0.0.0.0:8080] [--repos /srv/git] [--private-git]
 //!                      [--seed owner/repo]... [--seed-private owner/repo]...
@@ -8,7 +8,7 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use micold_e2e::fake_github::{accept_loop, seed, seed_private, seed_repo, Seen};
+use micold_e2e::trackers::fake_github::{accept_loop, seed, seed_private, seed_repo, Seen};
 
 fn main() {
     let mut listen = "0.0.0.0:8080".to_owned();

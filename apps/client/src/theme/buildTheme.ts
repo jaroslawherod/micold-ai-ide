@@ -87,7 +87,7 @@ export function buildTheme(
       ...merged,
       surfaceDisabled: withAlpha(merged.onSurface, state.opacity.disabledContainer),
       onSurfaceDisabled: withAlpha(merged.onSurface, state.opacity.disabledContent),
-      backdrop: withAlpha(merged.scrim, elevation.scrimAlpha),
+      backdrop: withAlpha(merged.scrim, scheme === "dark" ? elevation.scrimAlphaDark : elevation.scrimAlpha),
       elevation: {
         level0: level(0),
         level1: level(1),

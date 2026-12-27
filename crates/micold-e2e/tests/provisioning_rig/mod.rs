@@ -10,19 +10,22 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_core::client_api::origin::OriginAllowList;
-use micold_core::orchestrator::audit::MemoryAuditStore;
-use micold_core::orchestrator::provisioning::ProvisionKind;
-use micold_core::orchestrator::{AuditStore, MemoryRegistryStore, Role, TenantId};
-use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
-use micold_daemon::orchestrator::db::provisioned::SqlProvisionedStore;
-use micold_daemon::orchestrator::db::StoreHandle;
-use micold_daemon::orchestrator::provisioning::{
+use micold_core::access::audit::AuditStore;
+use micold_core::access::audit::MemoryAuditStore;
+use micold_core::access::auth::Role;
+use micold_core::fleet::provisioning::ProvisionKind;
+use micold_core::fleet::record::TenantId;
+use micold_core::fleet::store::MemoryRegistryStore;
+use micold_core::platform::client_api::origin::OriginAllowList;
+use micold_e2e::platform::ws::Ws;
+use micold_orchestrator::access::authn::{StaticAuthenticator, STATIC_TOKEN};
+use micold_orchestrator::fleet::provisioned_store::SqlProvisionedStore;
+use micold_orchestrator::fleet::provisioning::{
     FakeMinter, FakeProvisioner, LinkOutcomeSink, ProvisioningService,
 };
-use micold_daemon::orchestrator::ws::{self, ApiOptions};
-use micold_daemon::orchestrator::{Detached, SystemClock};
-use micold_e2e::ws::Ws;
+use micold_orchestrator::platform::runtime::{Detached, SystemClock};
+use micold_orchestrator::platform::store::StoreHandle;
+use micold_orchestrator::platform::ws::{self, ApiOptions};
 use serde_json::{json, Value};
 
 pub const ORIGIN: &str = "http://127.0.0.1:8731";

@@ -4,14 +4,14 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use micold_core::daemons::{Binding, DaemonId, DaemonRegistry, DaemonRuntime};
-use micold_core::kube_settings::KubeSettings;
-use micold_core::project::{Availability, Project};
-use micold_core::session::AiCli;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_core::worktree::{explain_directory_taken_on, BlockReason};
+use micold_core::fleet::daemons::{Binding, DaemonId, DaemonRegistry, DaemonRuntime};
+use micold_core::fleet::kube_settings::KubeSettings;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_core::workspaces::worktree::{explain_directory_taken_on, BlockReason};
 use tempfile::tempdir;
 
 const PROJECT: &str = "/a/one";
@@ -23,7 +23,7 @@ fn kube() -> DaemonRuntime {
 
 fn one_daemon() -> (DaemonRegistry, DaemonId) {
     let mut r = DaemonRegistry::new(Vec::new(), 1);
-    let id = r.add("Host", DaemonRuntime::Host, true).unwrap();
+    let id = r.add("Host", kube(), true).unwrap();
     (r, id)
 }
 
@@ -152,7 +152,7 @@ fn removing_a_daemon_and_adding_one_of_the_same_name_does_not_rebind() {
 fn renaming_and_adding_daemons_keep_legacy_worktrees_bound() {
     let (mut r, id) = one_daemon();
     let none = bindings(&[]);
-    r.edit(id, "Renamed", DaemonRuntime::Host, true).unwrap();
+    r.edit(id, "Renamed", kube(), true).unwrap();
     r.add("Second", kube(), false).unwrap();
     assert_eq!(
         Binding::resolve(&none, "legacy", &r, Some(id)),
@@ -261,31 +261,4 @@ fn a_directory_clash_names_the_daemon() {
     let clash = explain_directory_taken_on(&PathBuf::from("/p/w/feat-x"), Some("Host"));
     assert!(clash.fact.contains("feat-x"), "{}", clash.fact);
     assert!(clash.fact.contains("'Host'"), "{}", clash.fact);
-}
-
-#[test]
-fn a_remote_project_is_bound_to_its_own_daemon_whatever_is_stored_or_defaulted() {
-    let (r, id) = one_daemon();
-    let other = DaemonId(id.0 + 100);
-    let project = micold_core::ssh::RemoteLocation::new(id, "/srv/r")
-        .unwrap()
-        .identity();
-    assert_eq!(
-        Binding::resolve_for(&project, &bindings(&[]), "feature-x", &r, Some(other)),
-        Binding::Bound(id),
-        "a discovered worktree never falls to the legacy default"
-    );
-    let gone = micold_core::ssh::RemoteLocation::new(other, "/srv/r")
-        .unwrap()
-        .identity();
-    assert_eq!(
-        Binding::resolve_for(&gone, &bindings(&[]), "", &r, Some(id)),
-        Binding::NoDaemon,
-        "an identity of a removed daemon is no daemon, not the default"
-    );
-    assert_eq!(
-        Binding::resolve_for(&PathBuf::from("/local"), &bindings(&[]), "w", &r, Some(id)),
-        Binding::Bound(id),
-        "a local project resolves as before"
-    );
 }

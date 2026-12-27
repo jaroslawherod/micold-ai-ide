@@ -4,7 +4,7 @@
 import { ApiError } from "@micold/protocol";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
-import { errorKeyOf, refusalMessage } from "../../src/features/session/errors";
+import { errorKeyOf, refusalMessage } from "../../src/platform/api/errors";
 
 const TOKEN_REFUSALS = ["no_github_token", "github_token_ambiguous", "token_refused"];
 

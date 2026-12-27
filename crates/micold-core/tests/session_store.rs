@@ -2,15 +2,15 @@
 //! T004 (010-root-dir-session) — StoredSession.worktree_dir widened to Option<String>;
 //! `None`/`null` round-trips to `SessionLocation::Default`.
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::sessions::session::{
     AiCli, PermissionMode, Session, SessionId, SessionKind, SessionLabel, SessionLifecycle,
     SessionLocation, TerminalMode,
 };
-use micold_core::store::{JsonFileStore, LoadStatus, ProjectStore};
-use micold_core::structured::effort::{EffortChoice, EffortLevel};
-use micold_core::structured::model::{ModelChoice, ModelName};
-use micold_core::workspace::Workspace;
+use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
+use micold_core::sessions::structured::model::{ModelChoice, ModelName};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use uuid::Uuid;

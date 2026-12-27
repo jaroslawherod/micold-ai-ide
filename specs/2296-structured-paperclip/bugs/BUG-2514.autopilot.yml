@@ -1,0 +1,73 @@
+flow: bugfix
+issue: 2514
+slug: status-pill-running-idle
+input: "Bugfix 2514; labels: bug, flow:bugfix, area:ui"
+labels:
+  - "bug"
+  - "flow:bugfix"
+  - "area:ui"
+effort: default
+model: sonnet
+supervised: true
+worktree_branch: claude/project-thread-oc77jp
+started: 2026-12-23
+phase: milestones
+next_step: Review A (code-review medium) of origin/main...HEAD, then push and open the M1 PR
+prs: []
+milestones:
+  - id: M1
+    tasks: T047-T048
+    tier: light
+    deliverable: header pill reads Idle when no turn is in progress
+    state: in-review
+tasks:
+  - id: bugfix
+    unit: Bugfix 2514
+    model: sonnet
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: speckit-bugfix-verify
+        status: run
+        result: spec, plan, data model and tasks consistent; BUG Patched
+  - id: M1
+    unit: Milestone M1 2514
+    model: sonnet
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: jest, tsc, eslint (apps/client)
+        status: run
+        result: green (2367 tests; the one attachments test that assumed Running fixed, tests/transcript 212 passed)
+      - gate: client e2e, chromium, mock build
+        status: run
+        result: 313 passed; the new idle test failed before the fix with Received Running
+      - gate: scoped-gate (cargo)
+        status: excluded
+        reason: no Rust or script change
+      - gate: firefox and webkit e2e
+        status: excluded
+        reason: browsers absent in the cloud container; CI runs them
+      - gate: check-criteria-observables, check-doc-set-complete
+        status: run
+        result: passed
+decisions: []
+reviews:
+  - review: Review bug patch
+    round: 1
+    scope: design
+    snapshot: "4e65939a62a907c98239b37aedd6b77f98c1e1e3:c3dcf4f1b718319ad48672708df1a814076ec0a0"
+    head: c3dcf4f1b718319ad48672708df1a814076ec0a0
+    verdict: "CHANGES: F1 MAJOR (user guide lacks Idle), F2-F4 MINOR; all fixed (F1-F3 prose only, F4 idle row in StatusPill test)"
+  - review: review A
+    round: 1
+    scope: M1
+    snapshot: "3984c7b0e1212d29e68bef6bee1264c7345ef53c:03b6f05028b446e7c18527966b7ed582573bf3e3"
+    head: 03b6f05028b446e7c18527966b7ed582573bf3e3
+    verdict: "CLEAN (3 MINOR, noted in PR)"
+declined: []
+handover: None.
+escalation: None.
+followups: []

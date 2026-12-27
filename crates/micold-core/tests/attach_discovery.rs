@@ -12,14 +12,14 @@ use crate::attach_fixture;
 
 mod resumable {
     use super::attach_fixture::{encoded, AttachFixture};
-    use micold_core::attach::{
+    use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider};
+    use micold_core::sessions::session::AiCli;
+    use micold_core::workspaces::attach::{
         discover_resumable, AttachTarget, DiscoverInput, ResumableDiscovery, ResumableStatus,
         SkipReason, StoreView, UnresumableReason,
     };
-    use micold_core::git::GitCli;
-    use micold_core::provider::{AiCliProvider, ClaudeProvider};
-    use micold_core::session::AiCli;
-    use micold_core::worktree::discover;
+    use micold_core::workspaces::git::GitCli;
+    use micold_core::workspaces::worktree::discover;
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime};
@@ -296,7 +296,7 @@ mod resumable {
 // ---------------------------------------------------------------------------------------
 
 mod cap {
-    use micold_core::attach::{cap_per_location, AttachTarget};
+    use micold_core::workspaces::attach::{cap_per_location, AttachTarget};
     use std::collections::BTreeSet;
     use std::time::{Duration, SystemTime};
 

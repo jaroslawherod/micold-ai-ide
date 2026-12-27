@@ -11,7 +11,7 @@ use std::io::Write;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use micold_core::process::{run_bounded, RunOutcome};
+use micold_core::platform::process::{run_bounded, RunOutcome};
 
 /// Selects what [`child_helper`] does when this binary runs as the child.
 const CHILD_MODE: &str = "MICOLD_RUN_BOUNDED_CHILD";

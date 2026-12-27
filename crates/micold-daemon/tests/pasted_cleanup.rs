@@ -6,8 +6,8 @@ use crate::history;
 use std::path::{Path, PathBuf};
 
 use history::service;
-use micold_core::path_insert::PastedLayout;
-use micold_core::session::{AiCli, Session, SessionId, SessionLocation};
+use micold_core::sessions::path_insert::PastedLayout;
+use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLocation};
 
 fn worktree_session(dir: &str) -> Session {
     Session::start_new(

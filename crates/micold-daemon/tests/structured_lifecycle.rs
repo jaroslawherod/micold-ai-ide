@@ -10,10 +10,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use micold_core::protocol::messages::WireLifecycle;
-use micold_core::session::{Session, SessionId, SessionLocation};
-use micold_core::terminal::LaunchMode;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::messages::WireLifecycle;
+use micold_core::sessions::session::{Session, SessionId, SessionLocation};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -207,7 +207,7 @@ async fn events_written_before_an_exit_stay_in_the_history() {
     }
     // The CLI exits on its own after its turn: the daemon's idle-exit note follows (#2232 FR-001).
     let mut expected = fixture_events(name);
-    expected.push(micold_core::structured::StructuredEvent::TurnEndedWithoutResult);
+    expected.push(micold_core::sessions::structured::StructuredEvent::TurnEndedWithoutResult);
     let mut client = viewer(&state, project.path(), id).await;
     let got = events_until(&mut client, id, |got| got.len() >= expected.len()).await;
     assert_eq!(events_of(&got), expected);
@@ -218,9 +218,9 @@ async fn events_written_before_an_exit_stay_in_the_history() {
 async fn frames_within(
     client: &mut conn::Client,
     window: Duration,
-) -> Vec<micold_core::protocol::messages::DaemonMsg> {
+) -> Vec<micold_core::platform::protocol::messages::DaemonMsg> {
     use futures_util::StreamExt;
-    use micold_core::protocol::codec::Frame;
+    use micold_core::platform::protocol::codec::Frame;
     let end = tokio::time::Instant::now() + window;
     let mut got = Vec::new();
     while let Ok(Some(Ok(frame))) = tokio::time::timeout_at(end, client.next()).await {
@@ -232,13 +232,13 @@ async fn frames_within(
 }
 
 fn refusals(
-    frames: &[micold_core::protocol::messages::DaemonMsg],
+    frames: &[micold_core::platform::protocol::messages::DaemonMsg],
 ) -> Vec<(
-    micold_core::protocol::messages::RefusedRequest,
+    micold_core::platform::protocol::messages::RefusedRequest,
     SessionId,
     String,
 )> {
-    use micold_core::protocol::messages::DaemonMsg::SessionRequestRefused;
+    use micold_core::platform::protocol::messages::DaemonMsg::SessionRequestRefused;
     frames
         .iter()
         .filter_map(|m| match m {
@@ -258,9 +258,8 @@ fn refusals(
 #[allow(clippy::await_holding_lock)]
 async fn terminal_only_requests_to_a_structured_primary_are_refused_to_the_sender() {
     use futures_util::SinkExt;
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::grid::LineId;
-    use micold_core::protocol::messages::{ClientMsg, RefusedRequest, SessionProcess};
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::{ClientMsg, RefusedRequest, SessionProcess};
     let _serial = one_at_a_time();
     fake_stream_cli();
     let project = tempfile::tempdir().unwrap();
@@ -284,27 +283,13 @@ async fn terminal_only_requests_to_a_structured_primary_are_refused_to_the_sende
             rows: 30,
             process: Some(SessionProcess::Primary),
         },
-        ClientMsg::ScrollbackRequest {
-            session: id,
-            req: 5,
-            ranges: vec![LineId(0)..LineId(5)],
-        },
-        ClientMsg::SessionInterrupt { session: id },
     ];
     for msg in requests {
         sender.send(Frame::Control(msg)).await.expect("sent");
     }
     let got = refusals(&frames_within(&mut sender, Duration::from_secs(2)).await);
     let kinds: Vec<_> = got.iter().map(|(request, ..)| *request).collect();
-    assert_eq!(
-        kinds,
-        [
-            RefusedRequest::Input,
-            RefusedRequest::Resize,
-            RefusedRequest::Scrollback,
-            RefusedRequest::Interrupt
-        ]
-    );
+    assert_eq!(kinds, [RefusedRequest::Input, RefusedRequest::Resize]);
     assert!(got
         .iter()
         .all(|(_, session, why)| *session == id && !why.is_empty()));
@@ -317,10 +302,9 @@ async fn terminal_only_requests_to_a_structured_primary_are_refused_to_the_sende
 #[allow(clippy::await_holding_lock)]
 async fn the_same_requests_to_its_shell_instance_are_served() {
     use futures_util::SinkExt;
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::grid::LineId;
-    use micold_core::protocol::messages::{ClientMsg, DaemonMsg, SessionProcess};
-    use micold_core::session::ShellInstanceId;
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, SessionProcess};
+    use micold_core::sessions::session::ShellInstanceId;
     let _serial = one_at_a_time();
     fake_stream_cli();
     let project = tempfile::tempdir().unwrap();
@@ -359,35 +343,14 @@ async fn the_same_requests_to_its_shell_instance_are_served() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    // The interrupt below would cancel a line the shell has not read yet.
-    // With the shell attached, the scrollback request and the interrupt without a `process` reach
-    // the shell, not the AI process.
-    client
-        .send(Frame::Control(ClientMsg::SetViewedTerminals {
-            project: project.path().to_path_buf(),
-            terminals: vec![micold_core::protocol::messages::TerminalRef {
-                session: id,
-                process: SessionProcess::Shell(instance),
-            }],
-        }))
-        .await
-        .expect("the view is sent");
-    for msg in [
-        ClientMsg::ScrollbackRequest {
-            session: id,
-            req: 5,
-            ranges: vec![LineId(0)..LineId(5)],
-        },
-        ClientMsg::SessionInterrupt { session: id },
-    ] {
-        client.send(Frame::Control(msg)).await.expect("sent");
-    }
+    // The shell's output is served; the AI process has none.
+    conn::open_log(&mut client, id, SessionProcess::Shell(instance)).await;
     let got = frames_within(&mut client, Duration::from_secs(2)).await;
     assert!(refusals(&got).is_empty(), "a shell serves them: {got:?}");
     assert!(
         got.iter()
-            .any(|m| matches!(m, DaemonMsg::ScrollbackResponse { req: 5, .. })),
-        "the scrollback is answered"
+            .any(|m| matches!(m, DaemonMsg::TerminalLogOpened { session, .. } if *session == id)),
+        "the shell's output is served"
     );
 }
 
@@ -397,9 +360,9 @@ async fn the_same_requests_to_its_shell_instance_are_served() {
 #[allow(clippy::await_holding_lock)]
 async fn a_resize_for_every_process_is_not_refused_and_the_shells_take_it() {
     use futures_util::SinkExt;
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::{ClientMsg, SessionProcess};
-    use micold_core::session::ShellInstanceId;
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::{ClientMsg, SessionProcess};
+    use micold_core::sessions::session::ShellInstanceId;
     let _serial = one_at_a_time();
     fake_stream_cli();
     let project = tempfile::tempdir().unwrap();

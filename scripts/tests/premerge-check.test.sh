@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives scripts/premerge-check.sh against throwaway repositories (#2673): one case per slug of
+# Drives scripts/autopilot/premerge-check.sh against throwaway repositories (#2673): one case per slug of
 # specs/2673-premerge-check/contracts/premerge-check.md, the static case that the check keeps no copy
 # of the verdict rules, and parity with verdict-guard.sh. `gh` is the stub of verdict-fixtures.sh.
 
@@ -13,7 +13,7 @@ L=specs/042-x/autopilot.yml
 pc() {
   local before after out code fx=0
   before="$(git ls-remote origin 2>/dev/null)"
-  out="$("$ROOT/scripts/premerge-check.sh" "$@" 2>&1)"; code=$?
+  out="$("$ROOT/scripts/autopilot/premerge-check.sh" "$@" 2>&1)"; code=$?
   after="$(git ls-remote origin 2>/dev/null)"
   printf '%s\n' "$out"
   [ -z "$(git status --porcelain 2>/dev/null)" ] || { echo "SIDE EFFECT: dirty tree"; fx=1; }
@@ -26,7 +26,7 @@ pc() {
 # may post the carry comment.
 agree() {
   local c g
-  "$ROOT/scripts/premerge-check.sh" "$1" "$2" >/dev/null 2>&1; c=$?
+  "$ROOT/scripts/autopilot/premerge-check.sh" "$1" "$2" >/dev/null 2>&1; c=$?
   g="$("$S/verdict-guard.sh" "$2" 2>&1 | tail -1)"
   case "$g" in ALLOWED*|CARRIED*|UNGUARDED*) g=0 ;; *) g=1 ;; esac
   if { [ "$c" = 0 ] && [ "$g" = 0 ]; } || { [ "$c" != 0 ] && [ "$g" = 1 ]; }; then echo agree; else echo "disagree: check exit $c, guard ${g/1/refused}"; fi
@@ -198,8 +198,8 @@ check "repair: the invalid result left the file unchanged" 0 '^after: file uncha
 
 # --- static (US3-2): the check decides through vl_evaluate, reads the PR only through vl_read_pr ---
 cd "$ROOT"
-check "check keeps no copy of the verdict rules" 0 '^none$' bash -c '[ -f "$0" ] && ! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' scripts/premerge-check.sh
-check "check reads the PR through vl_read_pr and decides through vl_evaluate" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && grep -qw vl_evaluate "$0" && ! grep -q "gh pr view" "$0" && echo ok' scripts/premerge-check.sh
+check "check keeps no copy of the verdict rules" 0 '^none$' bash -c '[ -f "$0" ] && ! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' scripts/autopilot/premerge-check.sh
+check "check reads the PR through vl_read_pr and decides through vl_evaluate" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && grep -qw vl_evaluate "$0" && ! grep -q "gh pr view" "$0" && echo ok' scripts/autopilot/premerge-check.sh
 
 # Every failure slug of the contract is acted on in the merge task (finding 2); CLAUDE.md's section stays short (SC-005).
 check "premerge.md names every failure slug of the contract" 0 '^none missing$' bash -c 'slugs="$(sed -n "s/^| \`\([a-z-]*\)\` | [1-9][0-9]* |.*/\1/p" "$0")"; [ "$(wc -l <<<"$slugs")" -ge 13 ] || exit 1; m="$(for s in $slugs; do grep -qF "\`$s\`" "$1" || echo "$s"; done)"; [ -z "$m" ] && echo "none missing" || echo "missing: $m"' specs/2673-premerge-check/contracts/premerge-check.md .claude/skills/speckit-autopilot/tasks/premerge.md

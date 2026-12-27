@@ -1,8 +1,8 @@
 //! #2341 T002: the project tracker setting (`ProjectTracker::check`, serde) and
 //! `GithubRepo::parse_entry`.
 
-use micold_core::github::{GithubRepo, RepoEntryProblem};
-use micold_core::project_registry::{
+use micold_core::trackers::github::{GithubRepo, RepoEntryProblem};
+use micold_core::workspaces::project_registry::{
     GithubIssuesLink, JiraLink, ProjectJira, ProjectTracker, TrackerKind, TrackerOrigin,
     TrackerProblem,
 };
@@ -31,11 +31,15 @@ fn jira(site: &str, key: &str, email: &str) -> ProjectJira {
 fn missing(field: &str) -> Result<(), TrackerProblem> {
     let code = format!("missing_jira_field:{field}");
     Err(match field {
-        "site" => TrackerProblem::MissingJiraField(micold_core::project_registry::JiraField::Site),
-        "projectKey" => {
-            TrackerProblem::MissingJiraField(micold_core::project_registry::JiraField::ProjectKey)
-        }
-        _ => TrackerProblem::MissingJiraField(micold_core::project_registry::JiraField::Email),
+        "site" => TrackerProblem::MissingJiraField(
+            micold_core::workspaces::project_registry::JiraField::Site,
+        ),
+        "projectKey" => TrackerProblem::MissingJiraField(
+            micold_core::workspaces::project_registry::JiraField::ProjectKey,
+        ),
+        _ => TrackerProblem::MissingJiraField(
+            micold_core::workspaces::project_registry::JiraField::Email,
+        ),
     })
     .inspect_err(|p| assert_eq!(p.code(), code, "the wire code names the field"))
 }
@@ -217,12 +221,12 @@ fn the_github_repository_serializes_as_owner_and_name() {
 /// #2341 T023: the tracker a work order carries.
 mod in_work_orders {
     use super::*;
-    use micold_core::project_identity::ProjectIdentity;
-    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
-    use micold_core::work_order::{
+    use micold_core::coordination::work_order::{
         build_location_order, build_work_order, takes_issue_tracker, OrderRequest, OrderTracker,
         TaskId, CAP_ISSUE_TRACKER,
     };
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{ProjectEntry, ProjectTokenChoice};
 
     fn entry(tracker: Option<ProjectTracker>) -> ProjectEntry {
         let mut entry = ProjectEntry::new(
@@ -263,7 +267,8 @@ mod in_work_orders {
                 wire["tracker"],
                 serde_json::json!({"kind":"githubIssues","githubRepository":{"owner":"acme","name":"issues"}})
             );
-            let back: micold_core::work_order::WorkOrder = serde_json::from_value(wire).unwrap();
+            let back: micold_core::coordination::work_order::WorkOrder =
+                serde_json::from_value(wire).unwrap();
             assert_eq!(back, order);
             assert_eq!(back.without_tracker().tracker, None);
         }
@@ -277,7 +282,8 @@ mod in_work_orders {
         assert_eq!(order.tracker, None);
         let wire = serde_json::to_value(&order).unwrap();
         assert!(wire.get("tracker").is_none(), "absent: {wire}");
-        let old: micold_core::work_order::WorkOrder = serde_json::from_value(wire).unwrap();
+        let old: micold_core::coordination::work_order::WorkOrder =
+            serde_json::from_value(wire).unwrap();
         assert_eq!(old.tracker, None, "an order without it reads as none");
     }
 

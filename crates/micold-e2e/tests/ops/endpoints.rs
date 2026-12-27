@@ -1,7 +1,7 @@
 //! The ops contract (specs/1981-kube-e2e/contracts/ops-http.md) on the deployed listener.
 
-use micold_e2e::cluster::{http_get, OPS_PORT, OPS_SERVICE};
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::{http_get, OPS_PORT, OPS_SERVICE};
+use micold_e2e::platform::env::cluster_or_skip;
 
 #[test]
 fn an_unknown_path_answers_404_and_the_probes_still_pass() {

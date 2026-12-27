@@ -1,7 +1,7 @@
 //! Feature 491 (FR-007, FR-008, FR-009, SC-002): the per-daemon state machine of
 //! `contracts/client-daemon-routing.md`.
 
-use micold_core::daemons::{
+use micold_core::fleet::daemons::{
     DaemonEntry, DaemonEvent, DaemonId, DaemonName, DaemonRegistry, DaemonRuntime, DaemonState,
     DaemonStates, UNREACHABLE_AFTER_FAILURES,
 };
@@ -167,6 +167,13 @@ fn an_unknown_daemon_has_no_state_and_no_change() {
 
 #[test]
 fn launch_state_follows_auto_start_and_support() {
+    let kube = || {
+        DaemonRuntime::Kubernetes(micold_core::fleet::kube_settings::KubeSettings::new(
+            "kind-dev",
+            "dev",
+            &[],
+        ))
+    };
     let entry = |n: u32, name: &str, runtime, auto_start| DaemonEntry {
         id: DaemonId(n),
         name: DaemonName::new(name).unwrap(),
@@ -177,8 +184,8 @@ fn launch_state_follows_auto_start_and_support() {
     };
     let registry = DaemonRegistry::new(
         vec![
-            entry(1, "Host", DaemonRuntime::Host, true),
-            entry(2, "Off", DaemonRuntime::Host, false),
+            entry(1, "Cluster", kube(), true),
+            entry(2, "Off", kube(), false),
             entry(
                 3,
                 "Odd",

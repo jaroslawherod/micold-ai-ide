@@ -13,17 +13,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use micold_core::project::{Availability, Project};
-use micold_core::provider::ActivitySource;
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::provider::ActivitySource;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 const WITH_COMPONENT: u128 = 0x0029_0001;
@@ -138,7 +138,7 @@ fn launch(launches: &Path, n: usize) -> Vec<String> {
 /// Both cases in one test: they change the same process-wide variables, and two tests doing that in
 /// parallel would read each other's `PATH`.
 #[test]
-fn a_pi_session_carries_the_component_only_while_the_switch_is_on() {
+fn a_pi_session_carries_the_component() {
     let bin = tempfile::tempdir().unwrap();
     let pi_home = tempfile::tempdir().unwrap();
     let data_home = tempfile::tempdir().unwrap();
@@ -162,7 +162,7 @@ fn a_pi_session_carries_the_component_only_while_the_switch_is_on() {
     ]);
     assert!(AiCli::Pi
         .provider()
-        .is_available(&micold_core::provider::process_path()));
+        .is_available(&micold_core::sessions::provider::process_path()));
 
     let state = DaemonState::new(catalog_with_pi_sessions(project.path(), store.path()));
 
@@ -203,29 +203,5 @@ fn a_pi_session_carries_the_component_only_while_the_switch_is_on() {
         !pi_home.path().join("extensions").exists(),
         "nothing is installed into the user's own Pi"
     );
-    state.live_session(on).unwrap().kill().unwrap();
-
-    // Off: the same session in every other respect.
-    state.set_pi_activity_component(false).expect("persists");
-    let off = SessionId::from_uuid(Uuid::from_u128(DECLINED));
-    state
-        .start_session_gated(
-            off,
-            LaunchMode::Fresh,
-            micold_core::occupancy::Additional::Yes,
-        )
-        .expect("still starts");
-    let fields = launch(&launches, 1);
-    assert_eq!(
-        fields[0],
-        format!("--session-id\t{}", off.0),
-        "no `-e` and nothing else"
-    );
-    assert_eq!(fields[1], "unset", "no activity log variable");
-    assert_eq!(
-        fields[2..],
-        ["1", "1", "0"],
-        "the offline launch is not part of the switch"
-    );
-    state.live_session(off).unwrap().kill().unwrap();
+    state.primary_pty(on).unwrap().kill().unwrap();
 }

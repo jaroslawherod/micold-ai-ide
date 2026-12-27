@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { PaperProvider } from "react-native-paper";
-import { SpikeScreen } from "../../src/spike/SpikeScreen";
+import { SpikeScreen } from "../../src/platform/spike/SpikeScreen";
 import { buildTheme } from "../../src/theme/buildTheme";
 
 function renderSpike() {

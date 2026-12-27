@@ -39,6 +39,7 @@ case "$1 $2" in
       jq -c --argjson n "$n" '. + {number: $n}' "$f"
     done | jq -s --arg h "$h" '[.[] | select(.headRefName == $h and .state == "OPEN")]' | jq -r "$(q "$@")" ;;
   "run list") echo "" ;;
+  "api repos/"*"/timeline"*) ;;  # never marked ready from draft
   *) echo "gh stub: unhandled: $*" >&2; exit 2 ;;
 esac
 STUB

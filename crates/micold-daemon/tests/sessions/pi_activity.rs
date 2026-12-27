@@ -2,15 +2,15 @@
 //!
 //! Pi reports busy and idle only to code loaded into its own process, so the daemon loads a
 //! component of its own (`assets/pi-activity.ts`) that appends one `{"type","at"}` line per event to
-//! a log outside Pi's session store. `micold-daemon/src/activity.rs::pi_event` maps one of those
+//! a log outside Pi's session store. `micold-daemon/src/sessions/activity.rs::pi_event` maps one of those
 //! lines to an `ActivityEvent`; the tail that reads them and the `Activity` state machine they feed
 //! are the ones `copilot` already uses, unchanged.
 //!
 //! The mapping table asserted here is the one in `specs/029-pi-cli-provider/contracts/pi-cli.md`
 //! §Activity signal. Nothing here needs `pi` installed.
 
-use micold_core::protocol::messages::ActivitySignal;
-use micold_daemon::activity::{pi_event, Activity, ActivityEvent, HookKind};
+use micold_core::platform::protocol::messages::ActivitySignal;
+use micold_daemon::sessions::activity::{pi_event, Activity, ActivityEvent, HookKind};
 
 /// One line as the component writes it.
 fn line(kind: &str) -> String {
@@ -130,7 +130,7 @@ fn copilot_and_pi_vocabularies_do_not_bleed_into_each_other() {
     // anything, and reading it as such would move a badge on a coincidence of spelling.
     assert_eq!(pi_event(r#"{"type":"user.message","data":{}}"#), None);
     assert_eq!(
-        micold_daemon::activity::copilot_event(&line("turn_start")),
+        micold_daemon::sessions::activity::copilot_event(&line("turn_start")),
         None
     );
 }
@@ -156,46 +156,4 @@ fn a_turn_that_never_ended_is_resolved_by_supervision_not_by_the_log() {
         error: false,
     });
     assert!(matches!(activity.signal(), ActivitySignal::Ended { .. }));
-}
-
-use crate::attention;
-
-/// A Pi turn that runs past the long-task threshold ends as a granted **Long task finished**
-/// (Feature 613 US1.9).
-#[tokio::test]
-async fn a_long_pi_turn_is_granted_as_long_task_finished() {
-    use attention::{claims, connect, kinds, session_id, Service};
-    use micold_core::attention::NotificationKind;
-    use micold_core::session::AiCli;
-
-    let b = session_id(0xB);
-    let service = Service::with_threshold(&[(b, AiCli::Pi)], std::time::Duration::from_secs(30));
-    let mut window = connect(&service.state, "window").await;
-
-    service.note(b, pi_event(&line("turn_start")).expect("mapped"));
-    service
-        .state
-        .advance_turn_clock(std::time::Duration::from_secs(31));
-    service.note(b, pi_event(&line("turn_end")).expect("mapped"));
-
-    assert_eq!(
-        kinds(&claims(&mut window, b, 1).await),
-        vec![(b, 1, NotificationKind::LongTaskFinished)]
-    );
-}
-
-/// A short Pi turn is not granted (Feature 613 US1.9).
-#[tokio::test]
-async fn a_short_pi_turn_is_not_granted() {
-    use attention::{claims, connect, kinds, session_id, Service};
-    use micold_core::session::AiCli;
-
-    let b = session_id(0xB);
-    let service = Service::with_threshold(&[(b, AiCli::Pi)], std::time::Duration::from_secs(30));
-    let mut window = connect(&service.state, "window").await;
-
-    service.note(b, pi_event(&line("turn_start")).expect("mapped"));
-    service.note(b, pi_event(&line("turn_end")).expect("mapped"));
-
-    assert!(kinds(&claims(&mut window, b, 1).await).is_empty());
 }

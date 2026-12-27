@@ -4,10 +4,10 @@
 // source is the working tree, or the pull request `review.pr` (#2061 M5f2).
 import React from "react";
 import { View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
 import type { ReviewComment, ReviewEntry } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { AppButton, AppText } from "../../ui";
 import type { Review } from "./useReview";
 
 /** An entry's comments of one source: pull request `pr`, or the working tree when absent. */
@@ -21,15 +21,13 @@ export function marksOf(entry: ReviewEntry, pr: number | undefined): Map<string,
 /** `files`: the listed changed files, and `total` every changed file; absent while the list is not read. */
 export function ReviewBar({ review, files, total }: { review: Review; files?: readonly { path: string }[]; total?: number }) {
   const t = useT();
-  const theme = useTheme();
-  const muted = { color: theme.colors.onSurfaceVariant };
   const { state } = review;
   if (state.kind === "loading") return null;
   if (state.kind === "failed") {
     return (
-      <Text testID="review-failed-read" accessibilityRole="alert" variant="bodySmall" style={muted}>
+      <AppText testID="review-failed-read" accessibilityRole="alert" role="caption" tone="muted">
         {t("review.readFailed", { reason: t(state.reason) })}
-      </Text>
+      </AppText>
     );
   }
   const comments = commentsOf(state.entry, review.pr);
@@ -44,38 +42,27 @@ export function ReviewBar({ review, files, total }: { review: Review; files?: re
     <View testID="review-bar" style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
         {files ? (
-          <Text testID="review-progress" variant="bodySmall" style={muted}>
+          <AppText testID="review-progress" role="caption" tone="muted">
             {t("review.marks.progress", { reviewed, total: total ?? files.length })}
-          </Text>
+          </AppText>
         ) : null}
-        <Text testID="review-drafts" variant="bodySmall" style={{ flex: 1, minWidth: 120 }}>
-          {drafts === 0 ? t("review.send.noDrafts") : t("review.send.drafts", { count: drafts })}
-        </Text>
-        {sent ? (
-          <Button mode="text" compact testID="review-clear-sent" disabled={review.busy} onPress={() => void review.clearSent()} accessibilityLabel={t("review.send.clearSentLabel")}>
-            {t("review.send.clearSent")}
-          </Button>
-        ) : null}
-        <Button
-          mode="contained"
-          compact
-          testID="review-send"
-          disabled={drafts === 0 || review.busy || state.entry.sending}
-          onPress={() => void review.send()}
-          accessibilityLabel={t("review.send.sendLabel")}
-        >
-          {t("review.send.send")}
-        </Button>
+        <View style={{ flex: 1, minWidth: 120 }}>
+          <AppText testID="review-drafts" role="caption">
+            {drafts === 0 ? t("review.send.noDrafts") : t("review.send.drafts", { count: drafts })}
+          </AppText>
+        </View>
+        {sent ? <AppButton testID="review-clear-sent" label={t("review.send.clearSent")} disabled={review.busy} onPress={() => void review.clearSent()} accessibilityLabel={t("review.send.clearSentLabel")} /> : null}
+        <AppButton emphasis="primary" testID="review-send" label={t("review.send.send")} disabled={drafts === 0 || review.busy || state.entry.sending} onPress={() => void review.send()} accessibilityLabel={t("review.send.sendLabel")} />
       </View>
       {state.entry.sending ? (
-        <Text testID="review-sending" accessibilityRole="text" variant="bodySmall" style={muted}>
+        <AppText testID="review-sending" accessibilityRole="text" role="caption" tone="muted">
           {t("review.send.sending")}
-        </Text>
+        </AppText>
       ) : null}
       {review.error ? (
-        <Text testID="review-error" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+        <AppText testID="review-error" accessibilityRole="alert" role="caption" tone="danger">
           {t(review.error)}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );
@@ -86,17 +73,11 @@ export function MarkToggle({ review, path }: { review: Review; path: string }) {
   const t = useT();
   if (review.state.kind !== "ready") return null;
   const mark = marksOf(review.state.entry, review.pr).get(path);
-  const unmark = (
-    <Button mode="outlined" compact testID="review-unmark" disabled={review.busy} onPress={() => void review.setReviewed(path, false)} accessibilityLabel={t("review.marks.unmarkLabel", { path })}>
-      {t("review.marks.unmark")}
-    </Button>
-  );
+  const unmark = <AppButton emphasis="tonal" testID="review-unmark" label={t("review.marks.unmark")} disabled={review.busy} onPress={() => void review.setReviewed(path, false)} accessibilityLabel={t("review.marks.unmarkLabel", { path })} />;
   if (mark === true) return <View style={{ flexDirection: "row" }}>{unmark}</View>;
   return (
     <View style={{ flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" }}>
-      <Button mode="outlined" compact testID="review-mark" disabled={review.busy} onPress={() => void review.setReviewed(path, true)} accessibilityLabel={t("review.marks.markLabel", { path })}>
-        {t(mark === false ? "review.marks.markAgain" : "review.marks.mark")}
-      </Button>
+      <AppButton emphasis="tonal" testID="review-mark" label={t(mark === false ? "review.marks.markAgain" : "review.marks.mark")} disabled={review.busy} onPress={() => void review.setReviewed(path, true)} accessibilityLabel={t("review.marks.markLabel", { path })} />
       {mark === false ? unmark : null}
     </View>
   );

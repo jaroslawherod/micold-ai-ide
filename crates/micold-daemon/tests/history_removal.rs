@@ -18,12 +18,12 @@ use history::{
     ai_session, fake_cli, history_file, history_showing, script, separators, service,
     service_saving, texts, wait_file,
 };
-use micold_core::session::{AiCli, Session, SessionId, SessionLocation};
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::{
+use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLocation};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::{
     HistorySnapshot, HistoryStore, HistoryStyle, LoadOutcome, LogicalLine, StyleRun,
 };
-use micold_daemon::state::DaemonState;
+use micold_daemon::platform::state::DaemonState;
 
 fn snapshot_of(text: &str) -> HistorySnapshot {
     HistorySnapshot {
@@ -157,25 +157,6 @@ fn a27_forgetting_a_project_deletes_the_files_of_its_sessions() {
     state.forget_project(project.path()).unwrap();
 
     assert_eq!(files(saved.path()), Vec::<PathBuf>::new());
-}
-
-/// U112: a never-used session that is pruned loses its file too.
-#[test]
-fn u112_pruning_a_never_used_session_deletes_its_file() {
-    fake_cli();
-    let project = tempfile::tempdir().unwrap();
-    let saved = tempfile::tempdir().unwrap();
-    let session = ai_session();
-    let id = session.id;
-    let state = service_saving(project.path(), vec![session], saved.path());
-    leave_file(saved.path(), id, "text");
-
-    let pruned = state.prune_empty_sessions(project.path()).unwrap();
-
-    // Where the machine has no AI CLI config directory nothing is pruned, and nothing is judged.
-    if pruned.contains(&id) {
-        assert_eq!(files(saved.path()), Vec::<PathBuf>::new());
-    }
 }
 
 /// Scenario 4 (A28, FR-024): a file of an unknown id, one of an archived session, a temporary file
@@ -320,9 +301,9 @@ fn the_sweep_deletes_nothing_when_the_catalog_did_not_load() {
     let id = SessionId::new();
     leave_file(saved.path(), id, "kept");
 
-    let catalog = micold_daemon::catalog::Catalog::load(
-        Box::new(micold_core::store::FakeProjectStore::recovered()),
-        Box::new(micold_core::settings::FakeSettingsStore::new()),
+    let catalog = micold_daemon::platform::catalog::Catalog::load(
+        Box::new(micold_core::workspaces::store::FakeProjectStore::recovered()),
+        Box::new(micold_core::platform::settings::FakeSettingsStore::new()),
     );
     let state = DaemonState::new(catalog);
     state.set_history_store(HistoryStore::new(saved.path().to_path_buf(), true));

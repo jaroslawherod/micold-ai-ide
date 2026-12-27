@@ -13,15 +13,15 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::FakeSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::FakeSettingsStore;
-use micold_core::store::FakeProjectStore;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::FakeProjectStore;
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 fn state_with_copilot_session(project: &Path) -> (Arc<DaemonState>, SessionId) {
@@ -77,9 +77,9 @@ fn a_crash_of_a_session_whose_conversation_is_gone_is_reported_not_retried() {
     // The record is `Idle`, not offered as resumable, so the start does not refuse it: the CLI is
     // spawned and answers.
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .unwrap();
-    let handle = state.live_session(id).unwrap();
+    let handle = state.primary_pty(id).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while handle.is_alive() {
         assert!(Instant::now() < deadline, "child did not exit in time");
@@ -96,5 +96,5 @@ fn a_crash_of_a_session_whose_conversation_is_gone_is_reported_not_retried() {
         .flat_map(|p| p.sessions)
         .any(|s| s.id == id);
     assert!(!listed, "the session is removed from the catalog");
-    assert!(state.live_session(id).is_none(), "nothing is respawned");
+    assert!(state.primary_pty(id).is_none(), "nothing is respawned");
 }

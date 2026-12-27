@@ -36,6 +36,14 @@ Each milestone merges to `main` on its own (speckit-autopilot). The ledger
 - **Tasks**: T023–T026, T033
 - **Satisfies**: FR-013
 
+### M4: adoption on the user's order (#2600)
+
+- **Tasks**: T042–T051
+- **Satisfies**: FR-018, US3 AC4 and AC5, SC-006
+- **Blocked by**: M1, M1b, M3 (all merged)
+- **Tier**: full
+- **Verify**: `scripts/dev/build-lock.sh cargo test -p micold-daemon --test mcp adopt_worktree`; `cargo test -p micold-core worktree_parent`; the `ConfirmationHost` and `confirmations` jest suites; `scripts/dev/api-types.sh --check`; `bash scripts/tests/supervisor-ownership.test.sh`
+
 ## Format: `- [ ] [TaskID] [P?] [Story?] Description with file path`
 
 ## Phase 1: Setup (M1)
@@ -114,6 +122,7 @@ Each milestone merges to `main` on its own (speckit-autopilot). The ledger
 - Phase 1 -> Phase 2 -> Phases 3, 4, 6 (M1; Phase 4 and 6 after Phase 3's create path exists).
 - M1b (Phase 3b, T030-T032) after M1's create and list paths (T007-T009); T033 after T031.
 - M2 (Phase 5) after M1's row shape exists (T008, T009, T013).
+- M4 (Phase 10, BUG-2600) after M1, M1b and M3, all merged; T042-T047 in order, then T048-T051.
 - M3 (Phase 7) after M1 (T009 for the row shape); #1813 starts after M1 (needs the default parent on creation), #1814 and #1816 after M3.
 - Parallel: T002 with T004; T006 with T007; T011 with T012; T015 with M1 docs; T023 with M2.
 
@@ -133,3 +142,23 @@ MVP: Phases 1-3 (record, list, filter). Then Phase 4 (durability, removed), Phas
 - [ ] T039 [F7] In `crates/micold-core/src/worktree_parent.rs` add unit tests that fail for mutants M1, M3, M4 and M8 of `tdd/verification.md` (self-parent guard, orphan-link sweep, `ParentView::label` for `default`, parent id reuse in `record`), and remove or test the dead `last_name` refresh (`:83-85`); prove with `scripts/build-lock.sh cargo test -p micold-core --lib worktree_parent` and re-run the eight mutants
 - [ ] T040 [F8] Replace `renaming_the_parent_updates_the_label_and_keeps_order` (`crates/micold-client/tests/sidebar_parent.rs:147`) with one that drives the rename through the catalog snapshot to the row chip; prove with `scripts/build-lock.sh cargo test -p micold-client --test main sidebar_parent`
 - [ ] T041 [F9] Replace the word-presence checks in `scripts/tests/supervisor-ownership.test.sh:72-81` with checks of behavior, or record in the test why wording is the contract; prove with `bash scripts/tests/supervisor-ownership.test.sh`
+
+## Phase 10: Adoption on the user's order (M4, BUG-2600; FR-018, US3 AC4 and AC5)
+
+**Goal**: a worktree that lost its parent gets one back by one tool call the user confirms. Design:
+plan.md, *BUG-2600*. No task edits an existing test in `mcp_worktree_parent.rs`.
+
+- [x] T042 Regression test first, in a new `crates/micold-daemon/tests/mcp/mcp_adopt_worktree.rs` (a `mod` line in `main.rs`), through the real `/mcp` endpoint with a connected window that answers: a session in `default` calls `adopt_worktree` on a worktree with no parent and on one with a removed parent; allowed, `list_worktrees` shows the parent as `known`, every window's catalog too, and a daemon state reloaded from the same store and refreshed still does; denied, with no window, and unanswered (`pending`, then a follow-up with `confirmation_id`), nothing is recorded until an allow is used. Exactly one prompt per allowed call, whatever `cross_session_access` and `[session.role_rules]` say. It fails on `04ee592` with `unknown tool "adopt_worktree"`
+- [x] T043 In the same file, the refusals, each with no prompt shown and nothing recorded: a caller in a worktree, `worktree: "default"`, an unknown worktree, a live parent, an unknown parent, itself, a worktree below it, too deep (the worktree, and only its descendant); and, between the prompt and the allow, the worktree deleted (`target_gone`), or the parent deleted, or the parent deleted and recreated under its name (`conflict`)
+- [x] T044 `adopt` in `crates/micold-core/src/worktree_parent.rs` with unit tests for each refusal, the kept child id and role, its children still `known`, and the depths of its live descendants
+- [x] T045 The tool and its policy in `crates/micold-core/src/mcp/{tools,policy}.rs`, with `tests/mcp_tools_catalog.rs` and `tests/mcp_policy.rs`: always `Confirm` from `default`, always refused elsewhere, under every `CrossSessionAccess` and `RoleRules::BLOCK_ALL`
+- [x] T046 The wire: `ConfirmOperation::AdoptWorktree { dir_name, parent }`, `PROTOCOL_VERSION` 128 with its history line, `ConfirmationOperation::AdoptWorktree` and `PendingConfirmation.parent`, `watch.rs`, `scripts/dev/api-types.sh`; round-trip test, the operation mapping test in `watch.rs`, and one case in `tests/orchestrator/ws_confirmations.rs` that the parent reaches a client
+- [x] T047 The catalog and state method, `Binding::Adoption` and the handler (`crates/micold-daemon/src/{catalog,state}.rs`, `mcp/{confirm,tools}.rs`); the audit line in `tests/mcp_audit_log.rs`; T042 and T043 green. Catalog tests: the depths of the sessions in the moved worktrees after a reload, their roles unchanged, and a failed write that leaves the links and depths as they were
+- [x] T048 [P] Web client: `parent` in `packages/protocol/src/api.ts` and `real/RealOrchestratorApi.ts`, the prompt in `ConfirmationHost.tsx` naming requester, worktree and parent and saying that the parent's sessions can then act on the worktree, in `en.json` and `pl.json`; tests in `ConfirmationHost.test.tsx` (the copy in both locales, Confirm and Deny) and `packages/protocol/tests/real/confirmations.test.ts`
+- [x] T049 [P] Docs in `docs/user-guide/agent-tools.md`: the tools list, *Which worktree created this one*, *Requests that wait for you*, the depth section (stored depths move on adoption) and the `agent_parent` row; correct "nothing in the app or the tools changes a parent"
+- [x] T050 [P] Skills: `.claude/skills/coordinator/SKILL.md` and `supervisor.md` and the messages of `scripts/autopilot/runs-of-parent.sh`: orphans are still reported and never adopted on the skill's own initiative; when the person orders it for a named worktree, call `adopt_worktree`, which asks them in the web client, and treat a denial or no answer as no. Only a session in `default` can call it: an owner in a worktree asks its parent to (FR-017). `scripts/tests/supervisor-ownership.test.sh`: an adopted run passes `--check`, an orphan is still refused
+- [x] T051 [P] Constitution 4.3.0: Principle III names `adopt_worktree`, only after the user's confirmation (`.specify/memory/constitution.md`, `constitution-history.md`), the re-check in `plan.md`, and the amended depth rule in specs 2414 and 2286. The owner approves it before the merge
+
+Order: T042 and T043 (red), T044, T045, T046, T047 (green), then T048 to T051 in any order.
+
+**Bugfix**: 2026-12-23 — [BUG-2600] Updated from bugfix patch

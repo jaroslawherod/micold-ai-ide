@@ -10,20 +10,21 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1738
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: rescoped design PR open (spec, plan, tasks rewritten for the audit only, D10); after it merges, M1 (T001–T011)
+- **Phase**: milestone M1 (review)
+- **Next step**: M1 (T001–T011) implemented and checked locally; reviews A and B, then PR; after it merges, M2 (T012–T016)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2314 | design (spec, plan, tasks) | merged | 1fc4d963c3f0d68e42c8413419773e0634a24164 |
+| #2692 | rescoped design (audit only, D10) | merged | 52a01eb066a0a88d641d0c9090e7b28113b8a12a |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T011 | full | start/stop/restart and every role/visibility refusal leave one audit row (user actor, no prompt, audit failure harmless) | — | pending |
+| M1 | T001–T011 | full | start/stop/restart and every role/visibility refusal leave one audit row (user actor, no prompt, audit failure harmless) | #2695 | in review |
 | M2 | T012–T016 | full | worktree create audited once (ok/failed/busy), even after the socket closes | — | pending |
 
 The first design had M1 = the viewer role gate; #1736 delivered it (D10). The old M1 code is kept
@@ -59,6 +60,19 @@ only as the git tag `1738-m1-old`, never restored. Old M2/M3 are now M1/M2.
 | Design PR review | 3 | 2314 | 813042043aac2cdaf165b8a37afeed3cc1118359 | f38d89a96052f64a2c98928ecb4c15083d94de64:813042043aac2cdaf165b8a37afeed3cc1118359 | CLEAN: rebase onto newer main, specs/1738-* content identical to round 2 head, diff vs main touches only specs/1738-* |
 | Rescope review (spec, plan, tasks) | 1 | spec,plan,tasks | a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | 8b48a2e089a86ba28a7ee1f2fca547d4663293e6:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | CHANGES: 3 MAJOR, 3 MINOR (all fixed) |
 | Rescope review (spec, plan, tasks) | 2 | spec,plan,tasks | a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | d79945714dc68173af8dce1061626ca192eaa506:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | CLEAN: 2 nits (D8 history, long T008 parenthetical) left |
+| Review A (code-review high, M1) | 1 | M1 | c308ad9e2330dc6479aa8a85192554461b8dfd52 | (recorded by hand: record-verdict.sh cannot parse this ledger) | MINOR-ONLY: 2 important fixed, nits fixed or declined |
+| Review B (conformance, M1) | 1 | M1 | c308ad9e2330dc6479aa8a85192554461b8dfd52 | (recorded by hand: record-verdict.sh cannot parse this ledger) | CLEAN after fixes: 2 MAJOR record gaps fixed (drift-M1.md, gate list) |
+
+## M1 local checks
+
+- `cargo test -p micold-daemon --lib orchestrator::lifecycle`: 7 passed. `--test orchestrator ws_lifecycle`: 8 passed; `ws_stateless_restart`, `ws_viewer`, `ws_session_control`, `ws_drive`: green. Clippy `-D warnings` and `cargo fmt --check` clean.
+- `scoped-gate.sh` lib run: 731 passed, 1 failed (`git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero`): the unit's environment carries a GitHub token the test reads; not touched by this diff. CI decides.
+- Test-first note: the unit tests and the integration suite were written in the same pass as the code, not seen red first; they assert the contract's exact strings.
+
+## Gates (T001–T011)
+
+- Gates run: `cargo fmt --check` clean; clippy `-D warnings` clean; lib `orchestrator::lifecycle` 8 passed; `--test orchestrator ws_lifecycle` 8 passed (plus ws_stateless_restart, ws_viewer, ws_session_control, ws_drive green); lib scoped run 731 passed, 1 environmental failure (see above).
+- Gates excluded: full gate / workspace tests (CI's, unit rules); sandbox, e2e, mutants, macOS cross-check (no cfg(target_os) or sandbox change); visual pass (nothing visible changed).
 
 ## Declined review findings
 

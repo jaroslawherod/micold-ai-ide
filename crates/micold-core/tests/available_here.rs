@@ -3,7 +3,7 @@
 //!
 //! This suite used to be `Capabilities::available_providers`'s, inside `micold-client`. FR-023c
 //! moved the question: availability is settled **where sessions run**, and under the sandboxed
-//! placement that is not the client's process. The probe now lives in `micold_core::provider` and
+//! placement that is not the client's process. The probe now lives in `micold_core::sessions::provider` and
 //! is called by the *daemon*, so its test came with it — the assertions are unchanged, because
 //! what they assert never depended on who was asking.
 //!
@@ -13,8 +13,8 @@
 // unix-only: every test here installs its executables by setting their unix mode bits.
 #![cfg(unix)]
 
-use micold_core::provider::available_here;
-use micold_core::session::AiCli;
+use micold_core::sessions::provider::available_here;
+use micold_core::sessions::session::AiCli;
 
 use std::path::{Path, PathBuf};
 

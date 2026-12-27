@@ -36,11 +36,11 @@
 
 mod support;
 
-use micold_core::provider::{
+use micold_core::sessions::provider::{
     ActivitySource, AiCliProvider, FakeAiCliProvider, PiProvider, ToolServerSupport,
 };
-use micold_core::session::AiCli;
-use micold_core::terminal::LaunchMode;
+use micold_core::sessions::session::AiCli;
+use micold_core::sessions::terminal::LaunchMode;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -207,9 +207,9 @@ struct MinimalProvider {
     /// daemon asks rather than deciding per CLI.
     tool_server: ToolServerSupport,
     /// How a fresh session of this provider shows it is ready for its first prompt (feature 034).
-    input_readiness: micold_core::provider::InputReadiness,
+    input_readiness: micold_core::sessions::provider::InputReadiness,
     /// Where this provider records the folders it trusts (feature 034).
-    folder_trust: micold_core::provider::FolderTrust,
+    folder_trust: micold_core::sessions::provider::FolderTrust,
     /// The argv that makes a launch structured, if this provider has such a mode (feature 938).
     structured_args: Option<&'static [&'static str]>,
 }
@@ -230,8 +230,8 @@ impl MinimalProvider {
             tool_server: ToolServerSupport::Unsupported {
                 reason: "Minimal has no tool server",
             },
-            input_readiness: micold_core::provider::InputReadiness::OutputSettled,
-            folder_trust: micold_core::provider::FolderTrust::NeverAsks,
+            input_readiness: micold_core::sessions::provider::InputReadiness::OutputSettled,
+            folder_trust: micold_core::sessions::provider::FolderTrust::NeverAsks,
             structured_args: None,
         }
     }
@@ -262,10 +262,10 @@ impl AiCliProvider for MinimalProvider {
         // A file of its own under the home, so the share has something to carry.
         Some(home.join(format!(".{}-auth", self.id.tool_name())))
     }
-    fn identity(&self) -> micold_core::provider::ConversationIdentity {
+    fn identity(&self) -> micold_core::sessions::provider::ConversationIdentity {
         // The app picks this provider's ids, as for `claude`: nothing to bind, nothing minted.
         let _ = &self.root;
-        micold_core::provider::ConversationIdentity::AppAssigned
+        micold_core::sessions::provider::ConversationIdentity::AppAssigned
     }
     fn launch_args_in(
         &self,
@@ -280,7 +280,7 @@ impl AiCliProvider for MinimalProvider {
         config_dir: &Path,
         cwd: &Path,
         since: std::time::SystemTime,
-    ) -> Vec<micold_core::provider::ConversationRef> {
+    ) -> Vec<micold_core::sessions::provider::ConversationRef> {
         let _ = (&self.root, config_dir, cwd, since);
         Vec::new()
     }
@@ -288,7 +288,7 @@ impl AiCliProvider for MinimalProvider {
         &self,
         config_dir: &Path,
         session_id: Uuid,
-        conversation: &micold_core::provider::ConversationRef,
+        conversation: &micold_core::sessions::provider::ConversationRef,
     ) -> std::io::Result<()> {
         let _ = (&self.root, config_dir, session_id, conversation);
         Ok(())
@@ -336,13 +336,16 @@ impl AiCliProvider for MinimalProvider {
     fn is_archived(&self, _config_dir: &Path, _cwd: &Path, id: Uuid) -> bool {
         self.archived.borrow().contains(&id)
     }
+    fn role_prompt_args(&self, _prompt: &str) -> Option<Vec<String>> {
+        None
+    }
     fn tool_server_support(&self) -> ToolServerSupport {
         self.tool_server
     }
-    fn input_readiness(&self) -> micold_core::provider::InputReadiness {
+    fn input_readiness(&self) -> micold_core::sessions::provider::InputReadiness {
         self.input_readiness
     }
-    fn folder_trust(&self) -> micold_core::provider::FolderTrust {
+    fn folder_trust(&self) -> micold_core::sessions::provider::FolderTrust {
         self.folder_trust
     }
     fn structured_args(&self) -> Option<&'static [&'static str]> {
@@ -376,7 +379,7 @@ fn a_provider_that_implements_only_the_required_methods_is_a_complete_provider()
     assert_eq!(port.command(), "minimal");
     assert_eq!(port.display_name(), "Minimal");
     assert_eq!(port.id(), AiCli::ClaudeCode);
-    assert!(port.is_available(&micold_core::provider::process_path()));
+    assert!(port.is_available(&micold_core::sessions::provider::process_path()));
     assert_eq!(
         port.launch_args(one, LaunchMode::Fresh),
         vec!["minimal".to_string(), one.to_string()],
@@ -622,9 +625,9 @@ fn every_cli_answers_its_tool_server_support_through_the_seam() {
 /// runs: a provider that says `claude_code` can still name any readiness signal and trust record.
 #[test]
 fn readiness_and_folder_trust_are_the_providers_own_answers() {
-    use micold_core::mcp::binding::ConfigLocations;
-    use micold_core::mcp::trust::would_ask_trust;
-    use micold_core::provider::{FolderTrust, InputReadiness};
+    use micold_core::platform::mcp::binding::ConfigLocations;
+    use micold_core::platform::mcp::trust::would_ask_trust;
+    use micold_core::sessions::provider::{FolderTrust, InputReadiness};
     let home = tempfile::tempdir().unwrap();
     let at = ConfigLocations {
         home: Some(home.path().to_path_buf()),

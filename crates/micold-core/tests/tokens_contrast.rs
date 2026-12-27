@@ -21,16 +21,18 @@
 //! than tone 40 still clears AA against white. Monotonicity is the property that catches it
 //! (plan.md risk 1, research R7).
 
-use micold_core::naming::ConventionalType;
-use micold_core::theme::ColorScheme;
-use micold_core::tokens::palette::{self, Ramp};
-use micold_core::tokens::{contrast, luminance, over, roles, Rgb, Roles, AA_NON_TEXT, AA_TEXT};
+use micold_core::platform::theme::ColorScheme;
+use micold_core::platform::tokens::palette::{self, Ramp};
+use micold_core::platform::tokens::{
+    contrast, luminance, over, roles, Rgb, Roles, AA_NON_TEXT, AA_TEXT,
+};
+use micold_core::workspaces::naming::ConventionalType;
 
 // ---------------------------------------------------------------------------------------------
 // WCAG contrast
 // ---------------------------------------------------------------------------------------------
 //
-// `contrast`, `luminance` and the two thresholds live in `micold_core::tokens` rather than here.
+// `contrast`, `luminance` and the two thresholds live in `micold_core::platform::tokens` rather than here.
 // This file had its own copy, and so did `tokens.rs`, `icon_roles.rs` and — once BUG-009 added a
 // composition gate — a fourth. Four transcriptions of the sRGB linearisation is four chances for
 // one of them to drift, and a drifted copy does not fail: it quietly measures something else and
@@ -45,7 +47,7 @@ const AA_NORMAL: f64 = AA_TEXT;
 /// §5's states are mutually exclusive — `Layer` is an ordered enum, not a set of flags — so layers
 /// never sum and each of these is a maximum rather than a running total.
 mod heaviest {
-    use micold_core::tokens::state;
+    use micold_core::platform::tokens::state;
 
     /// A button: `pressed`, with `focus` at the same figure.
     pub const BUTTON: f64 = state::PRESSED as f64;

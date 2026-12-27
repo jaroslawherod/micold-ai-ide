@@ -1,7 +1,7 @@
 //! The checked-in client API schema is the one the Rust wire types generate (#1732, FR-009, FR-010,
-//! SC-004). Regenerate it, and the TypeScript types made from it, with `scripts/api-types.sh`.
+//! SC-004). Regenerate it, and the TypeScript types made from it, with `scripts/dev/api-types.sh`.
 
-use micold_core::client_api::schema;
+use micold_core::platform::client_api::schema;
 
 const CHECKED_IN: &str = "../../packages/protocol/schema/client-api.schema.json";
 
@@ -9,10 +9,10 @@ const CHECKED_IN: &str = "../../packages/protocol/schema/client-api.schema.json"
 fn the_checked_in_schema_equals_the_generated_one() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(CHECKED_IN);
     let committed = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}; run scripts/api-types.sh", path.display()));
+        .unwrap_or_else(|e| panic!("{}: {e}; run scripts/dev/api-types.sh", path.display()));
     assert!(
         committed == schema::document(),
-        "{} is stale; run scripts/api-types.sh",
+        "{} is stale; run scripts/dev/api-types.sh",
         path.display()
     );
 }
@@ -51,6 +51,18 @@ fn a_location_has_an_optional_parent_id() {
         !required.iter().any(|r| r == "parent_id"),
         "optional: {location}"
     );
+}
+
+/// #3001: a session's input and the interrupted mark are in the schema.
+#[test]
+fn the_schema_names_the_session_input_types_and_its_push() {
+    let value = schema::value();
+    let definitions = value["definitions"].as_object().expect("definitions");
+    for name in ["SessionInputView", "TurnView", "StopView", "QueuedView"] {
+        assert!(definitions.contains_key(name), "missing definition {name}");
+    }
+    assert!(definitions["ContentEntry"]["properties"]["interrupted"].is_object());
+    assert!(value.to_string().contains("\"session_input\""));
 }
 
 /// #2351 T005: a session's commands are in the schema, and so their generated TypeScript types.

@@ -2,7 +2,7 @@
 // R7): the cost a streaming chunk or a changed message adds once a transcript is on screen.
 import React from "react";
 import { act } from "@testing-library/react-native";
-import { Markdown } from "../../src/components/markdown";
+import { Markdown } from "../../src/features/sessions/transcript/markdown";
 import { LegacyMarkdown } from "./legacyMarkdown";
 import { renderWithApi } from "./renderWithApi";
 

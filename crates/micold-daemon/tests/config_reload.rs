@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_daemon::config_watch::{ConfigRuntime, Outcome, WatchMode};
+use micold_daemon::platform::config_watch::{ConfigRuntime, Outcome, WatchMode};
 
 fn host(env_value: &str, log: &str, extra: &str) -> String {
     format!(
-        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\nlog = \"{log}\"\n\
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\nlog = \"{log}\"\n\
          [session.env]\nA = \"{env_value}\"\n{extra}\n"
     )
 }
@@ -21,6 +21,8 @@ fn host(env_value: &str, log: &str, extra: &str) -> String {
 fn replace(path: &Path, text: &str) {
     let part = path.with_extension("part");
     std::fs::write(&part, text).unwrap();
+    #[cfg(unix)]
+    mode(&part, 0o600);
     std::fs::rename(&part, path).unwrap();
 }
 
@@ -103,65 +105,72 @@ fn every_restart_key_changed_alone_sets_restart_needed_and_names_itself() {
     let (token, _) = secret_fixture(tmp.path(), "client-token", "t\n");
     let script = tmp.path().join("setup.sh");
     std::fs::write(&script, "#!/bin/sh\n").unwrap();
+    let auth = format!("[auth]\nclient_token_file = '{}'", token.display());
     let t = tmp.path().display();
     let cases: Vec<(&str, String)> = vec![
-        ("daemon.id", file_with("t", "host", "id = \"edge-1\"", "")),
-        ("daemon.name", file_with("other", "host", "", "")),
-        ("daemon.kind", file_with("t", "ssh", "", "")),
+        (
+            "daemon.id",
+            file_with("t", "kubernetes", "id = \"edge-1\"", ""),
+        ),
+        ("daemon.name", file_with("other", "kubernetes", "", "")),
         (
             "daemon.data_dir",
-            file_with("t", "host", "data_dir = \"/tmp/d\"", ""),
+            file_with("t", "kubernetes", "data_dir = \"/tmp/d\"", ""),
         ),
         (
             "daemon.home",
-            file_with("t", "host", "home = \"/tmp/h\"", ""),
+            file_with("t", "kubernetes", "home = \"/tmp/h\"", ""),
         ),
         (
             "daemon.time_zone",
-            file_with("t", "host", "time_zone = \"UTC\"", ""),
+            file_with("t", "kubernetes", "time_zone = \"UTC\"", ""),
         ),
         (
             "daemon.image",
-            file_with("t", "host", "image = \"img:1\"", ""),
+            file_with("t", "kubernetes", "image = \"img:1\"", ""),
         ),
         (
             "daemon.idle_stop",
-            file_with("t", "host", "idle_stop = \"off\"", ""),
+            file_with("t", "kubernetes", "idle_stop = 90", ""),
         ),
-        ("daemon.log", file_with("t", "host", "log = \"debug\"", "")),
+        (
+            "daemon.log",
+            file_with("t", "kubernetes", "log = \"debug\"", ""),
+        ),
         (
             "listen",
-            file_with("t", "host", "", &format!("[listen]\nsocket = '{t}/l.sock'")),
-        ),
-        (
-            "auth",
             file_with(
                 "t",
-                "host",
+                "kubernetes",
                 "",
-                &format!("[auth]\nclient_token_file = '{}'", token.display()),
+                &format!("[listen]\ntcp = \"127.0.0.1:7000\"\n{auth}"),
             ),
         ),
+        ("auth", file_with("t", "kubernetes", "", &auth)),
         (
             "ssh",
-            file_with("t", "host", "", &format!("[ssh]\ndir = '{t}'")),
+            file_with("t", "kubernetes", "", &format!("[ssh]\ndir = '{t}'")),
         ),
         (
             "storage.clone_root",
-            file_with("t", "host", "", "[storage]\nclone_root = \"/tmp/c\""),
+            file_with("t", "kubernetes", "", "[storage]\nclone_root = \"/tmp/c\""),
         ),
         (
             "startup",
             file_with(
                 "t",
-                "host",
+                "kubernetes",
                 "",
                 &format!("[startup]\nscript_file = '{}'", script.display()),
             ),
         ),
     ];
     for (key, changed) in cases {
-        let base = file_with("t", "host", "", "");
+        // A `tcp` address needs the token file, so that case has it on both sides.
+        let base = match key {
+            "listen" => file_with("t", "kubernetes", "", &auth),
+            _ => file_with("t", "kubernetes", "", ""),
+        };
         let (_dir, file, runtime) = setup(&base);
         replace(&file, &changed);
         assert_eq!(
@@ -198,8 +207,8 @@ fn live_keys_changed_do_not_set_restart_needed() {
         ("git", "[git]\nssh_to_https = true".to_string()),
     ];
     for (key, section) in live {
-        let (_dir, file, runtime) = setup(&file_with("t", "host", "", ""));
-        replace(&file, &file_with("t", "host", "", &section));
+        let (_dir, file, runtime) = setup(&file_with("t", "kubernetes", "", ""));
+        replace(&file, &file_with("t", "kubernetes", "", &section));
         assert_eq!(
             runtime.check(Instant::now()),
             Outcome::Applied,
@@ -414,11 +423,11 @@ fn the_status_carries_the_file_the_hash_and_never_a_secret() {
     let runtime = ConfigRuntime::open(&file).unwrap();
     let status = runtime.status();
     assert_eq!(status.path, file);
-    assert_eq!((status.schema, status.kind.as_str()), (1, "host"));
+    assert_eq!((status.schema, status.kind.as_str()), (1, "kubernetes"));
     assert_eq!(status.applied_hash.len(), 64);
     assert!(status.applied_hash.bytes().all(|b| b.is_ascii_hexdigit()));
     assert!(
-        status.resolved.contains("daemon: t (host)"),
+        status.resolved.contains("daemon: t (kubernetes)"),
         "{}",
         status.resolved
     );
@@ -432,7 +441,7 @@ fn the_hash_is_the_sha256_of_the_config_and_what_it_names() {
     let bare = std::fs::read(&file).unwrap();
     let mut framed = (bare.len() as u64).to_be_bytes().to_vec();
     framed.extend_from_slice(&bare);
-    let expected = micold_core::protocol::hashing::sha256(&framed);
+    let expected = micold_core::platform::protocol::hashing::sha256(&framed);
     let hex: String = expected.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(runtime.status().applied_hash, hex);
 }
@@ -577,11 +586,13 @@ fn a_reload_never_writes_the_config_or_a_secret() {
         );
     }
     let _ = runtime.status();
-    let _ = micold_core::daemon_config::resolved_view(&runtime.current());
+    let _ = micold_core::platform::daemon_config::resolved_view(&runtime.current());
     // The credential helper's root decision does not touch them either.
-    let settings =
-        micold_daemon::settings::DaemonSettings::resolve(Some(&runtime.current()), &|_| None);
-    let _ = micold_daemon::git_credential::credential_root_of(&settings);
+    let settings = micold_daemon::platform::settings::DaemonSettings::resolve(
+        Some(&runtime.current()),
+        &|_| None,
+    );
+    let _ = micold_daemon::access::git_credential::credential_root_of(&settings);
 
     assert_eq!(
         before,
@@ -607,6 +618,7 @@ fn applying_a_changed_file_and_secret_never_opens_either_for_writing() {
     let next_secret = dir.path().join("token.next");
     let next_file = dir.path().join("daemon.toml.next");
     std::fs::write(&next_secret, "two\n").unwrap();
+    mode(&next_secret, 0o600);
     std::fs::write(&next_file, host("2", "info", &named)).unwrap();
 
     let (tx, rx) = std::sync::mpsc::channel();
@@ -662,7 +674,7 @@ async fn a_busy_directory_does_not_postpone_a_reload_past_5_seconds() {
 
 #[test]
 fn the_status_carries_the_start_scripts_last_run() {
-    use micold_core::protocol::messages::{StartupOutcome, StartupReport};
+    use micold_core::platform::protocol::messages::{StartupOutcome, StartupReport};
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("daemon.toml");
     std::fs::write(&file, host("1", "info", "")).unwrap();
@@ -673,7 +685,7 @@ fn the_status_carries_the_start_scripts_last_run() {
         tail: vec![],
         finished_at_secs: 7,
     };
-    micold_daemon::startup_script::record_report(report.clone());
+    micold_daemon::platform::startup_script::record_report(report.clone());
     assert_eq!(runtime.status().startup, Some(report));
 }
 

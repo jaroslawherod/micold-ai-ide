@@ -11,19 +11,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
-use micold_core::session::{AiCli, SessionLocation, TerminalMode};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::setup::{Failure, RunId, SetupCommand, SetupRun, SetupState};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_core::worktree::CreateMode;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, SessionLocation, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::setup::{Failure, RunId, SetupCommand, SetupRun, SetupState};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_core::workspaces::worktree::CreateMode;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 use crate::conn::{connect, Client};
 use crate::mcp_support as mcp;
@@ -372,7 +372,12 @@ async fn a_session_starts_while_setup_runs() {
         .expect("setup runs");
     let started = tokio::time::timeout(
         Duration::from_secs(10),
-        micold_daemon::ops::start_session(&f.state, sid(1), LaunchMode::Fresh, Additional::No),
+        micold_daemon::workspaces::ops::start_session(
+            &f.state,
+            sid(1),
+            LaunchMode::Fresh,
+            Additional::No,
+        ),
     )
     .await
     .expect("the start does not wait for setup")
@@ -475,38 +480,12 @@ async fn with_no_command_a_create_runs_nothing() {
     assert!(!f.worktree_dir("wt").join("marker").exists(), "nothing ran");
 }
 
-/// A10, FR-020, R10: a worktree joined with `WorktreeInclude` or found by a refresh runs no
-/// setup; one created with `WorktreeCreate` does (the positive control).
+/// A10, FR-020, R10: a worktree found by a refresh runs no setup; one created with `WorktreeCreate` does (the positive control).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn only_a_worktree_the_app_creates_runs_setup() {
     let f = Fixture::new();
     let mut window = Inbox::connect(&f.state).await;
     set_command(&mut window, 1, &f.path(), Some("true")).await;
-
-    let outside = tempfile::tempdir().unwrap();
-    let included = outside.path().join("joined");
-    git(
-        &f.path(),
-        &[
-            "worktree",
-            "add",
-            "-q",
-            "-b",
-            "joined",
-            included.to_str().unwrap(),
-        ],
-    );
-    window
-        .send(ClientMsg::WorktreeInclude {
-            req: 2,
-            project: f.path(),
-            path: included.clone(),
-        })
-        .await;
-    assert!(matches!(
-        window.answer(2).await,
-        DaemonMsg::OperationOk { .. }
-    ));
 
     let found = f.worktree_dir("found");
     git(
@@ -520,13 +499,8 @@ async fn only_a_worktree_the_app_creates_runs_setup() {
             found.to_str().unwrap(),
         ],
     );
-    window
-        .send(ClientMsg::WorktreeRefresh {
-            req: 3,
-            project: f.path(),
-        })
-        .await;
-    window.answer(3).await;
+    f.state.refresh_worktrees(&f.path());
+    f.state.broadcast_catalog();
 
     create(&mut window, 4, &f.path(), "made").await;
     assert_eq!(
@@ -754,7 +728,11 @@ async fn an_unwind_during_a_run_interrupts_it_and_ends_its_processes() {
     let pid = first_pid(&mut window, &f.path(), &wt("wt")).await;
     assert!(alive(pid), "the setup runs");
 
-    micold_daemon::server::unwind(&f.state, micold_daemon::idle::StopReason::Requested).await;
+    micold_daemon::platform::server::unwind(
+        &f.state,
+        micold_daemon::platform::idle::StopReason::Requested,
+    )
+    .await;
     assert_eq!(
         stored(&f.files(), &f.path(), &wt("wt")).map(|r| r.state().clone()),
         Some(SetupState::Interrupted),
@@ -868,7 +846,8 @@ async fn deleting_a_worktree_stops_its_setup_first_and_forgets_it() {
     assert!(!files.setup_record_path(&f.path(), &wt("wt")).exists());
     assert!(!files.setup_log_path(&f.path(), &wt("wt")).exists());
     window.seen.clear();
-    tokio::time::sleep(micold_core::process::RUN_OVERRUN + Duration::from_millis(500)).await;
+    tokio::time::sleep(micold_core::platform::process::RUN_OVERRUN + Duration::from_millis(500))
+        .await;
     assert!(
         window
             .changed_run(&wt("wt"), Duration::ZERO, |_| true)
@@ -892,10 +871,9 @@ async fn deleting_a_worktree_stops_its_setup_first_and_forgets_it() {
     );
 }
 
-/// A13, FR-018: a client attaching after runs ended gets one `SetupChanged` per location with a
-/// record, right after `Attached`.
+/// A13, FR-018: a client that comes after runs ended and asks for a location gets its last run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn attaching_later_gets_each_locations_last_run() {
+async fn a_later_client_gets_each_locations_last_run() {
     let f = Fixture::new();
     let mut window = Inbox::connect(&f.state).await;
     set_command(&mut window, 1, &f.path(), Some("true")).await;
@@ -908,26 +886,16 @@ async fn attaching_later_gets_each_locations_last_run() {
     }
 
     let mut later = Inbox::connect(&f.state).await;
-    later
-        .send(ClientMsg::Attach {
-            project: f.path(),
-            force: false,
-        })
-        .await;
-    later
-        .take(BOUND, |m| {
-            matches!(m, DaemonMsg::Attached { .. }).then_some(())
-        })
-        .await
-        .expect("attached");
-    later.seen.clear();
     let mut next = Vec::new();
-    for _ in 0..2 {
+    for dir in ["a", "b"] {
+        later.send(watch(&f.path(), wt(dir))).await;
         next.push(
             later
-                .take(BOUND, |m| Some(m.clone()))
+                .take(BOUND, |m| {
+                    matches!(m, DaemonMsg::SetupChanged { .. }).then(|| m.clone())
+                })
                 .await
-                .expect("a message"),
+                .expect("the last run"),
         );
     }
     let mut places: Vec<SessionLocation> = next
@@ -941,7 +909,7 @@ async fn attaching_later_gets_each_locations_last_run() {
                 assert_eq!(summary.run.state(), &SetupState::Succeeded);
                 location.clone()
             }
-            other => panic!("a SetupChanged right after Attached, got {other:?}"),
+            other => panic!("a SetupChanged, got {other:?}"),
         })
         .collect();
     places.sort_by_key(|l| format!("{l:?}"));

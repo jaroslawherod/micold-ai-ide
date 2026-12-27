@@ -13,8 +13,8 @@
 #[path = "support/mcp.rs"]
 mod mcp_support;
 
-#[path = "support/runs.rs"]
-mod runs_support;
+#[path = "support/review.rs"]
+mod review_support;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -25,16 +25,16 @@ use mcp_support::{
     add_worktree, call_err, call_ok, credential, fake_window, init_repo, log, log_lines_for,
     serve_tool_server, session, sid,
 };
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{DaemonMsg, OperationResult, ReviewEditOp};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{DaemonMsg, OperationResult, ReviewEditOp};
 use micold_core::review::comment::{CommentState, Outcome, Reporter, ReviewComment, Scope};
 use micold_core::review::Side;
-use micold_core::session::{AiCli, SessionId, TerminalMode};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::state::DaemonState;
-use runs_support::{install_claude, service, Env, BOUND, ENV, QUIET};
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::state::DaemonState;
+use review_support::{install_claude, service, Env, BOUND, ENV, QUIET};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -160,13 +160,9 @@ impl Sandbox {
     }
 
     fn comments_everywhere(&self) -> Vec<ReviewComment> {
-        self.state
-            .review_pushes_on_attach(&self.project())
+        ["", "wt", "other"]
             .into_iter()
-            .flat_map(|msg| match msg {
-                DaemonMsg::ReviewChanged { comments, .. } => comments,
-                _ => Vec::new(),
-            })
+            .flat_map(|dir| comments_of(&self.state, &self.project(), dir))
             .collect()
     }
 
@@ -215,7 +211,7 @@ impl Sandbox {
 impl Drop for Sandbox {
     fn drop(&mut self) {
         for id in self.started() {
-            if let Some(pty) = self.state.live_session(id) {
+            if let Some(pty) = self.state.primary_pty(id) {
                 let _ = pty.kill();
             }
         }
@@ -224,18 +220,10 @@ impl Drop for Sandbox {
 
 /// Entry `dir` of `project`'s comments as `state` holds them.
 fn comments_of(state: &DaemonState, project: &Path, dir: &str) -> Vec<ReviewComment> {
-    state
-        .review_pushes_on_attach(project)
-        .into_iter()
-        .find_map(|msg| match msg {
-            DaemonMsg::ReviewChanged {
-                worktree_dir,
-                comments,
-                ..
-            } if worktree_dir == dir => Some(comments),
-            _ => None,
-        })
-        .unwrap_or_default()
+    match state.review_read(project, dir) {
+        Ok(OperationResult::Review { comments, .. }) => comments,
+        _ => Vec::new(),
+    }
 }
 
 /// The arguments of a report on `comment`.
@@ -533,7 +521,7 @@ async fn s6_a_comment_inside_an_open_send_is_a_conflict() {
 /// working-tree comment.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fr011_a_report_on_a_pull_request_comment_is_accepted_as_for_a_working_tree_one() {
-    use micold_core::protocol::messages::PrSend;
+    use micold_core::platform::protocol::messages::PrSend;
     use micold_core::review::comment::PrAnchor;
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
@@ -564,7 +552,7 @@ async fn fr011_a_report_on_a_pull_request_comment_is_accepted_as_for_a_working_t
         number: 4,
         title: "T".into(),
         head_branch: "feat/x".into(),
-        state: micold_core::pull_request::BranchPrState::Open,
+        state: micold_core::review::pull_request::BranchPrState::Open,
         current_head: commit,
     };
     let sent = s.state.review_send(&project, "wt", &[], Some(&pr)).await;

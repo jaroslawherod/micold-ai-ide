@@ -133,12 +133,17 @@ impl Setup {
 
     fn token(&self, name: &str, content: &str) {
         std::fs::write(self.path(name), content).unwrap();
+        std::fs::set_permissions(
+            self.path(name),
+            std::os::unix::fs::PermissionsExt::from_mode(0o600),
+        )
+        .unwrap();
     }
 
     /// A host daemon's file with `tokens` as `(name, repos filter)`, each reading `<name>.tok`.
     fn config(&self, tokens: &[(&str, &[&str])]) -> PathBuf {
         let mut text = format!(
-            "schema = 1\n\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n",
+            "schema = 1\n\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{}'\n",
             self.path("data").display()
         );
         for (name, repos) in tokens {
@@ -180,12 +185,12 @@ impl Setup {
     /// `git ls-remote` of `path` on the fake forge under the environment `session_git_env` builds
     /// for `config`, over the planted host configuration.
     fn ls_remote(&self, config: &Path, path: &str, isolate: bool, helper: &str) -> Output {
-        use micold_core::scoped_credential::git_env::{session_git_env, SessionGit};
+        use micold_core::access::scoped_credential::git_env::{session_git_env, SessionGit};
         let config_text = config.to_string_lossy();
         let fallback = [helper.to_string()];
         let env = session_git_env(&SessionGit {
             bases: std::slice::from_ref(&self.base),
-            daemon: env!("CARGO_BIN_EXE_micold-daemon"),
+            daemon: env!("CARGO_BIN_EXE_micold-daemon-host"),
             config: &config_text,
             isolate,
             ssh_to_https: false,
@@ -209,7 +214,7 @@ impl Setup {
     /// `git-credential get` for `path` on the fake forge.
     fn get(&self, config: &Path, path: &str, fallback: Option<&str>) -> String {
         let scheme_host = self.base.replace("http://", "");
-        let mut command = Command::new(env!("CARGO_BIN_EXE_micold-daemon"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_micold-daemon-host"));
         command
             .args(["git-credential", "get"])
             .env("MICOLD_DAEMON_CONFIG", config)

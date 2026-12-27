@@ -1,14 +1,14 @@
 //! Feature 938 T008 — the parser over recorded `claude` fixtures (FR-011–FR-015, FR-024; SC-001,
 //! SC-002). Fixtures and how they were recorded: `tests/fixtures/stream-json/README.md`.
 
-use micold_core::structured::{
+use micold_core::sessions::structured::{
     pair_tool_calls, parse_line, ContentBlock, ControlOutcome, Delta, SequencedEvent,
     StructuredEvent,
 };
 
 use crate::stream_json;
-use micold_core::structured::control::parse_apply_effort;
-use micold_core::structured::effort::EffortRefusal;
+use micold_core::sessions::structured::control::parse_apply_effort;
+use micold_core::sessions::structured::effort::EffortRefusal;
 use stream_json::{
     events_of, lines_of, COMMAND_RECORDED, EFFORT_RECORDED, PROMPT_RECORDED, RECORDED, RECORDED_941,
 };

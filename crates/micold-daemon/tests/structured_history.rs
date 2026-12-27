@@ -12,13 +12,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use micold_core::protocol::envelope::MAX_FRAME_LENGTH;
-use micold_core::protocol::messages::DaemonMsg;
-use micold_core::session::{SessionId, SessionLocation};
-use micold_core::structured::{SequencedEvent, StructuredEvent, MAX_EVENTS};
-use micold_core::terminal::LaunchMode;
-use micold_daemon::state::DaemonState;
-use micold_daemon::structured::{EventStream, StreamBounds};
+use micold_core::platform::protocol::envelope::MAX_FRAME_LENGTH;
+use micold_core::platform::protocol::messages::DaemonMsg;
+use micold_core::sessions::session::{SessionId, SessionLocation};
+use micold_core::sessions::structured::{SequencedEvent, StructuredEvent, MAX_EVENTS};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::structured::{EventStream, StreamBounds};
 
 #[path = "support/conn.rs"]
 mod conn;

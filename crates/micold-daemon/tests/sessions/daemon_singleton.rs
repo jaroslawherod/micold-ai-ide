@@ -9,8 +9,8 @@
 
 use std::path::Path;
 
-use micold_core::endpoint::Endpoint;
-use micold_daemon::singleton::{self, Acquisition};
+use micold_core::fleet::endpoint::Endpoint;
+use micold_daemon::platform::singleton::{self, Acquisition};
 
 #[cfg(unix)]
 fn test_endpoint(dir: &Path) -> Endpoint {

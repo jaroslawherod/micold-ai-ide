@@ -6,8 +6,8 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::ws::Ws;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::ws::Ws;
 use serde_json::{json, Value};
 
 use crate::support::{cloned_project, ready, Api, DAEMONS};

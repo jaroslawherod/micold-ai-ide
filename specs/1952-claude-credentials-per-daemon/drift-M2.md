@@ -10,3 +10,10 @@ Paths the diff touches that no M2 task names, and why:
 - `crates/micold-core/src/client_api/content.rs` (planned, not touched): `authentication_failed` is detected in the daemon's structured event path in `state.rs` (T012), so core needs no change.
 - T015a: the test is `crates/micold-daemon/tests/orchestrator/claude_state_relay.rs`, wired into `tests/orchestrator/main.rs`; the orchestrator harness exists only in that target. tasks.md T015a now says so.
 - The request field is `daemon` (like the other daemon-addressed operations), not `daemon_id`; contracts/claude-state.md now says `daemon`.
+
+Recorded at close (full paths of the files above, so `plan-drift.sh` matches them):
+
+- `crates/micold-core/src/lib.rs`: declares the `claude_state` module.
+- `crates/micold-core/tests/protocol_roundtrip.rs`, `crates/micold-core/tests/schema_hash.rs`, `crates/micold-daemon/tests/client_enroll_api.rs`: protocol version and schema hash fixtures.
+- `crates/micold-daemon/src/orchestrator/mod.rs`, `crates/micold-daemon/src/orchestrator/ws.rs`: the per-daemon store and the ws handler.
+- `packages/protocol/src/generated/client-api.ts`, `packages/protocol/src/mock/index.ts`: regenerated types and the mock's new arms.

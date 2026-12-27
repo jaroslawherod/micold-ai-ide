@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use micold_core::github::{
+use micold_core::trackers::github::{
     description_from, list_args, parse_list_page, parse_search, search_args, GithubRepo, Issue,
     DESCRIPTION_MAX_CHARS, ISSUE_LOAD_CAP, ISSUE_NODE_SELECTION, LIST_QUERY, SEARCH_QUERY,
     SEARCH_WITH_NUMBER_QUERY,

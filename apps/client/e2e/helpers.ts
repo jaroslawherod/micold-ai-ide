@@ -1,18 +1,37 @@
 // Shared steps of the Playwright specs (#1735, M4): sign in through the mock and drive its feed.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
-/** Opens the app and signs in with the mock's first provider; lands on the home route. */
-export async function signIn(page: Page): Promise<void> {
-  await page.goto("/");
+/** Signs in with the mock's first provider and stays on the coordinator desk (#2989). */
+export async function signInToDesk(page: Page, address = "/"): Promise<void> {
+  await page.goto(address);
   await page.getByRole("button", { name: /GitHub/ }).click();
+  await expect(page.getByTestId("desk")).toBeVisible();
+}
+
+/** Opens "All sessions" from the desk, on any width; lands on the Overview. */
+export async function openAllSessions(page: Page): Promise<void> {
+  const wide = (page.viewportSize()?.width ?? 1280) >= 600;
+  if (!wide) await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("all-sessions-entry").or(page.getByTestId("rail-destination-all-sessions")).click();
   await expect(page.getByTestId("overview-pane")).toBeVisible();
+}
+
+/** Opens the app, signs in and opens "All sessions", the former main screen (#2989). */
+export async function signIn(page: Page): Promise<void> {
+  await signInToDesk(page);
+  await openAllSessions(page);
 }
 
 /** Pushes one change through the mock feed (`globalThis.__micoldMock`, mock builds only). */
 export async function pushChange(page: Page, change: Record<string, unknown>): Promise<void> {
   await page.evaluate((c) => (globalThis as unknown as { __micoldMock: { pushChange(c: unknown): void } }).__micoldMock.pushChange(c), change);
+}
+
+/** Waits until the open menu that holds `item` has the keyboard: it takes the focus once it has faded in, so a focus set before that is lost. */
+export async function menuHasFocus(item: Locator): Promise<void> {
+  await expect.poll(() => item.evaluate((n) => n.parentElement!.contains(document.activeElement))).toBe(true);
 }
 
 /** Makes every load of this page start in `locale`, as a choice saved in Settings would (2174 FR-014). */
@@ -49,7 +68,7 @@ export async function setStartupEditable(page: Page, editable: boolean): Promise
 }
 
 /** Opens the first (structured) session after the mock gave it a seeded history (2296 M1). */
-export async function openSeeded(page: Page, seed: "seedToolRun" | "seedToolEdgeCases"): Promise<void> {
+export async function openSeeded(page: Page, seed: "seedToolRun" | "seedToolEdgeCases" | "seedLongTranscript"): Promise<void> {
   await signIn(page);
   await page.evaluate((name) => (globalThis as unknown as { __micoldMock: Record<string, (session: string) => void> }).__micoldMock[name]!("d1-p1-l1-s1"), seed);
   await page.getByTestId("session-row").first().click();
@@ -62,10 +81,11 @@ export async function startNewSession(page: Page): Promise<void> {
   await dialog.getByTestId("new-session-start").click();
 }
 
-/** Picks an item of the composer's "+" menu (#2296): `mode` and `effort` show their chip below the bar. */
-export async function pickFromComposerMenu(page: Page, item: "attach" | "commands" | "mode" | "effort" | "expand"): Promise<void> {
+/** Picks an item of the "+" menu of a narrow message box (#3030); `mode` and `effort` then show their choices, of which `choice` is one. */
+export async function pickFromComposerMenu(page: Page, item: "attach" | "commands" | "mode" | "effort" | "expand", choice?: string): Promise<void> {
   await page.getByTestId("composer-menu").click();
   await page.getByTestId(`composer-menu-${item}`).click();
+  if (choice !== undefined) await page.getByTestId(`composer-menu-${item}-${choice}`).click();
 }
 
 type ProvisionMock = {
@@ -84,14 +104,22 @@ export async function provisionMock<K extends keyof ProvisionMock>(page: Page, h
   await page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
 }
 
-/** Creates coordinator `name` over the mock's seeded project from the sidebar and lands on its page (#2778). */
+/** Shows a part of the selected coordinator, on any width: a tab, or on a phone its view from the overflow menu (#2989). */
+export async function openDeskPart(page: Page, part: "kanban" | "children"): Promise<void> {
+  if ((page.viewportSize()?.width ?? 1280) >= 600) return page.getByTestId(`coordinator-tab-${part}`).click();
+  await page.getByTestId("desk-menu").click();
+  await page.getByTestId(part === "kanban" ? "desk-open-board" : "desk-open-workers").click();
+}
+
+/** Creates coordinator `name` over the mock's seeded project from the desk's list and lands on it (#2778, #2989). */
 export async function createCoordinator(page: Page, name: string): Promise<void> {
+  if ((page.viewportSize()?.width ?? 1280) < 600) await page.getByTestId("nav-toggle").click();
   await page.getByTestId("new-coordinator-action").click();
   const dialog = page.getByTestId("new-coordinator-dialog");
   await dialog.getByTestId("new-coordinator-name").locator("input").or(dialog.getByRole("textbox").first()).first().fill(name);
   await dialog.getByRole("checkbox").first().click();
   await dialog.getByTestId("new-coordinator-submit").click();
-  await expect(page.getByTestId("coordinator-page")).toBeVisible();
+  await expect(page.getByTestId("desk-header")).toContainText(name);
   // The dialog's fade-out over the page would read as low contrast to axe.
   await expect(dialog).toHaveCount(0);
 }
@@ -101,6 +129,7 @@ export async function createCoordinator(page: Page, name: string): Promise<void>
  * and a question waiting for the user (#2778 T053), so the children and Needs-you panes show rows.
  */
 export async function seedChildren(page: Page): Promise<void> {
+  await openDeskPart(page, "children");
   const child = (unit: string, state: string, extra: Record<string, unknown> = {}) => ({
     kind: "upsert",
     entity: {
@@ -139,7 +168,9 @@ export async function seedChildren(page: Page): Promise<void> {
       },
     },
   });
-  await expect(page.getByTestId("question-rq-1")).toBeVisible();
+  // On a wide desk the question is at the side of the workers.
+  if ((page.viewportSize()?.width ?? 1280) >= 1100) await expect(page.getByTestId("question-rq-1")).toBeVisible();
+  await expect(page.getByTestId("child-state-u1")).toBeVisible();
 }
 
 /** The registry identity of the mock's seeded project, which `createCoordinator` selects. */
@@ -157,12 +188,31 @@ export const boardTask = (id: string, phase: string, position: number, extra: Re
   },
 });
 
+/** An open, green pull request of `unit` at `head` on the board's project (#2814 US4). */
+export const boardPr = (number: number, unit: string, head: string): Record<string, unknown> => ({
+  kind: "upsert",
+  entity: {
+    type: "pr",
+    value: { key: `${BOARD_PROJECT}/app#${number}`, coordinator: "coord-1", project: BOARD_PROJECT, repository: "app", number, state: "open", ci: "passing", review: "none", units: [unit], head: head.slice(0, 7), head_full: head },
+  },
+});
+
+/** Opens the reject dialog of a new item in REVIEW/SHIP: the one with every field (#2814 US4). */
+export async function openDecision(page: Page): Promise<void> {
+  await openDeskPart(page, "kanban");
+  await pushChange(page, boardPr(90, "u-dlg", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"));
+  await pushChange(page, boardTask("dlg", "review_ship", 90, { unit: "u-dlg", waiting: { cause: "decision" } }));
+  await page.getByTestId("task-reject-dlg").click();
+  await expect(page.getByTestId("decision-dialog")).toBeVisible();
+}
+
 /**
  * Gives the mock's first coordinator (`coord-1`) the board of the contract's scenario (#2814 FR-062):
- * an item in every phase and ending, every mark and cause, and IMPLEMENT full at `1/1`. The same
+ * an item in every phase and ending, every mark and cause, IMPLEMENT over its limit and CI full. The same
  * rows are checked against the orchestrator (`ws_board_contract.rs`).
  */
 export async function seedBoard(page: Page): Promise<void> {
+  await openDeskPart(page, "kanban");
   const scenarios = JSON.parse(readFileSync(join(__dirname, "../../../packages/protocol/tests/vectors/board-scenarios.json"), "utf8")) as { name: string; steps: { push?: Record<string, unknown>[] }[] }[];
   const all = scenarios.find((s) => s.name.startsWith("the runtime pushes every phase"))!;
   // The hook takes the client's own change: its row types are written with a hyphen (`wire.ts`).

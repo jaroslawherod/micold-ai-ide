@@ -15,7 +15,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let module = micold_core::tokens::ts::module();
+    let module = micold_core::platform::tokens::ts::module();
     let Some(path) = std::env::args_os().nth(1) else {
         print!("{module}");
         return ExitCode::SUCCESS;

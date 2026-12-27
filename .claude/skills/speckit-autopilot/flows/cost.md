@@ -17,7 +17,7 @@ file has a *Requires* table. In short:
 **Docs-only** means every changed path is a doc: `docs/`, `*.md`, `specs/` (spec, plan, tasks and
 other Spec Kit artifacts), `.claude/skills/`, `.claude/agents/`, and ledgers (`.orchestrator/`,
 autopilot ledgers, `tasks/` notes). It is a chore. It needs no test, no TDD artifact and no prose
-review: only `scripts/check-doc-set-complete.sh origin/main HEAD`, which fails when a file a touched
+review: only `scripts/checks/check-doc-set-complete.sh origin/main HEAD`, which fails when a file a touched
 spec directory, skill or agent requires is gone. It never judges wording. A path in that set that
 can change behaviour (a file a script parses, a spec file a test reads) is not docs-only: the
 `.gitattributes` `-micold-docs` exceptions name them. Name any other such path in the ledger and

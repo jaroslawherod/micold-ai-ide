@@ -30,7 +30,7 @@ settings.
   with `provisioner.enabled: false`.
 - Installs that used #1957's pod provisioner must pin `provisioner.backend: pod` before upgrading;
   the default backend is now `crd`. The two backends are never mixed.
-- From #2794 each instance runs as a Deployment (`micold-<id>`, one replica, strategy `Recreate`),
+- From #2794 each instance runs as a Deployment (`micold-<id>`, one replica, strategy `Recreate`; a worker's has another one since #2996),
   and the listener may no longer create or delete pods. On upgrade the listener moves an instance
   that still has a bare pod `micold-<id>` once: it deletes that pod first (so two pods never share
   the daemon's identity or its `ReadWriteOnce` claim), then applies the Deployment on the same claim
@@ -40,6 +40,13 @@ settings.
   The first listener of that version rolls every instance once, since earlier Deployments carry no
   template hash. Re-apply the CRDs (step 1) first: the template gains `rolloutConcurrency`, the
   status `templateHash` and the phase `Updating`.
+- From #2996 the chart needs Kubernetes 1.30 and a new CRD, `workersettings.micold.dev`, and a `DaemonInstance` of a
+  worker names its project's `WorkerSettings`. Re-apply the CRDs (step 1) before the upgrade: with the old ones the
+  cluster drops the new fields, and the workers' instances get no name of their project's values. If you applied the CRDs
+  after the upgrade, restart the orchestrator: it adds the name to the instances that lack it when it starts.
+- From #2996 a worker's Deployment has the strategy `RollingUpdate` with no surge and one pod unavailable, not `Recreate`: a
+  pod that hangs on a lost node does not hold up the next one. The new pod waits at its scheduling gate until the old one is gone from the
+  volume and the project's values are in it. The other Deployments stay `Recreate`.
 
 ## Values
 
@@ -48,11 +55,14 @@ settings.
 | `provisioner.backend` | `crd` | `crd` (listener) or `pod` (the orchestrator creates pods itself) |
 | `provisioner.crd.template` | `default` | the `DaemonTemplate` the orchestrator's daemons use |
 | `provisioner.crd.enrolSeconds` | `120` | seconds from an instance's first status until its daemon must be online |
-| `provisioner.crd.relinkSeconds` | `180` | seconds a coordinator's daemon may stay unlinked before its pod counts as lost ([Coordinators](coordinators.md#when-its-pod-is-lost)) |
+| `provisioner.crd.relinkSeconds` | `180` | seconds a coordinator's daemon may stay unlinked before its pod counts as lost ([Coordinators](coordinators.md#when-its-pod-is-lost)), and a worker's before the worker is marked as one that cannot be reached ([A pod for each worker](coordinators.md#a-pod-for-each-worker)) |
+| `provisioner.crd.onUnlinked` | `replace` | what follows `relinkSeconds`: `replace` makes the coordinator a new pod, `keep` waits for the same one however long it takes (the local stack sets `keep`); a worker's pod is always waited for |
 | `listener.enabled` | `true` | the daemon listener Deployment; `crd` needs it |
 | `listener.replicas` | `2` | a Lease picks the one replica that reconciles |
 | `listener.caSecret` | `""` | Secret with `ca.crt`; empty uses `orchestrator.ca.secret` |
 | `daemonTemplates.<name>` | `default` | one `DaemonTemplate` per entry |
+| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project's own value may give its workers, at least `64Mi`; in every template. A `min` above its `max` is refused. A changed limit restarts nothing |
+| `workerLimits.cpu.min` / `max` | `500m` / `8` | the same for the processor, between `50m` and `64` |
 
 A template sets the image, the CPU and memory of each role (`coordinator`, `worker`), the
 volume (`storage.size`, `storage.className`, `storage.retention`), the sign-in Secrets a pod may
@@ -60,7 +70,55 @@ mount (`allowedSecrets`), `maxInstances`, the number of running daemons it allow
 `rolloutConcurrency` (default 1), how many of its daemons take a template change at once.
 
 A coordinator's own daemon ([Coordinators](coordinators.md#a-daemon-of-its-own)) is made from the
-template `provisioner.crd.template` with its `coordinator` entry, and counts toward `maxInstances`.
+template `provisioner.crd.template` with its `coordinator` entry, and counts toward `maxInstances`. So does the
+daemon of each worker, made with the `worker` entry
+([A pod for each worker](coordinators.md#a-pod-for-each-worker)). A template without a `worker` entry starts no
+worker.
+
+## Places
+
+`maxInstances` (10 by default) is the number of places: each coordinator, each worker and each daemon you add from
+the template takes one, from its start until its pod is gone. A worker's pod that is kept for its unsaved work and a
+daemon that is stopped or waits for a node hold theirs too. Coordinators go first: while one waits for a
+place or for room in the cluster, no worker is started. Set it to what your cluster has memory for
+([Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers)). An upgrade raises
+the default from 4 to 10; a value of your own stays.
+
+## A sign-in for the pods
+
+Every worker starts in a new pod, where no AI CLI is signed in. Put the sign-in into a Secret of the sessions
+namespace and allow it in the template, and each new pod has it:
+
+```sh
+claude setup-token   # prints a long-lived token
+kubectl -n <sessions namespace> create secret generic micold-signin-claude --from-file=token=./claude-token
+```
+
+```yaml
+daemonTemplates:
+  default:
+    allowedSecrets: [{signIn: claude}]
+```
+
+Without it a worker's session shows that it needs a sign-in, and its pod waits for you. A sign-in by hand holds for
+that one pod, and the next worker asks again.
+
+## A project's own values
+
+A template says what every worker gets. A project can have a value of its own for the memory and CPU of its workers, and
+for their model and effort. It comes from a coordinator's proposal that a user confirmed
+([When a worker needs more](coordinators.md#when-a-worker-needs-more)), and is kept in the cluster, in the `WorkerSettings` of the
+project.
+
+| | Template | Project value |
+|---|---|---|
+| Who sets it | the administrator, in the chart's values | a user, by confirming a proposal |
+| Whom it reaches | every daemon made from the template | the workers of one project |
+| When | at once, by a rollout that restarts daemons | with a worker's next pod; no rollout |
+| Bounds | none | `workerLimits` of the template |
+
+The project's value goes before the template's. A setting without one follows the template, also when you change it later.
+`kubectl get workersettings` lists them; change them in the web client, so that the change is in the project's list.
 
 ## Template changes
 
@@ -74,11 +132,16 @@ fix the template and the queue moves on.
 
 A new Micold version reaches the daemons the same way: the chart renders each template's `image`
 from `daemons.image` (when the template sets none), so `helm upgrade` edits the templates. A
+pinned `daemons.image` or template `image` has to be changed to the new version in that upgrade. A
 listener restart, or an upgrade that changes none of these inputs, replaces no pod.
 
 `storage.size` and `storage.className` are not rolled out: a volume claim keeps what it was made
 with. A daemon whose claim differs from its template stays as it is and shows reason `StorageDrift`
 with the difference; remove and add the daemon to get the new volume.
+
+An enrolled daemon whose volume holds no certificate (the volume is new or was emptied) stays `Starting` with reason
+`IdentityMissing`: it cannot link, so its pod does not start it. A coordinator's is replaced after `relinkSeconds`; remove any
+other and add it again.
 
 ## Retention
 
@@ -86,9 +149,10 @@ with the difference; remove and add the daemon to get the new volume.
 daemon; `keep` leaves it for an administrator to inspect or delete. Stopping a daemon always keeps
 the claim.
 
-Coordinators' daemons need `delete`: a coordinator whose daemon is lost starts over in a new one, so
-a kept claim would only pile up. With `keep` no coordinator daemon is made and the coordinator is
-`failed` with the cause `coordinator.pod.retention_keep`.
+The daemons of coordinators and workers need `delete`: each is made new and never used again, so a kept
+claim would only pile up. With `keep` no coordinator daemon is made and the coordinator is `failed` with
+the cause `coordinator.pod.retention_keep`, and the start of a worker is refused. A worker's unsaved work is not
+lost by this: its pod is kept with its volume until the work is saved or discarded.
 
 ## Watching it
 
@@ -101,6 +165,7 @@ Deployment, and `status.templateGeneration` and `status.templateHash` the templa
 instance that lags its template shows there. Stopping a daemon scales the Deployment to 0 replicas; a pod that crashes or cannot
 pull its image is retried by Kubernetes, and the instance stays `Starting` with the reason
 (`CrashLoop`, `ImagePull`) until it runs. `TemplateFull` means the template's
-`maxInstances` is reached; `Unsupported` is a worker instance (workers run inside a coordinator's
-pod). A start while no listener runs fails with the cause `ListenerNotRunning` and uses up no
+`maxInstances` is reached, `Unschedulable` that no node has room for the pod, and `QuotaExceeded`
+that the namespace's quota refuses it: the instance waits, with the cluster's own words in
+`status.message`. A start while no listener runs fails with the cause `ListenerNotRunning` and uses up no
 attempt.

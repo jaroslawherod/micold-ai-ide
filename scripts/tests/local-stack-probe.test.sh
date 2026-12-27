@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# scripts/local-stack-probe.sh (#1732 M5, SC-008, US5.1) against stub servers: a tiny WebSocket
-# server answering list_sessions, and a static web root. The probe passes when the seeded session
-# is listed and the web root answers 200, fails naming what is missing, and gives up at its timeout.
+# scripts/local-stack/local-stack-probe.sh (#1732 M5, SC-008, US5.1) against stub servers: a tiny WebSocket
+# server answering list_sessions, and a static web root. The probe passes when list_sessions is answered
+# (the list may be empty) and the web root answers 200, fails naming what is missing, and gives up at its timeout.
 # #1733: the probe signs in first: it mints a link (MICOLD_LOCAL_LINK_CMD), redeems it at POST
 # /auth/local and sends the auth frame before list_sessions; the stub closes a socket that does not.
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-PROBE="$ROOT/scripts/local-stack-probe.sh"
+PROBE="$ROOT/scripts/local-stack/local-stack-probe.sh"
 command -v node >/dev/null || { echo "skip  node is not installed"; exit 0; }
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
@@ -72,8 +72,7 @@ start good "$seeded" 200
 if MICOLD_LOCAL_API_PORT="$good" MICOLD_LOCAL_WEB_PORT="$good" MICOLD_PROBE_TIMEOUT=10 "$PROBE" >"$tmp/o" 2>&1; then pass "passes when both answer"; else fail "good: $(cat "$tmp/o")"; fi
 
 start empty '[]' 200
-if MICOLD_LOCAL_API_PORT="$empty" MICOLD_LOCAL_WEB_PORT="$empty" MICOLD_PROBE_TIMEOUT=3 "$PROBE" >"$tmp/o" 2>&1; then fail "passed with no session"
-elif grep -q "seeded session 6f1c2a54-0000-4000-8000-000000000001 not listed" "$tmp/o"; then pass "names the missing session"; else fail "empty: $(cat "$tmp/o")"; fi
+if MICOLD_LOCAL_API_PORT="$empty" MICOLD_LOCAL_WEB_PORT="$empty" MICOLD_PROBE_TIMEOUT=10 "$PROBE" >"$tmp/o" 2>&1; then pass "passes with no session listed (#2838: no demo seed)"; else fail "empty: $(cat "$tmp/o")"; fi
 
 start bad "$seeded" 503
 if MICOLD_LOCAL_API_PORT="$bad" MICOLD_LOCAL_WEB_PORT="$bad" MICOLD_PROBE_TIMEOUT=3 "$PROBE" >"$tmp/o" 2>&1; then fail "passed with a 503 web root"

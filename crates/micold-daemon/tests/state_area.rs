@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use std::sync::Arc;
 
-use micold_daemon::state_area::{self, DirtyAreas, StateArea, BUNDLE_CAP};
+use micold_daemon::coordination::state_area::{self, DirtyAreas, StateArea, BUNDLE_CAP};
 
 /// Longer than the 2 s settle window, so a slow CI host still sees the commit.
 const COMMIT_BOUND: Duration = Duration::from_secs(15);

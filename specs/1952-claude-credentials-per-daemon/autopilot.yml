@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: feat/1952_triage-claude-credentials
 started: 2026-12-08
-phase: milestones
-next_step: "M3 PR #2677 open: orchestrator waits on CI and merges; then the close unit"
+phase: done
+next_step: handoff
 prs:
   - pr: 2288
     purpose: Design
@@ -27,6 +27,10 @@ prs:
     sha: 2d8a0c2b6aeb82858cf226c521e433f7cec8216c
   - pr: 2677
     purpose: M3
+    state: merged
+    sha: a3480fa1384a4b8c0e4cd3b6103a043548ffcb27
+  - pr: 2685
+    purpose: Close
     state: open
 milestones:
   - id: M1
@@ -46,7 +50,7 @@ milestones:
     tier: full
     deliverable: "Claude state in the web client"
     pr: 2677
-    state: open
+    state: merged
 tasks:
   - id: T016, T017
     unit: M3 unit
@@ -96,6 +100,32 @@ tasks:
       - gate: build
         status: excluded
         reason: "docs only"
+  - id: close
+    unit: close unit
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    pr: 2685
+    gates:
+      - gate: check-doc-set-complete.sh
+        status: run
+        result: complete
+      - gate: plan-drift.sh M1-M3 (merge ranges)
+        status: run
+        result: "no plan drift for M1, M2, M3 after full paths recorded in drift-M1..M3.md"
+      - gate: speckit-tdd-verify
+        status: run
+        result: "FAIL at 0301ad0a7: 4 surviving hand mutants (D1, D2, D3, C3), 1 vacuous test; remediation T020-T028 done in the close PR, each mutant now fails a test"
+      - gate: "fmt --check, clippy -p micold-core -p micold-daemon -D warnings, targeted tests (core claude/provider lib; daemon lib claude_state, claude_provider_env, claude_state_start, orchestrator claude_state, main every_test_file)"
+        status: run
+        result: "green (gate2/gate3 logs); scoped-gate.sh picks the whole workspace when micold-core changes, left to CI"
+      - gate: client Jest (tests/settings/claudeState.test.tsx)
+        status: run
+        result: "10 passed"
+      - gate: e2e, sandbox suite
+        status: excluded
+        reason: "tests only; no UI or container change"
 decisions:
   - id: D1
     phase: plan
@@ -248,6 +278,18 @@ reviews:
     snapshot: "ae137509f4bc26f343d08b8ddd3fe3c4d89e1833:27e6a69a0774cc5eb0a79825cf6d9fca5d333626"
     head: d8a61bf1a9c6c05e85ea8901ed5973e032721289
     verdict: "CLEAN (2 MINOR: F1 drift line fixed prose only, F2 accepted as follow-up; Verify: Jest 59 client + 12 protocol tests passed)"
+  - review: "close (tests and docs)"
+    round: 1
+    scope: close
+    snapshot: "1b001381a0bcc629d41fde1328d43426fa95cefb:0301ad0a78f4aec2c66c7698bce10cbfd841d4a4"
+    head: a0ef958cb3b86ac70568e11db33321c1588eb9bb
+    verdict: "CHANGES: F1 T028 proof, F2 T025 proof (MAJOR, fixed); F3 F5 wording, F4 dead wait loop (MINOR, fixed)"
+  - review: "close (tests and docs)"
+    round: 2
+    scope: close
+    snapshot: fix diff of 1b001381a
+    head: a0ef958cb3b86ac70568e11db33321c1588eb9bb
+    verdict: "CLEAN (sonnet, fix diff)"
 declined:
   - milestone: M3
     review: B

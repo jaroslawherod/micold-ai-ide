@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use micold_core::terminal_history::schedule::{SaveSchedule, SAVER_TICK, SAVE_SPACING};
+use micold_core::sessions::terminal_history::schedule::{SaveSchedule, SAVER_TICK, SAVE_SPACING};
 
 /// The output count of a terminal when its schedule was made.
 const STARTED_AT: u64 = 7;

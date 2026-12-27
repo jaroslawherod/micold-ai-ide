@@ -13,7 +13,7 @@ scripts/autopilot/eval.py add <pr> [--ledger FILE] [--tokens N] [--note TEXT]
 
 The corpus is `evals/autopilot/corpus.json`. Metrics: `review_rounds` and `first_pass` from the
 ledger's `reviews` list, `ci_red` (failed workflow runs on the PR's branch) from `gh`, and
-`tokens` (`cost_eq` from `scripts/autopilot-tokens.py --json`) as the case recorded it. A missing
+`tokens` (`cost_eq` from `scripts/autopilot/autopilot-tokens.py --json`) as the case recorded it. A missing
 source prints `-`. Ledgers are gitignored, so `add --ledger` keeps a snapshot under
 `evals/autopilot/ledgers/`. Add every failed or escalated run as a regression case. The command
 exits 1 when a mean is worse than the baseline. Replaying runs is a later milestone.

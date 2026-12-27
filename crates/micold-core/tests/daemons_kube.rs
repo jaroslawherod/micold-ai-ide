@@ -1,12 +1,11 @@
 //! Feature 686 (FR-001, FR-018, FR-020, T006): a Kubernetes daemon is one more runtime in the
 //! registry, persisted additively with no `settings_version` bump.
 
-use micold_core::daemons::{DaemonRegistry, DaemonRuntime, RegistryError};
-use micold_core::kube::names::ResourceNames;
-use micold_core::kube_settings::{KubeSettings, Namespace};
-use micold_core::sandbox::image::ImageRef;
-use micold_core::session::AiCli;
-use micold_core::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::fleet::daemons::{DaemonRegistry, DaemonRuntime, RegistryError};
+use micold_core::fleet::image_ref::ImageRef;
+use micold_core::fleet::kube_settings::{KubeSettings, Namespace};
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::sessions::session::AiCli;
 
 fn settings() -> KubeSettings {
     let mut s = KubeSettings::new("kind-dev", "dev", &[AiCli::ClaudeCode]);
@@ -66,15 +65,10 @@ fn a_saved_document_keeps_its_version() {
 }
 
 #[test]
-fn the_runtime_is_labelled_startable_and_shows_context_namespace_pod() {
+fn the_runtime_is_labelled_and_startable() {
     let r = kube();
     assert_eq!(r.label(), "Kubernetes");
     assert!(r.is_startable());
-    let pod = ResourceNames::new("kind-dev", "dev", "Cluster").pod();
-    assert_eq!(
-        settings().endpoint("Cluster"),
-        format!("kind-dev / dev / {pod}")
-    );
 }
 
 #[test]

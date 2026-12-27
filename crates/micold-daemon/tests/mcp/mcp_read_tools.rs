@@ -10,14 +10,14 @@ use crate::mcp_support;
 use std::path::{Path, PathBuf};
 
 use mcp_support::*;
-use micold_core::session::{AiCli, SessionId, SessionLifecycle, TerminalMode};
+use micold_core::sessions::session::{AiCli, SessionId, SessionLifecycle, TerminalMode};
 use serde_json::{json, Value};
 
 /// An assistant's worktree: directly under the managed root, never recorded as the user's.
 const AGENT_WORKTREE: &str = "agent-0123456789abcdef0";
 
 struct Fixture {
-    state: std::sync::Arc<micold_daemon::state::DaemonState>,
+    state: std::sync::Arc<micold_daemon::platform::state::DaemonState>,
     addr: std::net::SocketAddr,
     project: tempfile::TempDir,
     _other: tempfile::TempDir,
@@ -44,7 +44,7 @@ impl Fixture {
 
 /// S1 root (Claude), S2 in `a` (Copilot), S3 in `b` (Claude), plus the hidden agent worktree; a
 /// second project holds S9. `extra` adds sessions to the first project.
-async fn fixture_with(extra: Vec<micold_core::session::Session>) -> Fixture {
+async fn fixture_with(extra: Vec<micold_core::sessions::session::Session>) -> Fixture {
     let project = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
@@ -248,8 +248,9 @@ async fn list_sessions_and_get_session_never_return_hook_activity() {
     let prompt = json!({"hook_event_name": "UserPromptSubmit", "prompt": "SECRET-PROMPT"});
     let mut cmd = portable_pty::CommandBuilder::new("cat");
     cmd.cwd(std::env::temp_dir());
-    let cat = micold_daemon::supervisor::PtySession::spawn(sid(2), cmd, 1_000, Some((80, 24)))
-        .expect("spawn cat");
+    let cat =
+        micold_daemon::sessions::supervisor::PtySession::spawn(sid(2), cmd, 1_000, Some((80, 24)))
+            .expect("spawn cat");
     let cat = f.state.register_session(cat);
     assert!(
         f.state.note_hook_activity(sid(2), &body),

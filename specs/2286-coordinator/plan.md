@@ -493,3 +493,10 @@ Every milestone writes its failing test first (constitution I).
 ## Open questions
 
 None. The user decided Q1 to Q5 on 2026-12-12; see Decisions, item 9.
+
+## Bugfix BUG-2899: answer delivery
+
+M6's wake is a pointer typed into the session. A failed typing is parked in the token outbox
+(`deliver_or_park`) and retried by the tick's `deliver_parked`; `answer_question` returns
+`delivery` = `typed | queued | outstanding`. Tasks: T001 regression test, T002 fix
+(`crates/micold-daemon/src/orchestrator/coordinator_calls.rs`). See [bugs/BUG-2899.md](bugs/BUG-2899.md).

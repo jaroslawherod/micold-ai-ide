@@ -1,18 +1,15 @@
-# The sandbox image: the session daemon plus what a session needs to be useful (feature 027).
+# The published daemon image: the session daemon plus what a session needs to be useful (feature 027).
 #
-# Built for `podman build` as readily as `docker build` — nothing here is Docker-specific, which is
-# the same reason the runtime abstraction exists at all (FR-020).
+# `podman build` and `docker build` both build it.
 #
-# What is deliberately NOT here: any credential, any host path, and any means of reaching the
-# runtime that started this container. The image is the same for every user; identity is applied at
-# run time (`--user <uid>:<gid>`, or podman's `--userns=keep-id`), so nothing about the host is
-# baked in. See specs/027-sandboxed-daemon-runtime/contracts/container-runtime.md, obligation C-4.
+# What is deliberately NOT here: any credential and any host path. The image is the same for every user;
+# the pod's spec sets the user it runs as.
 
 # Trixie, not bookworm. The daemon is built on the host and copied in, so the base's glibc has to be
 # no older than the one the host toolchain linked against — bookworm ships 2.36, and a binary built
 # on a current distribution needs 2.39. That mismatch does not fail the build; it fails the first
 # time the daemon is executed, with `version GLIBC_2.39 not found`, which is a terrible place to
-# find out. `mise run image` now runs the binary inside the image so it cannot ship silently again.
+# find out. The release workflow runs the binary inside the image so it cannot ship silently again.
 #
 # The durable fix is a static musl build, which removes the dependency entirely. It needs a musl
 # target and linker that are not assumed present here, so it is left for when publishing is set up —
@@ -49,12 +46,12 @@ RUN apt-get update \
       curl \
  && rm -rf /var/lib/apt/lists/*
 
-# The executables scripts/image-binaries.list names for the `daemon` image (#2126, FR-020, SC-009):
+# The executables scripts/checks/image-binaries.list names for the `daemon` image (#2126, FR-020, SC-009):
 # `gh` because issue reads in local mode shell out to the daemon's own `gh`; `jq`, `python3` and
 # `mise` because a session's autopilot scripts call them (#2247). The release workflow runs
-# scripts/image-smoke.sh on this image, so a tool missing here fails the release, not a user.
+# scripts/checks/image-smoke.sh on this image, so a tool missing here fails the release, not a user.
 #
-# `mise` is the pinned release of packaging/basic/mise.sha256 (same version, same per-architecture
+# `mise` is the pinned release of packaging/orchestrator/mise.sha256 (same version, same per-architecture
 # SHA-256; keep the two in step). The pin is repeated here, not copied in, because this image's build
 # context is packaging/sandbox. A download that does not match fails the build.
 ARG MISE_VERSION=2026.10.19
@@ -101,7 +98,7 @@ RUN mkdir -p /var/lib/micold-ai-ide && chmod 0777 /var/lib/micold-ai-ide
 # `--omit=dev` and the cache purge keep the layer to what actually runs. `npm` needs a writable home
 # for its cache, and the container runs as an arbitrary host uid (see the note on USER below), so
 # the install happens here at build time as root and nothing is written to a home directory later.
-ARG CLAUDE_CODE_VERSION=2.1.247
+ARG CLAUDE_CODE_VERSION=2.1.358
 ARG COPILOT_CLI_VERSION=1.0.80
 # Pi's activity component is TypeScript, and the loader that runs it (`jiti`) ships inside this
 # package, so Pi needs no second layer and no runtime beyond the Node already here (feature 029).
@@ -149,7 +146,7 @@ EXPOSE 7727
 # different until the manifest is corrected.
 #
 # `image.version` and `image.revision` are supplied at build time by the release workflow, which
-# knows the tag and the commit; there is nothing sensible to bake in for a local `mise run image`.
+# knows the tag and the commit; there is nothing sensible to bake in for a local build.
 LABEL org.opencontainers.image.source="https://github.com/jaroslawherod/micold-ai-ide"
 LABEL org.opencontainers.image.title="micold-daemon"
 LABEL org.opencontainers.image.description="Session daemon for Micold AI IDE, with the AI CLIs the application offers (feature 027)."

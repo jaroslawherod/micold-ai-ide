@@ -3,7 +3,7 @@
 //    `matchMedia` and `navigator` (platform wrappers, i18n, theme).
 //  - `components` (`jest-expo`): native host components, which Testing Library queries; the
 //    react-native-web DOM host is not supported by its renderer.
-// Coverage goes to lcov for scripts/diff-coverage.py. babel-plugin-istanbul instruments only files under
+// Coverage goes to lcov for scripts/ci/diff-coverage.py. babel-plugin-istanbul instruments only files under
 // the process cwd, so `pnpm test` runs Jest from the repository root (package.json).
 const path = require("path");
 const transformIgnorePatterns = [

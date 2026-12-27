@@ -32,7 +32,7 @@ limit with `AUTOPILOT_LIMIT_<STATE>` (`-` as `_`), in seconds.
 
 | State | Max dwell | Owner | Action once past it |
 |---|---|---|---|
-| `DRAFT` | 30 min | unit that opened it | `gh pr ready`; still draft: escalate *blocked* |
+| `DRAFT` | 30 min | unit that opened it | `wait-merge.sh` once its review covers the head (it marks it ready); cannot: escalate *blocked* |
 | `CHECKLESS` | 5 min | orchestrator | [ci.md](../tasks/ci.md), *A PR with no checks* |
 | `CI-RUNNING` | 60 min | orchestrator | `gh run cancel <run>` then `gh run rerun <run>` once; stuck again: escalate *blocked* |
 | `CI-RED` | 30 min | unit that opened it | [red-ci.md](../tasks/red-ci.md); outside this flow's code: [ci.md](../tasks/ci.md) |

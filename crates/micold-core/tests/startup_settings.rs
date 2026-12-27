@@ -1,8 +1,8 @@
 //! The start script's settings on a daemon entry (#1533, FR-010, US5): serde defaults match the
 //! schema, an inline script is a marker and never text.
 
-use micold_core::daemon_config::{OnFailure, RunPolicy};
-use micold_core::daemons::{FileSettings, StartupScript, StartupSettings};
+use micold_core::fleet::daemons::{FileSettings, StartupScript, StartupSettings};
+use micold_core::platform::daemon_config::{OnFailure, RunPolicy};
 
 #[test]
 fn the_serde_defaults_match_the_schema() {

@@ -15,10 +15,10 @@ use conn::{
     answer, both_registered, connect_with_settings, next_settings_changed, service, set, stored,
 };
 use futures_util::SinkExt;
-use micold_core::jira::{connection_key, JiraBaseUrl};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::settings::JiraBaseUrlChange;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::settings::JiraBaseUrlChange;
+use micold_core::trackers::jira::{connection_key, JiraBaseUrl};
 
 fn base(url: &str) -> JiraBaseUrl {
     JiraBaseUrl::parse(url).expect("valid base URL")
@@ -125,9 +125,9 @@ async fn a_clear_removes_only_its_project_and_none_changes_nothing() {
     )
     .await;
 
-    set(&mut client, 3, None, None, None, Some(4321)).await;
+    set(&mut client, 3, None, None, None, Some(false)).await;
     let unchanged = stored(store.path());
-    assert_eq!(unchanged.scrollback_lines, 4321);
+    assert!(!unchanged.save_terminal_history);
     assert_eq!(unchanged.jira_base_urls.len(), 2);
 
     set(&mut client, 4, None, None, clear_base("/work/a"), None).await;

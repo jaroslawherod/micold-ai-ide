@@ -12,9 +12,9 @@ pub mod expand;
 pub mod git;
 pub mod marks;
 pub mod pr_diff;
+pub mod pr_list;
 pub mod prompt;
-pub mod reference;
-pub mod stale;
+pub mod pull_request;
 pub mod store;
 pub mod target;
 

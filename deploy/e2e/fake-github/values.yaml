@@ -1,0 +1,4 @@
+# The tag of the image micold-fake-github, loaded into the cluster.
+imageTag: local
+# A namespace that gets the name `fake-github` too, pointing here; empty: none.
+aliasNamespace: ""

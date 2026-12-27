@@ -1,7 +1,7 @@
 //! JQL building (feature 533, contracts/jira-cloud-source.md §3): the one place a project key and
 //! a user's search text become query text, so the only things a query can carry.
 
-use micold_core::jira::{list_jql, search_jql, ProjectKey};
+use micold_core::trackers::jira::{list_jql, search_jql, ProjectKey};
 
 fn key(text: &str) -> ProjectKey {
     ProjectKey::parse(text).expect("a valid key")

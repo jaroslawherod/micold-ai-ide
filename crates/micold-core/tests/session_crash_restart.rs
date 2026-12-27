@@ -1,6 +1,6 @@
 //! T037 — crash auto-restart with crash-loop guard (FR-022/022a).
 
-use micold_core::session::{
+use micold_core::sessions::session::{
     AiCli, RestartDecision, Session, SessionLifecycle, SessionLocation, MAX_RESTART_ATTEMPTS,
 };
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-notify-failure.sh (#956) against a stand-in `gh` that records its calls and
+# Drives scripts/ci/ci-notify-failure.sh (#956) against a stand-in `gh` that records its calls and
 # answers the two lookups from files, so what is checked is the decision, not GitHub.
 
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-SCRIPT="$PWD/scripts/ci-notify-failure.sh"
+SCRIPT="$PWD/scripts/ci/ci-notify-failure.sh"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
 fail() {

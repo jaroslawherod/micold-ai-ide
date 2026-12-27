@@ -10,15 +10,15 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::{ActivitySignal, CatalogSnapshot, SessionSummary};
-use micold_core::session::{AiCli, Session, SessionId, SessionLocation, TerminalMode};
-use micold_core::settings::FakeSettingsStore;
-use micold_core::store::FakeProjectStore;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::platform::protocol::messages::{ActivitySignal, CatalogSnapshot, SessionSummary};
+use micold_core::platform::settings::FakeSettingsStore;
+use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLocation, TerminalMode};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::FakeProjectStore;
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 #[cfg(unix)]

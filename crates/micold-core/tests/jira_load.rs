@@ -1,8 +1,8 @@
 //! Paging a Jira project's open issues up to the cap (feature 533, contracts/jira-cloud-source.md
 //! §1): the same paging helper GitHub uses, driven through `FakeJiraSource`.
 
-use micold_core::github::{Issue, IssueLoadError, IssuePage, ISSUE_LOAD_CAP};
-use micold_core::jira::{load, ApiToken, FakeJiraSource, JiraConnection};
+use micold_core::trackers::github::{Issue, IssueLoadError, IssuePage, ISSUE_LOAD_CAP};
+use micold_core::trackers::jira::{load, ApiToken, FakeJiraSource, JiraConnection};
 
 fn conn() -> JiraConnection {
     JiraConnection::parse("https://acme.atlassian.net", "ABC", "me@acme.example").expect("valid")

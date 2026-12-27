@@ -1,10 +1,10 @@
 //! US2 tests: the JSON project store round-trips and degrades gracefully. Uses `tempfile`
 //! — never the real user data directory (research R7/R8; storage-schema contract).
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::AiCli;
-use micold_core::store::{JsonFileStore, LoadStatus, ProjectStore};
-use micold_core::workspace::Workspace;
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;
 
@@ -277,7 +277,7 @@ fn pre_feature_010_catalog_with_multiple_sessions_loads_as_all_worktree_located(
     let out = store.load();
     assert_eq!(out.status, LoadStatus::Loaded);
 
-    use micold_core::session::SessionLocation;
+    use micold_core::sessions::session::SessionLocation;
     let all_sessions = out.workspace.sessions.values().flat_map(|list| list.iter());
     let mut count = 0;
     for session in all_sessions {
@@ -295,7 +295,7 @@ fn pre_feature_010_catalog_with_multiple_sessions_loads_as_all_worktree_located(
 
 #[test]
 fn forgotten_project_does_not_reappear_and_survivors_stay_intact() {
-    use micold_core::session::{AiCli, Session, SessionLocation};
+    use micold_core::sessions::session::{AiCli, Session, SessionLocation};
     let dir = tempdir().unwrap();
     let store = JsonFileStore::at(dir.path().join("projects.json"));
 
@@ -355,169 +355,44 @@ fn save_is_atomic_and_leaves_no_temp_file() {
     assert!(!path.with_extension("json.tmp").exists());
 }
 
-// --- Feature 025: the last-session memory ------------------------------------------------------
-//
-// The memory is one id per project, stored in that project's own state file beside its sessions —
-// the same file, the same writer, the same deletion when a project is forgotten.
-
+/// #2999: the pane layout and the last viewed session an older daemon stored are not read, and the
+/// rest of the file loads.
 #[test]
-fn the_last_session_memory_survives_save_and_load() {
-    let dir = tempdir().unwrap();
-    let store = JsonFileStore::at(dir.path().join("projects.json"));
-
-    let mut ws = Workspace::empty();
-    ws.projects.push(project("/a/one", "one", true));
-    let session = micold_core::session::Session::start_new(
-        micold_core::session::SessionLocation::Default,
-        AiCli::ClaudeCode,
-    );
-    let id = session.id;
-    ws.sessions.insert(PathBuf::from("/a/one"), vec![session]);
-    ws.foreground_by_project.insert(PathBuf::from("/a/one"), id);
-
-    store.save(&ws).unwrap();
-    let loaded = store.load().workspace;
-
-    assert_eq!(
-        loaded.foreground_by_project.get(Path::new("/a/one")),
-        Some(&id),
-        "the whole feature: the session you were last on is still known after a restart"
-    );
-}
-
-#[test]
-fn a_project_with_no_memory_round_trips_as_none() {
-    let dir = tempdir().unwrap();
-    let store = JsonFileStore::at(dir.path().join("projects.json"));
-
-    let mut ws = Workspace::empty();
-    ws.projects.push(project("/a/one", "one", true));
-
-    store.save(&ws).unwrap();
-    let loaded = store.load().workspace;
-
-    assert!(
-        loaded.foreground_by_project.is_empty(),
-        "absence is a real answer, not an id that happens to match nothing — a project nobody has \
-         used a session in must load as having no memory at all"
-    );
-}
-
-#[test]
-fn a_state_file_written_before_this_feature_still_loads() {
+fn a_state_file_with_a_pane_layout_and_a_last_session_loads_without_them() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("projects.json");
     let store = JsonFileStore::at(root.clone());
-
-    // Save a project the ordinary way, then rewrite its state file without the new field —
-    // exactly the shape every existing installation has on disk today.
     let mut ws = Workspace::empty();
     ws.projects.push(project("/a/one", "one", true));
-    ws.sessions.insert(
-        PathBuf::from("/a/one"),
-        vec![micold_core::session::Session::start_new(
-            micold_core::session::SessionLocation::Default,
-            AiCli::ClaudeCode,
-        )],
-    );
-    store.save(&ws).unwrap();
-
-    let state_dir = root.parent().unwrap().join("projects");
-    let state_file = std::fs::read_dir(&state_dir)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|e| e == "json"))
-        .expect("the project's state file");
-    let text = std::fs::read_to_string(&state_file).unwrap();
-    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
-    value.as_object_mut().unwrap().remove("last_session");
-    std::fs::write(&state_file, serde_json::to_string(&value).unwrap()).unwrap();
-
-    let loaded = store.load();
-
-    assert_eq!(
-        loaded.status,
-        LoadStatus::Loaded,
-        "a file written by a build that predates this feature must load normally, not as corrupt \
-         — this is the claim that lets the field ship without a schema_version bump"
-    );
-    assert!(loaded.workspace.foreground_by_project.is_empty());
-    assert_eq!(
-        loaded
-            .workspace
-            .sessions
-            .get(Path::new("/a/one"))
-            .map(Vec::len),
-        Some(1),
-        "and the rest of the file is unaffected"
-    );
-}
-
-#[test]
-fn two_projects_remember_independently() {
-    let dir = tempdir().unwrap();
-    let store = JsonFileStore::at(dir.path().join("projects.json"));
-
-    let mut ws = Workspace::empty();
-    ws.projects.push(project("/a/one", "one", true));
-    ws.projects.push(project("/a/two", "two", true));
-    let a = micold_core::session::Session::start_new(
-        micold_core::session::SessionLocation::Default,
-        AiCli::ClaudeCode,
-    );
-    let b = micold_core::session::Session::start_new(
-        micold_core::session::SessionLocation::Default,
-        AiCli::ClaudeCode,
-    );
-    let (a_id, b_id) = (a.id, b.id);
-    ws.sessions.insert(PathBuf::from("/a/one"), vec![a]);
-    ws.sessions.insert(PathBuf::from("/a/two"), vec![b]);
-    ws.foreground_by_project
-        .insert(PathBuf::from("/a/one"), a_id);
-    ws.foreground_by_project
-        .insert(PathBuf::from("/a/two"), b_id);
-
-    store.save(&ws).unwrap();
-    let loaded = store.load().workspace;
-
-    assert_eq!(
-        loaded.foreground_by_project.get(Path::new("/a/one")),
-        Some(&a_id)
-    );
-    assert_eq!(
-        loaded.foreground_by_project.get(Path::new("/a/two")),
-        Some(&b_id),
-        "each project's memory lives in its own file, so one cannot overwrite the other"
-    );
-}
-
-#[test]
-fn closing_the_remembered_session_does_not_erase_the_memory() {
-    let dir = tempdir().unwrap();
-    let store = JsonFileStore::at(dir.path().join("projects.json"));
-
-    let mut ws = Workspace::empty();
-    ws.projects.push(project("/a/one", "one", true));
-    let mut session = micold_core::session::Session::start_new(
-        micold_core::session::SessionLocation::Default,
+    let session = micold_core::sessions::session::Session::start_new(
+        micold_core::sessions::session::SessionLocation::Default,
         AiCli::ClaudeCode,
     );
     let id = session.id;
-    session.archive();
     ws.sessions.insert(PathBuf::from("/a/one"), vec![session]);
-    ws.foreground_by_project.insert(PathBuf::from("/a/one"), id);
-
     store.save(&ws).unwrap();
-    let loaded = store.load().workspace;
+    let state_file = std::fs::read_dir(root.parent().unwrap().join("projects"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|e| e == "json"))
+        .expect("the project's state file");
+    let read = || -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(&state_file).unwrap()).unwrap()
+    };
+    let mut old = read();
+    old["last_session"] = serde_json::json!(id);
+    old["pane_layout"] = serde_json::json!({"version": 1, "root": {"pane": 0}});
+    std::fs::write(&state_file, old.to_string()).unwrap();
 
-    assert_eq!(
-        loaded.foreground_by_project.get(Path::new("/a/one")),
-        Some(&id),
-        "the memory still names it. Nothing is restored from it — a closed session cannot be — but \
-         the memory is replaced only by another session becoming current, never erased by the \
-         pointer going away (FR-005a, invariant I0)"
-    );
+    let loaded = store.load();
+    assert_eq!(loaded.status, LoadStatus::Loaded);
+    let sessions = &loaded.workspace.sessions[Path::new("/a/one")];
+    assert_eq!(sessions.iter().map(|s| s.id).collect::<Vec<_>>(), [id]);
+
+    store.save(&loaded.workspace).unwrap();
+    let saved = read();
+    assert!(saved.get("last_session").is_none() && saved.get("pane_layout").is_none());
 }
 
 // --- 016 BUG-002 (T077): the worktrees a project shows from elsewhere ---------------------------
@@ -669,7 +544,7 @@ fn forgetting_a_project_forgets_what_it_included() {
 /// wired backwards while both directions still "worked" on the default variant alone.
 #[test]
 fn a_sessions_ai_cli_survives_save_and_load() {
-    use micold_core::session::{AiCli, Session, SessionLocation};
+    use micold_core::sessions::session::{AiCli, Session, SessionLocation};
     let dir = tempdir().unwrap();
     let store = JsonFileStore::at(dir.path().join("projects.json"));
 
@@ -709,7 +584,7 @@ fn a_session_written_before_this_feature_loads_as_claude_code() {
     // FR-013. Hand-written at the previous shape, with no `provider` key anywhere, because that is
     // the file this has to load. Every session that existed before feature 026 ran Claude Code, so
     // the serde default *is* the migration — there is nothing to convert.
-    use micold_core::session::AiCli;
+    use micold_core::sessions::session::AiCli;
     let dir = tempdir().unwrap();
     let path = dir.path().join("projects.json");
     std::fs::write(
@@ -738,7 +613,7 @@ fn a_session_written_before_this_feature_loads_as_claude_code() {
     assert_eq!(session.provider, AiCli::ClaudeCode);
     assert_eq!(
         session.label,
-        micold_core::session::SessionLabel::Named("One".to_string()),
+        micold_core::sessions::session::SessionLabel::Named("One".to_string()),
         "and the rest of the record is intact, so the default did not arrive by the file being \
          discarded and rebuilt"
     );
@@ -749,7 +624,7 @@ fn the_schema_version_does_not_move_for_this_field() {
     // Research R8. The field is additive and defaulted, exactly as `mode` and `archived` were
     // before it, so an older build reads a newer file and gets the right answer for every session
     // it has ever written. A bump would cost a migration path purely to express a default.
-    use micold_core::session::{AiCli, Session, SessionLocation};
+    use micold_core::sessions::session::{AiCli, Session, SessionLocation};
     let dir = tempdir().unwrap();
     let path = dir.path().join("projects.json");
     let store = JsonFileStore::at(path.clone());
@@ -896,7 +771,7 @@ fn a_catalog_without_a_version_number_loads_its_projects() {
 
 #[test]
 fn every_provider_survives_a_save_and_load() {
-    use micold_core::session::{Session, SessionLocation};
+    use micold_core::sessions::session::{Session, SessionLocation};
     let dir = tempdir().unwrap();
     let store = JsonFileStore::at(dir.path().join("projects.json"));
     let mut ws = Workspace::empty();
@@ -922,8 +797,8 @@ fn every_provider_survives_a_save_and_load() {
 #[test]
 fn a_stored_origin_survives_save_and_load_and_a_file_without_it_is_top_level() {
     // FR-006, FR-015. The origin id is stored; its status is runtime and loads as known.
-    use micold_core::origin::{OriginStatus, SessionOrigin};
-    use micold_core::session::{AiCli, Session, SessionLocation};
+    use micold_core::sessions::origin::{OriginStatus, SessionOrigin};
+    use micold_core::sessions::session::{AiCli, Session, SessionLocation};
     let dir = tempdir().unwrap();
     let store = JsonFileStore::at(dir.path().join("projects.json"));
     let repo = PathBuf::from("/repo");
@@ -990,9 +865,11 @@ fn a_catalog_written_before_origins_loads_every_session_top_level() {
 // Feature 552, FR-005: agent runs ride on the stored session, additively.
 
 mod agents {
-    use micold_core::agent_run::{AgentRun, AgentRunState};
-    use micold_core::session::{AiCli, Session, SessionLabel, SessionLocation, TerminalMode};
-    use micold_core::store::{JsonFileStore, LoadStatus, ProjectStore};
+    use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
+    use micold_core::sessions::session::{
+        AiCli, Session, SessionLabel, SessionLocation, TerminalMode,
+    };
+    use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
     use std::path::PathBuf;
     use tempfile::tempdir;
 
@@ -1026,7 +903,7 @@ mod agents {
         let mut ws = super::Workspace::empty();
         ws.projects.push(super::project("/a/one", "one", true));
         let mut s = Session::restored(
-            micold_core::session::SessionId::new(),
+            micold_core::sessions::session::SessionId::new(),
             SessionLocation::Default,
             SessionLabel::Pending,
             TerminalMode::AiCli,

@@ -9,7 +9,9 @@ mod support;
 
 mod board;
 mod harness;
+mod lost;
 mod messages;
 mod prs;
 mod queue;
+mod rig;
 mod tools;

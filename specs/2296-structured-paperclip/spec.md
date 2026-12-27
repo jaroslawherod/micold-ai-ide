@@ -46,17 +46,18 @@ A tool call and its result show as one collapsed card: tool name, a one-line sum
 
 ### User Story 3 - A run header that says what is going on (Priority: P2)
 
-The top of the session shows the session title with a status pill (running, waiting for your answer, ended, disconnected) and one line of figures: tokens, cost, tool-call count, subagents.
+The top of the session shows the session title with a status pill (running, idle, waiting for your answer, ended, disconnected; idle added by BUG-2514) and one line of figures: tokens, cost, tool-call count, subagents.
 
 **Why this priority**: state and cost are now a faint line at the top of the scroll; useful but not blocking reading.
 
-**Independent Test**: in the mock, a live session shows "Running"; a pending permission prompt changes it to "Needs your answer"; a closed transcript shows "Ended".
+**Independent Test**: in the mock, a live session with a turn in progress shows "Running" and one without shows "Idle" (BUG-2514); a pending permission prompt changes it to "Needs your answer"; a closed transcript shows "Ended".
 
 **Acceptance Scenarios**:
 
 1. **Given** a live transcript, **When** shown, **Then** the header holds the status pill and the usage figures and stays visible while the transcript scrolls.
 2. **Given** a held permission prompt, **When** shown, **Then** the pill reads "Needs your answer".
 3. **Given** a lost or refused connection, **When** shown, **Then** the pill and the existing notice both say so.
+4. **Given** a live transcript of a session with no turn in progress (finished, or restored after a daemon restart or resume) and no held prompt, **When** shown, **Then** the pill reads "Idle", not "Running" (BUG-2514).
 
 ---
 
@@ -109,7 +110,7 @@ A subagent run shows as a group line ("Explore · 14 entries · running") that f
 - **FR-001**: Entries MUST be drawn as a conversation: user entries end-aligned in a bubble, assistant entries start-aligned in a group with one avatar mark per run of consecutive assistant entries, without role caption lines. Each keeps an accessible role name.
 - **FR-002**: A tool call and its result MUST be one card with the tool name, a one-line input summary and a status (running, done, failed), collapsed by default, openable to the input and result in monospace. An AskUserQuestion call MUST be drawn as a question card, not a tool row and never as JSON: the same card as its permission prompt (header chip, text, selectable option chips with descriptions, single and multi select, Answer and Decline) while a prompt for the call is pending, one card and not a row plus a card; with no pending prompt the same card read-only, saying "Awaiting your answer" while running, "No answer" once its turn ended, and its result text once there is one (BUG-2487).
 - **FR-003**: A result with no drawn call, and a call that never gets a result, MUST still be shown. A call with no result that a turn outcome follows (a restart or resume, an interrupt) MUST read as "no result", never as running (BUG-2487).
-- **FR-004**: The session MUST show a header with title, a status pill (running, needs your answer, ended, disconnected) and usage figures (tokens, cost, tool calls, subagents); it MUST stay in view while the transcript scrolls.
+- **FR-004**: The session MUST show a header with title, a status pill (running, idle, needs your answer, ended, disconnected) and usage figures (tokens, cost, tool calls, subagents); it MUST stay in view while the transcript scrolls. "Running" MUST mean a turn is in progress: the session's state in the client's snapshot is `working`; a live session in any other state with no held prompt reads "idle" (BUG-2514).
 - **FR-005**: The composer MUST have, in order: a round "+" menu button, a fully rounded pill input with in-pill icon buttons (attach file, slash commands, expand), and a split Send button (send arrow, plus a send-options chevron only when more than one option exists); [mockups/reference-composer.png](mockups/reference-composer.png) is a reference for the look only. The send options are those the client API exposes today: only "Send" (the daemon queues a message sent while a turn is open). The daemon has `TurnInterrupt` and queue-release messages, but the client API calls neither, and FR-012 forbids a protocol or orchestrator change, so "Interrupt and send" and "Send queued" are out of scope. The chevron therefore MUST be hidden whenever only one option exists (today: always) and shows when a second option is added later; mode and effort move into the "+" menu; every existing composer behaviour (Enter to send, Alt+Enter, command list, pictures, drop, large editor, refusals, failures) MUST be unchanged.
 - **FR-006**: "Show raw events" MUST become a "Raw events" toggle in the header with the same effect.
 - **FR-007**: Subagent runs MUST show as a group line (type, entry count, state) that folds open, with permission prompts visible while folded; a permission prompt MUST be an attention-styled card whose actions are unchanged.
@@ -124,7 +125,7 @@ A subagent run shows as a group line ("Explore · 14 entries · running") that f
 
 - **Conversation group**: consecutive entries of one role, drawn under one avatar.
 - **Tool card**: a call joined to its result by tool-use id, with a status of running, done or failed.
-- **Run status**: running, needs your answer, ended or disconnected, derived from the connection, the held prompts and the transcript's end.
+- **Run status**: running, idle, needs your answer, ended or disconnected, derived from the connection, the held prompts, the transcript's end and the session's state (BUG-2514).
 
 ## Success Criteria *(mandatory)*
 
@@ -156,3 +157,5 @@ A subagent run shows as a group line ("Explore · 14 entries · running") that f
 ## Open Questions
 
 None. The three earlier questions are resolved by default in A7.
+
+**Bugfix**: 2026-12-23 — [BUG-2514] The header pill read "Running" for a session with no turn in progress; FR-004 and US3 gain an "idle" status.
