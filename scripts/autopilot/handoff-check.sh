@@ -6,6 +6,9 @@
 # validated; its prs must read MERGED and its shas be on origin/main (fields, not text matching).
 # Also checks the ledger's `tasks`: every task `done`, and each task has gate entries with a result or reason.
 # A plan ledger (flow plan) also needs its epic open and a task for every milestone; see tasks/handoff.md.
+# Closes the run's measurement (#2724): when all is done and git does not track the ledger, the last phase's
+# phase_times and tokens rows are appended (record_phase.py). After OK it prints the `Tokens:` and `Wall:`
+# lines the `done` message must carry.
 # Prints OK, or NOT DONE and one line per thing that remains. Exit 0 or 1.
 set -uo pipefail
 . "$(dirname "$0")/ledger-of.sh"
@@ -67,6 +70,10 @@ if [ -n "$donemsg" ]; then
       prs="$prs $pr"
       git merge-base --is-ancestor "$sha" origin/main 2>/dev/null || left+=("sha $sha of PR #$pr is not on origin/main")
     done < <("$(dirname "$0")/schema.sh" json "$donemsg" | jq -r '.prs[]? | [.pr, .sha] | @tsv')
+    if [ "$dkind" = done ]; then
+      while IFS= read -r k; do left+=("done message: no $k line (this check prints it without --done)"); done < <(
+        "$(dirname "$0")/schema.sh" json "$donemsg" | jq -r '. as $m | ("tokens", "wall") | select(($m[.] // "") == "")')
+    fi
     if [ "$dkind" = plan-done ] && [ "$("$(dirname "$0")/schema.sh" json "$donemsg" | jq -r '.epic_open')" != true ]; then
       left+=("done message: epic_open is not true")
     fi
@@ -77,7 +84,14 @@ for pr in $(printf '%s\n' $prs | sort -un) ${extra[@]+"${extra[@]}"}; do
   [ "$st" = MERGED ] || left+=("PR #$pr is $st")
 done
 
-if [ "${#left[@]}" -eq 0 ]; then echo OK; exit 0; fi
+if [ "${#left[@]}" -eq 0 ]; then
+  echo OK
+  here="$(cd "$(dirname "$0")" && pwd)"
+  git ls-files --error-unmatch -- "$ledger" >/dev/null 2>&1 || python3 -B "$here/record_phase.py" "$ledger" --close >&2
+  python3 -I "$here/autopilot-tokens.py" --done-line "$ledger"
+  "$here/time-report.sh" --done-line "$ledger"
+  exit 0
+fi
 echo "NOT DONE"
 printf -- '- %s\n' "${left[@]}"
 exit 1

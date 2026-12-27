@@ -614,7 +614,7 @@ def _key_span(lines, key):
 
 
 def _write_checked(path, lines, key, ok):
-    text = "\n".join(lines)
+    text = "\n".join(lines).rstrip("\n") + "\n"  # a later append must not join the last line (#2724)
     if not ok(parse(text).get(key)):
         raise YamlError("%s did not round-trip" % key)
     tmp = path + ".tmp"
@@ -642,6 +642,31 @@ def list_add(path, key, rows):
         lines[idx] = key + ":"
     lines[end:end] = dump(rows, ind)
     _write_checked(path, lines, key, lambda v: isinstance(v, list) and v[-len(rows):] == rows)
+
+
+def run_ledgers(paths):
+    """(path, ledger) of every run ledger in the files and directories `paths`: `*autopilot.yml` at any
+    depth, so specs/<n>-<slug>/autopilot.yml and specs/quick/*.autopilot.yml. One that cannot be read
+    is skipped with a warning naming it."""
+    for p in paths:
+        if os.path.isdir(p):
+            files = sorted(os.path.join(b, n) for b, _, names in os.walk(p) for n in names if n.endswith("autopilot.yml"))
+        else:
+            files = [p]
+        for f in files:
+            try:
+                doc = parse(open(f).read())
+                for key in ("tokens", "phase_times", "reviews"):
+                    if not all(isinstance(r, dict) for r in doc.get(key) or []):
+                        raise YamlError("%s is not a list of rows" % key)
+            except (YamlError, ValueError, OSError, AttributeError, TypeError) as e:
+                warn_skipped(f, e)
+                continue
+            yield f, doc
+
+
+def warn_skipped(path, why):
+    print("warning: skipped %s: %s" % (path, why), file=sys.stderr)
 
 
 def set_field(path, key, value):

@@ -235,10 +235,22 @@ def cmd_row(args):
     return update(args[0], apply)
 
 
+def done_lines(path):
+    """The `tokens` and `wall` lines of a valid `done` message, for its `done` event."""
+    try:
+        doc = schema.parse(open(path).read())
+        errs = schema.validate("done", doc)
+    except (schema.YamlError, ValueError, OSError) as e:
+        errs = [str(e)]
+    if errs:
+        raise Refused("--done: " + "; ".join(errs))
+    return {k: doc[k].strip() for k in ("tokens", "wall") if doc.get(k)}
+
+
 def cmd_event(args):
-    o, p = parse_opts(args, ("at", "text", "pr"))
+    o, p = parse_opts(args, ("at", "text", "pr", "cause", "done"))
     if len(p) != 3:
-        raise Usage("usage: bot-ledger.sh event <bot> <event> <unit> [--at <iso>] [--text <t>] [--pr <n>]")
+        raise Usage("usage: bot-ledger.sh event <bot> <event> <unit> [--at <iso>] [--text <t>] [--pr <n>] [--cause <c>] [--done <file>]")
     ev = {"at": o.get("at") or now_utc(), "event": p[1], "unit": p[2]}
     if "pr" in o:
         try:
@@ -247,6 +259,11 @@ def cmd_event(args):
             raise Refused("--pr must be a number: %s" % o["pr"])
     if "text" in o:
         ev["text"] = o["text"]
+    if "cause" in o:
+        ev["cause"] = o["cause"]
+    if "done" in o:
+        ev.update(done_lines(o["done"]))
+
     def apply(doc):
         if not any(u.get("unit") == p[2] for u in doc["units"]):
             raise Refused("no unit %s" % p[2])

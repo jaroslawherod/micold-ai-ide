@@ -98,7 +98,7 @@ fields:
     type: list
     min: 0
     required: false
-    about: "wall time per phase or task, appended at phase end next to the tokens rows; read by time-report.sh. A PR's CI wait is one row of kind ci (merge watcher start to merge) with queued_seconds, the time its first check sat queued"
+    about: "wall time per phase or task; checkpoint.sh and handoff-check.sh append the work row of each finished phase with its tokens rows, its seconds less the waits that have a row of their own; read by time-report.sh. A PR's CI wait is one row of kind ci (merge watcher start to merge) with queued_seconds, the time its first check sat queued"
     fields:
       phase: {type: string, example: chore}
       kind: {type: string, example: work, about: "work, ci, review, queue, blocked or owner"}

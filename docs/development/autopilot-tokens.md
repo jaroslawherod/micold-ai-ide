@@ -15,6 +15,24 @@ context grew. `rebuild_eq` is the part of `cost_eq` that cache rebuilds cost: re
 most of a large context to the cache again, after an idle wait or a compaction. The `output` column
 is a lower bound: transcripts store usage from the start of the stream.
 
+## Rows in every ledger
+
+A run ledger gets its rows without a unit writing them (#2724). `checkpoint.sh` calls
+`scripts/autopilot/record_phase.py`: once the ledger's `phase` moved on, it appends one `phase_times` row for
+the phase that finished and the `tokens` rows of the worktree's sessions. `handoff-check.sh` does it for
+the last phase of a ledger that is not committed. A cloud thread has no transcripts, so it gets the
+time row only.
+
+```bash
+scripts/autopilot/time-report.sh                                   # wall time over specs/
+scripts/autopilot/token-report.sh --done .orchestrator/<bot>.yml   # tokens, with the runs only a bot ledger knows
+scripts/autopilot/bot-status.sh --failures --ledger .orchestrator/<bot>.yml --since 2026-12-14
+```
+
+Both reports read `specs/*/autopilot.yml` and `specs/quick/*.autopilot.yml`, and skip a ledger they cannot
+read with a warning that names it. The last command counts the coordinator's failure events per cause
+and week.
+
 ## Baseline, 2026-09-29
 
 32 micold sessions that ran `speckit-autopilot`, before any token optimization. 444M `cost_eq` in

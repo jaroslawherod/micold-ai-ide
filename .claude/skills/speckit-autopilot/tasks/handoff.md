@@ -7,8 +7,10 @@ When: the run's last PR has merged (the close PR, the bugfix's fix PR, or the bu
    matching text: each PR must read `MERGED` and each sha be on `origin/main`). It checks the tree is clean, every commit is on
    `origin/main` (by patch, since a squash-merge makes new SHAs), every PR reads `MERGED`, and the
    ledger's `tasks` are all `done` with each gate run (result) or excluded (reason). If it prints
-   `NOT DONE`, report exactly what remains, and stop here.
-2. Record the tokens. Every flow: post the `Tokens:` line of the units' `DONE` messages (their sum
+   `NOT DONE`, report exactly what remains, and stop here. After `OK` it prints the run's `Tokens:` and
+   `Wall:` lines, having recorded the last phase of an uncommitted ledger itself. Put them in the `done`
+   message's `tokens` and `wall` fields: with `--done` it refuses a message without them.
+2. Post the tokens. Every flow: post the `Tokens:` line of the units' `DONE` messages (their sum
    for a multi-unit run) as an issue comment, so a run whose ledger is not committed (bug, chore,
    plan) keeps its numbers: `gh issue comment <issue> --body "Tokens: …"`. Feature and bugfix runs
    also post the full report on the last PR, without reading it:
