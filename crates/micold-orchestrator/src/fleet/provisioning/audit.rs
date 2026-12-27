@@ -78,6 +78,21 @@ pub fn authorize_request(
     }
 }
 
+/// Who does what the orchestrator does by itself (#3074, FR-014); people have user ids.
+pub const BY_ITSELF: &str = "orchestrator";
+
+/// Audit that the orchestrator does `action` on `target` by itself; `detail` says so.
+pub fn record_by_itself(
+    audit: &dyn AuditStore,
+    action: ProvisionAction,
+    target: &str,
+    detail: &str,
+    now: u64,
+) -> Result<(), StoreError> {
+    let entry = NewAuditEntry::new(now, BY_ITSELF, action.as_str(), target, detail)?;
+    audit.append(&entry).map(|_| ())
+}
+
 /// Note what a remove left on the target (FR-021): the registry row is gone, the names stay in
 /// the trail.
 pub fn record_leftovers(

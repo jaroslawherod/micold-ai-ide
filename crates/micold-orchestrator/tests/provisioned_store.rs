@@ -131,6 +131,15 @@ fn cases(db: Arc<StoreHandle>) {
         (Desired::Running, Some("pod-2"))
     );
 
+    // The settings of the next start, in its own tenant only.
+    let KindSettings::Kubernetes(mut later) = settings();
+    later.image = "registry.example/daemon:2".to_owned();
+    let later = KindSettings::Kubernetes(later);
+    assert!(acme.set_settings("d1", &later, 302).unwrap());
+    let read = acme.get("d1").unwrap().unwrap();
+    assert_eq!((read.settings, read.updated_at), (later.clone(), 302));
+    assert!(!other.set_settings("d1", &later, 303).unwrap());
+
     // The compare-and-set on `attempt`: one of two claims of the same attempt wins.
     assert_eq!(acme.claim_attempt("d1", 0, 400).unwrap(), Some(1));
     assert_eq!(acme.claim_attempt("d1", 0, 401).unwrap(), None);

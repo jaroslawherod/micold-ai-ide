@@ -21,7 +21,7 @@ use crate::coordination::{
 use crate::fleet::daemon_migrations_store::SqlMigrationStore;
 use crate::fleet::{
     directory, edge_controller, edge_registry, facts, hub, link, link_listener, list, listener_api,
-    provisioning,
+    provisioning, upkeep,
 };
 use crate::platform::{config, ops, shutdown, store as db, ws};
 use crate::sessions::env_notices_store::SqlEnvNoticeStore;
@@ -1246,17 +1246,23 @@ struct Opened {
 pub const DATA_LOCK_FILE: &str = "orchestrator.lock";
 
 /// [`run_configured_with_api`] on the SQLite store in `data_dir`, provisioning daemons with the
-/// service `provisioning` makes over the open store (#2460 M2): tests stand fakes in for the
-/// cluster, so tokens, provisioning and coordinators' dedicated pods run together.
+/// service `provisioning` makes over the open store (#2460 M2), and checking certificates with the
+/// enrollment service beside it, if any: tests stand fakes in for the cluster, so tokens,
+/// provisioning and coordinators' dedicated pods run together.
 pub async fn run_configured_with_provisioning(
     socket: PathBuf,
     clock: Arc<dyn Clock>,
     data_dir: PathBuf,
     api: ApiListener,
-    provisioning: impl FnOnce(&Arc<db::StoreHandle>) -> Arc<provisioning::ProvisioningService>,
+    provisioning: impl FnOnce(
+        &Arc<db::StoreHandle>,
+    ) -> (
+        Arc<provisioning::ProvisioningService>,
+        Option<Arc<EnrollmentService>>,
+    ),
 ) -> io::Result<()> {
     let opened = open_store(None, data_dir, Arc::clone(&clock), None).await?;
-    let service = provisioning(&opened.handle);
+    let (service, enrollment) = provisioning(&opened.handle);
     let shutdown = api.options.shutdown.clone();
     let served = serve_all(
         config::endpoint_at(socket),
@@ -1265,7 +1271,7 @@ pub async fn run_configured_with_provisioning(
         None,
         Some(api),
         Some(opened.services),
-        None,
+        enrollment,
         Some(service),
         None,
         shutdown.clone(),
@@ -1623,8 +1629,8 @@ async fn serve_all(
     // writes the registry file after that.
     // The load runs on a blocking thread: a SQL store blocks on its own runtime.
     let loaded = tokio::task::spawn_blocking({
-        let store = Arc::clone(&store);
-        move || store.load()
+        let (store, now) = (Arc::clone(&store), clock.wall_secs());
+        move || upkeep::load(&*store, now)
     })
     .await
     .map_err(io::Error::other)?
@@ -1771,13 +1777,21 @@ async fn serve_all(
             let units = Arc::clone(&directory);
             AbortOnDrop(tokio::spawn(units.keep_units_watched()))
         });
+        // #3074: the user's daemon is made and started, and stale daemons are forgotten.
+        let upkeep = upkeep::Loop {
+            shared: Arc::clone(&shared),
+            directory: Arc::clone(&directory),
+            service: pods.clone(),
+            coordinators: hooked.map(|services| Arc::clone(&services.coordination)),
+        };
+        let upkeep = AbortOnDrop(tokio::spawn(upkeep.run(api.options.upkeep_poll)));
         let serving = AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,
             directory,
             api.options,
         )));
-        (serving, migrating, driving, keeping)
+        (serving, migrating, driving, keeping, upkeep)
     });
     // Served until this future ends.
     let mut _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));
@@ -1829,7 +1843,7 @@ async fn serve_all(
     // The accept loops of the client API and the TLS link listener end at the same signal; await
     // them, so a connection accepted just before is tracked before the wait begins (it would be
     // aborted unannounced when they drop).
-    if let Some((serving, _, _, _)) = &mut _api {
+    if let Some((serving, ..)) = &mut _api {
         let _ = (&mut serving.0).await;
     }
     if let Some(serving) = &mut _link {

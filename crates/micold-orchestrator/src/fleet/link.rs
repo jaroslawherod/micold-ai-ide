@@ -19,7 +19,9 @@ use micold_core::fleet::announce::{
 use micold_core::fleet::announce::{CertChallenge, CertFrame, CERT_RENEW_CAPABILITY, EDGE_MCP};
 use micold_core::fleet::edge::crd::Reason as EdgeReason;
 use micold_core::fleet::provisioning::LinkRefusedReason;
-use micold_core::fleet::registry::{Claim, ClaimFailure, ConfirmRefused, LinkAction, LinkToken};
+use micold_core::fleet::registry::{
+    Claim, ClaimFailure, ConfirmRefused, LinkAction, LinkToken, Registry, Snapshot,
+};
 use micold_core::fleet::resume::RESUME_WINDOW;
 use micold_core::platform::metrics::{Channel, Direction, Gauge};
 use micold_core::platform::protocol::codec::{raw_frame_codec, DaemonCodec, Frame};
@@ -206,7 +208,15 @@ where
         tracing::warn!(id = %announcement.id, "edge link without a certificate refused");
         return refuse(&mut framed, RefuseReason::BadCertificate, &announcement).await;
     }
-    let claim = shared.registry().claim(&announcement, shared.now());
+    let claim = {
+        let mut registry = shared.registry();
+        match registry.claim(&announcement, shared.now()) {
+            Claim::NeedsUpdate { snapshot } => Claim::NeedsUpdate {
+                snapshot: seen(&mut registry, &shared, &announcement.id).unwrap_or(snapshot),
+            },
+            claim => claim,
+        }
+    };
     let link = match claim {
         Claim::Reserved { link, snapshot } => {
             shared.save(Some(snapshot));
@@ -233,6 +243,12 @@ where
     let served = after_claim(&shared, framed, link, &announcement, identity).await;
     shared.update(|registry| registry.closed(link));
     served
+}
+
+/// `daemon` dialed and is refused for its version: it is seen all the same (#3074, FR-017). In the
+/// lock of the refusal, so it is never listed without the time.
+fn seen(registry: &mut Registry, shared: &Shared, daemon: &WireDaemonId) -> Option<Snapshot> {
+    registry.seen(daemon, shared.wall_secs())
 }
 
 /// What the certificate step at connect came to (#1729 R12, FR-016).
@@ -442,12 +458,17 @@ where
     };
     if let Err(reason) = handshake::evaluate_introduction(&intro, &expectation) {
         // Released before the refusal is written, so a listing read after it sees the outcome.
-        shared.update(|registry| registry.claim_failed(link, claim_failure(&reason)));
+        let mismatch = matches!(reason, RefusalReason::VersionMismatch { .. });
+        shared.update(|registry| {
+            let (action, snapshot) = registry.claim_failed(link, claim_failure(&reason));
+            let seen = mismatch.then(|| seen(registry, shared, &announcement.id));
+            (action, seen.flatten().or(snapshot))
+        });
         report_link(
             shared,
             &announcement.id.to_string(),
             refused_outcome(&reason),
-            matches!(reason, RefusalReason::VersionMismatch { .. }),
+            mismatch,
         );
         return send_bounded(&mut framed, Frame::Control(DaemonMsg::Refused { reason })).await;
     }

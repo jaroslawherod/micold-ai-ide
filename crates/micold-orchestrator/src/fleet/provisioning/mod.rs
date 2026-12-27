@@ -37,6 +37,11 @@ pub use supervisor::{Clock, Refusal, Supervisor};
 /// without a row in `provisioned_daemons` is gone for good.
 pub const PROVISIONED_ID_PREFIX: &str = "prov-";
 
+/// The id of a daemon about to be added.
+pub(crate) fn new_id() -> String {
+    format!("{PROVISIONED_ID_PREFIX}{}", uuid::Uuid::new_v4().simple())
+}
+
 /// Asks a daemon which sessions it runs (stop confirmation, replace, FR-006, FR-007a).
 pub trait DaemonProbe: Send + Sync {
     /// The ids of the sessions `daemon` runs; `None` when that cannot be told.

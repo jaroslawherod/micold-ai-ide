@@ -22,4 +22,5 @@ pub mod provisioned_store;
 pub mod provisioning;
 pub mod query;
 pub mod registry_store;
+pub mod upkeep;
 pub mod watch;

@@ -48,6 +48,7 @@ pub struct FakeProvisioner {
     rollbacks: Mutex<Vec<Vec<CreatedResource>>>,
     rollback_leaves: Mutex<Vec<String>>,
     target: Mutex<TargetState>,
+    targets: Mutex<HashMap<String, TargetState>>,
     reinstate: Mutex<Option<Arc<Semaphore>>>,
     stop: Mutex<Option<Arc<Semaphore>>>,
 }
@@ -64,6 +65,7 @@ impl FakeProvisioner {
             rollbacks: Mutex::default(),
             rollback_leaves: Mutex::default(),
             target: Mutex::new(TargetState::Present),
+            targets: Mutex::default(),
             reinstate: Mutex::default(),
             stop: Mutex::default(),
         })
@@ -85,6 +87,12 @@ impl FakeProvisioner {
     /// What the target holds for every daemon from now on.
     pub fn target_is(&self, state: TargetState) {
         *self.target.lock().unwrap() = state;
+    }
+
+    /// What the target holds for `daemon_id` from now on.
+    pub fn target_of(&self, daemon_id: &str, state: TargetState) {
+        let mut targets = self.targets.lock().unwrap();
+        targets.insert(daemon_id.to_owned(), state);
     }
 
     /// Each reinstatement from now on waits for a permit of `gate`.
@@ -233,7 +241,8 @@ impl Provisioner for FakeProvisioner {
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState> {
         Box::pin(async move {
             self.note("state", daemon);
-            *self.target.lock().unwrap()
+            let own = self.targets.lock().unwrap().get(&daemon.id).copied();
+            own.unwrap_or(*self.target.lock().unwrap())
         })
     }
 

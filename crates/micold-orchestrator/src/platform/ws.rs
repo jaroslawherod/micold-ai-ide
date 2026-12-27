@@ -128,6 +128,8 @@ pub struct ApiOptions {
     pub facts: Option<crate::fleet::facts::FactsProbe>,
     /// How often a starting coordinator's dedicated pod is looked at (#2460 M2); tests shorten it.
     pub pod_poll: Duration,
+    /// How often the orchestrator looks after the daemons by itself (#3074); tests shorten it.
+    pub upkeep_poll: Duration,
 }
 
 impl Default for ApiOptions {
@@ -150,6 +152,7 @@ impl Default for ApiOptions {
             shutdown: super::shutdown::Shutdown::default(),
             facts: None,
             pod_poll: crate::coordination::coordinator_hooks::POLL,
+            upkeep_poll: crate::fleet::upkeep::EVERY,
         }
     }
 }
