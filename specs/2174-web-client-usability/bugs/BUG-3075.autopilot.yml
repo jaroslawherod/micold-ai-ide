@@ -21,7 +21,14 @@ milestones:
     tier: light
     deliverable: One needs-you rule for workers and stopped sessions, with jest, e2e and user guide
     state: queued
-tasks: []
+tasks:
+  - id: bugfix
+    unit: Bugfix 3075
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: running
+    gates: []
 decisions:
   - id: D1
     phase: bugfix
@@ -29,7 +36,13 @@ decisions:
     answer: Client only, one shared rule; the daemon flag and wire format stay
     by: agent-resolved
     evidence: "bugs/BUG-3075.md#decision"
-reviews: []
+reviews:
+  - review: Bug patch
+    round: 1
+    scope: BUG-3075
+    head: HEAD_SHA
+    snapshot: "SNAP"
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
