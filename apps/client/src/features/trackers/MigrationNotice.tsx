@@ -5,8 +5,8 @@
 // value). Without storage the dismissal lasts for the page.
 import React, { useState } from "react";
 import { View } from "react-native";
-import { Button, Text } from "react-native-paper";
 import type { GithubTokenEntry } from "@micold/protocol";
+import { AppButton, AppText } from "../../ui";
 import { useT } from "../../i18n/IntlProvider";
 import { browserStorage } from "../../platform/storage";
 import { spacing } from "../../theme/tokens.generated";
@@ -44,17 +44,15 @@ export function MigrationNotice({ tokens }: { tokens: GithubTokenEntry[] }) {
   return (
     <View accessibilityRole="alert" testID="settings-migration-notice" style={{ gap: spacing.xs }}>
       {moved.map((token) => (
-        <Text key={token.id} variant="bodySmall">
+        <AppText role="caption" tone="muted" key={token.id}>
           {t("settings.migrationNotice.moved", {
             name: token.name,
             projects: token.mappedProjects.length > 0 ? token.mappedProjects.join(", ") : t("settings.migrationNotice.noProjects"),
           })}
-        </Text>
+        </AppText>
       ))}
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-        <Button compact onPress={dismiss} accessibilityLabel={t("settings.migrationNotice.dismiss")}>
-          {t("settings.migrationNotice.dismiss")}
-        </Button>
+        <AppButton label={t("settings.migrationNotice.dismiss")} onPress={dismiss} />
       </View>
     </View>
   );
