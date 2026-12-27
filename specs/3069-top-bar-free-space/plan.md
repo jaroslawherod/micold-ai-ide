@@ -111,7 +111,7 @@ R-STATE-1..3; `#toolbars` R-TOOL-1; `#transcript-cards` R-TCARD-1 (M2); `#coordi
 - Playwright: `topbar`, `shortcuts`, `desk`, `desk-bottom`, `rtl`, `default-models`, `pseudo`, `visual/screens.ts`,
   `drawer`, `sidebar`, `dialogs`, `phone`, `md3`, `screenshots`, `transcript-state`, `terminal`, `overview`,
   `navigation`, `changes`, `session-restart-refresh`, `new-session-picker`, `new-session-row`, `worktree-session`,
-  `issue-confirmation`, `coordinator-workers`, `helpers.ts`. New: `contextbar.spec.ts` (SC-001, SC-002).
+  `issue-confirmation`, `coordinator-workers`, `helpers.ts`, and `scripts/e2e/e2e-desk-browser.mjs` (real stack). New: `contextbar.spec.ts` (SC-001, SC-002).
 - Jest: `sessionHeader`, `SessionContent`, `TranscriptView`, `rawEvents`, `attachments`, `composerLayout`,
   `deskHeader`, `desk`, `deskNarrow`, `deskStatus`, `coordinatorList`, `coordinatorFlows`, `coordinatorChoices`,
   `coordinatorModels`, `workerPod`, `board`, `AppShell`, `useShellDrawer`, `home`, `index`, `dialogsEscape`,
@@ -123,7 +123,7 @@ R-STATE-1..3; `#toolbars` R-TOOL-1; `#transcript-cards` R-TCARD-1 (M2); `#coordi
 
 ## Documentation
 
-`docs/user-guide/web-client.md` (top bar, status, shortcuts, no Go to), `docs/development/client.md` (slot, popover,
+`docs/user-guide/web-client.md` (top bar, status, shortcuts, no Go to), `coordinators.md` and `orchestrator-mode.md` (the header), `docs/development/client.md` (slot, popover,
 status), design rules above.
 
 ## Project Structure

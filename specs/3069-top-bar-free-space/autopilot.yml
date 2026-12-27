@@ -6,36 +6,69 @@ labels:
   - enhancement
   - "flow:feature"
   - "area:ui"
-effort: default
+effort: high
 model: opus
 supervised: false
 worktree_branch: claude/project-thread-kqxbdw
 started: 2026-12-27
-phase: spec
-next_step: "Dispatch the fresh spec reviewer with /tmp/scratch-3069/spec-review-prompt.txt (opus), act on it, then clarify"
+phase: design
+next_step: "Dispatch a fresh reviewer with /tmp/scratch-3069/plan-review-prompt.txt (opus), act on it; then implement M1 (spec, plan and M1 in one PR, no design PR)"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    name: "One bar, status on press, no Go to"
+    tasks: "T001-T024"
+    tier: full
+    state: queued
+  - id: M2
+    name: "Content uses the space (pending the user's answer)"
+    tasks: "T025-T038"
+    tier: full
+    state: queued
 tasks:
   - id: S
     unit: Spec 3069
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: spec-review
         status: excluded
         result: "not run in this unit (no Agent tool); the orchestrator dispatches the reviewer"
         reason: "the unit has no Agent tool"
 decisions:
+  - id: D2
+    phase: design
+    question: "Which units ran together?"
+    answer: "Orchestrator's override: one unit folds in the spec review, then clarify, plan and tasks; no separate design PR; spec, plan and M1 ship in one PR"
+    by: orchestrator
+    evidence: "dispatch prompt of unit Plan 3069"
   - id: D1
     phase: spec
     question: "How are the two parts delivered?"
     answer: "M1 = Part 1 (US1-3, asked for). M2 = Part 2 (US4-9, proposed, pending the user's answer on a card; droppable whole; do not escalate it again)"
     by: agent-resolved
     evidence: "spec.md#parts-and-approval"
+  - id: P
+    unit: Plan 3069
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: spec-review
+        status: passed
+        result: "round 1: 8 findings (4+ MAJOR), all fixed; round 2 due in the combined review"
+      - gate: clarify
+        status: passed
+        result: "3 questions, agent-resolved; CLEAN"
+      - gate: analyze
+        status: passed
+        result: "2 CRITICAL, 2 HIGH, 3 MEDIUM, all fixed"
 reviews: []
+# pending: spec r2 + plan + tasks, one reviewer (opus), snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
-handover: "Spec, checklist and design/proposed.md are written and committed. Spec review not yet run (no Agent tool in the unit); prompt at /tmp/scratch-3069/spec-review-prompt.txt, round 1 snapshot 9411a44962ce36cc93fd88cd53bd89668b4a41a1:32bfd1b980532edc0f579a6c7191290ec58a3a1a. Cloud: do not push or open a PR."
+handover: "Spec findings fixed, clarify CLEAN, plan, research, data model, contracts/bar-slot.md, quickstart and tasks committed; analyze findings fixed. Waiting on one fresh review (spec round 2 + plan + tasks), prompt at /tmp/scratch-3069/plan-review-prompt.txt. Cloud: do not push or open a PR."
 escalation: None.
 followups: []

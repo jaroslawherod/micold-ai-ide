@@ -7,8 +7,8 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 ## Phase 1: Foundational (the bar slot)
 
-- [ ] T001 [P] Test the slot store and `ContextBar` (publish, unmount removes, merge order, no-provider no-op, publisher not re-rendered) in `tests/features/platform/shell/barSlot.test.tsx`
-- [ ] T002 [P] Table tests for `barState()` (FR-023) and `barFit()` (FR-011 order: product name, figures, globals, path lead, name, filters; needs-you and details never dropped) in `tests/features/platform/shell/barLogic.test.ts`
+- [ ] T001 [P] Test the slot store and `ContextBar` (publish, unmount removes, merge order with `details` = screen, session, run, no-provider no-op, publisher not re-rendered) in `tests/features/platform/shell/barSlot.test.tsx`
+- [ ] T002 [P] Table tests for `barState()` (FR-023, `overridesRun`, a worker under a stopped coordinator) and `barFit()` (FR-011 order: product name, figures, globals, path lead, name, filters; needs-you and details never dropped) in `tests/features/platform/shell/barLogic.test.ts`
 - [ ] T003 Implement `src/features/platform/shell/{barSlot.tsx,ContextBar.tsx,barState.ts,barFit.ts}` per contracts/bar-slot.md, with widths from `onLayout` only, and render `ContextBar` in `AppShell.tsx`/`TopAppBar.tsx`
 - [ ] T004 [P] Test `AppPopover` (Escape and outside press close it, focus returns, `role="dialog"` with a label, a `subject` change closes it) in `tests/ui/AppPopover.test.tsx`, and add it to `tests/ui/kit.test.tsx`
 - [ ] T005 Implement `src/ui/AppPopover.tsx` on Paper `Menu` (plan.md, *Popover and status*), export it, width constant in `src/theme/layout.ts`
@@ -17,9 +17,9 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 **Independent test**: at 1920x1000 the first message starts within 80 px; every former header control works from the bar.
 
-- [ ] T006 [US1] Browser test `e2e/contextbar.spec.ts`: US1 scenarios 1-9, SC-001, SC-002 (600/800/1440/1920, en and pl, no overlap), SC-003 by keyboard, phone bar
+- [ ] T006 [US1] Browser test `e2e/contextbar.spec.ts`: US1 scenarios 1-9, SC-001, SC-002 (600/800/1440/1920, en and pl, no overlap), SC-003 by keyboard, phone bar, axe with the details panel open, dark and light (SC-006)
 - [ ] T007 [P] [US1] Jest: desk bar (name, state, views with worker count, needs-you, merged menu, level-down back and title, projects and models in details, banners for read-only and start failure) in `tests/features/coordination/desk/{deskHeader,desk,deskNarrow}.test.tsx`
-- [ ] T008 [P] [US1] Jest: session bar (back, path links, state, unreachable, menu, paste, side by side, env names in details, restart/start-failure/binding banners, `inDesk` publishes no path) in `tests/features/sessions/{sessionHeader,SessionContent}.test.tsx`, with a shared harness in `tests/support/`
+- [ ] T008 [P] [US1] Jest: session bar (back, path links, state, unreachable, menu, paste, side by side, the session's model and effort and env names in details (FR-006), restart/start-failure/binding banners, `inDesk` publishes no path) in `tests/features/sessions/{sessionHeader,SessionContent}.test.tsx`, with a shared harness in `tests/support/`
 - [ ] T009 [P] [US1] Jest: run state, usage, tool calls, subagents and raw-events switch published by the transcript and live in the open panel, in `tests/features/sessions/transcript/{TranscriptView,rawEvents,attachments,composerLayout}.test.tsx`
 - [ ] T010 [P] [US1] Jest: `filterTriage` (session-level, offline listed not counted, All = sum, questions under All and Needs you, empty line), filter kept after a session, phone's one filter control, in `tests/features/platform/overview/`
 - [ ] T011 [US1] Session and transcript publish their parts: `src/features/sessions/SessionContent.tsx` (`inDesk`), `transcript/TranscriptView.tsx`, `transcript/TranscriptHeader.tsx` (becomes the details content; `SubagentList` stays); notices become `AppBanner`s
@@ -28,14 +28,14 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 - [ ] T014 [US1] Phone and narrow bar: menu entries (views, Settings, Sign out), single filter control, FR-011 drops, RTL, in `ContextBar.tsx` and `TopAppBar.tsx`
 - [ ] T015 [US1] Heights in `src/theme/layout.ts`: remove `SESSION_LOW_HEIGHT` and the transcript `HEADER_HEIGHT`, reduce `TRANSCRIPT_LOW_HEIGHT` and `DESK_CHAT_HEIGHT` to measured values; update the low-height tests
 - [ ] T016 [US1] New and changed strings in `src/i18n/{en,pl}.json`; drop the ones only the removed rows used
-- [ ] T017 [US1] Move the existing browser specs to the bar (plan.md, *Tests that change*) in `e2e/`
+- [ ] T017 [US1] Move the existing browser specs to the bar (plan.md, *Tests that change*) in `e2e/`, and the real-stack script `scripts/e2e/e2e-desk-browser.mjs` (repo root; run by `scripts/e2e/e2e-kind-local.sh`, L26): bar name and state, details panel, one-line status and its popover (Constitution I)
 
 ## Phase 3: User Story 2, status on press (P1)
 
 **Independent test**: eight daemons on one plan give one closed line and one opened entry.
 
 - [ ] T018 [US2] Jest: `planEntries` grouping, `closedPercent` (warning first), disconnected shows only that, panel by press and keyboard, rail mark, no reading, in `tests/features/coordination/desk/deskStatus.test.tsx`
-- [ ] T019 [US2] Browser test: US2 scenarios 1-7 and SC-004 in `e2e/desk-bottom.spec.ts` (and update `pseudo`, `rtl`, `visual/screens.ts`)
+- [ ] T019 [US2] Browser test: US2 scenarios 1-7 and SC-004, axe with the panel open in both themes (SC-006), in `e2e/desk-bottom.spec.ts` (and update `pseudo`, `rtl`, `visual/screens.ts`)
 - [ ] T020 [US2] One line and popover in `src/features/coordination/desk/{DeskStatus,CoordinatorList}.tsx`; remove `DESK_PLAN_MAX_HEIGHT`/`_SHARE`; strings in `src/i18n/{en,pl}.json`
 
 ## Phase 4: User Story 3, no Go to (P1)
@@ -44,7 +44,7 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 - [ ] T021 [US3] Tests: no control, no sheet line, Ctrl+K not prevented (also on Settings and in a terminal) in `tests/platform/shortcuts.test.ts`, `tests/features/platform/shell/AppShell.test.tsx`, `e2e/{shortcuts,topbar}.spec.ts`; delete `switcher.test.tsx` and move `home`, `index`, `dialogsEscape`, `useShellDrawer` tests and `sidebar`/`drawer`/`dialogs` specs off Go to
 - [ ] T022 [US3] Delete `src/features/platform/navigation/QuickSwitcher.tsx`, `filterEntries`, the `switcher` shortcut and its wiring (`platform/shortcuts.ts`, `AppShell.tsx`, `useSessionActions.tsx`, `app/(app)/settings.tsx`); rename `switcherEntries` to `sessionEntries`; drop `switcher.*`, `shell.goTo`, `shortcuts.switcher` in `src/i18n/{en,pl}.json`
-- [ ] T023 [US1] [US2] [US3] Docs: `docs/user-guide/web-client.md`, `docs/development/client.md`, and `docs/development/ui-design-rules.md` (R-TOOL-1, R-PRIN-2 chrome, *Coordinator desk*, `AppPopover` in *Primitives kit*)
+- [ ] T023 [US1] [US2] [US3] Docs: `docs/user-guide/web-client.md`, `docs/development/client.md`, `docs/user-guide/coordinators.md` ("The header" passages), `docs/user-guide/orchestrator-mode.md` ("under the header"), and `docs/development/ui-design-rules.md` (R-TOOL-1, R-PRIN-2 chrome, *Coordinator desk*, `AppPopover` in *Primitives kit*)
 - [ ] T024 M1 checks: jest, lint, typecheck, the changed Playwright specs, `ui-review`, screenshots at the four variants for the PR
 
 ## Phase 5: User Story 4, wide content (P3, M2)
@@ -65,7 +65,7 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 ## Phase 8: User Story 7, All sessions without dead space (P3, M2)
 
 - [ ] T031 [US7] Tests (`masonry()` table test, group and DOM order, focus kept on group change, no foot bar, sidebar status, SC-204) in `tests/features/platform/overview/` and `e2e/overview.spec.ts`
-- [ ] T032 [US7] `masonry()` in `overview/Overview.tsx`; delete `navigation/StatusBar.tsx`; `DeskStatus` in `shell/useShellDrawer.tsx`
+- [ ] T032 [US7] `masonry()` in `overview/Overview.tsx`; delete `navigation/StatusBar.tsx`; `DeskStatus` as `footer` and `DeskStatusMark` as `railFoot` (collapsed sidebar, tested) in `shell/useShellDrawer.tsx`
 
 ## Phase 9: User Story 8, short waiting list (P3, M2)
 
@@ -98,9 +98,11 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T001–T024
 - **Deliverable**: one top bar that follows the screen, a one-line status that opens on press, and no Go to.
 - **Satisfies**: US1–US3; FR-001–FR-023; SC-001–SC-006
-- **Verify**: quickstart.md; `e2e/contextbar.spec.ts`
+- **Verify**: quickstart.md; `e2e/contextbar.spec.ts`; `scripts/e2e/e2e-kind-local.sh` (L26)
 - **Depends on**: —
 - **Tier**: full
+- **Size**: over the one-day task-size gate and kept whole on purpose: the user asked for fewer, larger PRs, the three
+  stories share the bar's files, and a half-moved header is not shippable. A unit hands over between phases.
 
 ### M2 — Content uses the space (pending the user's answer)
 
