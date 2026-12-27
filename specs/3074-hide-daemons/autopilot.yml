@@ -10,10 +10,20 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
-phase: plan
-next_step: "Dispatch plan review round 3, the last counted one (sonnet, fresh context) with /tmp/scratch-daemons/plan-review-r3.md; act on it, then the tasks unit"
+phase: milestones
+next_step: "Dispatch the tasks review (opus, fresh context) with /tmp/scratch-daemons/tasks-review-r1.md; act on it, then open the design PR from /tmp/scratch-daemons/pr-title and pr-body; M1 after its merge"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T021
+    tier: full
+    deliverable: "A fresh install has a daemon with nobody adding one, a failed start is tried again, a daemon unseen for 30 days leaves the list"
+    state: queued
+  - id: M2
+    tasks: T022-T031
+    tier: full
+    deliverable: "Settings has no Daemons section; with no online daemon the client says why"
+    state: queued
 tasks:
   - id: spec
     unit: Spec unit
@@ -30,11 +40,30 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: plan-review
         status: run
-        result: "round 1 CHANGES, all findings handled by a smaller design; round 2 CHANGES, all fixed; round 3 due: the orchestrator dispatches it"
+        result: "round 1 CHANGES, all findings handled by a smaller design; round 2 CHANGES, all fixed; round 3 CHANGES, both fixed, no further round"
+  - id: tasks
+    unit: Tasks 3074
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: speckit-analyze
+        status: run
+        result: "1 CRITICAL, 1 HIGH, 3 MEDIUM; all fixed"
+      - gate: doc-set-complete
+        status: run
+        result: complete
+      - gate: tasks-review
+        status: run
+        result: pending dispatch
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs only, no Rust, script or client code"
 decisions:
   - id: D1
     phase: spec
@@ -150,6 +179,24 @@ decisions:
     answer: "One optional field on the snapshot's row, lost, set from the upkeep step's own term"
     by: agent-resolved
     evidence: "plan review r2 F1; platform/client_api/messages.rs ProvisionedSummary; research.md R9"
+  - id: D20
+    phase: plan
+    question: Plan review round 3 found a MAJOR at the round limit
+    answer: "Fixed both findings and recorded the verdict, no further plan round, as the orchestrator instructed"
+    by: agent-resolved
+    evidence: "orchestrator's prompt for the tasks unit; contracts/ui.md, data-model.md rules, plan.md section 2"
+  - id: D21
+    phase: milestones
+    question: M1 has 21 tasks, past the 15 at which a milestone splits
+    answer: "Kept as one: the plan's two milestones; forgetting (US3) is one more effect of the same loop"
+    by: agent-resolved
+    evidence: "plan.md Summary; tasks.md#Milestones"
+  - id: D22
+    phase: milestones
+    question: What does the client say for a daemon refused for its version, and for a self-run daemon that is away
+    answer: "Refused for its version counts as waited for, also on the pod backend (FR-015 says so); waiting for a daemon that ran means one the orchestrator made (story 1, scenario 12)"
+    by: agent-resolved
+    evidence: "speckit-analyze I2, U1; contracts/ui.md"
 reviews:
   - review: Spec review
     round: 1
@@ -185,8 +232,14 @@ reviews:
     round: 3
     scope: design
     snapshot: "950edc29dad960191b108444581da9f73e2aeece:592ea435886d2c011901666184eed0278711b8c9"
-    head: 592ea435886d2c011901666184eed0278711b8c9
-    verdict: "pending: prompt written, reviewer not dispatched yet"
+    head: e644a368e044ddea93b5e008e262d5bdd1f4e710
+    verdict: "CHANGES: 1 MAJOR (F1), 1 MINOR (F2); both fixed in this head. Last counted round, no further plan round (D20); the tasks review checks the fixes"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "756522f23d535f9b79f2c78c830c780e655f01ee:e644a368e044ddea93b5e008e262d5bdd1f4e710"
+    head: e644a368e044ddea93b5e008e262d5bdd1f4e710
+    verdict: "pending: speckit-analyze findings fixed; reviewer prompt at /tmp/scratch-daemons/tasks-review-r1.md, to dispatch"
 declined: []
 handover: None.
 escalation: None.
