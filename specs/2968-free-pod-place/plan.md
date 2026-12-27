@@ -7,8 +7,9 @@
 A worker that has no work gives its pod back and keeps its volume, identity and conversation. The pod part is a new column on the worker's
 row, beside its state, as #2996 added `resize`: `pod = present | suspending | away | resuming` ([research R1](research.md)). Suspending and
 coming back go through the provisioner's `stop` and `start`, which already patch `spec.suspended` and wait for the link. The listener
-stops counting a suspended worker instance that has no pod and checks the limit before it scales one up. The board asks for the pod of a
-parked worker as host room (`Pool::Pods`), so slot and place are taken in one transaction.
+says in the instance's status whether any pod of it may still run, stops counting a suspended worker instance that has none and checks
+the limit before it scales one up. The board asks for the pod of a parked worker as host room (`Pool::Pods`), so slot and place are
+taken in one transaction.
 
 ## Technical Context
 
@@ -31,6 +32,7 @@ parked worker as host room (`Pool::Pods`), so slot and place are taken in one tr
 | VI. Linux daemons, web reach | PASS: client change is layout and text only, in the existing row component. |
 | VII. Documentation | PASS: user guide and coordinator instructions in the same PR. |
 | VIII. Reusable UI | PASS: existing primitives of `apps/client/src/ui/`; `RelativeTime` gains a muted tone there. |
+| IX. Standard layout | PASS: new modules are in `coordination/`, the work over time is a step function in `micold-core`, **Start session** stays one use case for web and agent tool, no new interface for one caller, no new top-level folder or chart. |
 
 ## Source code
 
@@ -38,15 +40,17 @@ parked worker as host room (`Pool::Pods`), so slot and place are taken in one tr
 |---|---|
 | `core/src/coordination/worker_pod.rs` | `PodAt`, new record fields, `Effect`/`Change` additions; `step` hands a row whose pod is not `present` to the new module |
 | `core/src/coordination/worker_place.rs` (new) | the rules: when to give back, `suspending`, `away`, `resuming`, attempts |
-| `core/src/coordination/places.rs` | `Book` leaves out `away` rows and reserves places for waiting come-backs |
-| `core/src/coordination/board/room.rs` | M2: a failed or roomless come-back gives up the slot |
-| `core/src/fleet/daemon_instance/{reconcile,spec}.rs` | the worker's `Suspended` rules |
+| `core/src/coordination/places.rs` | `Book` leaves out `away` rows and reserves places for waiting come-backs (M1) |
+| `core/src/coordination/board/room.rs` | M1: `PoolRoom.reserved`; M2: the pod in an item's needs, `Step::Pod`, the slot of an item without a pod, `gives_back` |
+| `core/src/coordination/board.rs` | M2: `admit` carries out `Step::Pod`, `wait_cause` |
+| `core/src/fleet/daemon_instance/{reconcile,spec,crd}.rs`, `deploy/helm/micold/crds/daemoninstances.yaml` | the worker's `Suspended` rules, status `podLeft` |
 | `core/src/fleet/provisioning/state.rs` | `Failed -> Stopping` allowed |
-| `core/src/access/enroll.rs` | `is_enrolled` |
-| `orch/src/fleet/listener/executor.rs` | `others_counted` by role and pod |
+| `core/src/access/enroll.rs`, `orch/src/fleet/provisioning/link_outcome.rs` | `never_enrolled` |
+| `orch/src/fleet/listener/executor.rs` | `podLeft` observed, `others_counted` by role and pod |
 | `orch/src/fleet/provisioning/crd.rs` | give-up of an enrolled worker suspends, never deletes |
 | `orch/src/coordination/worker_pods.rs`, `worker_place.rs` (new), `worker_pods_store.rs` | driver: observe, `Effect::GiveBack`/`BringBack`, store |
-| `orch/src/coordination/{worker_loss,worker_calls,host_room}.rs` | start session, discard, losses and views without a pod; M2: rooms |
+| `orch/src/coordination/{worker_loss,worker_calls,host_room}.rs` | start session, discard, losses and views without a pod; M1: the pod pool without `away` rows and with reservations; M2: needs of rows without a pod |
+| `orch/src/coordination/board_store.rs` | M2: the tick's pod writes |
 | `orch/src/coordination/{board_sessions,holds}.rs` | M2: what the tick writes for held and parked workers |
 | `core/src/platform/client_api/messages.rs`, `apps/client/src/features/coordination/WorkerPod.tsx`, i18n `en`/`pl` | the row without a pod |
 | `docs/user-guide` (coordinators), coordinator instructions | FR-015 |
@@ -69,37 +73,68 @@ Due when, with `resize == None`:
 | parked (M2) | parked and no turn, or away for the relink bound; hand-started: 10 idle minutes |
 
 Then: read unsaved work (20 s bound, stored in `unsaved`/`checked_at`), `pod = suspending`, `Effect::GiveBack` =
-`supervisor.stop(id)` (sets `Desired::Stopped`, so the instance is no claim and no restart starts it). The row is `away` once the
-instance's status is `Suspended` with no `pod_name` (the `gone` rule of `SizesSeen`). Only then `away_since` is set, `room_backoff` is
+`supervisor.stop(id)` (sets `Desired::Stopped`, so no restart starts it). The row is `away` once the instance's status, written for
+its current generation, is `Suspended` with `podLeft: false` (*Design* 4); a pod that terminates is still a pod. Only then `away_since` is set, `room_backoff` is
 cleared when `on_node`, and the place is free. A row that was `Unreachable` becomes `Running`, its cause cleared, and the coordinator is
 told once (`Change::PutAway`); otherwise it is told nothing.
+
+From M2 a hold frees a running worker's place too. So `room.rs::gives_back` counts, for `Pool::Pods`, every holder (today only one
+whose pod still starts), its comment no longer says that a run pod stays, and `pods_pool` counts a held row that is not `away` as
+`leaving`, not as `Outside::KeptPods`.
 
 ### 3. Coming back
 
 `wanted_since` says somebody wants the pod; `resuming` says it has its place. Two ways in:
 
-- **Start session** (`worker_loss::start_session`, finished or parked): sets `wanted_since`, `by_hand`, `attempts = 0`. The driver takes a
-  place with `Book::judge` under the board lock, in the order of `wanted_since`, after a waiting coordinator and behind a first task.
-- **The board (M2)**: `host_room::need` answers `OneOf(Pods)` for an open task whose pod is not `present`/`resuming`; the tick's
-  transaction writes `resuming` beside the slot (`Beside.pods`, expected `away`), or `wanted_since` while the task waits.
+- **Start session** (`worker_loss::start_session`, finished or parked): sets `wanted_since`, `by_hand`, `attempts = 0`. The driver takes
+  the place: `Book::judge(Asks::ComeBack(unit))` under the board lock, and it waits while `kept_host_room(None)` holds `Pool::Pods` for a
+  first task. It therefore goes after a waiting coordinator and first tasks, before every other start and before the board's returns,
+  the longest waiting first. A user asked, and it has no queue position to rank it by.
+- **The board (M2)**, below.
 
-`Effect::BringBack` = `supervisor.start(id)` (unsuspends, expects the link; a returning daemon re-enrols by #3064). Linked, and the
-session runs or none is due (the `relinked` rule), gives `pod = present`, `attempts = 0`, `wanted_since = None`. For a finished worker
-the driver starts the session once linked (the code of `start_worker_session`); a parked one is started by the board's `bring_back`.
+`Effect::BringBack` = `supervisor.start(id)` (unsuspends, expects the link; a returning daemon re-enrols by #3064). `pod = present`,
+`attempts = 0`, `wanted_since = None` once it is linked and:
+
+- come-back asked by hand: its session runs. The driver starts it once linked (the code of `start_worker_session`), for a finished and
+  for a parked worker, because `bring_back` acts only on a worker the board wants. A start that fails is asked again.
+- come-back asked by the board: its session runs or none is due (the `relinked` rule); `bring_back` starts it.
 
 - A counted failure (#2915 FR-008): `attempts + 1`, started again, same instance. At 3: `suspending`, then `away` with the cause; an open
-  task is BLOCKED `WorkerFailed` with its unit parked and its slot given up (M2); the coordinator is told once.
-- No room (place, node, quota): `suspending`, `wanted_since` kept, no attempt, the quiet time begins. M2: the task gives up its slot
-  and waits, as #2956 FR-029.
+  task is BLOCKED `WorkerFailed` with its unit parked (M2); the coordinator is told once.
+- No room (place, node, quota): `suspending`, `wanted_since` kept, no attempt, the quiet time begins.
 - A new hold or a closed unit: `suspending`. A want that returns while `suspending` waits until `away`: never two pods on one claim.
+
+**The board (M2).** The place is one more kind of room an item needs, so slot and place are taken together.
+
+- *Need* (`host_room::need`), for a unit with a worker row that is not over: `present`, `resuming` -> `Has`; `away` ->
+  `OneOf(Pods)`; `suspending` -> `Unreachable`, which is never admitted.
+- *Asks* (`room.rs::need`): today host room is added only for a resumed item, a TODO start and `machine_wait`. It is added also, when
+  the pod need is not `Has` and `works_after`, on the paused path (a paused item that gets its slot), on the move path (a return: failed
+  checks, changes asked, conflict; and a forward move into PLAN or IMPLEMENT) and for an item that holds a slot and wants a session.
+  The last gets `Step::Pod`, which `admit` carries out by taking the place only. Workers without a pod of their own have no pod need, so
+  nothing changes for them.
+- *Slot without a pod*: after the admissions of a run with fresh rooms, an item that holds a slot, wants a session and was not given
+  its pod gives the slot up: `Slot::AfterHold { since: now }`, and it waits for both (#2956 FR-029). This also covers a come-back that
+  found no room. A slot is so held only while its pod is `present` or `resuming`. It is the stored state of a resume (`resumed_at`), so
+  what reads that applies too, as FR-029 asks: the gate answers `NoSlot`, and input to the worker is refused as `waits_for_room`. A
+  BLOCKED item is left as it is.
+- *Writes*, in the tick's own transaction: every `away` row whose task's need became `Has` is written `resuming` (`PodWrite` expecting
+  `pod = away`; a write that finds another value rolls the transaction back, and the next tick decides again). A row whose task asks for
+  the pod and did not get it gets `wanted_since` if it has none; a row with `by_hand = 0` whose task asks no more has it cleared.
+- *Shown*: `wait_cause` answers `Machine` when `waits_for_host` and the item is resumed or asks for a pod, so a paused or returned task
+  with a free slot and no place shows that it waits for room, not for its phase. `queue.rs::waiting` takes that answer as today.
 
 ### 4. The cluster side
 
-- **Listener** (role `worker` only): an instance that is `Suspended` with no pod does not count against `maxInstances`; a Deployment at
-  0 replicas is scaled up only below the limit, else `Pending`/`TemplateFull`.
-- **`CrdProvisioner::start_instance`**: at its three give-ups (room bound, enrol bound, cancel) a worker whose daemon has enrolled is
-  suspended, not deleted (as #3064 does for an expired certificate). A first start that fails is removed by the worker driver as today.
-- `pod_ports::cluster` already leaves suspended instances out; a `suspending` row is still a claim in the `Book`.
+- **Listener** writes the status field `podLeft`: a pod of the instance exists that has not ended, terminating ones included (a
+  terminated or evicted one does not count; one on a lost node does until the cluster drops it). While suspended with a pod left it looks
+  again. Absent (an older listener or older CRDs) means "may run": nothing is counted free.
+- **Listener** (role `worker` only): an instance that is `Suspended` with `podLeft: false` does not count against `maxInstances`; a
+  Deployment at 0 replicas is scaled up only below the limit, else `Pending`/`TemplateFull`.
+- **`CrdProvisioner::start_instance`**: at its three give-ups (room bound, enrol bound, cancel) a worker's instance is deleted only
+  when its daemon certainly never enrolled (the store answers that it has no enrolment). Enrolled, revoked and unreadable suspend it. A
+  first start that fails is removed by the worker driver as today. Coordinators and owners keep today's rule.
+- `pod_ports::cluster` already leaves suspended instances out; every row but `away` is a claim in the `Book`.
 
 ### 5. Finished workers that wrongly stayed (FR-002, FR-003)
 
@@ -113,6 +148,12 @@ the driver starts the session once linked (the code of `start_worker_session`); 
 
 Close and merge: `checking` of a row that is `away` uses the stored `unsaved`: nothing and read, then `Releasing`; else `Kept`. Discard,
 `delete_worktree` and coordinator removal take what is lost from the row; `Releasing` removes the suspended instance as today.
+
+**Places (M1).** An `away` row is no claim, no holder and nothing outside the board (also a `Kept` one, which today reads as
+`Outside::KeptPods`). One function in `places.rs` counts what is held for waiting come-backs (rows with `wanted_since`), and both the
+`Book` and the board's `pods_pool` use it: `Asks::Worker { first: false }` leaves those places free; `Worker { first: true }` does not;
+`ComeBack(unit)` leaves free only those of come-backs that wait longer. The board gets the count as `PoolRoom.reserved`, which every ask
+but a first task's subtracts; its own returns (M2, `by_hand = 0`) are not in it, the board orders them itself.
 
 ### 7. Concurrency and restarts
 
@@ -140,9 +181,9 @@ The `kept`, `discardBody` and `removeBody` texts stop saying that a pod is kept 
 |---|---|
 | FR-001, FR-002, FR-003 | Design 2, 5 |
 | FR-004 | Design 2, 3; data-model `pod` |
-| FR-005 | Design 2, 4; research R3, R5 |
+| FR-005 | Design 2, 4, 6; research R3, R5 |
 | FR-006 | research R7 |
-| FR-007 | Design 3; research R5 |
+| FR-007 | Design 3, 6 (places); research R5 |
 | FR-008 | Design 3, 4 (#3064) |
 | FR-009 | Design 3, 4; research R4 |
 | FR-010 | Design 2; `active_at`, `by_hand` |
@@ -150,16 +191,16 @@ The `kept`, `discardBody` and `removeBody` texts stop saying that a pod is kept 
 | FR-012, FR-013 | Design 9; contracts |
 | FR-014 | Test strategy |
 | FR-015 | Source code (docs, instructions); contracts *Agent tools* |
-| FR-016 | Design 3: the tick's phase rules are unchanged, only `need` differs |
+| FR-016 | Design 3: phase limits and slots are unchanged; the place is one more need, and a slot without a pod is given up |
 
 ## Test strategy
 
 | Layer | Covers |
 |---|---|
-| core unit (`worker_place`, `worker_pod`, `places`, `board`) | due rules, transitions, attempts, last order, Book counts and reservation, slot given up |
-| listener reconcile tests | counting, limit at scale-up |
-| `crd_provisioner.rs` | enrolled worker is suspended at all three give-ups |
-| in-process e2e (`tests/orchestrator/worker_pods/away.rs`, `done.rs`, `hold.rs`) | M1: kept worker gives its place, comes back, saves, goes; discard and merge without a pod; FR-002, FR-003; upgrade rows. M2: hold past certificate expiry, resume; CI failed and green; paused; unreachable held worker |
+| core unit (`worker_place`, `worker_pod`, `places`, `board`) | due rules, transitions, attempts, last order, Book counts and reservation (first task exempt, order of come-backs). M2, each with 0 and 1 free places: failed checks, changes asked, conflict, paused, a holding slot with its pod away, slot given up, the wait shown; a hold's `gives_back` of a running worker's place |
+| listener reconcile tests | `podLeft` with a deleting pod on a suspended worker (not free, still counted), counting, limit at scale-up |
+| `crd_provisioner.rs` | at each of the three give-ups: enrolled, revoked and unreadable workers are suspended, a never enrolled one deleted |
+| in-process e2e (`tests/orchestrator/worker_pods/away.rs`, `done.rs`, `hold.rs`) | M1: kept worker gives its place, comes back, saves, goes; discard and merge without a pod; FR-002, FR-003; upgrade rows. M2: hold past certificate expiry, resume; CI failed and green; paused; unreachable held worker; **Start session** on a paused task's worker: the session runs, then the pod goes after 10 idle minutes |
 | store migration tests | `0042` on both stores |
 | client tests, geometry gates | the row states, en and pl, 390 px |
 | kind (`e2e-kind-workers.sh`) | the pod goes, the claim stays, the freed place runs another worker under `maxInstances`, the come-back finds the file |
@@ -169,15 +210,15 @@ SC-001 and SC-004 are asserted by the in-process e2e with the stand's clock; SC-
 
 ## Documentation
 
-User guide, coordinators: what takes a place, what **Workers** shows, Start session and Discard without a pod. Coordinator instructions:
+`daemon-templates.md`: apply the CRDs before this upgrade, without them no place is freed. User guide, coordinators: what takes a place, what **Workers** shows, Start session and Discard without a pod. Coordinator instructions:
 a worker without a pod is not lost; do not start its work again.
 
 ## Milestones
 
 | | Content | Leaves main working |
 |---|---|---|
-| M1 | Design 1, 2 (`Kept` only), 3 (Start session), 4 to 9 for finished workers; FR-001 to 003, 005, 006, 008 to 013 as far as they concern them; kind test | yes: held and parked keep their pods, as today |
-| M2 | held and parked workers: Design 2, 3 (board), `room.rs`, `host_room.rs`; FR-004, 007, 014, 016 | yes |
+| M1 | Design 1, 2 (`Kept` only), 3 (Start session), 4 to 9 for finished workers, with the places rules of 6 (`places.rs`, `pods_pool`, `PoolRoom.reserved`); FR-001 to 003, 005, 006, 008 to 013 as far as they concern them; kind test | yes: held and parked keep their pods, as today |
+| M2 | held and parked workers: Design 2, 3 (board and by-hand start of a parked worker), `room.rs` (needs, `Step::Pod`, slot given up, `gives_back`), `host_room.rs`; FR-004, 007, 014, 016 | yes |
 
 Two PRs. One would put the listener, the provisioner, the row's rules, the board's admission and the client into a single review.
 
@@ -190,8 +231,8 @@ Two PRs. One would put the listener, the provisioner, the row's rules, the board
 
 ## Risks
 
-- A listener older than the orchestrator still counts suspended instances: a new worker waits as `TemplateFull` until both are upgraded
-  (one chart, so only during a rollout).
+- A listener or CRDs older than the orchestrator write no `podLeft`: no worker's place is freed until both are upgraded. Nothing is
+  lost by it.
 - `supervisor.stop` of a start that is under way only cancels it; the driver asks again until the row is `Stopped`.
 
 ## Complexity Tracking

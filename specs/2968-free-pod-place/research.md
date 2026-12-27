@@ -18,27 +18,33 @@ as running and #3064 cannot tell it is not wanted; a second waiting loop for com
 
 ## R3. The listener's limit
 
-**Fact**: `Phase::Suspended` counts, and a scale from 0 is not checked. **Decision**: a worker instance that is `Suspended` with no
-`pod_name` does not count; a worker's scale from 0 is checked. Coordinators and owners keep today's rules. The resize's short suspend is
+**Fact**: `Phase::Suspended` counts, and a scale from 0 is not checked. **Decision**: the status gains `podLeft` (any pod not ended, terminating
+included); a worker instance that is `Suspended` with `podLeft: false` does not count; a worker's scale from 0 is checked. Coordinators and owners keep today's rules. The resize's short suspend is
 covered: the `Book` counts its row, so no other worker is made meanwhile.
-**Rejected**: delaying the `Suspended` report (the resize already reads `pod_name`); a new spec field.
+**Rejected**: "no `pod_name`" (the listener leaves a terminating pod out of it, so a place would free while the pod still runs);
+delaying the `Suspended` report (the resize already reads `pod_name`); a new spec field.
 
 ## R4. Giving up a come-back without deleting
 
-**Decision**: `CrdProvisioner` suspends instead of deletes when the daemon is a worker's and has enrolled. Stateless, so restart-proof.
+**Decision**: `CrdProvisioner` deletes a worker's instance only when its daemon certainly never enrolled; else it suspends. Stateless,
+so restart-proof. **Rejected**: "delete unless enrolled" (a revoked daemon and an unreadable store would answer "not enrolled", and the
+volume would go).
 **Rejected**: m2-draft's `GiveUp` flag in `StartRun`: a restore after a restart would not know it, and a lost flag deletes the volume.
 
 ## R5. Places and order
 
 **Decision**: the `Book` has no claim for an `away` row and holds back one place per row with `wanted_since` from every start that is not a
-first task's (FR-007). The board's come-backs use the host order of #2956 unchanged.
+first task's (FR-007). The board's come-backs keep the order of #2956; `room.rs` adds the pod to what an item needs. A **Start
+session** is not on the board: it goes before the board's returns, behind first tasks, the longest waiting first.
 **Rejected**: a queue table for come-backs (the order is `wanted_since`); no reservation (a coordinator's `create_worktree` would pass a
-waiting come-back).
+waiting come-back); **Start session** as an ask inside the board's walk (returns are grouped by project and phase and ordered by the
+coordinators' queues, where it has no position).
 
 ## R6. What a finished worker received
 
-**Decision**: stored labels (`received`). Rows from before the upgrade get the project's repositories at boot, which can only add
-repositories and so only errs towards keeping files.
+**Decision**: stored labels (`received`). Rows from before the upgrade get the project's repositories at boot. Such a list misses a
+repository removed from the project since the clone; its clone is still checked, because every clone the daemon holds is
+(`check_unsaved_work_of`). Accepted: one that was both removed and is gone from the daemon reads as nothing, as today.
 **Rejected**: asking the daemon what it holds (a repository that is gone from it would count as nothing unsaved); leaving old rows unknown
 (every worker running at the upgrade would be kept for ever).
 
