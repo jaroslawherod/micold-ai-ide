@@ -21,8 +21,11 @@ beforeEach(() => {
   loadPage();
 });
 
-/** The desk with coordinator `id` selected: its header has the two lines. */
-const view = (mock: Mock, id: string) => openDesk(mock, { id });
+/** The desk with coordinator `id` selected and the bar's details panel open: it has the two lines. */
+const view = async (mock: Mock, id: string) => {
+  await openDesk(mock, { id });
+  await press("bar-details");
+};
 const own = () => screen.getByTestId("coordinator-choices");
 const workers = () => screen.getByTestId("coordinator-worker-choices-shown");
 const defaults = (mock: Mock, coordinator: string | null, worker: string | null) =>
@@ -33,7 +36,7 @@ const runtime = async (mock: Mock, id: string, over: object) => {
   await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "coordinator", value: { ...row, runtime: { ...row.runtime, ...over } } } }));
 };
 
-describe("the models the desk's header names", () => {
+describe("the models the desk's details panel names", () => {
   it("are the Settings defaults behind Default while no session runs, and follow a change", async () => {
     const mock = createMockApi();
     const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);

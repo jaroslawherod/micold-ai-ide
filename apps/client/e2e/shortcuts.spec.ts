@@ -1,6 +1,6 @@
 // 2174 T114 (US10, FR-031–FR-033, SC-010): "?" opens the shortcut sheet and Escape closes it; Alt+N
-// opens New session, AltGr+N does not, and neither fires in a text field or with a menu open; the Go
-// to control and the New session FAB name their keys; axe passes on the open sheet.
+// opens New session, AltGr+N does not, and neither fires in a text field or with a menu open; the New
+// session FAB names its keys, Ctrl+K is left to the browser; axe passes on the open sheet.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { openAllSessions, openSettings, signIn, signInToDesk } from "./helpers";
@@ -16,9 +16,10 @@ test("? opens the sheet listing every shortcut, and Escape closes it", async ({ 
   await page.keyboard.press("Shift+Slash");
   const sheet = page.getByTestId("shortcut-sheet");
   await expect(sheet).toBeVisible();
-  for (const id of ["sheet", "switcher", "newSession", "next", "previous", "send", "newline", "olderMessage", "newerMessage", "close"]) await expect(sheet.getByTestId(`shortcut-row-${id}`)).toBeVisible();
+  for (const id of ["sheet", "newSession", "next", "previous", "send", "newline", "olderMessage", "newerMessage", "close"]) await expect(sheet.getByTestId(`shortcut-row-${id}`)).toBeVisible();
   await expect(sheet.getByTestId("shortcut-row-newSession")).toContainText("Alt+N");
-  await expect(sheet.getByTestId("shortcut-row-switcher")).toContainText("Ctrl+K");
+  await expect(sheet.getByTestId("shortcut-row-switcher")).toHaveCount(0);
+  await expect(sheet).not.toContainText("Ctrl+K");
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
 });
@@ -63,9 +64,14 @@ test("Alt+N opens New session; AltGr+N, Alt+N in a text field and Alt+N under a 
   await expect(page.getByTestId("shortcut-sheet")).toHaveCount(0);
 });
 
-test("the Go to control and the New session FAB name their shortcuts", async ({ page }) => {
+test("the New session FAB names its shortcut, and there is no Go to", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByTestId("quick-switcher-open")).toHaveAccessibleName(/Ctrl\+K$/);
+  await expect(page.getByText("Go to…")).toHaveCount(0);
+  // Ctrl+K stays the browser's (3069 FR-018).
+  await blur(page);
+  const taken = page.evaluate(() => new Promise<boolean>((done) => document.addEventListener("keydown", (e) => e.key === "k" && setTimeout(() => done(e.defaultPrevented)))));
+  await page.keyboard.press("Control+k");
+  expect(await taken).toBe(false);
   await page.getByTestId("drawer").getByTestId("new-session-fab").hover();
   await expect(page.getByTestId("tooltip")).toHaveText("New session (Alt+N)");
   await page.getByTestId("nav-toggle").click();

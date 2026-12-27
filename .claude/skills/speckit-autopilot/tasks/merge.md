@@ -1,7 +1,7 @@
 # Task: wait for CI and merge (orchestrator)
 
 When: a unit returned `DONE` with a PR. Every PR merges on green before the next unit starts, and
-the orchestrator never asks the user whether to merge. A supervising bot never merges: the unit
+the orchestrator never asks the user whether to merge. A parent session never merges: the unit
 owns the merge. Only red, pending or conflicting PRs and the `wait-merge.sh` checks stop a
 merge; never bypass or force. A draft does not: `wait-merge.sh` marks it ready first ([pr.md](pr.md), *Draft, then ready*), so arm it only when the PR may merge. **CI is the gate**: a push needs no local gate record. Branches take `main` by `git merge origin/main` and fast-forward pushes, never a rebase or force push.
 
@@ -49,7 +49,7 @@ never do. The guard comments `verdict carried <H> -> <P>` once per pair and prin
 
 | Last line | Do |
 |---|---|
-| `MERGED <n> <sha>` | Run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`; on `OVER`, tell the user in one line that `/clear` then `/speckit-autopilot resume` would restart you small, and carry on. Dispatch the next unit with the PR and SHA; it records them in the ledger. Never edit the ledger yourself between units: `branch-start.sh` refuses a dirty tree. The unit owns the task to the end: merge its own PR, confirm `gh issue view <n> --json state` is `CLOSED` (else `gh issue close <n> --comment` naming the PR and SHA; a milestone PR of an epic leaves the epic open), `scripts/autopilot/issue.sh done` where it applies, then under a supervising bot send the `done` message with the PR and SHA ([handoff.md](handoff.md)), then remove its own worktree with `delete_worktree` (`stop_sessions: true`) when the tree is clean, else leave it and say so in the `done` message ([../rules/supervised.md](../rules/supervised.md)). |
+| `MERGED <n> <sha>` | Run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`; on `OVER`, tell the user in one line that `/clear` then `/speckit-autopilot resume` would restart you small, and carry on. Dispatch the next unit with the PR and SHA; it records them in the ledger. Never edit the ledger yourself between units: `branch-start.sh` refuses a dirty tree. The unit owns the task to the end: merge its own PR, confirm `gh issue view <n> --json state` is `CLOSED` (else `gh issue close <n> --comment` naming the PR and SHA; a milestone PR of an epic leaves the epic open), `scripts/autopilot/issue.sh done` where it applies, then under a parent session send the `done` message with the PR and SHA ([handoff.md](handoff.md)), then remove its own worktree with `delete_worktree` (`stop_sessions: true`) when the tree is clean, else leave it and say so in the `done` message ([../rules/supervised.md](../rules/supervised.md)). |
 | `SKIPPED-CI <n> <head> <checks>` | Printed above `MERGED`: record the skipped checks in the ledger and the epic checklist. |
 | `RED <n> <run> <log>` | In this flow's code: continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*) with the log path and `tasks/red-ci.md` to read, at most 3 attempts. Outside it: [ci.md](ci.md). |
 | `CHECKLESS <n> <reason>` | [ci.md](ci.md), *A PR with no checks*, then run the script again. |

@@ -4,7 +4,7 @@
 // starts a background run that reports finished a moment after its turn ends; a new structured
 // session's first prompt is delivered as the daemon delivers it.
 import { expect, test, type Page } from "@playwright/test";
-import { openSeeded, signIn, storePromptTemplate } from "./helpers";
+import { openSeeded, signIn, storePromptTemplate, withDetails } from "./helpers";
 
 async function send(page: Page, text: string): Promise<void> {
   await page.getByTestId("session-row").first().click();
@@ -112,20 +112,22 @@ test("a call without a result, a result without a call, a failed and a truncated
   await expect(page.getByTestId("transcript-scroll")).toContainText("Shortened: the full text is not shown.");
 });
 
-// 2296 M2 (US3, FR-004, FR-006): the run header stays in view with the status pill and figures.
-test("the run header shows pill and figures, stays while scrolling, and holds the Raw events switch", async ({ page }) => {
+// 2296 M2 (US3, FR-004, FR-006), 3069: the top bar holds the status pill; its details the figures and the switch.
+test("the bar shows the pill while scrolling, and its details hold the figures and the Raw events switch", async ({ page }) => {
   await signIn(page);
   await openSeeded(page, "seedToolRun");
-  const header = page.getByTestId("transcript-header");
-  await expect(header).toBeVisible();
-  await expect(header.getByTestId("status-pill")).toContainText("Running");
-  await expect(header.getByTestId("transcript-usage")).toContainText(/\d+ tool calls?/);
-  await expect(header.getByTestId("transcript-usage")).toContainText(/\d+ subagents?/);
-  const before = await header.boundingBox();
+  const bar = page.getByTestId("top-app-bar");
+  await expect(bar.getByTestId("status-pill")).toContainText("Running");
+  const before = await bar.boundingBox();
   await page.getByTestId("transcript-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
-  expect(await header.boundingBox()).toEqual(before);
-  await header.getByRole("switch", { name: "Raw events" }).click();
-  await expect(header.getByRole("switch", { name: "Raw events" })).toBeChecked();
+  expect(await bar.boundingBox()).toEqual(before);
+  await withDetails(page, async () => {
+    await expect(page.getByTestId("transcript-usage")).toContainText(/\d+ tool calls?/);
+    await expect(page.getByTestId("transcript-usage")).toContainText(/\d+ subagents?/);
+    const raw = page.getByRole("switch", { name: "Raw events" });
+    await raw.click();
+    await expect(raw).toBeChecked();
+  });
 });
 
 // BUG-2514: a session with history and no turn in progress, as one restored after a daemon restart,
@@ -137,7 +139,7 @@ test("an idle session with a restored history reads Idle, not Running", async ({
   await page.keyboard.press("ArrowRight");
   await page.getByRole("treeitem", { name: "session 3, Idle" }).click();
   await expect(page.getByTestId("transcript-scroll")).toContainText("Check 9");
-  await expect(page.getByTestId("transcript-header").getByTestId("status-pill")).toContainText("Idle");
+  await expect(page.getByTestId("top-app-bar").getByTestId("status-pill")).toContainText("Idle");
 });
 
 test("the pill reads Needs your answer during a held permission prompt", async ({ page }) => {
@@ -160,7 +162,7 @@ test("a reader at the bottom stays there when the connection banner appears", as
 // 2296 M2 follow-up: the Disconnected and Ended pills, which the mock reaches through its connection and end hooks.
 test("the pill reads Disconnected while the connection is down and Ended once the transcript ends", async ({ page }) => {
   await openSeeded(page, "seedToolRun");
-  const pill = page.getByTestId("transcript-header").getByTestId("status-pill");
+  const pill = page.getByTestId("top-app-bar").getByTestId("status-pill");
   await expect(pill).toContainText("Running");
   await page.evaluate(() => (globalThis as unknown as { __micoldMock: { dropConnection(): void } }).__micoldMock.dropConnection());
   await expect(pill).toContainText("Disconnected");

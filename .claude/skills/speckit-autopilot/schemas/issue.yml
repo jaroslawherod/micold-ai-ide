@@ -1,5 +1,5 @@
 kind: issue
-about: The body of an issue the bot or an orchestrator files. `schema.sh render issue <file>` writes the Markdown; labels carry flow and effort.
+about: The body of an issue a parent session or an orchestrator files. `schema.sh render issue <file>` writes the Markdown; labels carry flow and effort.
 fields:
   title: {type: string, example: "ci(autopilot): a task in one line"}
   goal: {type: text, example: "What and why, in the user's words."}

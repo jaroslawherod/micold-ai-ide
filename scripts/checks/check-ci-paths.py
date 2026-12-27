@@ -32,7 +32,6 @@ CI_SCRIPTS = "scripts/ci/*.sh"
 
 # Patterns declared for paths that are not tracked, with the reason.
 ALLOWED = {
-    (".gitattributes", ".orchestrator/**"): "the coordinator's task books are untracked today",
     (".gitattributes", "/*.png"): "a screenshot at the root is documentation; there is none today",
 }
 

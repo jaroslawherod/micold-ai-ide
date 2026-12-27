@@ -12,6 +12,7 @@ import { SnapshotProvider } from "../../../../src/features/platform/sidebar/Snap
 import { PermissionCard } from "../../../../src/features/sessions/transcript/PermissionCard";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
 import { localeStore } from "../../../../src/i18n/localeStore";
+import { WithBar } from "../../../support/bar";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("@xterm/xterm", () => ({ Terminal: jest.fn(() => require("../../../support/terminal").mockTerm) }));
@@ -135,9 +136,11 @@ describe("a viewer's session view", () => {
     const snap = await mock.api.orchestrator.getSnapshot();
     const s = snap.sessions.find((x) => x.kind === kind && !snap.locations.find((l) => l.id === x.locationId)!.isDefault)!;
     await mount(
-      <SnapshotProvider>
-        <SessionContent sessionId={s.id} />
-      </SnapshotProvider>,
+      <WithBar>
+        <SnapshotProvider>
+          <SessionContent sessionId={s.id} />
+        </SnapshotProvider>
+      </WithBar>,
       mock,
     );
     return { mock, opened, id: s.id };

@@ -5,10 +5,11 @@
 // Kept: sign-in, overview (with and without a daemon), drawer, transcript with tool cards, offline banner,
 // session and composer menus, changes of a worktree, the new-session, add-project and new-worktree
 // dialogs (both steps of new-session), project setup, the forget and end-session confirmations, a select field's
-// menu, Settings (account, appearance and the full-width projects, daemons and tokens), the quick switcher; the
+// menu, Settings (account, appearance and the full-width projects, daemons and tokens); the
 // coordinator desk with its menu, a plan near its limit, its rail and its Edit dialog (#3030). M5 adds a screen here
 // when an area adds one.
 import type { Page } from "@playwright/test";
+import { openSettingsPage } from "../helpers";
 
 export interface Screen {
   name: string;
@@ -79,8 +80,8 @@ export const screens: Screen[] = [
   },
   { name: "composer-chip-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "model-chip").click(); } },
   { name: "desk", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page) => { await tid(page, "composer-box").waitFor(); } },
-  { name: "desk-menu", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-plan-d1").waitFor(); } },
-  { name: "desk-status-warning", query: "", desk: true, before: (page) => plan(page, 850), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-plan-d1").waitFor(); } },
+  { name: "desk-menu", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-line").waitFor(); } },
+  { name: "desk-status-warning", query: "", desk: true, before: (page) => plan(page, 850), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-line").click(); await tid(page, "desk-status-panel").waitFor(); } },
   { name: "desk-rail", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { if (!narrow) { await tid(page, "nav-toggle").click(); await tid(page, "desk-status-mark").focus(); await tid(page, "tooltip").waitFor(); } } },
   { name: "desk-edit", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "coordinator-edit").click(); await tid(page, "new-coordinator-dialog").waitFor(); } },
   {
@@ -105,13 +106,12 @@ export const screens: Screen[] = [
     name: `settings-${s}`,
     query: "",
     steps: async (page: Page) => {
-      await tid(page, "settings-open").click();
+      await openSettingsPage(page);
       await tid(page, "settings-page").waitFor();
       await tid(page, `settings-section-${s}`).click();
       await tid(page, `settings-body-${s}`).waitFor();
     },
   })),
-  { name: "quick-switcher", query: "", steps: async (page) => { await page.keyboard.press("Control+k"); await tid(page, "quick-switcher").waitFor(); } },
 ];
 
 export const variants = [
