@@ -260,8 +260,8 @@ async fn a_pod_given_back_ends_the_quiet_time() {
     assert_eq!(stand.quiet_until().await, None);
 }
 
-/// US1.2, SC-004: a finished worker with nothing unsaved goes with its volume, also when its pod was
-/// given back before all was saved: here a merge covers what it left.
+/// US1.2, SC-004: a finished worker with nothing unsaved goes with its volume. One that was put away
+/// with unsaved work goes with its coordinator, once that loss was confirmed.
 #[tokio::test(flavor = "multi_thread")]
 async fn clean_done_worker_is_removed_with_its_volume() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
@@ -360,16 +360,22 @@ async fn repository_added_later_is_not_unsaved_work() {
 /// FR-003: a repository that the worker was given and that is gone is no work that is saved.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_received_repository_that_is_gone_is_unknown_work() {
-    let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let row = stand.worker(&office, "feat/one").await;
-    stand
-        .sql("UPDATE worker_pods SET received = '[\"a\",\"gone\"]'")
-        .await;
-    assert_eq!(stand.close(&office, &row).await["pod"], "checking");
-    stand.leaps(61).await;
-    let away = stand.is_away(&row).await;
-    assert_eq!(away.state, WorkerState::Kept);
-    assert!(away.unsaved.unwrap().contains("unknown"));
+    // Nor is anything known of one of which it is not known what it was given.
+    for received in [
+        "UPDATE worker_pods SET received = '[\"a\",\"gone\"]'",
+        "UPDATE worker_pods SET received = '[]'",
+        "UPDATE worker_pods SET received = NULL",
+    ] {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        let row = stand.worker(&office, "feat/one").await;
+        stand.sql(received).await;
+        let closed = stand.close(&office, &row).await;
+        assert_eq!(closed["pod"], "checking", "{received}");
+        stand.leaps(61).await;
+        let away = stand.is_away(&row).await;
+        assert_eq!(away.state, WorkerState::Kept, "{received}");
+        assert!(away.unsaved.unwrap().contains("unknown"), "{received}");
+    }
 }
 
 /// US1.5, FR-006, R6: pods that were kept before the upgrade are given back at the first start, and
@@ -471,10 +477,11 @@ async fn start_session_without_a_place_waits_for_room() {
     assert!(stand.listener.most() <= 2, "{}", stand.listener.most());
 }
 
-/// FR-011: a pull request that is merged while the worker has no pod says nothing of what is on its
-/// volume: that stays until somebody saves or discards it.
+/// FR-011: a unit that ends while its worker has no pod goes by what was read last. That found nothing
+/// here, so the volume goes without a new pod. No finished worker gets there by itself; a held one does
+/// (M2), so the row is written.
 #[tokio::test(flavor = "multi_thread")]
-async fn merge_without_a_pod_removes_clean_volume() {
+async fn a_unit_that_ends_without_a_pod_removes_a_clean_volume() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, at) = stand.put_away(&office, "feat/one").await;
     // What was read last found nothing: the end of its task is enough.
@@ -528,8 +535,13 @@ async fn discard_needs_no_pod() {
     assert_eq!(shown["type"], "loss_confirmation", "{shown}");
     assert!(shown["workers"][0]["unsaved"].to_string().contains("draft"));
     assert_eq!(stand.workers().await[0].pod, PodAt::Away, "it needs no pod");
+    // While it waits for room: the coordinator has the only place.
     stand.places(1);
     start_session(&stand, &row.unit).await;
+    stand.some_looks().await;
+    let waits = self::shown(&stand, &office, &row.unit).await;
+    let back = &waits["without_pod"]["coming_back"];
+    assert_eq!(back, "waiting_for_room", "{waits}");
     let done = discard(shown["workers"][0]["digest"].clone()).await;
     assert_eq!(done["type"], "ok", "{done}");
     stand.nothing_left(&office).await;
@@ -613,16 +625,30 @@ async fn a_come_back_without_room_spends_no_attempt() {
     stand.is_back(&row).await;
 }
 
-/// FR-009: a worker that does not come back is discarded without its pod.
+/// FR-009: a worker whose daemon was revoked does not come back, says why, and is discarded without its
+/// pod.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_worker_that_does_not_come_back_is_discarded() {
+async fn a_worker_whose_daemon_was_revoked_says_so_and_is_discarded() {
     let (stand, office) = Stand::clean_with(Duration::from_secs(1)).await;
-    let (row, _) = stand.put_away(&office, "feat/one").await;
+    let (row, at) = stand.put_away(&office, "feat/one").await;
     let daemon = row.instance.clone().unwrap();
+    stand
+        .sql(
+            "INSERT INTO enrolled_daemons (tenant_id, daemon_id, enrolled_at, token_id, \
+             current_serial, current_expires_at, revoked_at, revoke_reason) \
+             SELECT tenant_id, instance, 1, 't', '0a1b2c3d', 9999999999, 2, 'by the owner' \
+             FROM worker_pods",
+        )
+        .await;
+    // It is refused, so nothing of it links.
     stand.listener.play_for(&daemon, Play::HoldBack);
     start_session(&stand, &row.unit).await;
     let failed = |w: &WorkerRecord| w.pod == PodAt::Away && w.attempts == 3;
-    stand.row_that(&row.unit, "it gave up", failed).await;
+    let gave_up = stand.row_that(&row.unit, "it gave up", failed).await;
+    assert_eq!(gave_up.cause.as_deref(), Some("worker.pod.revoked"));
+    let pod = shown(&stand, &office, &row.unit).await;
+    assert_eq!(pod["cause"], "worker.pod.revoked", "{pod}");
+    assert!(at.join("draft").exists());
     let discard = async |seen: &Value| {
         let seen = json!({"seen": seen});
         asked(&stand, "discard_worker_pod", &row.unit, seen).await
@@ -631,6 +657,37 @@ async fn a_worker_that_does_not_come_back_is_discarded() {
     let done = discard(&shown["workers"][0]["digest"]).await;
     assert_eq!(done["type"], "ok", "{done}");
     stand.nothing_left(&office).await;
+}
+
+/// FR-009: a daemon that turns out to have an unsupported version before its worker is back runs and is
+/// of no use: each such attempt is stopped and counted, and after the third the place is free again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_come_back_in_an_unsupported_version_ends_and_frees_its_place() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, at) = stand.put_away(&office, "feat/one").await;
+    let daemon = row.instance.clone().unwrap();
+    // Its session does not start, so that it is not back while its daemon links.
+    stand.sql("UPDATE units SET session_id = 'none'").await;
+    let started = start_session(&stand, &row.unit).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    for attempts in 0..3 {
+        let comes = |w: &WorkerRecord| {
+            w.pod == PodAt::Resuming && w.attempts == attempts && w.online_at.is_some()
+        };
+        stand.row_that(&row.unit, "its pod runs", comes).await;
+        let supervisor = stand.service.supervisor();
+        supervisor
+            .version_mismatch(&daemon, "1", &["2".to_owned()])
+            .await;
+        let counted = |w: &WorkerRecord| w.attempts == attempts + 1;
+        stand.row_that(&row.unit, "it is counted", counted).await;
+    }
+    let gave_up = stand.is_away(&row).await;
+    assert_eq!((gave_up.attempts, gave_up.wanted_since), (3, None));
+    assert_eq!(gave_up.cause.as_deref(), Some("worker.pod.failed"));
+    let why = gave_up.cause_detail.unwrap();
+    assert!(why.contains("version"), "{why}");
+    assert!(at.join("draft").exists());
 }
 
 /// US3.2, FR-007: the task that runs first gets the place before a worker that comes back, which gets

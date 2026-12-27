@@ -11,6 +11,7 @@ use std::time::Duration;
 use futures_util::future::{BoxFuture, FutureExt};
 use futures_util::{SinkExt, StreamExt};
 use micold_core::access::auth::Role;
+use micold_core::access::enroll::EnrollmentService;
 use micold_core::fleet::store::JsonRegistryStore;
 use micold_core::platform::client_api::messages::{ContentEntry, Daemon, DaemonStatus, Snapshot};
 use micold_core::platform::client_api::origin::OriginAllowList;
@@ -192,6 +193,17 @@ impl Api {
         dir: Arc<tempfile::TempDir>,
         options: ApiOptions,
         make: impl FnOnce(&Arc<StoreHandle>) -> Arc<ProvisioningService> + Send + 'static,
+    ) -> Self {
+        Self::start_enrolling_in(dir, options, move |handle| (make(handle), None)).await
+    }
+
+    /// [`Self::start_provisioning_in`], with the service that knows which daemons enrolled.
+    pub async fn start_enrolling_in(
+        dir: Arc<tempfile::TempDir>,
+        options: ApiOptions,
+        make: impl FnOnce(&Arc<StoreHandle>) -> (Arc<ProvisioningService>, Option<Arc<EnrollmentService>>)
+            + Send
+            + 'static,
     ) -> Self {
         let options = signed_in_by_default(options);
         let socket = dir.path().join("orchestrator.sock");

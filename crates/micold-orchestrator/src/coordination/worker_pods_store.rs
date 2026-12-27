@@ -81,6 +81,9 @@ pub struct PodThen {
     pub wanted_since: Option<i64>,
     /// Whether a user wants it.
     pub by_hand: bool,
+    /// When its session last worked, or was asked for: in a pod that is there, a user's **Start
+    /// session** may change nothing else.
+    pub active_at: Option<i64>,
 }
 
 impl PodThen {
@@ -90,6 +93,7 @@ impl PodThen {
             pod: row.pod,
             wanted_since: row.wanted_since,
             by_hand: row.by_hand,
+            active_at: row.active_at,
         }
     }
 }
@@ -483,7 +487,8 @@ pub(super) async fn write_in(
                 "UPDATE worker_pods SET {}, updated_at = $39 \
                  WHERE tenant_id = $1 AND unit_id = $2 AND state = $40 \
                  AND COALESCE(instance, '') = $41 AND pod = $42 \
-                 AND COALESCE(wanted_since, -1) = $43 AND by_hand = $44",
+                 AND COALESCE(wanted_since, -1) = $43 AND by_hand = $44 \
+                 AND COALESCE(active_at, -1) = $45",
                 sets.join(", ")
             );
             let done = bound(sqlx::query(&sql), tenant, row)
@@ -493,6 +498,7 @@ pub(super) async fn write_in(
                 .bind(then.pod.as_str())
                 .bind(then.wanted_since.unwrap_or(-1))
                 .bind(i64::from(then.by_hand))
+                .bind(then.active_at.unwrap_or(-1))
                 .execute(conn)
                 .await?;
             Ok(done.rows_affected() == 1)

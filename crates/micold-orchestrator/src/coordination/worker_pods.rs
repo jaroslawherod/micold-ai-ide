@@ -1365,13 +1365,15 @@ fn instance_seen(row: &ProvisionedRow) -> InstanceSeen {
                 _ => Failure::Counted(WorkerCause::Failed, detail),
             })
         }
-        ProvisionState::VersionMismatch { .. }
-        | ProvisionState::Stopped
-        | ProvisionState::Stopping
-        | ProvisionState::Removing => InstanceSeen::Failed(Failure::Counted(
-            WorkerCause::Failed,
-            Some("its daemon does not start".to_owned()),
-        )),
+        ProvisionState::VersionMismatch { .. } => InstanceSeen::Failed(Failure::Unsupported(Some(
+            "its daemon has a version that is not supported".to_owned(),
+        ))),
+        ProvisionState::Stopped | ProvisionState::Stopping | ProvisionState::Removing => {
+            InstanceSeen::Failed(Failure::Counted(
+                WorkerCause::Failed,
+                Some("its daemon does not start".to_owned()),
+            ))
+        }
     }
 }
 

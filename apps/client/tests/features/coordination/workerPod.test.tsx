@@ -126,6 +126,8 @@ describe("a worker's pod (#2915)", () => {
     const times = screen.getByTestId("without-pod-u1");
     expect(times).toHaveTextContent(/Pod given back\s*3 hours ago/);
     expect(times).toHaveTextContent(/Last active\s*4 hours ago/);
+    // Said once: not also as the row's last activity.
+    expect(screen.queryByTestId("child-time-u1")).toBeNull();
     expect(times).toHaveTextContent(/Unsaved work read\s*3 hours ago/);
     expect(screen.getByTestId("kept-unsaved-u1")).toHaveTextContent(/notes\.md/);
     // Discard first, Start session last (R-BTN-2).
@@ -143,6 +145,7 @@ describe("a worker's pod (#2915)", () => {
     const times = screen.getByTestId("without-pod-u1");
     expect(times).toHaveTextContent(/3 hours ago/);
     expect(times).not.toHaveTextContent(/Last active|read/);
+    expect(screen.getByTestId("child-time-u1")).toHaveTextContent(/Last activity/);
   });
 
   it("says how far a worker is that comes back, with nothing to click but Discard", async () => {
@@ -181,6 +184,9 @@ describe("a worker's pod (#2915)", () => {
     await press(screen.getByTestId("kept-start-u1"));
     expect(start).toHaveBeenCalledWith("u1");
     expect(screen.getByTestId("kept-failure-u1")).toHaveTextContent(en["refusal.coordinator.notKept"], { exact: false });
+    // Above what it is about (R-STATE-3).
+    const ids = within(screen.getByTestId("kept-u1")).getAllByTestId(/^kept-(failure|unsaved|start)-u1$/).map((e) => e.props.testID);
+    expect(ids).toEqual(["kept-failure-u1", "kept-unsaved-u1", "kept-start-u1"]);
   });
 
   it("says that a worker cannot be reached, and lets the user discard it but not start its session", async () => {

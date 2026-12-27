@@ -1497,6 +1497,29 @@ async fn a_suspended_worker_counts_until_its_pod_is_gone() {
     assert_eq!(w.count("create persistentvolumeclaims"), 3);
 }
 
+/// #2968 FR-009, plan *Design* 8: what was confirmed while a worker had no pod holds for the pod that it
+/// comes back in.
+#[tokio::test]
+async fn a_worker_comes_back_with_the_size_in_force() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    assert_eq!(memory_of(&w.live(&name).await.1), 128 << 20);
+    w.store.suspend(&name, true);
+    w.passes(2).await;
+    w.cluster.set_status_of(&pod, json!({"phase": "Succeeded"}));
+    w.passes(2).await;
+    assert_eq!(status_of(&w, &name).pod_left, Some(false));
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.passes(2).await;
+    w.store.suspend(&name, false);
+    w.passes(6).await;
+    let (back, body) = w.live(&name).await;
+    assert_ne!(back, pod);
+    assert_eq!(memory_of(&body), 8 * GIB);
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(w.count("create persistentvolumeclaims"), 1);
+}
+
 /// #2968: what holds for a worker says nothing of a coordinator: suspended, it keeps its place.
 #[tokio::test]
 async fn a_suspended_coordinator_counts_as_before() {

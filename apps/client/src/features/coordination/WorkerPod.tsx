@@ -92,6 +92,9 @@ export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodVi
   };
   return (
     <View testID={`kept-${unit}`} style={{ gap: spacing.xs }}>
+      {failure && !asked ? (
+        <AppBanner tone="error" testID={`kept-failure-${unit}`} text={t(failure)} />
+      ) : null}
       {pod.without_pod ? <Times unit={unit} without={pod.without_pod} /> : null}
       {pod.unsaved ? <UnsavedWorkList work={pod.unsaved} testID={`kept-unsaved-${unit}`} /> : null}
       {mayChange && pod.can_discard ? (
@@ -101,9 +104,6 @@ export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodVi
             <AppButton testID={`kept-start-${unit}`} label={t("coordinator.worker.startSession")} accessibilityLabel={t("coordinator.worker.startSessionOf", { project })} onPress={start} />
           ) : null}
         </View>
-      ) : null}
-      {failure && !asked ? (
-        <AppBanner tone="error" testID={`kept-failure-${unit}`} text={t(failure)} />
       ) : null}
       {asked ? (
         <ConfirmDialog

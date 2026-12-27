@@ -153,11 +153,12 @@ You have two ways on:
 - **Discard** shows the list once more and removes the files. It needs no pod and no place. This cannot be undone.
   When the work changed since you looked, you are asked again with the new list.
 
-When a merge later covers all that was unsaved, the volume is removed without a new pod. When the pod does not come
-back after three tries, the files stay, and the row says why; **Start session** tries again.
+When the pod does not come back after three tries, the files stay, and the row says why; **Start session** tries
+again.
 
-When the list cannot be read, for instance while the daemon is offline, the pod is kept until it can be, and the
-page says why. Owners and operators can do both; a viewer sees the list.
+When the list cannot be read, for instance while the daemon is offline, it is asked for again for a minute. Then
+the pod is given back too: the files are kept, and the page says that what is unsaved is unknown, and why. Owners
+and operators can do both; a viewer sees the list.
 
 **A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
 template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files

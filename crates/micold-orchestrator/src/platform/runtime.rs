@@ -1452,10 +1452,15 @@ pub async fn run_configured_with_provisioning(
     clock: Arc<dyn Clock>,
     data_dir: PathBuf,
     api: ApiListener,
-    provisioning: impl FnOnce(&Arc<db::StoreHandle>) -> Arc<provisioning::ProvisioningService>,
+    services: impl FnOnce(
+        &Arc<db::StoreHandle>,
+    ) -> (
+        Arc<provisioning::ProvisioningService>,
+        Option<Arc<EnrollmentService>>,
+    ),
 ) -> io::Result<()> {
     let opened = open_store(None, data_dir, Arc::clone(&clock), None).await?;
-    let service = provisioning(&opened.handle);
+    let (service, enrollment) = services(&opened.handle);
     let shutdown = api.options.shutdown.clone();
     let served = serve_all(
         config::endpoint_at(socket),
@@ -1464,7 +1469,7 @@ pub async fn run_configured_with_provisioning(
         None,
         Some(api),
         Some(opened.services),
-        None,
+        enrollment,
         Some(service),
         None,
         shutdown.clone(),

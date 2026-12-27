@@ -25,7 +25,7 @@
   const work = `<div class="work"><b>app: 1 file, 1 commit</b><br>New file notes.md<br>Commit abc1234 wip</div>`;
   const unknown = `<div class="work">What is unsaved could not be read: its daemon is offline.</div>`;
   const row = (title, icon, text, meta, left, buttons) => `<h2>${title}</h2><div class="row">
-    <div class="line"><span class="chip">app · 1 repository</span><b>Done</b><span>Last activity 14:02</span></div>
+    <div class="line"><span class="chip">app · 1 repository</span><b>Done</b>${meta ? "" : "<span>Last activity 14:02</span>"}</div>
     <div class="mark"><span class="icon ${icon}"></span><span>${text}</span></div>
     ${meta ? times(meta) : ""}${left}
     <div class="buttons">${buttons.map((b) => `<span>${b}</span>`).join("")}</div></div>`;

@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use micold_core::access::ca::{BuiltinCa, CertLifetime};
+use micold_core::access::enroll::EnrollmentService;
 use micold_core::coordination::coordinator_pod::PodState;
 use micold_core::coordination::message::MessageStore as _;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
@@ -28,6 +30,7 @@ use micold_daemon::fleet::orchestrator_link::{announcement, spawn_with};
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
 use micold_orchestrator::access::audit_store::SqlAuditStore;
+use micold_orchestrator::access::auth_store::SqlAuthStore;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
@@ -468,8 +471,16 @@ impl Stand {
             idle: Duration::from_secs(600),
             ..fast()
         };
-        let api = Api::start_provisioning_in(dir, options, move |handle| {
+        let api = Api::start_enrolling_in(dir, options, move |handle| {
             let tenant = TenantId::default();
+            let (ca, _) = BuiltinCa::generate(1_700_000_000).unwrap();
+            let enrollment = Arc::new(EnrollmentService::new(
+                tenant.clone(),
+                Arc::new(SqlAuthStore::new(Arc::clone(handle), tenant.clone())),
+                Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant.clone())),
+                Arc::new(ca),
+                CertLifetime::default(),
+            ));
             let of_worker = Arc::new(SqlWorkerPodStore::new(Arc::clone(handle), tenant.clone()));
             let service = Arc::new(ProvisioningService::new(
                 Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
@@ -488,7 +499,7 @@ impl Stand {
                 on_unlinked: OnUnlinked::Replace,
             });
             let _ = slot.set(Arc::clone(&service));
-            service
+            (service, Some(enrollment))
         })
         .await;
         let service = Arc::clone(made.get().expect("the orchestrator built its provisioning"));

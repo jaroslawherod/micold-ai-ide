@@ -155,7 +155,7 @@ the claim.
 The daemons of coordinators and workers need `delete`: each is made new and never used again, so a kept
 claim would only pile up. With `keep` no coordinator daemon is made and the coordinator is `failed` with
 the cause `coordinator.pod.retention_keep`, and the start of a worker is refused. A worker's unsaved work is not
-lost by this: its pod is kept with its volume until the work is saved or discarded.
+lost by this: its volume is kept until the work is saved or discarded.
 
 ## Watching it
 

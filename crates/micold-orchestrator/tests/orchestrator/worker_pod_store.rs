@@ -547,6 +547,30 @@ fn a_write_over_another_place_or_wish_takes_everything_back() {
         assert!(!put(&away, &away), "the wish would be forgotten");
         assert!(put(&wanted, &wanted.admitted(241)));
         assert!(!put(&wanted, &wanted), "the place would be");
+
+        // Its pod is there and it was asked for before: only when it was asked for again is new.
+        let row = rig.row("u2", None);
+        rig.pods.insert(&row, &places(9)).unwrap();
+        let kept = WorkerRecord {
+            state: WorkerState::Kept,
+            step: None,
+            by_hand: true,
+            active_at: Some(100),
+            ..row.clone()
+        };
+        assert!(put(&row, &kept));
+        let again = kept.wanted_by_hand(800);
+        assert_eq!((again.pod, again.by_hand), (kept.pod, kept.by_hand));
+        assert!(put(&kept, &again));
+        let suspends = WorkerRecord {
+            pod: PodAt::Suspending,
+            by_hand: false,
+            ..kept.clone()
+        };
+        assert!(
+            !put(&kept, &suspends),
+            "its pod would go under the session that was just started"
+        );
     });
 }
 

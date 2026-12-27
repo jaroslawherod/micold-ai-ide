@@ -136,7 +136,8 @@ function ChildLine({
         <Text variant="labelMedium" testID={`child-state-${c.unit}`}>
           {state}
         </Text>
-        <Text variant="bodySmall">{time}</Text>
+        {/* One without a pod says below when it was last active. */}
+        {isUsers(c.pod) && c.pod.without_pod?.last_active ? null : <Text variant="bodySmall" testID={`child-time-${c.unit}`}>{time}</Text>}
         {c.ready_to_close ? (
           <Chip compact testID={`child-ready-${c.unit}`}>
             {t("child.readyToClose")}

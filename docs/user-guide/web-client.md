@@ -511,7 +511,7 @@ under a worktree are its sessions.
 A session needs you when it is waiting for you (a permission prompt, a question, a finished turn) or
 the daemon flagged it for your attention. Two kinds of session are held to less. A stopped session does
 not need you. A coordinator's worker needs you only while it waits for your own answer (a permission
-prompt or a question) or its pod is kept for your decision: a finished turn reads **Idle**, not
+prompt or a question) or its files are kept for your decision: a finished turn reads **Idle**, not
 **Waiting for you**. A worker whose pod is unreachable is not counted; the offline note and the
 coordinator desk show it. The status bar's **Need you: N** (on the pages of **All sessions**), the Overview's **Needs
 you** group and the **Needs attention** list above the sidebar all count the same sessions, and the
@@ -527,7 +527,7 @@ The web client tells the orchestrator which session it shows, so the daemon read
 clears when the session is open in a browser window that has focus, and no new **Needs you** is
 raised for it while you look at it. A window without focus (another window or tab, or a minimised
 one) reports nothing, and the session is flagged again the next time it needs you. Two windows each
-report their own session. A worker that waits for you, or whose pod is kept, keeps its flag while you
+report their own session. A worker that waits for you, or whose files are kept, keeps its flag while you
 look at it: the flag goes when the wait ends.
 
 ## Starting, typing in and ending sessions

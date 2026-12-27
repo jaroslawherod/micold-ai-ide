@@ -416,6 +416,9 @@ pub enum Failure {
     NoRoom(WorkerCause, Option<String>),
     /// A failed attempt.
     Counted(WorkerCause, Option<String>),
+    /// A failed attempt too: its daemon runs in a version that is not supported. It is stopped before
+    /// it is started again.
+    Unsupported(Option<String>),
 }
 
 /// The instance the row names, as its provisioned row says.
@@ -774,6 +777,9 @@ fn starting(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
         Some(InstanceSeen::Failed(Failure::Counted(cause, detail))) => {
             return failed_attempt(record, *cause, detail.clone(), bounds)
         }
+        Some(InstanceSeen::Failed(Failure::Unsupported(detail))) => {
+            return failed_attempt(record, WorkerCause::Failed, detail.clone(), bounds)
+        }
         _ => {}
     }
     if current == StartStep::Clone {
@@ -866,6 +872,9 @@ fn pod(record: &WorkerRecord, instance: &str, seen: &Seen, bounds: &Bounds) -> S
             ),
             Failure::Counted(cause, detail) => {
                 failed_attempt(record, *cause, detail.clone(), bounds)
+            }
+            Failure::Unsupported(detail) => {
+                failed_attempt(record, WorkerCause::Failed, detail.clone(), bounds)
             }
         },
     }

@@ -58,7 +58,7 @@ Run one test with `scripts/dev/build-lock.sh cargo test -p <crate> <name>`.
 
 - [x] T021 [US3] `start_session_brings_the_pod_back_on_the_files` (US3.1, FR-008: after certificate expiry, same conversation, SC-002; also for a task that was on hold when it ended; `start_worker_session` refused for an open task on hold)
 - [x] T022 [US3] `start_session_without_a_place_waits_for_room` (US3.2: row says it waits, no click needed, reserved against a later `create_worktree`, a first task still goes first, two users = one come-back)
-- [x] T023 [US3] `saved_work_removes_pod_and_volume` (US3.3) and `merge_without_a_pod_removes_clean_volume` (FR-011)
+- [x] T023 [US3] `saved_work_removes_pod_and_volume` (US3.3) and `a_unit_that_ends_without_a_pod_removes_a_clean_volume` (FR-011)
 - [x] T024 [US3] `left_unsaved_is_put_away_again_after_ten_idle_minutes` (US3.4, FR-010: coordinator not told again)
 - [x] T025 [US3] `discard_needs_no_pod` (US3.5: also while waiting for room; discard wins over a start; `delete_worktree` and coordinator removal take the loss from the row, with the confirmations and audit entries of #2915 FR-019/FR-020)
 - [x] T026 [US3] `failed_come_back_keeps_the_files` (FR-009: three failed attempts, no room is none, orchestrator restart, lost volume = lost; a revoked daemon fails with that cause and Discard still works; a come-back uses the size in force, #2996)

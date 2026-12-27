@@ -359,6 +359,41 @@ fn what_is_not_a_failed_attempt_of_a_come_back_is_not_counted() {
     assert_eq!(waits.change, Some(Change::NoRoomToComeBack));
 }
 
+/// A daemon of a version that is not supported runs: a start of it is refused, so it is stopped first.
+#[test]
+fn a_come_back_in_an_unsupported_version_is_stopped_and_counted() {
+    let why = || Some("its version".to_owned());
+    let unsupported = |at| failed(at, Failure::Unsupported(why()));
+    let mut back = WorkerRecord {
+        step: Some(StartStep::Pod),
+        ..wanted(PodAt::Resuming)
+    };
+    for attempt in 1..=2 {
+        let again = run(&back, &unsupported(attempt));
+        assert_eq!(again.record.attempts, u32::try_from(attempt).unwrap());
+        assert_eq!(again.record.cause_detail, why());
+        assert_eq!(again.effects, [Effect::GiveBack]);
+        // It is not stopped yet: asked again, and counted once.
+        let same = run(&again.record, &unsupported(attempt));
+        assert_eq!(
+            (&same.record, same.effects),
+            (&again.record, vec![Effect::GiveBack])
+        );
+        // Then it is, and starts again.
+        let stopped = failed(attempt, Failure::Counted(WorkerCause::Failed, None));
+        let starts = run(&same.record, &stopped);
+        assert_eq!(starts.effects, [Effect::BringBack]);
+        back = WorkerRecord {
+            step: Some(StartStep::Pod),
+            ..starts.record
+        };
+    }
+    let up = run(&back, &unsupported(3));
+    assert_eq!((up.record.pod, up.record.attempts), (PodAt::Suspending, 3));
+    assert_eq!(up.record.wanted_since, None);
+    assert_eq!(up.effects, [Effect::GiveBack]);
+}
+
 /// One that ran and lost its link before it was over, or whose session does not start.
 #[test]
 fn a_come_back_that_hangs_is_a_failed_attempt_and_is_stopped_first() {

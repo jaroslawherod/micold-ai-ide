@@ -171,6 +171,10 @@ fn resuming(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
             });
             up(&record, seen, bounds)
         }
+        // It runs, so a start of it would be refused.
+        Some(InstanceSeen::Failed(Failure::Unsupported(_))) if is_new => {
+            Stepped::ask(record, Effect::GiveBack)
+        }
         // What the last attempt, or the giving back, left of the instance.
         Some(InstanceSeen::Failed(_)) if is_new => Stepped::ask(record, Effect::BringBack),
         Some(InstanceSeen::Failed(Failure::ListenerNotRunning)) => Stepped::ask(
@@ -190,6 +194,9 @@ fn resuming(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
         },
         Some(InstanceSeen::Failed(Failure::Counted(cause, detail))) => {
             failed(record, *cause, detail.clone(), seen, bounds)
+        }
+        Some(InstanceSeen::Failed(Failure::Unsupported(detail))) => {
+            failed(record, WorkerCause::Failed, detail.clone(), seen, bounds)
         }
     }
 }
@@ -268,11 +275,12 @@ fn failed(
     if attempts >= bounds.max_attempts {
         return leave(&failed.unwanted(), seen);
     }
-    // One that runs and does not link is stopped first: a start of it would be refused.
-    let again = if seen.instance == Some(InstanceSeen::Running) {
-        Effect::GiveBack
-    } else {
-        Effect::BringBack
+    // One that runs and is of no use is stopped first: a start of it would be refused.
+    let again = match &seen.instance {
+        Some(InstanceSeen::Running | InstanceSeen::Failed(Failure::Unsupported(_))) => {
+            Effect::GiveBack
+        }
+        _ => Effect::BringBack,
     };
     Stepped::ask(&failed, again)
 }
