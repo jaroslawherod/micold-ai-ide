@@ -1,6 +1,7 @@
 # Contract: `micold-flow combine --json`
 
-Between the program and Rust. `format` is 1; Rust refuses another number as *could not be checked*.
+Between the program and Rust. `format` is 1. The orchestrator refuses a number it does not know as *could not
+be checked*. Readers of a **stored** bundle follow *Formats*, below.
 
 Correct files, exit 0:
 
@@ -18,15 +19,14 @@ Correct files, exit 0:
                    "runs": "process", "when": { "paths": [], "labels": [], "flow": null },
                    "minutes": 20, "digest": "sha256:…" } ] }
   ],
-  "agents": { "flow-review": { "description": "…", "prompt": "…", "model": "…", "effort": "…",
-                               "tools": [], "skills": [], "mcpServers": [] } },
+  "agents": "{\"flow-review\":{\"description\":\"…\",\"prompt\":\"…\",\"model\":\"…\",\"effort\":\"…\",\"tools\":[],\"skills\":[],\"mcpServers\":[]}}",
   "mcp": { "flow_tracker": { } },
   "files": { "steps/review/rubric.md": { "text": "…", "executable": false } },
   "warnings": []
 }
 ```
 
-`agents` is given to `--agents` as it is and `mcp` to `--mcp-config`. `files` is the frozen folder and includes
+`agents` is a text, the compact JSON that `combine` measured; it is given to `--agents` byte for byte, and `mcp` to `--mcp-config`. `files` is the frozen folder and includes
 `.claude-plugin/plugin.json` (name `task-flow`), `skills/<name>/` and `flow.json` (the `actions`, for the
 runner). A file that is not UTF-8 has `base64` in place of `text`. Every path is relative and has no `..`; Rust
 checks that again before it writes.
@@ -37,5 +37,50 @@ Mistakes, exit 1: `{ "format": 1, "mistakes": [ { "file": "…", "line": 7, "whe
 
 Any other exit code, no JSON, or the time limit: the start is refused as `unreadable` with `check_failed`.
 
-The Rust side is pinned by a test over the examples of the framework (`packaging/micold-flow/tests/bundles/`),
-and the framework's own tests write the same examples.
+## Task context
+
+What a run needs to know of its task. It is made by the orchestrator, not by `combine`, stored beside the bundle
+and sent with it. Rust type `micold_core::coordination::task_flow::TaskContext`.
+
+```json
+{
+  "format": 1,
+  "task": "…",
+  "start": 1,
+  "issue": { "repository": "acme/shop", "number": 12 },
+  "labels": ["docs", "fast-path"],
+  "fast_path": true,
+  "repositories": [ { "label": "shop", "base": "main", "harness": true } ]
+}
+```
+
+- `issue` is null and `labels` empty for a task without an issue.
+- `labels` are the issue's labels at the start. The orchestrator reads them once, before the judge: the same
+  answer decides the fast path and is stored. A label put on or taken off later changes nothing until the task
+  starts again.
+- For a task with an issue, labels that cannot be read refuse the start as `unreadable` (`labels_unread`). Today
+  such a task starts in Plan; a condition that silently does not match would be a step left out in silence.
+- `base` is the name of each repository's default branch: the one set in the project, else the one GitHub
+  gives. When GitHub does not give it, the start is refused as `unreadable`.
+- `fast_path` is what the board decided: the runner then gives no action of Plan.
+- The column is not in it, since it changes while a task runs: a step's column is `actions[].column`.
+
+The task's `digest` is the SHA-256 of the bundle's bytes followed by the context's. `start` makes it differ
+between two starts, so a new start never meets the journal of an old one.
+
+## Formats
+
+A task keeps its bundle for its whole life, and its pod may be replaced by one with a newer image. So:
+
+- A new release may write a new `format`. It MUST still read every earlier bundle format, context format and
+  journal of its major version, both in Rust (daemon) and in the runner, with the behaviour they had.
+- `tests/bundles/<format>/` holds examples of each format with a journal in progress. They are written once and
+  never changed. One test in the framework and one in `micold-core` read each number from 1 to the current one
+  and fail when a folder is missing; the runner's test goes on from the journal to the end.
+- A new major version is installed beside the last release of the old one, in its own folder of the seed layout,
+  for as long as a task may hold a bundle of the old one. The daemon takes the runner by the bundle's major.
+- A daemon older than the bundle's format refuses the start and names both versions.
+
+The Rust side is pinned by a test over the examples of the framework
+(`packaging/micold-flow/tests/bundles/<format>/`); the framework's own tests write the examples of the current
+format.

@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
 phase: plan
-next_step: "Dispatch the plan review (round 1, model opus, prompt in the unit's return), apply its findings and record the verdict; then the tasks unit. Owner answers to FR-027 and FR-034 go into spec.md, research.md R3 and R9, and the provisional marks; needed before M4"
+next_step: "Round 2 of the plan review (model sonnet, scoped to the fix diff; prompt in the unit's return), apply its findings and record the verdict; then the tasks unit. The owner is asked to create the public repository jaroslawherod/micold-flow with access for Claude; nothing waits for it, M1 develops in packaging/micold-flow/"
 prs: []
 milestones: []
 tasks:
@@ -122,6 +122,36 @@ decisions:
     answer: "Three here (M1; M2 with M3; M4) and one in micold-flow; the design ships in the first"
     by: agent-resolved
     evidence: "the owner asks for as few as the plan allows; constitution, Task-size gate; plan.md, Milestones"
+  - id: D15
+    phase: clarify
+    question: "FR-027: is micold-flow public or private?"
+    answer: Public. Replaces the provisional half of D10
+    by: user
+    evidence: "decision cards of 2026-12-27, passed on by the coordinator"
+  - id: D16
+    phase: clarify
+    question: "FR-034: a message to a worker whose hand-off has ended?"
+    answer: Refuse with a reason. Replaces the provisional half of D10
+    by: user
+    evidence: "decision cards of 2026-12-27, passed on by the coordinator"
+  - id: D17
+    phase: plan
+    question: "How do milestones that fit the task-size gate go with three pull requests?"
+    answer: "Ten milestones; M1a to M1c, M2a to M3c and M4a, M4b each share a pull request, run one after the other on its branch with their own reviews. A departure from one milestone, one pull request"
+    by: agent-resolved
+    evidence: "plan.md, Milestones and pull requests; constitution, Task-size gate; flows/feature.md; D14"
+  - id: D18
+    phase: plan
+    question: "How does a command step outlast the shell tool's 10 minutes?"
+    answer: "The daemon raises BASH_MAX_TIMEOUT_MS in env of its --settings file, which wins over the branch; the runner holds the step's own limit, at most 120 minutes"
+    by: agent-resolved
+    evidence: "probe with Claude Code 2.1.358, research.md R13"
+  - id: D19
+    phase: plan
+    question: "An issue whose labels cannot be read at a start?"
+    answer: "The start is refused as unreadable; until now it went to Plan. Added to FR-004 and FR-023"
+    by: agent-resolved
+    evidence: "review Plan 3060 round 1, F1; FR-023"
 reviews:
   - review: Spec 3060
     round: 1
@@ -143,5 +173,5 @@ reviews:
     verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: None.
-escalation: "Clarify round 1, two questions for the owner. Answers go into spec.md (FR-027, FR-034), Clarifications and decisions; then unit clarify continues.\n\nQ1 (FR-027). Category 1, product or scope decision, and 3, outward action. Is the new repository micold-flow public or private?\nOptions:\n- Public (Recommended), under the licence of this repository (Apache-2.0). Contributors and CI build the worker image without a secret, and every project's CI gets the check, show and copy commands from it.\n- Private, as epic #3059 says, with the commands published with Micold's public releases. Costs: the owner adds a read token as a CI secret here and renews it; GitHub gives no secrets to pull requests from forks, so their image builds and e2e tests fail; contributors cannot build the worker image; the text is still readable by all in the public image.\nEvidence: epic #3059 Scope says \"new private repository, micold-flow, built into the worker image\"; this repository is public (gh api: visibility public) and its workflows use only GITHUB_TOKEN, no other secret; ghcr.io/jaroslawherod/micold-daemon answers an anonymous tag list with 200; constitution, Distribution: open source, images built from this monorepo; spec FR-024 needs the commands without access to a private repository.\nAction needed from the owner: create the empty repository jaroslawherod/micold-flow with the chosen visibility and give Claude's GitHub access to it, before the plan's first milestone (for Private also the CI secret). Not needed to answer.\n\nQ2 (FR-034, #2947). Category 1. What happens to a coordinator's message to a worker whose task is Done and whose hand-off has ended?\nOptions:\n- Refuse at once with a reason (Recommended): the coordinator reads that the task is finished and makes a new task for more work. Also when a person's hand-started session still runs there.\n- Reopen the task: it leaves Done, takes a place in Implement again, and its worker resumes. Costs: the pull request is merged and the pod usually removed, so it needs a new branch, pod and pull request; tasks that came after it have already started; the closed issue must be opened again.\nEvidence: #2947 \"the rule is the user's to choose; file with the recommendation refuse with a reason\"; docs/user-guide/coordinators.md, Closing: the pod of a Done task is removed; spec FR-030 and FR-033: messages are still delivered until the hand-off ended."
+escalation: None.
 followups: []

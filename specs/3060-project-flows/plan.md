@@ -4,10 +4,9 @@
 
 **Input**: Feature specification from `/specs/3060-project-flows/spec.md`; ledger `autopilot.yml`
 
-> **Two provisional points.** The owner has not answered yet, and this plan follows the recommendations:
-> FR-027, `micold-flow` is **public** (Apache-2.0); FR-034, a message after the hand-off is **refused with a
-> reason**. Another answer changes only what [research.md](research.md) R3 and R9 name: one release step and one
-> guide example, or one more answer of one function plus one milestone.
+> **Answered by the owner on 2026-12-27.** FR-027: `micold-flow` is public. FR-034: a message after the hand-off is
+> refused with a reason. The repository does not exist yet and this session may not create it; nothing below waits
+> for it ([research.md](research.md) R3).
 
 ## Summary
 
@@ -40,10 +39,10 @@ the framework, shell suites in `scripts/tests/`, the kind suite `workers`
 
 **Performance Goals**: reading and checking adds at most 5 s to a start (SC-008)
 
-**Constraints**: one argument of a process holds at most 128 KiB; the stored flow at most 1 MiB; the orchestrator
+**Constraints**: one argument of a process holds at most 128 KiB, checked before a start (flow-files.md, *Limits*); the stored flow at most 1 MiB; the orchestrator
 runs no command of a project
 
-**Scale/Scope**: 37 requirements, 7 stories; 13 actions, 4 kinds, 3 layers; four milestones
+**Scale/Scope**: 37 requirements, 7 stories; 13 actions, 4 kinds, 3 layers; ten milestones in three pull requests
 
 ## Constitution Check
 
@@ -59,7 +58,7 @@ runs no command of a project
 | VI. Linux daemons, web client | PASS | The card is tested on Chromium, Firefox and WebKit, at 390 px too |
 | VII. Documentation | PASS | `docs/user-guide/project-flows.md` (with its `docs/SUMMARY.md` entry) grows in each milestone; `coordinators.md` changes with the hand-off |
 | VIII. Shared components | PASS | `StartRefusal.tsx` is extended with `AppText`, `AppIcon`, `TextLink`, `DocsLink`; no new primitive |
-| IX. Domain layout | PASS | New operations are use cases in `coordination/operations/`; the hand-off is a step function in `micold-core`; the framework sits in `packaging/micold-flow/`; `platform` imports no domain |
+| IX. Domain layout | PASS | New operations are use cases in `coordination/operations/`; the hand-off is a step function in `micold-core`; the framework sits in `packaging/micold-flow/`; `platform` gets no new import of a domain: the daemon's flow comes through a trait that `runtime.rs` fills, wire types stand in `platform` (`check-platform-imports.py`, baseline unchanged) |
 
 ## Design
 
@@ -73,7 +72,9 @@ Why Python, and where it lives: R1, R3.
 ### 2. The start (FR-013 to FR-015, FR-020 to FR-023)
 
 In `operations/start_task.rs` the judge passed to `admit` gets a second part after the access check: read (R4),
-check, and hold the result; `claim` stores it in its transaction. New modules in
+check, and answer with the bundle and the task context; `claim` stores both in its transaction, and claims nothing
+without them, on both ways through `admit` (R5). The context holds the task's facts for conditions and variables:
+issue, labels, bases, fast path ([bundle.md](contracts/bundle.md)). New modules in
 `crates/micold-orchestrator/src/coordination/`: `flow_source.rs` (GitHub to files), `flow_program.rs` (runs the
 program, bounded), `task_flows_store.rs`. A refusal is kept in `flow_refusal` and is also the coordinator's
 answer. `auto_start.rs` already tells once and holds the task after a failed start; it needs only the new
@@ -82,8 +83,10 @@ hands out; values are never read. `report_not_ready` is a new operation (R7).
 
 ### 3. The worker (FR-005 to FR-010, FR-016 to FR-019)
 
-The daemon keeps the flow (`crates/micold-daemon/src/coordination/task_flows.rs`), and `role_prompt_launch_for`
-in `platform/state.rs` builds the arguments of [runtime.md](contracts/runtime.md) at each launch. A session of
+The daemon keeps the flow (`crates/micold-daemon/src/coordination/task_flows.rs`), which also builds the arguments,
+the environment and the shell limit of [runtime.md](contracts/runtime.md) at each launch. It implements the trait
+`TaskFlows` of `platform/task_flows.rs`; `platform/runtime.rs` hands it over, and `role_prompt_launch_for` in
+`platform/state.rs` asks the trait, so no platform file imports the domain. A session of
 several repositories needs nothing special, since the text no longer comes from the working directory (story 7).
 Prompt texts: R11.
 
@@ -118,17 +121,17 @@ the real `claude`; **K** the kind suite `workers`.
 | Requirement | Where | Tests | Milestone |
 |---|---|---|---|
 | FR-001, 002, 004, 005 | contracts/flow-files.md; design 1 | F; order in O | M1, M3 |
-| FR-003, 006, 007, 008, 009 | contracts/runner.md, flow-files.md | F with a real git repository; O; model, effort and tools in I | M1, M3 |
+| FR-003, 006, 007, 008, 009 | contracts/runner.md, flow-files.md, bundle.md (*Task context*); R13 | F with a real git repository: conditions on labels from the context, each variable, a command cut off; O: a step with `labels` runs for a labelled issue only, the variables a command sees, the stored context after the labels changed; model, effort, tools and a command over the shell limit in I | M1, M3 |
 | FR-010 | no key for it exists; `combine` runs nothing | F: such keys are unknown; O: the orchestrator starts no command of the project | M1, M2 |
 | FR-011, 012 | the preset | F: `check` over it; O: project without files; K | M1, M3 |
 | FR-013 | R7; `report_not_ready` | C, O (auto-start leaves it, the next task starts), W | M3 |
-| FR-014, 015, 023 | R4, R5; design 2 | O against the fake GitHub: one commit, unreadable, link | M2 |
-| FR-016 | R2, R5; design 3 | O: branch edit, merged change, resume, new pod, restart; I | M3 |
+| FR-014, 015, 023 | R4, R5; design 2 | O against the fake GitHub: one commit, unreadable, link, labels unread, the board moved between judge and claim | M2 |
+| FR-016 | R2, R5; design 3 | O: branch edit, merged change, resume, new pod, restart; F and C: every earlier format is read and its journal continued; I | M3 |
 | FR-017, 018, 019 | R11 | C: `role_prompt_contract.rs`; O: both forms, several repositories | M2, M3 |
-| FR-020, 021, 022 | contracts/flow-files.md, *Mistakes* | F: a file for each row; O: the same rows give the same text; W | M1, M2 |
+| FR-020, 021, 022 | contracts/flow-files.md, *Mistakes* | F: a file for each row, both argument limits and `minutes` at and over their edge; O: the same rows give the same text, a real start at both limits; W | M1, M2 |
 | FR-024, 025, 026 | contracts/commands.md | F; shell suite: the single file in a bare checkout | M1 |
 | FR-027 | R3 | shell suite for the vendored copy; I | M1 |
-| FR-028 to 033 | R8; data-model.md, `task_hand_offs` | C: each row of the transitions; O: merge by the runtime, on GitHub, no pull request, give-up; K | M4 |
+| FR-028 to 033 | R8; data-model.md, `task_hand_offs` | C: each row of the transitions, among them the failed start (once, twice), the limit of `due`, and that waiting for room does not count; O: merge by the runtime, on GitHub, no pull request, a CLI that never starts, give-up; K | M4 |
 | FR-034 | R9 | C, O | M4 |
 | FR-035 | R10 | C, O: keeps running, pod kept and then removed | M4 |
 | FR-036 | R12 | the O and K tests above | M2 to M4 |
@@ -136,21 +139,41 @@ the real `claude`; **K** the kind suite `workers`.
 
 ## Milestones and pull requests
 
-As few pull requests as the size gate allows: **three here**, and one in `micold-flow`. The design ships with the
-first.
+**Three pull requests here**, and one in `micold-flow` when it exists. The design ships with the first.
 
-| Milestone | Delivers | Pull request |
-|---|---|---|
-| **M1 The framework** (US5) | First the proof: a worker's launch with the plugin of both images, by the smoke script (R2). Stop and return to the plan if it fails. Then `micold-flow` 1.0 with check, show, copy, combine, runner and preset, vendored; the orchestrator image with Python. A developer can check a project's files | `micold-flow` #1; PR 1 here |
-| **M2 The start** (US4, US7 reading) | Reading, checking, refusing, storing; the card; both forms of `worker.md` checked | PR 2, together with M3 |
-| **M3 The worker follows it** (US1, US2, US3, US7) | Link, frozen folder, launch, prompts, not ready, this repository's `.micold/prompts/worker.md`; the end-to-end tests of the non-Rust project, the branch edit and the project without files | PR 2 |
-| **M4 After the merge** (US6) | Hand-off, messages, hand-started sessions; the *Handoff* section leaves `worker.md` and this repository's copy; the kind row | PR 3 |
+Each milestone is one unit of work for one session of about 150 tool calls (constitution, *Task-size gate*), with
+its own tests and reviews.
 
-- M2 and M3 are two units of work on one branch and one pull request: after M2 alone a project's correct files
-  would be accepted and then not followed.
+| Milestone | Delivers | Seen when done | Pull request |
+|---|---|---|---|
+| **M1a Proof and images** | `flow-plugin-smoke.sh` and `micold-fake-model`; the seed layout with a first plugin in both images; the orchestrator image on the Python base. Proves R2 and R13 with a worker's launch arguments, fresh and resumed. **Stop and return to the plan if it fails** | the image check is green | PR 1 |
+| **M1b The commands** (US5) | Files, lines, mistakes, limits, combining, the preset; `check`, `show`, `copy`, `combine`; the single file, vendoring and its check | a developer checks a project's files | PR 1 |
+| **M1c The runner** (US1, US2) | `next`, `run` and the other calls, journal, conditions, attempts, long commands, the examples of format 1 | a script drives the preset to its end in a git repository | PR 1 |
+| **M2a The start** (US4, US7 reading) | Reading, labels and bases, checking, the judge before the claim, `task_flows`, refusals as answers | a start with a mistake is refused with file and line | PR 2 |
+| **M2b The card** (US4) | `flow_refusal` for the client, `StartRefusal.tsx`, auto-start and **First** tell once | the card shows it, in three browsers | PR 2 |
+| **M3a The worker's launch** (US3, US7) | Link, trait, frozen folder, arguments, environment, shell limit | a branch edit changes nothing in the run | PR 2 |
+| **M3b The worker's words** (US1, US2) | Prompts, both forms of `worker.md`, `report_not_ready`, this repository's `.micold/prompts/worker.md` | an issue that is not ready is back in To do | PR 2 |
+| **M3c End to end** (US1 to US3, US7) | The non-Rust project, the branch edit and the project without files, over real sockets and on kind | these tests are green | PR 2 |
+| **M4a The hand-off** (US6) | `hand_off::step`, its table and driver, `report_hand_off`; the *Handoff* section leaves `worker.md` and this repository's copy; the kind row | the worker closes the issue after the merge | PR 3 |
+| **M4b After it** (US6) | Messages refused, hand-started sessions kept, pods | a late message is refused with a reason | PR 3 |
+
+`M1` to `M4` elsewhere in this plan mean all milestones of that number.
+
+**Several milestones in one pull request.** The feature flow says one milestone, one pull request
+(`flows/feature.md`). This plan departs from it, for two reasons:
+- The parts of PR 2 cannot be merged alone. After M2 without M3 a project's correct files would be accepted and then
+  not followed; after M3a without M3b a worker would get the flow and instructions that contradict it.
+- The owner asks for as few pull requests as possible. Each one is a full CI run, with images and kind for all three.
+
+What the flow protects stays: the milestones of a pull request run one after the other on its branch, each in a fresh
+unit that continues from the ledger's `handover`, and each has its commits, its cheap checks and its reviews A and B
+before the next begins. In the ledger they name the same `pr`. The last unit of a pull request marks it ready, and its
+verdicts must cover the head that is merged.
+
 - Until M4 the *Handoff* section stays where it is, as today.
-- What waits for the owner: making `micold-flow` public (needed only for the download in M1's guide example) and
-  the answer to FR-034 (before M4). Neither holds up M1 to M3.
+- What waits for the owner: the public repository `micold-flow` with access for Claude. It holds up only the first
+  commit and release there, and the CI example in the guide, which go into the next pull request here once it exists,
+  or into a follow-up. No milestone waits.
 - A cloud thread has no cluster. The kind suite and the image check run in CI.
 
 ## Risks
@@ -158,8 +181,9 @@ first.
 | Risk | Answer |
 |---|---|
 | A new Claude Code version changes how launch arguments rank | The image check runs on every bump of the pin and has the control run |
+| Labels that cannot be read refuse a start that went to Plan before (R4) | Said in `coordinators.md` and in the reason; a later start tries again |
 | Existing projects not on GitHub no longer start (R4) | Stated in the guide and in the reason. They could not finish a task with a pull request before |
-| Two framework versions: the orchestrator combines, a worker of an older image runs | The bundle names its format; the daemon refuses one it does not know, and names both versions |
+| Two framework versions: the orchestrator combines, a worker of an older image runs | The bundle names its format. An older daemon refuses it and names both versions; a newer one reads every earlier format of the major, so a replaced pod goes on (bundle.md, *Formats*) |
 | The changed base image breaks the orchestrator | The image check starts the binary and `python3 -I` in it; the kind suites use it |
 
 ## Project Structure
@@ -175,11 +199,11 @@ specs/3060-project-flows/
 ### Source Code
 
 ```text
-jaroslawherod/micold-flow                       # new repository
+jaroslawherod/micold-flow                       # new public repository; until it exists, only the vendored copy
 ├── .claude-plugin/, skills/run-flow/           # the plugin
 ├── micold_flow/  files.py lines.py combine.py runner.py cli.py text.py
 ├── steps/<default step>/, presets/light.toml
-├── tests/  mistakes/ bundles/ runner/
+├── tests/  mistakes/ bundles/<format>/ runner/
 └── action.yml
 
 packaging/micold-flow/                          # new: vendored release, pin.toml
@@ -190,11 +214,12 @@ scripts/checks/flow-vendor.sh, flow-plugin-smoke.sh   # new, with scripts/tests/
 crates/micold-core/src/coordination/            # new task_flow.rs, hand_off.rs; board.rs, unit.rs, role_prompt.rs
 crates/micold-core/src/platform/                # mcp/tools.rs, protocol/messages.rs, client_api/messages.rs
 crates/micold-core/prompts/                     # worker.md, new worker_before_flows.md
-crates/micold-daemon/src/                       # new coordination/task_flows.rs; platform/state.rs, mcp/tools.rs
+crates/micold-daemon/src/                       # new coordination/task_flows.rs, platform/task_flows.rs (the trait);
+                                                # platform/state.rs, server.rs, runtime.rs, mcp/tools.rs
 crates/micold-orchestrator/migrations/{sqlite,postgres}/0042_task_flows.sql
 crates/micold-orchestrator/src/coordination/    # new flow_source.rs, flow_program.rs, task_flows_store.rs, hand_offs_store.rs,
                                                 # operations/report_not_ready.rs, operations/report_hand_off.rs;
-                                                # start_task.rs, merge_gate.rs, board_sessions.rs, worker_pods.rs
+                                                # start_task.rs, queue.rs, merge_gate.rs, board_sessions.rs, worker_pods.rs
 crates/micold-e2e/src/bin/micold-fake-model.rs  # new, for the image check and the kind suite (tests only)
 crates/micold-orchestrator/tests/orchestrator/  # new flow_start.rs, flow_worker.rs, flow_hand_off.rs
 apps/client/src/features/coordination/StartRefusal.tsx, apps/client/e2e/flow-refusal.spec.ts

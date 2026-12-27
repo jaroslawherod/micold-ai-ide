@@ -57,6 +57,8 @@ minutes = 20
 | `skill` | `skill`, a name | all | as `prompt` |
 | `review` | `rubric`, a file of the folder | all; no editing tool | a fresh agent |
 
+`minutes` is a whole number from 1 to 120, for every kind.
+
 Documented defaults of a fresh agent: model and effort of the worker; tools `Read`, `Grep`, `Glob`, `Bash`, and
 for `prompt` and `skill` also `Edit` and `Write`; no skill; no MCP server; 30 minutes. A command: 20 minutes.
 
@@ -64,13 +66,32 @@ Editing tools: `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Agent`, `Task`, `W
 
 ## Environment of a command step
 
-`MICOLD_FLOW_TASK`, `MICOLD_FLOW_ISSUE` (empty without one), `MICOLD_FLOW_COLUMN`, `MICOLD_FLOW_BASE`,
-`MICOLD_FLOW_HEAD`, `MICOLD_FLOW_STEP` (the frozen step folder). Exit 0: passed. 1: fix and run again. Any other
-code, or the time limit: it could not run.
+| Variable | Value | From |
+|---|---|---|
+| `MICOLD_FLOW_TASK` | the task's id | context `task` |
+| `MICOLD_FLOW_ISSUE` | `<owner>/<name>#<number>`, empty without one | context `issue` |
+| `MICOLD_FLOW_COLUMN` | `todo`, `plan`, `implement` or `done` | the bundle's `column` of the action |
+| `MICOLD_FLOW_BASE` | commit: the merge base of the head and `origin/<base>` | context `repositories`, and git |
+| `MICOLD_FLOW_HEAD` | commit: `HEAD` | git |
+| `MICOLD_FLOW_STEP` | the frozen step folder; empty for a `run` entry | the frozen folder |
+| `MICOLD_FLOW_REPOS` | JSON list of `label`, `path`, `base`, `head` | all worktrees of the task |
+
+A command runs in the worktree of the harness repository, and base and head are that repository's. The context is
+in [bundle.md](bundle.md). Exit 0: passed. 1: fix and run again. Any other code, or the time limit: it could not
+run.
 
 ## Limits (a file above one is a mistake)
 
-256 KiB for a file, 200 files and 1 MiB for one flow, 96 KiB for the instructions of all fresh agents together.
+256 KiB for a file, 200 files and 1 MiB for one flow. Two more follow from the start of the worker, where Linux
+takes at most 131,071 bytes in one argument (tried: one byte more is refused):
+
+- **System prompt**: the project's text of `worker.md` and the index together at most 96 KiB. 16 KiB are kept for
+  the text of the runtime itself with its placeholders filled; a test in `micold-core` holds it to that.
+- **Agents**: the `agents` of the bundle at most 120 KiB, as bytes of UTF-8 of the JSON that is passed on: compact,
+  with all escapes, non-ASCII characters as they are. `combine` writes this text and the daemon passes the same
+  bytes, so what was measured is what is started.
+
+`check` and `combine` both measure, so a mistake is found before a start.
 
 ## Mistakes
 
@@ -92,6 +113,9 @@ Every row stops a start and fails the check.
 | flow file beside a replacing `worker.md` | `replaces the worker's instructions, which a flow file does not allow` |
 | unknown or open placeholder in `worker.md` | `unknown placeholder {{<name>}}` / `a placeholder is not closed` |
 | over a limit | `is larger than <limit>` |
+| system prompt over 96 KiB | `the worker's instructions are <n> bytes with the flow's index, at most 98304` at `.micold/prompts/worker.md`, or at `flow.toml` without one |
+| agents over 120 KiB | `the steps that run as an agent need <n> bytes, at most 122880` at `flow.toml`, then the largest steps with their size |
+| `minutes` out of range | `minutes must be a whole number from 1 to 120` |
 
 A step folder that no action uses is a **warning**: shown by the commands, stops nothing.
 

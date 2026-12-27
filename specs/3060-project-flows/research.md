@@ -69,9 +69,9 @@ a resumed session.
 *Agents as files of a plugin*: Claude Code ignores `mcpServers` in a plugin's agents. *Copying the frozen
 files over the worktree*: dirties the branch, and the worker edits them.
 
-## R3. Where the framework lives, and what does not depend on that (concern 1, FR-027) — **provisional**
+## R3. Where the framework lives, and what does not depend on that (concern 1, FR-027)
 
-**Decision, on the recommended answer to Q1: public, Apache-2.0.** The source is
+**Decision: public (the owner's answer), Apache-2.0.** The source is
 `jaroslawherod/micold-flow`. Each release attaches one file, `micold-flow.pyz` (a Python zip application with
 the default steps inside), and the repository is a GitHub action. This repository **vendors** a release:
 `packaging/micold-flow/` holds the release's files as plain text and `pin.toml` with the version, commit and
@@ -82,17 +82,15 @@ digest differ. Image builds and tests read only the vendored copy.
 from a fork build without a secret or the network; and nothing but FR-024's download depends on who can see
 the other repository.
 
-**If the owner answers "private".** Only two things change: the release workflow of this repository also
-attaches `micold-flow.pyz` from the vendored copy, and the guide's CI example downloads it from Micold's
-releases instead of using the action. No secret is needed in CI either way, since the vendored copy is here.
+**Creation.** This session may not create repositories (GitHub answers 403), so the owner is asked to create the
+public repository and to give Claude's GitHub access to it. Nothing waits for that. Until it exists M1 develops in
+`packaging/micold-flow/`, whose `pin.toml` then names no commit but the digest only, and the files become the
+first commit of the repository later. What comes after that commit: the first release, its commit in `pin.toml`,
+and the CI example in the guide.
 
-**Creation.** A cloud thread can create a private repository only, so M1 starts with a private one, or with
-the one the owner made. Until the owner switches it to public the download for other projects does not work,
-and nothing else waits. When the repository cannot be made at all, M1 develops in `packaging/micold-flow/`
-and the files become the first commit of the repository later.
-
-**Rejected.** *A git submodule or a download during the image build*: needs access and the network in every
-build. *A package on PyPI*: one more account and release path; the single file needs none.
+**Rejected.** *A private repository with the commands in Micold's releases*: a second way to publish, and the
+text is readable in the public image anyway. *A git submodule or a download during the image build*: needs
+access and the network in every build. *A package on PyPI*: one more account and release path; the single file needs none.
 
 ## R4. Reading the default branch at a start (FR-014, FR-023, SC-008)
 
@@ -100,8 +98,13 @@ build. *A package on PyPI*: one more account and release path; the single file n
 already uses (`GhRest`, `trackers/github_writes.rs`): the default branch, its head commit, then the trees of
 that commit down to `.micold` and `.claude/skills`, then the blobs of `.micold/flow/**`,
 `.micold/prompts/worker.md`, `.mcp.json` and of the skills that steps name, at most eight at once. A tree entry
-that is a link or a submodule is passed on as such, and the check refuses it. The whole read has 10 s; SC-008's
+that is a link or a submodule is passed on as such, and the check refuses it. In the same 10 s it reads the
+issue's labels and the default branch of each further repository that has none set in the project. SC-008's
 5 s is measured in the e2e test against the fake GitHub.
+
+`reads_fast_path` (`coordination/queue.rs`) becomes this one read of the labels: it runs before `admit`, since the
+fast path decides the column whose place is taken, and hands on the labels with the answer. A failed read no longer
+means "starts in Plan": the judge refuses the start with it, after the board's own rules had their say.
 
 Any answer but 200, or a 404 for `.micold` in a tree that was read, is *could not be read*. A harness repository
 that is not on GitHub cannot be read and is refused with that reason: the framework assumes GitHub (FR-012),
@@ -113,15 +116,29 @@ loads the whole repository. *A daemon's clone*: may be old, and a worker's pod h
 ## R5. When the flow is fixed, and where it is kept (FR-015, FR-016)
 
 **Decision.** The files are read and checked in the judge that `start_task::admit` calls before a place is
-taken, after the access check. The combined flow is written to a new table `task_flows`, one row for each task,
+taken, after the access check. It answers with the bundle and the task context
+([contracts/bundle.md](contracts/bundle.md)). Both are written to a new table `task_flows`, one row for each task,
 in the board transaction of `claim`. A new start replaces the row; nothing else writes it. The daemon gets it
 over the link before the session starts and keeps a copy on its volume; the orchestrator sends it again when
 the daemon does not have that digest.
 
+**Both ways through `admit`.** Today `admit` has a second way: when the rules refuse the start as the board
+stands, it calls `claim` for the answer, and when the board moved in between it judges a task that is claimed
+already. There the task would be in Plan without a flow. So `claim` takes what the judge answered, and without it
+it only says no: when the rules would allow the start it writes nothing and answers `Unjudged`, and `admit` then
+judges and claims again, as on the first way. The judge so always comes before the claim, no place is held while
+GitHub is read, and `unclaim` after a failed judge goes away. An O test moves the board between the two looks (a
+place becomes free) and finds the row with the claimed task, and with mistakes in the files a task still in To do.
+
+**A newer framework.** The stored bundle stays as it is; what reads it may be newer. Each release reads every
+earlier format of its major ([contracts/bundle.md](contracts/bundle.md), *Formats*).
+
 **Why.** Judge first, claim second is the order #2816 made for the same reason: GitHub may be slow and no place
 is held meanwhile. A row in PostgreSQL or SQLite survives a lost pod and a restart of the orchestrator.
 
-**Rejected.** *Storing only the commit*: the framework's version and default steps would then not be fixed, and
+**Rejected.** *Claim, then judge, and undo a failure*: a task without its flow is visible meanwhile, and a stop
+of the orchestrator in between leaves it so. *Converting stored bundles*: one more thing that can change a running task.
+*Storing only the commit*: the framework's version and default steps would then not be fixed, and
 a rewritten branch would lose the commit. *A file on the daemon's volume only*: gone with the pod.
 
 ## R6. Who decides the next step in the worker (FR-002 to FR-009)
@@ -135,7 +152,7 @@ a step is read when its turn comes.
 
 **Why.** Order, three attempts, "same commit" and "nothing changed" are decisions a program makes the same way
 each time, and a scripted model can drive it in a test. A long prompt would also pass Linux's limit of 128 KiB
-for one argument.
+for one argument. The texts that must be arguments have a limit in the check (contracts/flow-files.md, *Limits*).
 
 **Rejected.** *Instructions only*: attempts and conditions would rest on the model's memory, and compaction
 loses it. *The orchestrator as the runner*: that is M2 of the epic (steps on the card, required steps).
@@ -157,7 +174,10 @@ as for a failed start (`queue_store::set_held`) and ends the **First** mark. No 
 `due → running → ended | given_up`, stored in a table `task_hand_offs`, driven by the look at the sessions
 (`board_sessions.rs`). `clear_away` in `merge_gate.rs` and `unclosed` in `board_sessions.rs` leave out a unit
 whose hand-off is open; `Loaded::wants_session` is true for it. So resuming, waiting for room and delivering
-messages are the paths of today. The worker ends it with a new tool `report_hand_off(outcome, body)`; the
+messages are the paths of today. Two rules are the hand-off's own, since a worker of an open task may try for ever
+and a hand-off may not: a start that failed counts as a try, so the second try makes a new session at once instead
+of after three failed resumes (`RESUME_TRIES`), and waiting for the session has a limit that stands still only
+while there is no room (data-model.md, `task_hand_offs`). The worker ends it with a new tool `report_hand_off(outcome, body)`; the
 runtime then reads the issue itself and tells the coordinator when it is open. Limits: 30 minutes for a try,
 counted from the delivered prompt; two tries.
 
@@ -166,15 +186,15 @@ A task without a stored flow (started before the upgrade) gets no hand-off and c
 **Rejected.** *Keeping the item open until the hand-off ended*: it would hold back tasks that come after it
 (FR-030). *Trusting the worker's word on the issue*: a replaced `hand-off` may leave it open (FR-029).
 
-## R9. A message after the hand-off (FR-034, #2947) — **provisional**
+## R9. A message after the hand-off (FR-034, #2947)
 
-**Decision, on the recommended answer to Q2: refuse with a reason.** One pure function,
+**Decision: refuse with a reason (the owner's answer).** One pure function,
 `hand_off::message_to_finished(state) -> Deliver | Refuse(reason)`, is asked by `send_session_input` and by each
 other path that stores a message for a worker. The refusal has the code `task_finished` and says that a new
 task is the way on.
 
-**If the owner answers "reopen".** The function gets a third answer, `Reopen`, and one more milestone builds
-it (a new attempt, a place in Implement, a new branch). Nothing built here is thrown away.
+**Rejected.** *Reopen the task*: the pull request is merged and the pod usually gone, and tasks that came after
+it have started. *Store it as today*: nobody ever reads it.
 
 ## R10. A session a person started by hand (FR-035)
 
@@ -195,8 +215,8 @@ flow the daemon reads no file of the worktree, and `first_prompt` leaves out its
 today stays as `prompts/worker_before_flows.md`, used only for a worker task without a stored flow, and is
 removed in a follow-up once no such task can be left.
 
-This repository gets `.micold/prompts/worker.md` with the replace marker and today's text in M3, which
-turns flows on. Its *Handoff* section goes in M4, with the hand-off that takes it over. `role_prompt_contract.rs`
+This repository gets `.micold/prompts/worker.md` with the replace marker and today's text in M3b, before
+M3 is merged and turns flows on. Its *Handoff* section goes in M4, with the hand-off that takes it over. `role_prompt_contract.rs`
 reads the file too, so that it names real tools only.
 
 ## R12. End-to-end tests
@@ -212,3 +232,26 @@ reads the file too, so that it names real tools only.
 
 **Rejected.** *Everything on kind*: minutes for each case, and only the image and the launch need a cluster.
 *A real model*: costs money, needs a secret and is not repeatable.
+
+## R13. A command that takes longer than the shell tool (FR-003)
+
+**Probe** (Claude Code 2.1.358, the recording model server of R2):
+
+| Question | Seen |
+|---|---|
+| What happens at the limit of a shell call? | The command is moved to the background, and by the tool's answer it is stopped after 10 minutes there. By the tool's description a call may ask for at most 10 minutes |
+| Does `BASH_MAX_TIMEOUT_MS` raise it? | Yes: with 1,800,000 the tool offers "max 1800000" |
+| Can the branch undo that? | Yes when it is a variable of the process: `env` in the branch's `.claude/settings.json` wins. No when it stands in `env` of the file given with `--settings`: that wins over the branch |
+| Does a command that detached itself outlive the CLI? | With `setsid` alone no: it was ended with the CLI. With a second fork yes |
+
+**Decision.** The daemon raises the limit through its settings file, and the worker makes one call that stays until
+the command ended ([contracts/runner.md](contracts/runner.md), *Long commands*). `minutes` is at most 120.
+
+**Tests.** F: `minutes` 121 is a mistake, and 11 gives a call with `timeout` 690,000; a `run` that was ended from
+outside is answered with `cut off`. C: the value computed for no command step, for 5 and for 45 minutes. I: with
+the settings file of the daemon and a branch that sets the variable to 5,000, a command of 3 minutes in a call
+that asks for 11 minutes ends by itself, and the tool offers the raised limit.
+
+**Rejected.** *A detached command and a call that asks again and again*: each question is a turn of the model, and a
+command that outlives its session keeps writing into the worktree. *A variable of the process*: the branch wins.
+*A higher default for every call*: a hanging command of the worker's own would hold it for as long.

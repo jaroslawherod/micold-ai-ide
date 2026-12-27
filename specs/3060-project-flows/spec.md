@@ -38,6 +38,9 @@ item is stored, not delivered", which this feature settles.
 - Q: Where do the actions of To do run, when that column has no worker? → A: At the beginning of the worker's
   session, before the plan, while the board shows the task in Plan (Assumptions) _(agent-resolved:
   docs/user-guide/coordinators.md#board, "The task waits until the coordinator starts it")_
+- Q: Is the new repository `micold-flow` public or private? → A: Public (FR-027) _(user)_
+- Q: What happens to a coordinator's message to a worker whose hand-off has ended? → A: It is refused with a
+  reason (FR-034) _(user)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -348,7 +351,8 @@ read and write. Their form is therefore part of this specification.
   A step of any kind that passes its time limit could not run, and the coordinator is asked.
 - **FR-004**: A before, after or replace entry MUST name a step, and MAY carry conditions on changed
   paths, issue labels and the chosen flow. The step MUST run only when all conditions given match. Paths
-  are matched against what the task has changed when the step is reached. A command of one line MUST be
+  are matched against what the task has changed when the step is reached, labels against those the issue has
+  when the task starts. A command of one line MUST be
   possible without a step folder. A replacing step whose conditions do not match leaves the action as it
   was.
 - **FR-005**: `write-plan`, `build`, `open-pr`, `on-red`, `on-changes`, `on-conflict` and `hand-off` MUST
@@ -452,9 +456,9 @@ read and write. Their form is therefore part of this specification.
   card MUST show it on the task in To do, the coordinator MUST get the same text as the answer to its
   start, and it MUST go with the next start that succeeds. A start by the runtime itself is refused in the
   same way and tells the coordinator once.
-- **FR-023**: When the default branch or a file on it cannot be read, the start MUST be refused with that
-  reason, told apart from a mistake in the files. Only a default branch that was read and has no flow file
-  gives the light preset.
+- **FR-023**: When the default branch, a file on it or the labels of the task's issue cannot be read, the start
+  MUST be refused with that reason, told apart from a mistake in the files. Only a default branch that was
+  read and has no flow file gives the light preset.
 
 **Commands**
 
@@ -469,10 +473,7 @@ read and write. Their form is therefore part of this specification.
   MUST NOT overwrite, and MUST say how to put the copy in use.
 - **FR-027**: The framework MUST live in a repository of its own, `micold-flow`, which this feature
   creates, and MUST be part of the worker's image at a fixed version. A worker MUST NOT fetch it at its
-  start. [NEEDS CLARIFICATION: The epic plans `micold-flow` as a private repository. Is it public instead
-  (recommended: this repository is public, its contributors build the images that contain the framework, and
-  every project's CI needs the commands of FR-024), or does it stay private, with the commands published
-  with Micold's public releases?]
+  start. The repository MUST be public, under the licence of this repository.
 
 **After the merge**
 
@@ -494,9 +495,9 @@ read and write. Their form is therefore part of this specification.
   it unchanged. A rejected, cancelled or failed task MUST get none.
 - **FR-033**: A message to the worker of a finished task MUST be delivered while its hand-off has not
   ended.
-- **FR-034**: After the hand-off, a message to that worker MUST NOT be stored in silence:
-  [NEEDS CLARIFICATION: Is it refused at once with a reason (the recommendation of #2947), or does it
-  reopen the task?]
+- **FR-034**: After the hand-off, a message to that worker MUST be refused at once with a reason: the task is
+  finished, and more work needs a new task. It MUST NOT be stored, and MUST NOT reopen the task. The same
+  holds while a person's hand-started session still runs there.
 - **FR-035**: The runtime MUST NOT stop a session of a finished task that a person started by hand, and
   that session MUST NOT stay marked as parked. A pod in which such a session runs MUST be kept, and holds
   its place as every kept pod does, until the person ends the session or discards the pod. After that
@@ -575,11 +576,10 @@ read and write. Their form is therefore part of this specification.
 
 Known at specification time, and not requirements:
 
-1. **The framework repository.** `micold-flow` does not exist; whether it is private is open (FR-027).
-   Creating it is an outward action that needs the owner, and so is giving this repository's CI and image
-   builds read access when it is private. This project is open source and its images are built from this
-   repository (constitution, *Distribution*): the plan must say how a contributor builds and tests, without
-   access when it is private, and by which way another project gets the commands (FR-024).
+1. **The framework repository.** `micold-flow` does not exist; it is to be public (FR-027). Creating it is an
+   outward action that needs the owner. This project is open source and its images are built from this
+   repository (constitution, *Distribution*): the plan must say how a contributor builds and tests, also
+   before the repository exists, and by which way another project gets the commands (FR-024).
 2. **Loading from the image.** That a framework packed into the worker's image is loaded into a worker's
    session, at the fixed version, is not proven. Prove it with the real Claude Code before anything is
    built on it. Settings in a repository alone do not install a plugin.

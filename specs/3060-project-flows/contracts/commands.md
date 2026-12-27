@@ -9,16 +9,16 @@ checkout. None opens a network connection.
 | `check` | Prints every mistake as `<file>:<line>: <reason>` on standard output, then the warnings, then each variable as `not verified: a worker needs the variable <NAME>` | 0 none, 1 mistakes, 2 could not run |
 | `show` | Prints each action with its steps in order: name, kind, layer (`framework`, `preset`, `project`), conditions; the reason of each skip; a replacing `worker.md` in force. `--json` for a program | as `check` |
 | `copy <default step> [--as <name>]` | Writes the step to `.micold/flow/steps/<name>/` and prints the line of `flow.toml` that puts it in use | 0, 1 when the folder is there (nothing written), 2 no such default step |
-| `combine --json` | For the orchestrator: [bundle.md](bundle.md). `--variables <file>`, `--commit <sha>`, `--project <name>` | as `check` |
+| `combine --json` | For the orchestrator: [bundle.md](bundle.md). `--variables <file>` (the names, one a line), `--commit <sha>`, `--project <name>` | as `check` |
 
 `check` and `combine` share one function for the rules and one for the text.
 
-In a project's CI (**provisional**, FR-027 public):
+In a project's CI (the repository is public, FR-027):
 
 ```yaml
 - uses: actions/checkout@v5
 - uses: jaroslawherod/micold-flow@v1     # runs `check`
 ```
 
-If the repository stays private, the step is `curl -fsSLO <Micold release>/micold-flow.pyz && python3
-micold-flow.pyz check` instead.
+The action works once the public repository exists and has its first release. Until then the guide leaves the
+example out.

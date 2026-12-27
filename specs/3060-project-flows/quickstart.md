@@ -17,7 +17,8 @@ Prerequisites: `mise trust`, Python 3.11 or later; for B also Docker and the kin
 
 1. `scripts/checks/flow-plugin-smoke.sh <image>` for the daemon image of `packaging/orchestrator` and of
    `packaging/sandbox`. Expect: the plugin's skill in the first session; the reviewer's request with the frozen
-   text, model, effort and tools; the control run without `--agents` shows the branch's text.
+   text, model, effort and tools; a command of 3 minutes ends by itself although the branch lowers the shell
+   limit; the control run without `--agents` shows the branch's text.
 2. `scripts/e2e/e2e-kind.sh workers`. Expect: the non-Rust project goes from issue to merged pull request, its
    steps in the order `show` prints, the issue closed with a line for each acceptance line.
 
