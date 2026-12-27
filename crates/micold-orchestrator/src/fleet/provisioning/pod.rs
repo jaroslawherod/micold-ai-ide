@@ -94,6 +94,10 @@ pub struct PodProvisioner {
     config: PodConfig,
 }
 
+/// Why a start without an image fails: the install names none.
+const NO_IMAGE: &str = "no daemon image is configured: set MICOLD_PROVISION_POD_IMAGE, or \
+                        pod_image in the [provisioning] table of the configuration file";
+
 impl PodProvisioner {
     /// A provisioner over `cluster`.
     pub fn new(cluster: Arc<dyn Cluster>, config: PodConfig) -> Arc<Self> {
@@ -277,6 +281,13 @@ impl PodProvisioner {
         let id = run.daemon.id.clone();
         let names = pod::names(&id);
         (run.events)(ProvisionEvent::Entered(Step::CreateSecrets));
+        if settings.image.trim().is_empty() {
+            // Only the daemon that the orchestrator makes by itself can lack one (#3074).
+            return Err(
+                ProvisionFailure::new(Step::CreateSecrets, FailureCause::Internal)
+                    .with_output(NO_IMAGE),
+            );
+        }
         // A sign-in secret the settings allow must exist before anything is created.
         for secret in &settings.allowed_secrets {
             if let AllowedSecret::SignIn { cli } = secret {

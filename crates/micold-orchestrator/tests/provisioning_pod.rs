@@ -373,6 +373,23 @@ fn a_start_by_itself_deletes_no_volume_of_a_daemon_that_enrolled() {
     assert!(!gone, "{calls:?}");
 }
 
+/// #3074 T014 (FR-011, FR-015): the install names no image, and the row says what to set.
+#[test]
+fn a_start_without_an_image_fails_and_names_the_setting() {
+    let rig = rig();
+    let mut row = row("d1");
+    let KindSettings::Kubernetes(settings) = &mut row.settings;
+    settings.image = String::new();
+    rig.store.insert(&row).unwrap();
+    rig.again_by_itself("d1");
+    let failure = rig.failure("d1");
+    assert!(
+        failure.reason.contains("MICOLD_PROVISION_POD_IMAGE"),
+        "{failure:?}"
+    );
+    rig.nothing_left();
+}
+
 /// #3074 T008: a volume of a daemon that never enrolled holds nothing, and a wrong storage class
 /// must not outlive the setting that named it.
 #[test]
