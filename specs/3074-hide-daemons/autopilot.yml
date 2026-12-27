@@ -1,0 +1,57 @@
+flow: feature
+issue: 3074
+slug: hide-daemons
+input: "remove daemon section from settings as that should be transparent for end user. Automaticlly forget daemons after 30 days (issue #3074)"
+labels:
+  - "flow:feature"
+  - "area:ui"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-srqe3q
+started: 2026-12-27
+phase: spec
+next_step: "Dispatch spec review round 1 (opus, fresh context; this unit had no Agent tool), act on its findings, record the verdict, then run the clarify unit on FR-009 and FR-013"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec-review
+        status: excluded
+        reason: "not run yet: the spec unit had no Agent tool; the orchestrator dispatches round 1"
+decisions:
+  - id: D1
+    phase: spec
+    question: What goes with the Daemons section, and what replaces it
+    answer: "The whole section goes, per-daemon settings and all actions included; the client API keeps them; the orchestrator makes and starts a daemon when provisioning is offered and none exists; forgetting deletes no volume and revokes nothing"
+    by: agent-resolved
+    evidence: "issue #3074; the user was told this reading and has not objected"
+  - id: D2
+    phase: spec
+    question: Is the daemon of a live coordinator or worker forgotten after 30 days
+    answer: "No, only once the coordinator or worker is gone: without the record its units count as lost"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/messages.rs LostWatch::look, the None arm; spec.md#FR-019"
+  - id: D3
+    phase: spec
+    question: Does forgetting a provisioned daemon delete its provisioned row
+    answer: "No: the row is what lets it enroll and link again, and a prov- id without a row is gone for good"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/fleet/provisioning/mod.rs PROVISIONED_ID_PREFIX; spec.md#FR-020"
+  - id: D4
+    phase: spec
+    question: How does an operator make an enrollment token without the section
+    answer: "The client API request create_enrollment_token, documented with an example; no new command or screen"
+    by: agent-resolved
+    evidence: "issue #3074 scope; no orchestrator command makes one; spec.md#FR-024"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
