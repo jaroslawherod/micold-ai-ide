@@ -9,7 +9,7 @@ model: sonnet
 worktree_branch: claude/project-thread-0ey73p
 started: 2026-12-18
 phase: milestones
-next_step: "M1 part C: main merged in (167 commits, module restructure), pushed, fresh review of the merge pending; PR #2754 closed unmerged, orchestrator opens a new PR; T001 spike (jaro sign-in), T003, T004 remain parked"
+next_step: "M1 part C review fixes pushed (round M1c-1); round-2 re-review (sonnet, fix commits only) pending, then the orchestrator opens a new PR; T001 spike (jaro sign-in), T003, T004 remain parked"
 prs: []  # design PR #2743 merged as 750ca72d2
 milestones:
   - id: M1
@@ -68,10 +68,15 @@ reviews:
     verdict: CHANGES (0 high, 2 medium, 5 low)
     outcome: "M1 interrupt before the ACP session exists drops the held prompt and the handshake answer ends the turn as cancelled (e2e with FAKE_AGY_SLOW_NEW); M2 daemon refuses a CLI outside provider::offered() on create_session, create_session_of_kind, create_session_in_mode and new_session_kind (KindRefusal::NotOffered, daemon-level test in structured_default.rs); L1 signed-out test asserts at least one notice, retry-after-failure test added; L3 known unmapped session/update variants are silent; L4 interrupt/cancel and retry tests added, daemon refusal via M2 (spawn-time unavailable refusal not testable: the fake is on PATH for the whole test process); L5 reply write errors are logged and surface as an Info Notice; L2 followup only. Round 2 (sonnet, scoped to the fix commit) pending."
     state: applied
+  - round: M1c-1
+    verdict: CHANGES (0 high, 1 medium, 4 low)
+    outcome: "M1 Transcriber renders Notice as a Status entry (no turn end), wildcard now explicit; L1 PROTOCOL_VERSION 135 -> 136 (version.rs, schema_hash.rs, protocol_roundtrip.rs); L3 start_session_gated refuses a not-offered CLI for a stored record (test in structured_default.rs); L4 backend.rs doc, tasks.md paths, spec FR-011 wording. L2 stays a followup (T014)."
+    state: applied
 declined: []
 handover: "None."
 escalation: "None."
 followups:
+  - "M1c round 1 L2 (T014): an ACP cancel ends the turn with is_error false, so content.rs shows text 'cancelled' not interrupted; add a content.rs case when T014 ends the turn as interrupted."
   - "M1 part 3 CI-red fix: available_here, cli_reason (2), mcp_tools_catalog tests expected AiCli::ALL, now provider::offered() (Antigravity hidden until T027); fake_agy.rs got its `// unix-only:` reason line. Local root-only failures (settings_*, worktree_leftovers: file-permission tests) are environment, not this change."
   - "M1 part B-generic (T009-T011) follow-ups: wire provider_session_id through state.rs restarts (spawn_resuming); ACP permission prompts replace the decline in M2; Claude-only deferred set_model/effort writes in structured.rs need a backend gate for ACP (T014); model catalog, version probe and image blocks not built; every ACP fixture is unverified until T001."
   - "M1b round 1 L2 (T001 recheck): ACP tool lifecycle assumes the fake's shape: a tool_call arriving already completed/failed never closes its tool_use, rawInput/title arriving only on a tool_call_update are dropped, the tool name is the human title not kind. M1b R1 leftovers: an initialize error is always Info (not AuthRequired); an interrupt during a handshake the agent never answers still needs a kill."

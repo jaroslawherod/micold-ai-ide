@@ -35,3 +35,9 @@ Main moved and trimmed modules; the branch's work was re-applied at the new home
 - `AntigravityProvider` gained `role_prompt_args` (new trait method on main); the role-prompt test matches Antigravity.
 - Dropped because main deleted the code they edited: `kube/names.rs` slug, `provision/ai_cli.rs` table filters, `structured/transcript/{build,entry}` Notice arm (transcript module gone), sandbox_real_ai_cli*.rs (tests gone), and the structured/terminal switch feature (`SwitchRefusal::KindRefused`, `structured_switch.rs` guard test). FR-011's switch guard is moot: no switch path exists on main, and `check_offered`/`SessionKind::check` still refuse a terminal Antigravity at creation. Spec FR-011 / T008 wording about the switch is stale; fix in the next docs touch.
 - Not run: 2 core settings tests fail as root (unreadable-file permission), unrelated.
+
+## M1 part C review round 1 fixes
+
+- crates/micold-core/src/platform/client_api/content.rs: `Transcriber` renders `StructuredEvent::Notice` as a Status entry (main's transcript module that did this is gone); the wildcard is now an explicit variant list.
+- crates/micold-core/src/platform/protocol/version.rs, tests/{schema_hash,protocol_roundtrip}.rs: PROTOCOL_VERSION 135 -> 136.
+- crates/micold-daemon/src/platform/state.rs (`start_session_gated`) and tests/structured_default.rs: a stored record of a not-offered CLI is refused at start.

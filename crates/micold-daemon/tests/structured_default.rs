@@ -186,3 +186,36 @@ fn a_cli_that_is_not_offered_is_refused_on_every_create_path() {
         "a recovered conversation is not adopted either"
     );
 }
+
+/// #2740 L3: a stored record of a CLI that is not offered (a hand edit, or a later build's file) is
+/// refused at start, where the create paths' check cannot reach it.
+#[test]
+fn a_stored_session_of_a_cli_that_is_not_offered_is_refused_at_start() {
+    use micold_core::sessions::session::{Session, SessionLocation};
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let session = Session::start_new_of_kind(
+        SessionLocation::Default,
+        AiCli::Antigravity,
+        SessionKind::Structured,
+    );
+    let id = session.id;
+    JsonFileStore::at(store.path().join("projects.json"))
+        .save(&Workspace {
+            projects: vec![Project::new(
+                project.path().to_path_buf(),
+                true,
+                Availability::Available,
+            )],
+            active: Some(project.path().to_path_buf()),
+            sessions: BTreeMap::from([(project.path().to_path_buf(), vec![session])]),
+            worktree_names: BTreeMap::new(),
+            ..Default::default()
+        })
+        .unwrap();
+    let state = DaemonState::new(load(store.path()));
+    let err = state
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Fresh)
+        .expect_err("not offered");
+    assert_eq!(err.kind(), std::io::ErrorKind::Unsupported, "{err}");
+    assert!(err.to_string().contains("not available yet"), "{err}");
+}

@@ -3,9 +3,9 @@
 //!
 //! [`StructuredSession`](super::StructuredSession) owns the child, the reader threads and the turn
 //! state; a [`StructuredBackend`] owns what bytes go to stdin and what a line from stdout means.
-//! Claude's stream-json is the only backend today and is the code that was inline before, moved
-//! here unchanged. The ACP backend ([`acp`], JSON-RPC over stdio, agent-neutral) is the second
-//! implementation; Antigravity is its first agent.
+//! Claude's stream-json is the code that was inline before, moved here unchanged. The ACP backend
+//! ([`acp`], JSON-RPC over stdio, agent-neutral) is the second implementation; Antigravity is its
+//! first agent.
 
 pub mod acp;
 

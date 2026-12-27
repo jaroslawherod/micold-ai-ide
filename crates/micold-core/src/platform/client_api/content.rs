@@ -232,7 +232,28 @@ impl Transcriber {
                         None,
                     )
                 }
-                _ => {}
+                // #2740: what the agent or daemon says outside the conversation (sign-in needed, a
+                // resume that failed, a declined permission). Never a turn end.
+                StructuredEvent::Notice { text, .. } => push(
+                    &mut out,
+                    Role::System,
+                    EntryKind::Status,
+                    (text.clone(), None),
+                    None,
+                ),
+                // Shown nowhere on purpose; listed so a new variant fails to compile here.
+                StructuredEvent::Init { .. }
+                | StructuredEvent::CompactBoundary { .. }
+                | StructuredEvent::ConversationReset { .. }
+                | StructuredEvent::Unrecognised { .. }
+                | StructuredEvent::StreamDelta { .. }
+                | StructuredEvent::Status { .. }
+                | StructuredEvent::ControlResponse { .. }
+                | StructuredEvent::OversizedOnWire { .. }
+                | StructuredEvent::CommandsReported { .. }
+                | StructuredEvent::KindSwitched { .. }
+                | StructuredEvent::EffortChanged { .. }
+                | StructuredEvent::EffortRefused { .. } => {}
             }
         }
         out
@@ -312,6 +333,7 @@ fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sessions::structured::NoticeKind;
 
     fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
         Transcriber::default().entries(events, raw)
@@ -319,6 +341,36 @@ mod tests {
 
     fn at(seq: u64, event: StructuredEvent) -> SequencedEvent {
         SequencedEvent { seq, event }
+    }
+
+    /// #2740: every kind of notice is a system status entry that does not end the turn.
+    #[test]
+    fn a_notice_is_a_status_entry_not_a_turn_end() {
+        for (i, kind) in [
+            NoticeKind::Info,
+            NoticeKind::AuthRequired,
+            NoticeKind::Steered,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let text = format!("Sign-in needed {i}");
+            let got = entries(
+                &[at(
+                    1,
+                    StructuredEvent::Notice {
+                        kind,
+                        text: text.clone(),
+                    },
+                )],
+                false,
+            );
+            assert_eq!(got.len(), 1, "{kind:?}");
+            assert_eq!(got[0].role, Role::System);
+            assert_eq!(got[0].kind, EntryKind::Status);
+            assert_eq!(got[0].text, text);
+            assert!(!got[0].turn_end && !got[0].interrupted, "{kind:?}");
+        }
     }
 
     /// #1737 M2: an accepted model change and a refused one are system entries.
