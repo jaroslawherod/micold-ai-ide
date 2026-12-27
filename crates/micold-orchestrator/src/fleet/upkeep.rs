@@ -23,9 +23,6 @@ use super::provisioning::{new_id, ProvisioningService, TargetState, PROVISIONED_
 use crate::coordination::service::CoordinationService;
 use crate::platform::runtime::Shared;
 
-/// How often it looks.
-pub const EVERY: Duration = Duration::from_secs(5);
-
 /// How many characters of its id are in the name of a daemon it makes.
 const NAME_DIGITS: usize = 4;
 
