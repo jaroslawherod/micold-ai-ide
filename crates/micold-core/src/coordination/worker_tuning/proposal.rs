@@ -13,11 +13,12 @@ use crate::access::credential_shape::holds_credential;
 use crate::coordination::worker_settings_view::{Setting, Unfit};
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::worker_settings::{
-    effective_cpu, effective_memory, EnvSetting, NameSetting, SettingChange, SizeSetting,
+    effective_cpu, effective_memory, Addition, EnvSetting, NameSetting, SettingChange, SizeSetting,
     TextSetting,
 };
 use crate::fleet::daemon_instance::{DaemonTemplateSpec, SizeRange, WorkerSettingsSpec};
 use crate::fleet::kube_settings::Quantity;
+use crate::sessions::additions::{Kind, Misfit};
 use crate::sessions::structured::effort::{EffortLevel, EFFORT_LEVELS};
 use crate::sessions::structured::model::{ModelName, MODEL_SHORTCUTS};
 
@@ -163,44 +164,34 @@ fn refused(code: &'static str, message: impl Into<String>) -> Refused {
     }
 }
 
-/// The settings that a later release changes, by name or by the kind before the colon.
-const LATER: [&str; 4] = ["instructions", "skill", "hook", "mcp_server"];
-
 /// The setting `name`, when this release can change it (FR-025).
 pub fn setting_of(name: &str) -> Result<Setting, Refused> {
-    match Setting::parse(name) {
-        // Its name alone can be what is refused; the name is not repeated.
-        Some(setting @ Setting::Env(_)) => match setting.unfit("") {
-            Some(unfit) => return Err(unfit.into()),
-            None => return Ok(setting),
-        },
-        Some(setting) => return Ok(setting),
-        None => {}
-    }
-    let kind = name.split_once(':').map_or(name, |(kind, _)| kind);
-    Err(if LATER.contains(&kind) {
-        refused(
-            "not_supported_yet",
-            format!(
-                "this release cannot change {kind}; it changes memory, cpu, model, effort, \
-                 startup_script and env:<name>"
-            ),
-        )
-    } else {
-        refused(
+    let Some(setting) = Setting::parse(name) else {
+        return Err(refused(
             "not_changeable",
-            "a coordinator can propose memory, cpu, model, effort, startup_script and env:<name> \
-             of the project's workers, nothing else",
-        )
-    })
+            "a coordinator can propose memory, cpu, model, effort, startup_script, instructions, \
+             env:<name>, skill:<name>, hook:<name> and mcp_server:<name> of the project's workers, \
+             nothing else",
+        ));
+    };
+    // Its name alone can be what is refused; the name is not repeated.
+    match setting.unfit_name() {
+        Some(unfit) => Err(unfit.into()),
+        None => Ok(setting),
+    }
 }
 
 impl From<Unfit> for Refused {
     fn from(unfit: Unfit) -> Self {
         let code = match unfit {
-            Unfit::Shape(_) => "secret_refused",
+            Unfit::Shape(_) | Unfit::Misfit(Misfit::Secret) => "secret_refused",
+            Unfit::Misfit(Misfit::Permission) => "not_changeable",
             Unfit::TooLarge(_) => "too_large",
-            Unfit::Empty | Unfit::Name | Unfit::Nul => "unknown_value",
+            Unfit::Empty
+            | Unfit::Name
+            | Unfit::Nul
+            | Unfit::AdditionName
+            | Unfit::Misfit(Misfit::Form(_)) => "unknown_value",
         };
         refused(code, unfit.message())
     }
@@ -233,6 +224,15 @@ pub fn applied(
                 value,
             }));
         }
+        Setting::Instructions => spec.instructions = value.map(|value| TextSetting { value }),
+        Setting::Addition(key) => {
+            let all = spec.additions_mut(key.kind());
+            all.retain(|one| one.name != key.name());
+            all.extend(value.map(|content| Addition {
+                name: key.name().to_owned(),
+                content,
+            }));
+        }
     }
     spec.changes.retain(|c| c.setting != setting.as_str());
     spec.changes.push(SettingChange {
@@ -249,7 +249,7 @@ fn bytes(spec: &WorkerSettingsSpec) -> usize {
 
 /// `value` in the one form that is stored and compared.
 fn read(setting: &Setting, value: &str) -> Result<String, Refused> {
-    if matches!(setting, Setting::StartupScript | Setting::Env(_)) {
+    if setting.is_text() {
         // As it is: blanks and a last newline are part of it.
         return match setting.unfit(value) {
             Some(unfit) => Err(unfit.into()),
@@ -273,7 +273,7 @@ fn read(setting: &Setting, value: &str) -> Result<String, Refused> {
                 .map(|e| e.as_str().to_owned()),
             "an effort level",
         ),
-        Setting::StartupScript | Setting::Env(_) => (Some(value.to_owned()), "a text"),
+        _ => (Some(value.to_owned()), "a text"),
     };
     read.ok_or_else(|| refused("unknown_value", format!("the value has to be {form}")))
 }
@@ -689,7 +689,15 @@ pub fn patch_of(setting: &Setting, spec: &WorkerSettingsSpec) -> Value {
             json!(written.map(|(value, above)| json!({"value": value, "aboveLimit": above}))),
         ),
         Setting::Env(_) => ("env", json!(spec.env)),
-        Setting::Model | Setting::Effort | Setting::StartupScript => (
+        Setting::Addition(key) => {
+            let field = match key.kind() {
+                Kind::Skill => "skills",
+                Kind::Hook => "hooks",
+                Kind::McpServer => "mcpServers",
+            };
+            (field, json!(spec.additions(key.kind())))
+        }
+        Setting::Model | Setting::Effort | Setting::StartupScript | Setting::Instructions => (
             match setting {
                 Setting::StartupScript => "startupScript",
                 named => named.as_str(),
@@ -847,8 +855,8 @@ mod tests {
         for setting in [Memory, Cpu, Model, Effort, StartupScript, Setting::env("A")] {
             assert_eq!(setting_of(setting.as_str()), Ok(setting.clone()));
         }
-        for later in ["instructions", "skill:a", "hook:a", "mcp_server:a"] {
-            assert_eq!(setting_of(later).unwrap_err().code, "not_supported_yet");
+        for addition in ["instructions", "skill:a", "hook:a-b", "mcp_server:A_1"] {
+            assert_eq!(setting_of(addition).unwrap().as_str(), addition);
         }
         for never in [
             "image",
@@ -860,6 +868,10 @@ mod tests {
             "environment",
             "env",
             "env:",
+            "skill",
+            "skill:",
+            "hook",
+            "agent:a",
         ] {
             assert_eq!(setting_of(never).unwrap_err().code, "not_changeable");
         }
@@ -1461,6 +1473,104 @@ mod tests {
             user_asked: false,
         }));
         assert_eq!(reason.code(), "secret_refused");
+    }
+
+    fn setting(name: &str) -> Setting {
+        setting_of(name).unwrap()
+    }
+
+    /// T092, FR-023, FR-024: each kind as it is; no permission, no credential, 64 KiB.
+    #[test]
+    fn an_addition_is_proposed_as_it_is_and_gives_no_permission() {
+        let mut case = Case::new();
+        let hook = r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}"#;
+        let server = r#"{"command": "db"}"#;
+        let big = "x".repeat(64 * 1024 + 1);
+        for (name, value) in [
+            ("instructions", " be short\n"),
+            ("skill:tests", "Run them.\n"),
+            ("hook:end", hook),
+            ("mcp_server:db", server),
+        ] {
+            let draft = case.with(setting(name), Some(value), &[]).draft();
+            assert_eq!(draft.new_value.as_deref(), Some(value), "{name}");
+            assert_eq!((draft.old_value, draft.limits), (None, None));
+            for (bad, code) in [
+                (big.as_str(), "too_large"),
+                (" ", "unknown_value"),
+                ("a\0b", "unknown_value"),
+                ("use ghp_0123456789abcdefghij", "secret_refused"),
+            ] {
+                assert_eq!(
+                    case.with(setting(name), Some(bad), &[]).code(),
+                    code,
+                    "{name}"
+                );
+            }
+            let next = applied(None, &setting(name), Some(value), None, "c1");
+            case.spec = Some(next);
+            assert_eq!(
+                case.with(setting(name), Some(value), &[]).code(),
+                "no_change"
+            );
+            let removed = case.with(setting(name), None, &[]).draft();
+            assert_eq!(removed.old_value.as_deref(), Some(value));
+        }
+        let rules = [
+            ("skill:a", "---\nallowed-tools: Bash\n---\nx"),
+            (
+                "hook:a",
+                r#"{"hooks": {}, "permissions": {"allow": ["Bash"]}}"#,
+            ),
+            ("mcp_server:a", r#"{"command": "x", "autoApprove": ["y"]}"#),
+        ];
+        for (name, value) in rules {
+            let refused = case.with(setting(name), Some(value), &[]);
+            assert_eq!(refused.code(), "not_changeable", "{name}");
+            assert!(refused.says().contains("permission"), "{}", refused.says());
+        }
+        let form = case.with(setting("hook:a"), Some("echo"), &[]);
+        assert_eq!(form.code(), "unknown_value");
+        assert!(form.says().contains("\"command\""), "{}", form.says());
+        for (name, code) in [
+            ("skill:../a", "unknown_value"),
+            ("hook:a b", "unknown_value"),
+            ("mcp_server:ghp_0123456789abcdefghij", "secret_refused"),
+        ] {
+            let refused = setting_of(name).unwrap_err();
+            assert_eq!(refused.code, code, "{name}");
+            assert!(!refused.message.contains("ghp_"));
+        }
+    }
+
+    #[test]
+    fn a_patch_of_an_addition_has_the_list_of_its_kind() {
+        let one = |name: &str| json!({"name": name, "content": "x"});
+        let now = spec(json!({"skills": [one("a"), one("b")], "hooks": [one("a")]}));
+        for (name, field, left) in [
+            (
+                "skill:a",
+                "skills",
+                json!([one("b"), {"name": "a", "content": "y"}]),
+            ),
+            ("hook:a", "hooks", json!([{"name": "a", "content": "y"}])),
+            (
+                "mcp_server:a",
+                "mcpServers",
+                json!([{"name": "a", "content": "y"}]),
+            ),
+            ("instructions", "instructions", json!({"value": "y"})),
+        ] {
+            let which = setting(name);
+            let next = applied(Some(&now), &which, Some("y"), None, "c");
+            let changes = json!([{"setting": name, "id": "c"}]);
+            assert_eq!(
+                patch_of(&which, &next),
+                json!({field: left, "changes": changes})
+            );
+        }
+        let gone = applied(Some(&now), &setting("hook:a"), None, None, "c");
+        assert_eq!(patch_of(&setting("hook:a"), &gone)["hooks"], json!([]));
     }
 
     #[test]

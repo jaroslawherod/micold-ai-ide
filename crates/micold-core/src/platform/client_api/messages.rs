@@ -3304,7 +3304,8 @@ pub struct WorkerProposal {
     pub id: String,
     /// The project's registry identity.
     pub project: String,
-    /// `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
+    /// `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
+    /// `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
     pub setting: String,
     /// The value in force when it was made; absent for the default of the CLI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3343,7 +3344,8 @@ pub struct WorkerProposal {
 /// One setting of a project's workers as the client shows it (#2996 FR-031).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerSettingRow {
-    /// `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
+    /// `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
+    /// `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
     pub setting: String,
     /// The value that the next worker gets. `default`: the CLI's own; `none`: no script or no
     /// variable that a worker can get; `unknown`: the cluster cannot
@@ -3386,7 +3388,8 @@ impl From<SettingView> for WorkerSettingRow {
 pub struct WorkerChangeRow {
     /// Its id.
     pub id: String,
-    /// `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
+    /// `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
+    /// `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
     pub setting: String,
     /// The project's value before it; absent when it had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

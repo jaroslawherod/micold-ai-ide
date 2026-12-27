@@ -15515,7 +15515,7 @@
           ]
         },
         "setting": {
-          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.",
+          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,\n`skill:<name>`, `hook:<name>` or `mcp_server:<name>`.",
           "type": "string"
         }
       },
@@ -15747,7 +15747,7 @@
           ]
         },
         "setting": {
-          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.",
+          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,\n`skill:<name>`, `hook:<name>` or `mcp_server:<name>`.",
           "type": "string"
         },
         "state": {
@@ -15821,7 +15821,7 @@
           "description": "How the script that is the value ran last, of the newest worker that has it."
         },
         "setting": {
-          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.",
+          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,\n`skill:<name>`, `hook:<name>` or `mcp_server:<name>`.",
           "type": "string"
         },
         "source": {

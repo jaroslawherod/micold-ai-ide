@@ -678,8 +678,8 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 | Tool | Does |
 |---|---|
 | `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, how the start-up script ended with the last 4 KiB of its output, and each setting with its source. A variable that the project's repository sets in `.claude/settings.json` is marked `not_in_effect`. `unknown` was never measured, `unavailable` cannot be told here |
-| `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, how the start-up script ran last (`script`), which variables the project's repository sets itself (`not_in_effect`), the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
-| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>` before the user and returns at once. A script or a variable that holds a credential, and a variable that the product sets, are refused. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
+| `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, how the start-up script ran last (`script`), which variables the project's repository sets itself and which additions it has by the same name (`not_in_effect`), the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
+| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model`, `effort`, `startup_script`, `env:<name>`, `instructions`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>` before the user and returns at once. The last four are added to what the repository has: instructions and a skill are the whole text (of a `SKILL.md`), a hook is `{"hooks": {<event>: [...]}}` with commands, a server is its entry of `.mcp.json`. A text or a variable that holds a credential, a variable that the product sets, and an addition that names permission rules are refused. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
 | `withdraw_worker_proposal {proposal}` | takes back its own open proposal |
 
 | Event | Means |
@@ -818,7 +818,7 @@ refused `worker_queue`.
 | `needs_evidence` | a larger size without evidence of a worker that had the value in force |
 | `out_of_range` | below the smallest limit or above double the value in force; the message has the range |
 | `declined_before` | a user declined this change, and nothing newer speaks for it |
-| `unknown_value`, `not_changeable`, `not_supported_yet` | no such value; a setting that no proposal can change; one that comes later |
+| `unknown_value`, `not_changeable` | no such value; a setting that no proposal can change, or an addition that names permission rules |
 | `no_change` | the value is already in force |
 | `project_value` | the project has a confirmed model or effort, and the start asks for another |
 

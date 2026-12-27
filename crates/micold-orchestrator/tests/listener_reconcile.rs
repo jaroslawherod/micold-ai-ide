@@ -1416,6 +1416,43 @@ async fn a_script_and_variables_reach_the_daemon_with_the_next_pod() {
     assert_ne!(second.settings_source, first.settings_source);
 }
 
+/// T092, FR-023, FR-024: so do the additions; one of the cluster that would widen the permissions is
+/// left out, and one that was reverted is missing in the next pod.
+#[tokio::test]
+async fn the_additions_reach_the_daemon_with_the_next_pod() {
+    let w = world(Retention::Delete);
+    let one = |content: &str| json!([{"name": "a", "content": content}]);
+    let hook = r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}"#;
+    let all = values(json!({
+        "instructions": {"value": "be short"},
+        "skills": [{"name": "a", "content": "Run them."},
+                   {"name": "b", "content": "---\nallowed-tools: Bash\n---\n"}],
+        "hooks": one(hook),
+        "mcpServers": one(r#"{"command": "db"}"#)
+    }));
+    w.store.put_settings(VALUES, all);
+    let (name, pod) = w.runs("w1").await;
+    let given = w.worker_file(&name).additions;
+    let settings: Vec<String> = given.settings().collect();
+    assert_eq!(
+        settings,
+        ["instructions", "skill:a", "hook:a", "mcp_server:a"]
+    );
+    assert_eq!(given.instructions.as_deref(), Some("be short"));
+    assert_eq!(
+        (given.skills["a"].as_str(), given.hooks["a"].as_str()),
+        ("Run them.", hook)
+    );
+    w.store
+        .put_settings(VALUES, values(json!({"skills": one("Run them.")})));
+    w.passes(3).await;
+    assert_eq!(w.worker_file(&name).additions, given, "it runs");
+    w.kill(&pod).await;
+    w.passes(3).await;
+    let next: Vec<String> = w.worker_file(&name).additions.settings().collect();
+    assert_eq!(next, ["skill:a"]);
+}
+
 /// The gate of another controller is not the listener's to open.
 #[tokio::test]
 async fn only_the_listeners_own_gate_is_opened() {

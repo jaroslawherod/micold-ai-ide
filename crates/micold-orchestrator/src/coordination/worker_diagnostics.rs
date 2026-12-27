@@ -164,7 +164,7 @@ impl Cluster {
         size(which, running, &now, of_template, project, allowed)
     }
 
-    /// The script and the variables that the worker of `row` was made with, as far as its `report`
+    /// The texts and the variables that the worker of `row` was made with, as far as its `report`
     /// tells that; what the project has now waits for its next pod else.
     fn texts_of(
         &self,
@@ -603,7 +603,7 @@ async fn settings(
     let mut changes = super::worker_settings::listed(page.0, &cluster);
     for change in &mut changes {
         for value in [&mut change.old_value, &mut change.new_value] {
-            *value = script_named(&change.setting, value.take());
+            *value = text_named(&change.setting, value.take());
         }
     }
     let mut answer = json!({
@@ -621,14 +621,13 @@ async fn settings(
     Ok(answer)
 }
 
-/// `value` of `setting` in a list for a coordinator: a script by its size, since a page of them would
+/// `value` of `setting` in a list for a coordinator: a long text by its size, since a page of them would
 /// be megabytes; the one in force is whole in the settings.
-pub(super) fn script_named(setting: &str, value: Option<String>) -> Option<String> {
-    let script = Setting::StartupScript;
-    if setting != script.as_str() {
-        return value;
+pub(super) fn text_named(setting: &str, value: Option<String>) -> Option<String> {
+    match Setting::parse(setting).filter(Setting::is_long) {
+        Some(setting) => value.map(|value| setting.in_words(Some(&value))),
+        None => value,
     }
-    value.map(|value| script.in_words(Some(&value)))
 }
 
 /// `record` for `coordinator`: that of another one's worker says only what FR-040 lists.

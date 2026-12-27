@@ -556,3 +556,10 @@ These tests were written with or after their code, so what follows proves that e
 
 - red: `added_instructions_follow_the_role_and_give_way_to_every_other` (the text without them), `each_launch_gets_the_additions_and_the_worktree_stays_clean` (no `--plugin-dir`, the role's text alone)
 - green: `structured_args_tests` 9, `mcp_binding_spawn` 24
+
+### Cycle 67: an addition is proposed, stored and given to the worker (T092; tests before the code)
+
+- red, `micold-core`, 5: `only_a_setting_of_the_workers_can_be_changed`, `an_addition_is_proposed_as_it_is_and_gives_no_permission` and `a_patch_of_an_addition_has_the_list_of_its_kind` (`not_supported_yet`), `each_addition_is_a_setting_of_its_own` and `additions_survive_the_file_as_they_are` (`left: []`)
+- red, `micold-orchestrator`: `a_confirmed_addition_reaches_the_worker_and_shows_when_it_is_not_in_effect` (`left: "Run them.\nAll of them.\n"`, `right: "a text of 2 lines"`)
+- green: `worker_tuning` 89, `listener_reconcile` 52. `the_additions_reach_the_daemon_with_the_next_pod` was written with the code of `WorkerFile::of` in place, whose red is above
+- `not_supported_yet` is gone: every setting of FR-006 can be proposed now

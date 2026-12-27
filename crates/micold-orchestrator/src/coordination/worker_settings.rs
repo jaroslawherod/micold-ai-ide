@@ -308,7 +308,7 @@ fn unknown(write: &Write, error: &CoordinatorCallError) -> Stored {
 /// Why a revert was made, for the list of changes.
 fn taken_back(write: &Write) -> String {
     let named = |value: &Option<String>| match (value, &write.setting) {
-        (None, Setting::StartupScript | Setting::Env(_)) => NONE.to_owned(),
+        (None, setting) if setting.is_text() => NONE.to_owned(),
         (None, _) => "the default".to_owned(),
         (value, setting) => setting.in_words(value.as_deref()),
     };

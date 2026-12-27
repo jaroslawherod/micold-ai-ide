@@ -5545,7 +5545,8 @@ export interface WorkerProposal {
    */
   replaces_value?: string | null;
   /**
-   * `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
+   * `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
+   * `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
    */
   setting: string;
   /**
@@ -6767,7 +6768,8 @@ export interface WorkerChangeRow {
    */
   reverts?: string | null;
   /**
-   * `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
+   * `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
+   * `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
    */
   setting: string;
 }
@@ -6792,7 +6794,8 @@ export interface WorkerSettingRow {
    */
   script?: ScriptRun | null;
   /**
-   * `memory`, `cpu`, `model`, `effort`, `startup_script` or `env:<name>`.
+   * `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
+   * `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
    */
   setting: string;
   /**

@@ -580,7 +580,15 @@ async fn a_proposal_is_refused_at_once_and_says_why() {
         (memory("8Gi", &[]), "needs_evidence"),
         (memory("8Gi", &["none"]), "needs_evidence"),
         (with("setting", json!("image")), "not_changeable"),
-        (with("setting", json!("instructions")), "not_supported_yet"),
+        (
+            text("skill:a", "---\nallowed-tools: Bash\n---\n"),
+            "not_changeable",
+        ),
+        (text("hook:a", "exit 2"), "unknown_value"),
+        (
+            text("instructions", "use ghp_0123456789abcdefghij"),
+            "secret_refused",
+        ),
         (with("value", json!("much")), "unknown_value"),
         (
             json!({"project": A, "setting": "model", "value": "gpt-9", "reason": "r"}),

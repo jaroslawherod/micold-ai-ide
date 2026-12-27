@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::coordination::worker_settings_view::Setting;
 use crate::fleet::daemon_instance::worker_settings::source_hash;
 use crate::fleet::daemon_instance::WorkerSettingsSpec;
-use crate::sessions::additions::Additions;
+use crate::sessions::additions::{Additions, Kind};
 
 /// The file's name.
 pub const WORKER_FILE: &str = "worker.toml";
@@ -48,11 +48,26 @@ impl WorkerFile {
             let value = value(&Setting::env(&variable.name))?;
             Some((variable.name.clone(), value))
         });
+        let named = |kind: Kind| {
+            let all = settings.map_or(&[][..], |spec| spec.additions(kind)).iter();
+            let all = all.filter_map(|one| {
+                Some((
+                    one.name.clone(),
+                    value(&Setting::addition(kind, &one.name))?,
+                ))
+            });
+            all.collect()
+        };
         Self {
             hold_resume: true,
             settings_source: Some(source_hash(settings)),
             startup_script: value(&Setting::StartupScript),
-            additions: Additions::default(),
+            additions: Additions {
+                instructions: value(&Setting::Instructions),
+                skills: named(Kind::Skill),
+                hooks: named(Kind::Hook),
+                mcp_servers: named(Kind::McpServer),
+            },
             env: variables.collect(),
         }
     }
@@ -94,6 +109,30 @@ mod tests {
         assert_eq!(file.env["A"], " a\n\"b\" ");
         assert_eq!(file.env.len(), 2);
         assert_eq!(file.settings_source, Some(source_hash(Some(&values))));
+    }
+
+    /// T092: the additions of each kind, but those that no worker can have.
+    #[test]
+    fn additions_survive_the_file_as_they_are() {
+        let hook = r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}"#;
+        let one = |name: &str, content: &str| json!({"name": name, "content": content});
+        let file = WorkerFile::of(Some(&spec(json!({
+            "env": [{"name": "A", "value": "1"}],
+            "instructions": {"value": "be\nshort"},
+            "skills": [one("a", "text\n"), one("../b", "x"), one("c", "---\nhooks: x\n---\n")],
+            "hooks": [one("h", hook), one("i", "{}")],
+            "mcpServers": [one("m", "{\"command\": \"db\"}")]
+        }))));
+        assert_eq!(WorkerFile::parse(&file.to_text()), Ok(file.clone()));
+        let settings: Vec<String> = file.additions.settings().collect();
+        assert_eq!(
+            settings,
+            ["instructions", "skill:a", "hook:h", "mcp_server:m"]
+        );
+        assert_eq!(file.additions.instructions.as_deref(), Some("be\nshort"));
+        assert_eq!(file.additions.skills["a"], "text\n");
+        assert_eq!(file.additions.hooks["h"], hook);
+        assert_eq!(file.env["A"], "1");
     }
 
     #[test]

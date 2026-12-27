@@ -394,11 +394,9 @@ fn told(proposal: &Proposal, project: &str, said: Value) -> NewMessage {
         "proposal": proposal.id,
         "project": project,
         "setting": proposal.setting.as_str(),
-        // Its coordinator knows the script; the message only says which it was.
+        // Its coordinator knows the text; the message only says which it was.
         "value": match (&proposal.setting, &proposal.draft.new_value) {
-            (Setting::StartupScript, Some(script)) => {
-                Some(proposal.setting.in_words(Some(script)))
-            }
+            (setting, Some(text)) if setting.is_long() => Some(setting.in_words(Some(text))),
             (_, value) => value.clone(),
         },
     });
@@ -869,8 +867,8 @@ fn view(
     let draft = proposal.draft;
     let replaced = replaced.map(|old| old.draft.new_value);
     let text = |value: &Option<String>| value.clone().unwrap_or_default();
-    let is_script = proposal.setting == Setting::StartupScript;
-    let diff = is_script.then(|| text_diff(&text(&draft.old_value), &text(&draft.new_value)));
+    let is_long = proposal.setting.is_long();
+    let diff = is_long.then(|| text_diff(&text(&draft.old_value), &text(&draft.new_value)));
     WorkerProposal {
         id: proposal.id,
         project: proposal.project,
@@ -897,7 +895,7 @@ pub(super) fn listed(all: &[Proposal], coordinator: &str) -> Vec<Value> {
     let open = |p: &&Proposal| matches!(p.state, ProposalState::Open | ProposalState::Applying);
     let one = |p: &Proposal| {
         let value = |value: &Option<String>| {
-            super::worker_diagnostics::script_named(p.setting.as_str(), value.clone())
+            super::worker_diagnostics::text_named(p.setting.as_str(), value.clone())
         };
         json!({
             "proposal": p.id,

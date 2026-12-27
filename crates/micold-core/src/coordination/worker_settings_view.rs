@@ -11,6 +11,7 @@ use crate::access::credential_shape::{holds_credential, of_variable, Shape};
 use crate::fleet::daemon_instance::worker_settings::{EffectiveSize, LimitMark};
 use crate::fleet::daemon_instance::{SizeRange, WorkerSettingsSpec};
 use crate::fleet::worker_report::NotInEffectCause;
+use crate::sessions::additions::{is_name, misfit, Kind, Misfit, INSTRUCTIONS};
 use crate::sessions::session_env::is_valid_name;
 use crate::sessions::structured::effort::EffortLevel;
 use crate::sessions::structured::model::ModelName;
@@ -45,6 +46,31 @@ pub enum Setting {
     StartupScript,
     /// A variable of the session and the script.
     Env(EnvKey),
+    /// Instructions beside those of the repositories.
+    Instructions,
+    /// A skill, a hook or an MCP server.
+    Addition(AdditionKey),
+}
+
+/// The setting of one addition: its kind, `:` and its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdditionKey {
+    kind: Kind,
+    setting: String,
+}
+
+impl AdditionKey {
+    /// What it is.
+    #[must_use]
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// Its name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.setting[self.kind.as_str().len() + 1..]
+    }
 }
 
 /// The setting of one variable: `env:` and the variable's name.
@@ -66,6 +92,13 @@ impl Setting {
         Self::Env(EnvKey(format!("{ENV}{name}")))
     }
 
+    /// The setting of the addition `name` of `kind`.
+    #[must_use]
+    pub fn addition(kind: Kind, name: &str) -> Self {
+        let setting = kind.setting(name);
+        Self::Addition(AdditionKey { kind, setting })
+    }
+
     /// Its name, as proposals, changes and the cluster have it.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -76,6 +109,8 @@ impl Setting {
             Self::Effort => "effort",
             Self::StartupScript => "startup_script",
             Self::Env(key) => &key.0,
+            Self::Instructions => INSTRUCTIONS,
+            Self::Addition(key) => &key.setting,
         }
     }
 
@@ -88,8 +123,32 @@ impl Setting {
             "model" => Self::Model,
             "effort" => Self::Effort,
             "startup_script" => Self::StartupScript,
-            _ => Self::env(text.strip_prefix(ENV).filter(|name| !name.is_empty())?),
+            INSTRUCTIONS => Self::Instructions,
+            _ => {
+                let (kind, name) = text.split_once(':').filter(|(_, name)| !name.is_empty())?;
+                if kind == ENV.trim_end_matches(':') {
+                    return Some(Self::env(name));
+                }
+                let kind = Kind::ALL.into_iter().find(|known| known.as_str() == kind)?;
+                Self::addition(kind, name)
+            }
         })
+    }
+
+    /// Whether its value is a text that is taken as it is, and the project has it or not.
+    #[must_use]
+    pub fn is_text(&self) -> bool {
+        matches!(self, Self::Env(_)) || self.is_long()
+    }
+
+    /// Whether its value is a text of many lines: a list names it by its size, and a proposal shows
+    /// the difference.
+    #[must_use]
+    pub fn is_long(&self) -> bool {
+        matches!(
+            self,
+            Self::StartupScript | Self::Instructions | Self::Addition(_)
+        )
     }
 
     /// Whether it is a size of the pod.
@@ -114,6 +173,15 @@ impl Setting {
                 let of_it = all.find(|variable| variable.name == key.variable());
                 return of_it.map(|variable| (variable.value.as_str(), None));
             }
+            Self::Instructions => {
+                let text = spec.instructions.as_ref();
+                return text.map(|text| (text.value.as_str(), None));
+            }
+            Self::Addition(key) => {
+                let mut all = spec.additions(key.kind).iter();
+                let of_it = all.find(|one| one.name == key.name());
+                return of_it.map(|one| (one.content.as_str(), None));
+            }
         };
         let size = size.as_ref()?;
         Some((size.value.as_str(), size.above_limit.as_deref()))
@@ -135,22 +203,47 @@ impl Setting {
         }
     }
 
-    /// Why `value` cannot be the script or the variable, whoever wrote it (FR-021, FR-022): it is
+    /// Why there can be no setting of this name, whatever its value.
+    #[must_use]
+    pub fn unfit_name(&self) -> Option<Unfit> {
+        match self {
+            Self::Env(_) => self.unfit(""),
+            Self::Addition(key) if holds_credential(key.name()) => {
+                Some(Unfit::Shape(Shape::SecretName))
+            }
+            Self::Addition(key) => (!is_name(key.name())).then_some(Unfit::AdditionName),
+            _ => None,
+        }
+    }
+
+    /// Why `value` cannot be the text or the variable, whoever wrote it (FR-021 to FR-024): it is
     /// then neither stored and shown nor given to a worker.
     #[must_use]
     pub fn unfit(&self, value: &str) -> Option<Unfit> {
+        if let Self::Addition(_) = self {
+            if let Some(unfit) = self.unfit_name() {
+                return Some(unfit);
+            }
+        }
+        if self.is_long() && value.trim().is_empty() {
+            return Some(Unfit::Empty);
+        }
         let shape = match self {
-            Self::StartupScript if value.trim().is_empty() => return Some(Unfit::Empty),
-            Self::StartupScript => holds_credential(value).then_some(Shape::SecretValue),
+            Self::StartupScript | Self::Instructions => {
+                holds_credential(value).then_some(Shape::SecretValue)
+            }
             Self::Env(key) if !is_valid_name(key.variable()) => return Some(Unfit::Name),
             Self::Env(key) if holds_credential(key.variable()) => Some(Shape::SecretName),
             Self::Env(key) => of_variable(key.variable(), value),
+            Self::Addition(_) => None,
             _ => return None,
         };
         if value.len() > MAX_TEXT_BYTES {
             Some(Unfit::TooLarge(value.len()))
         } else if value.contains('\0') {
             Some(Unfit::Nul)
+        } else if let Self::Addition(key) = self {
+            misfit(key.kind, key.name(), value).map(Unfit::Misfit)
         } else {
             shape.map(Unfit::Shape)
         }
@@ -163,17 +256,21 @@ impl Setting {
         self.written(spec).filter(fits)
     }
 
-    /// `value` in a sentence: a script by its size, a long variable by its beginning.
+    /// `value` in a sentence: a long text by its size, a long variable by its beginning.
     #[must_use]
     pub fn in_words(&self, value: Option<&str>) -> String {
         const LONGEST: usize = 80;
         match (self, value) {
-            (Self::StartupScript | Self::Env(_), None) => NONE.to_owned(),
+            (_, None) if self.is_text() => NONE.to_owned(),
             (_, None) => CLI_DEFAULT.to_owned(),
-            (Self::StartupScript, Some(text)) => match text.lines().count() {
-                1 => "a script of 1 line".to_owned(),
-                lines => format!("a script of {lines} lines"),
-            },
+            (_, Some(text)) if self.is_long() => {
+                let is_script = matches!(self, Self::StartupScript);
+                let what = if is_script { "script" } else { "text" };
+                match text.lines().count() {
+                    1 => format!("a {what} of 1 line"),
+                    lines => format!("a {what} of {lines} lines"),
+                }
+            }
             (Self::Env(_), Some(value)) => {
                 let plain = |c: char| if c.is_control() { ' ' } else { c };
                 let mut start: String = value.chars().take(LONGEST).map(plain).collect();
@@ -187,10 +284,10 @@ impl Setting {
     }
 }
 
-/// Why a script or a variable is not taken.
+/// Why a text or a variable is not taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unfit {
-    /// No script.
+    /// No text.
     Empty,
     /// The variable has a name that none can have.
     Name,
@@ -200,6 +297,10 @@ pub enum Unfit {
     Nul,
     /// It is a credential, or the variable is not the project's to set.
     Shape(Shape),
+    /// The addition has a name that none can have.
+    AdditionName,
+    /// The addition has another form, or would change what a worker may do.
+    Misfit(Misfit),
 }
 
 impl Unfit {
@@ -207,7 +308,7 @@ impl Unfit {
     #[must_use]
     pub fn message(self) -> String {
         match self {
-            Self::Empty => "the script is empty".into(),
+            Self::Empty => "the text is empty".into(),
             Self::Name => {
                 "a variable's name has letters, digits and underscores, and starts with no digit"
                     .into()
@@ -217,6 +318,10 @@ impl Unfit {
             }
             Self::Nul => "the value holds a NUL character".into(),
             Self::Shape(shape) => shape.message().into(),
+            Self::AdditionName => "a skill's, a hook's or a server's name has at most 64 letters, \
+                 digits, hyphens and underscores, and starts with a letter or a digit"
+                .into(),
+            Self::Misfit(misfit) => misfit.message().into(),
         }
     }
 }
@@ -381,7 +486,7 @@ pub fn name(setting: &Setting, project: Project<'_>) -> SettingView {
     }
 }
 
-/// The script or a variable that the next worker of the project gets. A value that is
+/// The text or the variable that the next worker of the project gets. A value that is
 /// [`unfit`](Setting::unfit) is not repeated.
 #[must_use]
 pub fn text(setting: &Setting, project: Project<'_>) -> SettingView {
@@ -396,7 +501,7 @@ pub fn text(setting: &Setting, project: Project<'_>) -> SettingView {
     }
 }
 
-/// The script and the variables that the project has, or that were removed in the cluster: `last`
+/// The script, the variables and the additions that the project has, or that were removed in the cluster: `last`
 /// has the newest confirmed change of each setting by its name.
 #[must_use]
 pub fn texts(
@@ -404,12 +509,18 @@ pub fn texts(
     last: &BTreeMap<String, LastChange>,
 ) -> Vec<SettingView> {
     let of_spec = spec.map_or(&[][..], |spec| &spec.env).iter();
-    let mut variables: Vec<Setting> = of_spec.map(|v| Setting::env(&v.name)).collect();
+    let mut named: Vec<Setting> = of_spec.map(|v| Setting::env(&v.name)).collect();
+    named.extend(Kind::ALL.into_iter().flat_map(|kind| {
+        let all = spec.map_or(&[][..], |spec| spec.additions(kind)).iter();
+        all.map(move |one| Setting::addition(kind, &one.name))
+    }));
     let changed = last.keys().filter_map(|name| Setting::parse(name));
-    variables.extend(changed.filter(|setting| matches!(setting, Setting::Env(_))));
-    variables.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-    variables.dedup();
-    let all = std::iter::once(Setting::StartupScript).chain(variables);
+    let of_name = |one: &Setting| matches!(one, Setting::Env(_) | Setting::Addition(_));
+    named.extend(changed.filter(of_name));
+    named.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    named.dedup();
+    let all = [Setting::StartupScript, Setting::Instructions].into_iter();
+    let all = all.chain(named);
     all.filter_map(|setting| {
         let last = last.get(setting.as_str());
         let project = Project { spec, last };
@@ -701,6 +812,47 @@ mod tests {
                 ("env:GONE", NONE, Source::Cluster),
             ]
         );
+    }
+
+    /// T092: beside the script and the variables, whole, and one of the cluster that no worker gets
+    /// without its text.
+    #[test]
+    fn each_addition_is_a_setting_of_its_own() {
+        let shown = texts_of(
+            serde_json::json!({
+                "instructions": {"value": "be short"},
+                "skills": [{"name": "b", "content": "x"}, {"name": "a", "content": "y"}],
+                "hooks": [{"name": "h", "content": "{\"permissions\": 1}"}],
+                "changes": [{"setting": "instructions", "id": "c1"}]
+            }),
+            &[
+                ("instructions", wrote("c1", Some("be short"))),
+                ("mcp_server:gone", wrote("c2", Some("{}"))),
+            ],
+        );
+        let shown: Vec<_> = shown
+            .iter()
+            .map(|v| {
+                (
+                    v.setting.as_str(),
+                    v.value.as_str(),
+                    v.mark,
+                    v.source.unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("instructions", "be short", None, Source::Project),
+                ("hook:h", NONE, Some(Mark::NotInEffect), Source::Cluster),
+                ("mcp_server:gone", NONE, None, Source::Cluster),
+                ("skill:a", "y", None, Source::Cluster),
+                ("skill:b", "x", None, Source::Cluster),
+            ]
+        );
+        let words = Setting::parse("skill:a").unwrap().in_words(Some("a\nb"));
+        assert_eq!(words, "a text of 2 lines");
     }
 
     /// What an administrator wrote passed no check of a proposal.

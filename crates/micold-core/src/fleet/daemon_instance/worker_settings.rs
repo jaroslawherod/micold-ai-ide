@@ -11,6 +11,7 @@ use crate::coordination::coordinator::{NamedPicks, OfProject, SessionPicks, Work
 use crate::coordination::worker_settings_view::CLI_DEFAULT;
 use crate::fleet::provisioning::worker_file::WorkerFile;
 use crate::platform::protocol::hashing::sha256_hex;
+use crate::sessions::additions::Kind;
 
 /// A size, with the limit it was confirmed against when that limit is lower than it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -114,6 +115,27 @@ pub struct WorkerSettingsSpec {
     /// The last confirmed change of each setting.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<SettingChange>,
+}
+
+impl WorkerSettingsSpec {
+    /// The skills, hooks or MCP servers.
+    #[must_use]
+    pub fn additions(&self, kind: Kind) -> &[Addition] {
+        match kind {
+            Kind::Skill => &self.skills,
+            Kind::Hook => &self.hooks,
+            Kind::McpServer => &self.mcp_servers,
+        }
+    }
+
+    /// [`Self::additions`], to change them.
+    pub fn additions_mut(&mut self, kind: Kind) -> &mut Vec<Addition> {
+        match kind {
+            Kind::Skill => &mut self.skills,
+            Kind::Hook => &mut self.hooks,
+            Kind::McpServer => &mut self.mcp_servers,
+        }
+    }
 }
 
 /// The object's name for `project` of `tenant`: `project-` and 16 hex digits. The tenant's length

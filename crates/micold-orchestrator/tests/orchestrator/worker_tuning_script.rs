@@ -4,6 +4,7 @@
 
 use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
 use micold_core::fleet::provisioning::worker_file::WorkerFile;
+use micold_core::fleet::worker_report::{NotInEffect, NotInEffectCause};
 use micold_core::sessions::session::AiCli;
 use micold_daemon::sessions::startup_script::begin;
 
@@ -235,6 +236,59 @@ async fn a_coordinators_list_of_changes_names_a_script_and_does_not_repeat_it() 
     let whole = settings(&mut ws, None).await;
     assert_eq!(whole["changes"][0]["new_value"], "echo second");
     assert_eq!(whole["changes"][1]["new_value"], "echo first\nexit 0");
+}
+
+/// US6, FR-023: an addition is confirmed as any setting, the worker's daemon is given it, and the one
+/// that the repository has by the name is shown as not in effect. A list names it by its size.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confirmed_addition_reaches_the_worker_and_shows_when_it_is_not_in_effect() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    let skill = "Run them.\nAll of them.\n";
+    for (name, value) in [
+        ("instructions", "be short"),
+        ("skill:tests", skill),
+        ("mcp_server:db", r#"{"command": "db"}"#),
+    ] {
+        let asked = text(name, value);
+        stand.confirmed(&office, &mut ws, asked).await;
+    }
+    let list = json!({ "project": A });
+    let listed = stand.call(&office, "list_worker_settings", list).await;
+    let listed = listed.unwrap();
+    let changes = &listed["changes"];
+    assert_eq!(changes[1]["new_value"], "a text of 2 lines", "{listed}");
+    assert_eq!(changes[2]["new_value"], "a text of 1 line", "{listed}");
+    assert_eq!(setting(&listed, "skill:tests")["value"], skill);
+    let told = stand.told(&office).await.into_iter();
+    let told: Vec<Value> = told
+        .filter(|(event, _)| event == "worker_proposal_answered")
+        .map(|(_, body)| body["value"].clone())
+        .collect();
+    assert!(told.contains(&json!("a text of 2 lines")), "{told:?}");
+
+    let (row, _) = stand.briefed(&office).await;
+    let file = stand.runs(&row, |_| {}).await;
+    assert_eq!(file.additions.skills["tests"], skill);
+    let state = stand.state_of(row.instance.as_ref().unwrap());
+    assert_eq!(state.worker_start().additions(), file.additions);
+    let repository = tempfile::tempdir().unwrap();
+    let own = NotInEffect {
+        setting: "skill:tests".into(),
+        because: NotInEffectCause::Repository,
+    };
+    state
+        .worker_start()
+        .leaves_out(repository.path(), vec![own]);
+    stand.session_starts(&row, json!({}));
+    let shown = stand
+        .shows((&office, &mut ws), "skill:tests", "mark", true)
+        .await;
+    assert_eq!(shown["mark"], "not_in_effect", "{shown}");
+    let because = shown["because"].as_str().unwrap();
+    assert!(because.contains("repository"), "{because}");
+    let other = stand.shown(&office, &mut ws, "instructions").await;
+    assert_eq!(other.get("mark"), None, "{other}");
 }
 
 /// The same for a change that an administrator makes in the cluster, whatever it comes to there.
