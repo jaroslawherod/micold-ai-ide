@@ -88,6 +88,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 6 | tasks | R8 release between pod default flip and sidecar deletion | release required between M5a and M5b (G3) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 4 |
 | 7 | M6 | G2: release tag before M6 | Waived: the owner picked "Clean up, then pilot use cases" on the architecture review card, 2026-12-25 13:58 UTC. No release tag needed; old config files are migrated by hand with `micold-daemon config --migrate`. Replaces decision 5 and tasks.md rule 3 | owner | https://claude.ai/artifact/5E2mGUK9bBBvtQd6Vu1FZs, relayed by the orchestrator |
 | 8 | M5b | T028-T031 | Done by issue #2838 (PR #2853), which also removed the fixed daemons and the static-pod mode | orchestrator | merge fadcc0e604 |
+| 9 | close | SC-002, SC-004, SC-005 not met: close #2492? | Close and accept the misses | user | decision card in the close thread, 2026-12-27 10:32 UTC |
 | 3 | clarify | constitution | Separate issue #2502; first removal milestone waits for it (FR-016, A6) | user | Q3 |
 
 ## Review rounds
@@ -190,7 +191,7 @@ None.
 - After M11: a pod the orchestrator creates runs `/micold-daemon`, but the published `micold-daemon` image has it only in `/usr/local/bin`, so `daemons.image` cannot name that image as it is. Put the daemon at both paths, or publish `packaging/orchestrator/Dockerfile --target daemon`.
 - After M11: neither daemon image has `git-lfs`, which the basic image had.
 
-- Close: SC-002, SC-004 and SC-005 are not met as written (`ci-baseline.md`). The owner decides whether to accept that and close #2492.
+- Close: SC-002, SC-004 and SC-005 are not met as written (`ci-baseline.md`). The owner accepted this on 2026-12-27 (decision 9): close #2492.
 - Close, `tdd/verification.md` finding 2 (HIGH, open): no test fails when the relink of the AI CLI sign-in at a session's start is removed (`relink_ai_cli_sign_ins_before_launch` in the daemon's `state.rs`). A test needs the delivery root `/run/micold` to be injectable, so it is a source change.
 - Close, finding 4: the same dead write paths as the `startup_edit` and `env_allowlist_edit` note above.
 - Close: `ssh_resolved_hostname` and its callers still have comments about a "host-process daemon" and a "container daemon".
